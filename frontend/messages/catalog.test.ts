@@ -194,7 +194,7 @@ describe("en.json", () => {
     // next-intl reads a dot as nesting and refuses the whole namespace with
     // INVALID_KEY, so every title under it renders as its key path. A suite that
     // mocks `useTranslations` stays green; the Betty panel ids did exactly that.
-    expect(dotted(catalog, "")).toEqual([]);
+    expect(dotted(en, "")).toEqual([]);
   });
 
   it("words workflow steps in plain text: no argument, tag or plural to trip a parse", () => {
@@ -368,8 +368,6 @@ describe("the ICU contract", () => {
   });
 });
 
-
-
 it("names every selectable private notification platform", () => {
   const messages = new Map(entries(en));
   for (const channel of CHAT_NOTIFICATION_CHANNELS) {
@@ -377,21 +375,18 @@ it("names every selectable private notification platform", () => {
   }
 });
 
-it.each([en])(
-  "translates the new composer and builder summaries without fallback",
-  (catalog) => {
-    const messages = new Map(entries(catalog));
-    for (const key of [
-      "chat.hints.shortcuts",
-      "chat.homeInbox.openInbox",
-      "agents.buildSummary.variables",
-      "agents.buildSummary.voice",
-      "agents.buildSummary.starters",
-    ]) {
-      expect(messages.get(key), key).toBeTruthy();
-    }
-  },
-);
+it.each([en])("translates the new composer and builder summaries without fallback", (catalog) => {
+  const messages = new Map(entries(catalog));
+  for (const key of [
+    "chat.hints.shortcuts",
+    "chat.homeInbox.openInbox",
+    "agents.buildSummary.variables",
+    "agents.buildSummary.voice",
+    "agents.buildSummary.starters",
+  ]) {
+    expect(messages.get(key), key).toBeTruthy();
+  }
+});
 
 describe.each([["en", en]])("%s protected-source copy", (_locale, catalog) => {
   it("provides localized masked labels for both case lists and answer review", () => {

@@ -31,10 +31,20 @@ describe("BettyModuleNav", () => {
       "page",
     );
   });
+  it("marks the data-flow entry current on /betty/data-flow", () => {
+    route.pathname = "/betty/data-flow";
+    render(<BettyModuleNav />);
+    expect(screen.getByRole("link", { name: "shell.nav.dataFlow" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+  });
   it("keeps frozen source rail order and preserves URL scope on built destinations", () => {
     render(<BettyModuleNav />);
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/betty/architecture?country=TH&sector=hps",
+      "/betty/data-flow?country=TH&sector=hps",
       "/betty?country=TH&sector=hps",
       "/betty/landscape?country=TH&sector=hps",
       "/betty/readiness?country=TH&sector=hps",
@@ -53,6 +63,7 @@ describe("BettyModuleNav", () => {
     const rows = document.querySelectorAll(".betty-nav-entry");
     expect(Array.from(rows, (row) => row.textContent)).toEqual([
       "shell.nav.about",
+      "shell.nav.dataFlow",
       "shell.nav.canvas",
       "shell.nav.insights",
       "shell.nav.monthly",

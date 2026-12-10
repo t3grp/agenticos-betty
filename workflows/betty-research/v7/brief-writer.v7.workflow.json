@@ -1,0 +1,746 @@
+{
+  "format": "agenticos.workflow",
+  "format_version": 1,
+  "name": "betty-research-brief-writer",
+  "description": "Require complete cross-check and privacy reviews, then publish only if the recomputed findings still match the reviewed snapshot. Proposed 07:00 SGT schedule; this file does not create or activate it.",
+  "tags": [
+    "betty",
+    "research",
+    "draft"
+  ],
+  "settings": {
+    "timezone": "Asia/Singapore",
+    "keep_succeeded_runs": true
+  },
+  "graph": {
+    "entry_node_id": "66401100-1174-50ea-baa3-93dc4d17a573",
+    "nodes": [
+      {
+        "id": "66401100-1174-50ea-baa3-93dc4d17a573",
+        "definition_id": "trigger.schedule",
+        "definition_version": 1,
+        "config": {
+          "schedule_kind": "cron",
+          "cron_expression": "0 7 * * *",
+          "input": {}
+        },
+        "policy": null,
+        "layout": {
+          "x": 0.0,
+          "y": 0.0
+        },
+        "label": "Proposed daily schedule",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+        "definition_id": "betty.research.publish",
+        "definition_version": 1,
+        "config": {
+          "mode": "findings"
+        },
+        "policy": null,
+        "layout": {
+          "x": 220.0,
+          "y": 0.0
+        },
+        "label": "Recompute current guarded findings",
+        "notes": "Resolve `table` to Betty · research_observations; resolve `findings_table` to Betty · research_findings. Exact team schemas only.",
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "bd60e8b6-d112-51c5-81e6-fcef98b33e67",
+        "definition_id": "agent.run",
+        "definition_version": 1,
+        "config": {
+          "structured_output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "approved": {
+                "type": "boolean"
+              },
+              "reviewed_finding_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{32,64}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$"
+                },
+                "uniqueItems": true
+              },
+              "decision_note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "approved",
+              "reviewed_finding_ids",
+              "decision_note"
+            ]
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 440.0,
+          "y": 0.0
+        },
+        "label": "Cross-check current findings",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "8a12dc89-4cb5-5188-91df-258df3997127",
+        "definition_id": "betty.research.review_gate",
+        "definition_version": 1,
+        "config": {
+          "reviewer": "cross_checker"
+        },
+        "policy": null,
+        "layout": {
+          "x": 660.0,
+          "y": 0.0
+        },
+        "label": "Require complete cross checker review",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "283d28a6-d197-565f-8ff0-c8bc517eebf5",
+        "definition_id": "logic.if",
+        "definition_version": 1,
+        "config": {
+          "condition": "value.approved == `true`"
+        },
+        "policy": null,
+        "layout": {
+          "x": 880.0,
+          "y": 0.0
+        },
+        "label": "Cross Checker approved?",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "5a855785-4eae-5455-8e7c-f396c8688294",
+        "definition_id": "agent.run",
+        "definition_version": 1,
+        "config": {
+          "structured_output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "approved": {
+                "type": "boolean"
+              },
+              "reviewed_finding_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{32,64}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$"
+                },
+                "uniqueItems": true
+              },
+              "decision_note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "approved",
+              "reviewed_finding_ids",
+              "decision_note"
+            ]
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 1100.0,
+          "y": 0.0
+        },
+        "label": "Review privacy of current findings",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "ffc8da5b-1e65-53f7-bd48-3ce9bebdfde2",
+        "definition_id": "betty.research.review_gate",
+        "definition_version": 1,
+        "config": {
+          "reviewer": "privacy_reviewer"
+        },
+        "policy": null,
+        "layout": {
+          "x": 1320.0,
+          "y": 0.0
+        },
+        "label": "Require complete privacy reviewer review",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "602ffd14-3c62-5610-86cd-1a6fa9630559",
+        "definition_id": "logic.if",
+        "definition_version": 1,
+        "config": {
+          "condition": "value.approved == `true`"
+        },
+        "policy": null,
+        "layout": {
+          "x": 1540.0,
+          "y": 0.0
+        },
+        "label": "Privacy Reviewer approved?",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "7460da72-7771-5834-8cc7-01100450f2d8",
+        "definition_id": "betty.research.publish",
+        "definition_version": 1,
+        "config": {
+          "mode": "briefs"
+        },
+        "policy": null,
+        "layout": {
+          "x": 1760.0,
+          "y": 0.0
+        },
+        "label": "Recompute and guard brief",
+        "notes": "Resolve `table` to Betty · research_observations; resolve `findings_table` to Betty · research_findings. Exact team schemas only. For briefs, derive the coverage summary from validated observation rows cited by each accepted finding; require a consistent metric/country pair per finding, keep figures and periods in cited findings, and pass the summary through the guard.",
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "10ef4619-46ae-5cb3-a08b-e7c8aabd7102",
+        "definition_id": "control.foreach",
+        "definition_version": 1,
+        "config": {
+          "item_error_policy": "stop"
+        },
+        "policy": null,
+        "layout": {
+          "x": 1980.0,
+          "y": 0.0
+        },
+        "label": "For each guarded row",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "672f499e-7d76-5297-9819-87a3a51b297e",
+        "definition_id": "loop.item",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 2200.0,
+          "y": 0.0
+        },
+        "label": "Guarded row",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "10ef4619-46ae-5cb3-a08b-e7c8aabd7102"
+      },
+      {
+        "id": "bf2950ab-044c-5b91-ac2e-a2c4e50610da",
+        "definition_id": "table.record.upsert",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 2420.0,
+          "y": 0.0
+        },
+        "label": "Write guarded row",
+        "notes": "Resolve `table` to Betty · research_briefs; exact team schema only.",
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "10ef4619-46ae-5cb3-a08b-e7c8aabd7102"
+      },
+      {
+        "id": "1828f9eb-8517-5313-b282-6a5a471e4d48",
+        "definition_id": "notification.send",
+        "definition_version": 1,
+        "config": {
+          "recipients": [],
+          "subject": "Daily research brief"
+        },
+        "policy": null,
+        "layout": {
+          "x": 2640.0,
+          "y": 0.0
+        },
+        "label": "Notify permitted members",
+        "notes": "Resolve only members approved to view the brief; notification preferences still apply.",
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "10ef4619-46ae-5cb3-a08b-e7c8aabd7102"
+      },
+      {
+        "id": "bb3d6567-a9be-5116-aa4f-b6b7bf9418e6",
+        "definition_id": "loop.yield",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 2860.0,
+          "y": 0.0
+        },
+        "label": "Yield guarded row",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "10ef4619-46ae-5cb3-a08b-e7c8aabd7102"
+      },
+      {
+        "id": "851d07f0-69b2-5947-8893-413addf38cab",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 3080.0,
+          "y": 0.0
+        },
+        "label": "Done",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "7f5d26c7-597d-5b55-982a-33dbf7c084d9",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 3300.0,
+          "y": 0.0
+        },
+        "label": "Withhold brief after cross-check",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "db495b45-545c-5de1-8240-3ec661bb279c",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 3520.0,
+          "y": 0.0
+        },
+        "label": "Withhold brief after privacy review",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "50883d31-8b68-59ce-8120-97a05a128259",
+        "source_node_id": "66401100-1174-50ea-baa3-93dc4d17a573",
+        "source_port": "out",
+        "target_node_id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+        "target_port": "in"
+      },
+      {
+        "id": "423edcbe-5dfe-5a3c-ad22-82f15a762a08",
+        "source_node_id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+        "source_port": "out",
+        "target_node_id": "bd60e8b6-d112-51c5-81e6-fcef98b33e67",
+        "target_port": "in"
+      },
+      {
+        "id": "0f731303-1b04-50ba-9bd7-07743fd440fa",
+        "source_node_id": "bd60e8b6-d112-51c5-81e6-fcef98b33e67",
+        "source_port": "out",
+        "target_node_id": "8a12dc89-4cb5-5188-91df-258df3997127",
+        "target_port": "in"
+      },
+      {
+        "id": "3fd2e331-858a-5dfb-8a0d-d05b2762b5b5",
+        "source_node_id": "8a12dc89-4cb5-5188-91df-258df3997127",
+        "source_port": "out",
+        "target_node_id": "283d28a6-d197-565f-8ff0-c8bc517eebf5",
+        "target_port": "in"
+      },
+      {
+        "id": "6640718f-131c-5820-9976-95072f956772",
+        "source_node_id": "283d28a6-d197-565f-8ff0-c8bc517eebf5",
+        "source_port": "true",
+        "target_node_id": "5a855785-4eae-5455-8e7c-f396c8688294",
+        "target_port": "in"
+      },
+      {
+        "id": "0dfeffd4-6293-5a90-98d6-1fb4e7a3cc11",
+        "source_node_id": "5a855785-4eae-5455-8e7c-f396c8688294",
+        "source_port": "out",
+        "target_node_id": "ffc8da5b-1e65-53f7-bd48-3ce9bebdfde2",
+        "target_port": "in"
+      },
+      {
+        "id": "c824d244-f2c0-5260-b69d-0b549a6cb0fd",
+        "source_node_id": "ffc8da5b-1e65-53f7-bd48-3ce9bebdfde2",
+        "source_port": "out",
+        "target_node_id": "602ffd14-3c62-5610-86cd-1a6fa9630559",
+        "target_port": "in"
+      },
+      {
+        "id": "70caed2a-29dd-521e-9fb2-4c71a36d94e7",
+        "source_node_id": "602ffd14-3c62-5610-86cd-1a6fa9630559",
+        "source_port": "true",
+        "target_node_id": "7460da72-7771-5834-8cc7-01100450f2d8",
+        "target_port": "in"
+      },
+      {
+        "id": "820ab473-52e3-5036-b8a9-c78a5f59a7cc",
+        "source_node_id": "7460da72-7771-5834-8cc7-01100450f2d8",
+        "source_port": "out",
+        "target_node_id": "10ef4619-46ae-5cb3-a08b-e7c8aabd7102",
+        "target_port": "in"
+      },
+      {
+        "id": "ab6a812d-e6ba-54f5-9d44-e21db57fbbc3",
+        "source_node_id": "672f499e-7d76-5297-9819-87a3a51b297e",
+        "source_port": "out",
+        "target_node_id": "bf2950ab-044c-5b91-ac2e-a2c4e50610da",
+        "target_port": "in"
+      },
+      {
+        "id": "b83f6cc3-620e-5512-ae68-331fce023cae",
+        "source_node_id": "bf2950ab-044c-5b91-ac2e-a2c4e50610da",
+        "source_port": "out",
+        "target_node_id": "1828f9eb-8517-5313-b282-6a5a471e4d48",
+        "target_port": "in"
+      },
+      {
+        "id": "057911ba-ce52-5a25-b627-3f06428d8d6d",
+        "source_node_id": "1828f9eb-8517-5313-b282-6a5a471e4d48",
+        "source_port": "out",
+        "target_node_id": "bb3d6567-a9be-5116-aa4f-b6b7bf9418e6",
+        "target_port": "in"
+      },
+      {
+        "id": "be67d197-3770-5e5c-972c-bee8f1e76d3a",
+        "source_node_id": "10ef4619-46ae-5cb3-a08b-e7c8aabd7102",
+        "source_port": "done",
+        "target_node_id": "851d07f0-69b2-5947-8893-413addf38cab",
+        "target_port": "in"
+      },
+      {
+        "id": "9ce64045-a09d-5fa4-93ab-a33133472abb",
+        "source_node_id": "283d28a6-d197-565f-8ff0-c8bc517eebf5",
+        "source_port": "false",
+        "target_node_id": "7f5d26c7-597d-5b55-982a-33dbf7c084d9",
+        "target_port": "in"
+      },
+      {
+        "id": "9f44d514-605a-508f-a517-360b0f38b3b7",
+        "source_node_id": "602ffd14-3c62-5610-86cd-1a6fa9630559",
+        "source_port": "false",
+        "target_node_id": "db495b45-545c-5de1-8240-3ec661bb279c",
+        "target_port": "in"
+      }
+    ],
+    "bindings": [
+      {
+        "target_node_id": "bd60e8b6-d112-51c5-81e6-fcef98b33e67",
+        "target_field": "prompt",
+        "source": {
+          "kind": "template",
+          "parts": [
+            "Act only as the cross checker for these current server-guarded finding rows. Review every publishable finding. Return approved=true only if each finding is acceptable; include every publishable row_id exactly once, including rejected IDs. Do not invent evidence or rewrite figures. Input rows follow as JSON:\n",
+            {
+              "kind": "node_output",
+              "node_id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+              "port": "out",
+              "field_path": [
+                "rows"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "target_node_id": "8a12dc89-4cb5-5188-91df-258df3997127",
+        "target_field": "findings",
+        "source": {
+          "kind": "node_output",
+          "node_id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+          "port": "out",
+          "field_path": [
+            "rows"
+          ]
+        }
+      },
+      {
+        "target_node_id": "8a12dc89-4cb5-5188-91df-258df3997127",
+        "target_field": "reviewed_finding_ids",
+        "source": {
+          "kind": "node_output",
+          "node_id": "bd60e8b6-d112-51c5-81e6-fcef98b33e67",
+          "port": "out",
+          "field_path": [
+            "structured",
+            "reviewed_finding_ids"
+          ]
+        }
+      },
+      {
+        "target_node_id": "8a12dc89-4cb5-5188-91df-258df3997127",
+        "target_field": "approved",
+        "source": {
+          "kind": "node_output",
+          "node_id": "bd60e8b6-d112-51c5-81e6-fcef98b33e67",
+          "port": "out",
+          "field_path": [
+            "structured",
+            "approved"
+          ]
+        }
+      },
+      {
+        "target_node_id": "283d28a6-d197-565f-8ff0-c8bc517eebf5",
+        "target_field": "value",
+        "source": {
+          "kind": "node_output",
+          "node_id": "8a12dc89-4cb5-5188-91df-258df3997127",
+          "port": "out",
+          "field_path": []
+        }
+      },
+      {
+        "target_node_id": "5a855785-4eae-5455-8e7c-f396c8688294",
+        "target_field": "prompt",
+        "source": {
+          "kind": "template",
+          "parts": [
+            "Act only as the privacy reviewer for these current server-guarded finding rows. Review every publishable finding. Return approved=true only if each finding is acceptable; include every publishable row_id exactly once, including rejected IDs. Do not invent evidence or rewrite figures. Input rows follow as JSON:\n",
+            {
+              "kind": "node_output",
+              "node_id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+              "port": "out",
+              "field_path": [
+                "rows"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "target_node_id": "ffc8da5b-1e65-53f7-bd48-3ce9bebdfde2",
+        "target_field": "findings",
+        "source": {
+          "kind": "node_output",
+          "node_id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+          "port": "out",
+          "field_path": [
+            "rows"
+          ]
+        }
+      },
+      {
+        "target_node_id": "ffc8da5b-1e65-53f7-bd48-3ce9bebdfde2",
+        "target_field": "reviewed_finding_ids",
+        "source": {
+          "kind": "node_output",
+          "node_id": "5a855785-4eae-5455-8e7c-f396c8688294",
+          "port": "out",
+          "field_path": [
+            "structured",
+            "reviewed_finding_ids"
+          ]
+        }
+      },
+      {
+        "target_node_id": "ffc8da5b-1e65-53f7-bd48-3ce9bebdfde2",
+        "target_field": "approved",
+        "source": {
+          "kind": "node_output",
+          "node_id": "5a855785-4eae-5455-8e7c-f396c8688294",
+          "port": "out",
+          "field_path": [
+            "structured",
+            "approved"
+          ]
+        }
+      },
+      {
+        "target_node_id": "602ffd14-3c62-5610-86cd-1a6fa9630559",
+        "target_field": "value",
+        "source": {
+          "kind": "node_output",
+          "node_id": "ffc8da5b-1e65-53f7-bd48-3ce9bebdfde2",
+          "port": "out",
+          "field_path": []
+        }
+      },
+      {
+        "target_node_id": "7460da72-7771-5834-8cc7-01100450f2d8",
+        "target_field": "review_fingerprint",
+        "source": {
+          "kind": "node_output",
+          "node_id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+          "port": "out",
+          "field_path": [
+            "review_fingerprint"
+          ]
+        }
+      },
+      {
+        "target_node_id": "10ef4619-46ae-5cb3-a08b-e7c8aabd7102",
+        "target_field": "items",
+        "source": {
+          "kind": "node_output",
+          "node_id": "7460da72-7771-5834-8cc7-01100450f2d8",
+          "port": "out",
+          "field_path": [
+            "rows"
+          ]
+        }
+      },
+      {
+        "target_node_id": "bf2950ab-044c-5b91-ac2e-a2c4e50610da",
+        "target_field": "external_id",
+        "source": {
+          "kind": "node_output",
+          "node_id": "672f499e-7d76-5297-9819-87a3a51b297e",
+          "port": "out",
+          "field_path": [
+            "item",
+            "row_id"
+          ]
+        }
+      },
+      {
+        "target_node_id": "bf2950ab-044c-5b91-ac2e-a2c4e50610da",
+        "target_field": "values",
+        "source": {
+          "kind": "node_output",
+          "node_id": "672f499e-7d76-5297-9819-87a3a51b297e",
+          "port": "out",
+          "field_path": [
+            "item"
+          ]
+        }
+      },
+      {
+        "target_node_id": "1828f9eb-8517-5313-b282-6a5a471e4d48",
+        "target_field": "message",
+        "source": {
+          "kind": "node_output",
+          "node_id": "672f499e-7d76-5297-9819-87a3a51b297e",
+          "port": "out",
+          "field_path": [
+            "item",
+            "summary"
+          ]
+        }
+      },
+      {
+        "target_node_id": "7f5d26c7-597d-5b55-982a-33dbf7c084d9",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "8a12dc89-4cb5-5188-91df-258df3997127",
+          "port": "out",
+          "field_path": []
+        }
+      },
+      {
+        "target_node_id": "db495b45-545c-5de1-8240-3ec661bb279c",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "ffc8da5b-1e65-53f7-bd48-3ce9bebdfde2",
+          "port": "out",
+          "field_path": []
+        }
+      }
+    ],
+    "scopes": [],
+    "notes": []
+  },
+  "unresolved": [
+    {
+      "node_id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+      "step": "Recompute current guarded findings",
+      "field": "table",
+      "kind": "table"
+    },
+    {
+      "node_id": "e328dcea-f7ec-57e4-aeae-1f138197990c",
+      "step": "Recompute current guarded findings",
+      "field": "findings_table",
+      "kind": "table"
+    },
+    {
+      "node_id": "bd60e8b6-d112-51c5-81e6-fcef98b33e67",
+      "step": "Cross-check current findings",
+      "field": "agent",
+      "kind": "agent"
+    },
+    {
+      "node_id": "5a855785-4eae-5455-8e7c-f396c8688294",
+      "step": "Review privacy of current findings",
+      "field": "agent",
+      "kind": "agent"
+    },
+    {
+      "node_id": "7460da72-7771-5834-8cc7-01100450f2d8",
+      "step": "Recompute and guard brief",
+      "field": "table",
+      "kind": "table"
+    },
+    {
+      "node_id": "7460da72-7771-5834-8cc7-01100450f2d8",
+      "step": "Recompute and guard brief",
+      "field": "findings_table",
+      "kind": "table"
+    },
+    {
+      "node_id": "bf2950ab-044c-5b91-ac2e-a2c4e50610da",
+      "step": "Write guarded row",
+      "field": "table",
+      "kind": "table"
+    },
+    {
+      "node_id": "1828f9eb-8517-5313-b282-6a5a471e4d48",
+      "step": "Notify permitted members",
+      "field": "recipients.0",
+      "kind": "member"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare one cut PR for the changes already merged to main.
+"""Prepare one cut PR for the changes already merged to betty.
 
 Defaults to a plan. --create-pr makes a dedicated worktree, commits the four
 release files and opens a PR using the maintainer's gh login, so CI is triggered.
@@ -13,6 +13,8 @@ import subprocess
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+
+DEFAULT_BRANCH = "betty"
 
 FILES = (
     "CHANGELOG.md",
@@ -57,7 +59,7 @@ def cut_files(files: dict[str, str], bump: str, date: str) -> tuple[str, dict[st
     )
     # Keep reference-style changelog links correct when present.
     result["CHANGELOG.md"] = re.sub(
-        r"(?m)^(\[Unreleased\]: .*/compare/)v[^.\n]+(?:\.[^.\n]+){2}\.\.\.HEAD$",
+        r"(?m)^(\[Unreleased\]: .*/compare/)v\d+\.\d+\.\d+(?:-betty\.\d+)?\.\.\.HEAD$",
         rf"\g<1>v{new}...HEAD\n[{new}]: https://github.com/vstorm-co/agenticos/compare/v{old}...v{new}",
         result["CHANGELOG.md"],
     )
@@ -73,12 +75,14 @@ def main() -> None:
     parser.add_argument("bump", choices=("patch", "minor"))
     parser.add_argument("--create-pr", action="store_true")
     args = parser.parse_args()
-    run("git", "fetch", "origin", "main")
-    base = run("git", "rev-parse", "origin/main^{commit}")
+    run("git", "fetch", "origin", DEFAULT_BRANCH)
+    base = run("git", "rev-parse", f"origin/{DEFAULT_BRANCH}^{{commit}}")
     files = {path: run("git", "show", f"{base}:{path}") + "\n" for path in FILES}
     version, updated = cut_files(files, args.bump, datetime.now(UTC).date().isoformat())
     branch = f"codex/cut-{version}"
-    print(f"Cut {version} from origin/main ({base[:12]}) on {branch}; changes: {', '.join(FILES)}")
+    print(
+        f"Cut {version} from origin/{DEFAULT_BRANCH} ({base[:12]}) on {branch}; changes: {', '.join(FILES)}"
+    )
     if not args.create_pr:
         print("Plan only. Add --create-pr to prepare and push the cut PR.")
         return
@@ -104,7 +108,7 @@ def main() -> None:
     run("git", "push", "-u", "origin", branch, cwd=worktree)
     body = worktree.parent / "body.md"
     body.write_text(
-        f"Cut {version} from the changes already merged to main. Rename the Unreleased section "
+        f"Cut {version} from the changes already merged to {DEFAULT_BRANCH}. Rename the Unreleased section "
         "and synchronize the application versions; dependencies and application source are unchanged.\n\n"
         "After this PR merges, create the GitHub release and its tag together, targeting its merge commit.\n"
     )
@@ -114,7 +118,7 @@ def main() -> None:
             "pr",
             "create",
             "--base",
-            "main",
+            DEFAULT_BRANCH,
             "--head",
             branch,
             "--title",

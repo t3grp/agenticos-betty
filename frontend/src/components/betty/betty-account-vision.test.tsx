@@ -13,11 +13,13 @@ vi.mock("@/hooks/use-betty-singapore-demand", () => ({
   useBettySingaporeDemand: vi.fn(() => ({ data: undefined, isError: false })),
 }));
 
-vi.mock("@/lib/locale-navigation", async () => {
+vi.mock("next-intl/navigation", async () => {
   const React = await import("react");
   return {
-    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) =>
-      React.createElement("a", { href, ...rest }),
+    createNavigation: () => ({
+      Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) =>
+        React.createElement("a", { href, ...rest }),
+    }),
   };
 });
 

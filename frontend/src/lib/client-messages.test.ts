@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 const catalog = vi.hoisted(() => ({
   auth: { signIn: "a" },
   common: { ok: "c" },
+  stepUp: { title: "Verify it is you" },
   agents: { list: "g" },
   publicForm: { go: "p" },
   betty: { secret: "b", tour: { steps: { x: "t" } } },
@@ -34,12 +35,15 @@ describe("client messages (#205)", () => {
     expect(Object.keys(omitNamespaces(catalog, ["betty", "agents"]))).toEqual([
       "auth",
       "common",
+      "stepUp",
       "publicForm",
     ]);
   });
 
   it("sends the root layout only the root namespaces", async () => {
-    expect(Object.keys(await getRootMessages()).sort()).toEqual(["auth", "common"]);
+    const messages = await getRootMessages();
+    expect(Object.keys(messages).sort()).toEqual(["auth", "common", "stepUp"]);
+    expect(messages.stepUp).toEqual(catalog.stepUp);
   });
 
   it("adds a public route's own namespaces to the root's", async () => {
@@ -47,11 +51,13 @@ describe("client messages (#205)", () => {
       "auth",
       "common",
       "publicForm",
+      "stepUp",
     ]);
     expect(Object.keys(await getPublicRouteMessages("e")).sort()).toEqual([
       "agents",
       "auth",
       "common",
+      "stepUp",
     ]);
   });
 

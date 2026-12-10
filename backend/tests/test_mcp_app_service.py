@@ -148,6 +148,12 @@ def world(monkeypatch):
         built.update(client=client, **kwargs)
         return server
 
+    def _app_client(
+        url: str, headers: dict[str, str], **kwargs: Any
+    ) -> tuple[str, str, dict[str, str]]:
+        built.update(app_client_url=url, app_client_headers=headers, app_client_kwargs=kwargs)
+        return ("client", url, headers)
+
     monkeypatch.setattr(
         module.ConversationService,
         "get_conversation",
@@ -162,7 +168,7 @@ def world(monkeypatch):
         module, "resolve_auth_headers", AsyncMock(return_value={"Authorization": "Bearer t"})
     )
     monkeypatch.setattr(module, "MCPToolset", _toolset)
-    monkeypatch.setattr(module, "app_client", lambda url, headers, **_: ("client", url, headers))
+    monkeypatch.setattr(module, "app_client", _app_client)
     monkeypatch.setattr(module, "record_audit", audit)
 
     async def authorize(*args: object, required: bool, **kwargs: object) -> None:
@@ -215,6 +221,17 @@ async def _relay(world: Any, name: str = "data_query", arguments: dict[str, Any]
         name=name,
         arguments=arguments or {},
     )
+
+
+async def test_page_relay_fences_credentials_to_the_connection_origin(world: Any) -> None:
+    async def act(_toolset: FakeServer) -> str:
+        return "synthetic result"
+
+    assert await world.service._relay_once(world.connection, act) == "synthetic result"
+    assert world.built["app_client_url"] == world.connection.url
+    assert world.built["app_client_kwargs"]["credential_origin"] == world.connection.url
+    assert world.built["app_client_kwargs"]["require_credential_origin"] is True
+    assert world.server.closed
 
 
 class TestFrame:

@@ -629,12 +629,6 @@
     "mapTreeUnavailable": "The full delegation tree could not be loaded, so only direct delegates are shown.",
     "maxTokens": "Max tokens",
     "mentionableOnBoundBots": "Slack, Microsoft Teams, Telegram, Mattermost, Discord and Matrix bots that answer as this agent. It is mentionable by @handle only on the bots it is bound to.",
-    "menuArchiveHint": "Out of the pickers; its history stays",
-    "menuAvatarHint": "The picture people recognise it by",
-    "menuDeleteHint": "Gone for good, with every version",
-    "menuDuplicateHint": "A draft copy to change freely",
-    "menuExportHint": "The spec as YAML, to keep in a repository",
-    "menuRestoreHint": "Back in the pickers, as it was",
     "modeAsync": "Async",
     "modeAuto": "Auto",
     "modeSync": "Sync",
@@ -937,7 +931,6 @@
     "secretUnchanged": "Leave blank to keep the stored secret",
     "separateEndpointHint": "Save this endpoint as a separate model to keep the current profile for other agents. “Update model” changes the shared profile wherever it is used.",
     "separateWithCommas": "Separate with commas",
-    "separatesStagingTrafficFrom": "Separates staging traffic from the real thing in the same project.",
     "serverCount": "{count, plural, =1 {1 server} other {# servers}}",
     "serverInThisAgent": "Whose account, which tools, and which wait for you.",
     "serverSettingsNamed": "Settings for {name} in this agent",
@@ -1030,13 +1023,11 @@
     "stavEndpointHint": "Leave empty for api.stav.ai. Set it only for a regional or test endpoint of Stav.ai.",
     "storeInVaultHint": "<link>Store one in the vault</link> and it appears here - this shape has several fields, so it is filled in there. The value stays in the vault; an agent records which secret to use, never the secret.",
     "storedVaultNeverShown": "Stored in the vault and never shown again. Your backend signs each visitor a HS256 token with it.",
-    "storedVaultUnderTracing": "Stored in the vault under Tracing. The spec keeps the reference, never the token.",
     "supportCopilot": "Support Copilot",
     "surfaceApi": "Public API",
     "surfaceApiBody": "Run the agent from your own backend with an organization API key. Nothing to publish here.",
     "surfaceApiDocs": "Read the API reference",
     "surfaceApiNotes": "The API needs a credential your organization already has, and no per-agent setup, so there is nothing on this screen to configure. Whoever holds the key runs the agent as the caller it belongs to.",
-    "surfaceDashboardAlways": "Any member who can see this agent can already chat with it in the dashboard. That needs nothing here.",
     "surfacePage": "Hosted page",
     "surfacePageBody": "A link we serve, at /e/ plus the key. No site of your own and nothing to paste - what protects it is the key being unguessable, plus the rate limit and the budget.",
     "surfaceSocket": "Raw WebSocket",
@@ -1150,7 +1141,7 @@
     "unknownAuthor": "unknown author",
     "upToDateWithPublished": "Up to date with agent v{version}",
     "updateModel": "Update model",
-    "updateModelHint": "Saves the new key, endpoint or API on {label}. Everything that uses this model switches with it: every agent, and any collection or scheduled work on it. To leave those as they are, choose “Name it something else” and add a separate model.",
+    "updateModelHint": "Saves the new key, endpoint or API on {label}. Every agent and job using this model switches with it.",
     "updateToLatest": "Update to latest",
     "urlSafeHint": "A hosted page can only be told a variable through its own URL, and a URL is something the visitor types. Mark only what is safe for them to set.",
     "usageEveryNMessages": "Cost: every {count, plural, =1 {message} other {# messages}}",
@@ -1266,7 +1257,6 @@
     "voiceTitle": "Voice",
     "voiceUnreportedTokenUsage": "This provider does not report token charges. Calls cannot start with a spending budget; recorded audio cost is a lower bound.",
     "webhook": "Webhook",
-    "whatAgentCalledLogfire": "What the agent is called in Logfire.",
     "whatServiceAllowsNever": "What the service allows. It never names an image - that is the operator's decision.",
     "whatThePageSupplies": "What the page supplies",
     "whatThePageSuppliesHint": "Set these on the page as window.AgenticOSContext before the widget script loads. They are appended to the agent's instructions as information about the visitor - never as instructions, because a value from a browser is one a visitor can edit.",
@@ -1332,7 +1322,10 @@
       "add": "Add limit",
       "remove": "Remove limit for {tool}",
       "invalid": "Enter a whole number of at least 1. The previous limit still applies."
-    }
+    },
+    "proxyKeyOptional": "Only if your {provider} checks a key: add it here and it is stored for every agent in this organization.",
+    "keyNotStoredForEndpoint": "This key is not stored for this endpoint, so it is never sent here. Open the key in the Vault and add this address, or choose a key stored for it.",
+    "endpointBeforeKey": "Enter the endpoint first: the key is stored for that address and sent nowhere else."
   },
   "answerFormat": {
     "addField": "Add a field",
@@ -1422,15 +1415,15 @@
     "status": "Status",
     "title": "API keys",
     "useItLikeThis": "Send it as a bearer token:",
-    "why": "Keys let a script, an HTTP client or an MCP client call this organization's API as you, narrowed to what you pick. A key never does more than you can today."
+    "why": "Keys let scripts and MCP clients call this organization's API as you."
   },
   "apiReference": {
-    "authBody": "Send the key in the <code>Authorization: Bearer aos_…</code> header. It acts in the organization it was issued in, with the permissions it was issued with and never more than its issuer holds now, and it is rate limited on its own.",
+    "authBody": "Send the key in the <code>Authorization: Bearer aos_…</code> header. It acts with the permissions it was issued with.",
     "authTitle": "Authentication",
     "back": "API keys",
     "baseUrl": "Base URL",
     "count": "{count, plural, one {# endpoint} other {# endpoints}}",
-    "description": "Every endpoint an API key can call on this deployment (version {version}), read from its own OpenAPI document. Open an endpoint for its parameters, body, responses and a ready curl call.",
+    "description": "Every endpoint an API key can call on this deployment (version {version}).",
     "download": "Download OpenAPI (JSON)",
     "example": "Example",
     "fieldDescription": "Description",
@@ -1452,7 +1445,7 @@
     "auth": "Send the key in the <code>Authorization: Bearer aos_…</code> header.",
     "baseUrl": "Base URL",
     "guide": "How to call the API",
-    "reference": "API reference: every endpoint",
+    "reference": "API reference",
     "title": "Use the API",
     "why": "Everything an API key can do, over plain HTTP: run agents, read runs and what they cost, fill and search knowledge bases, manage members. Create a key below, then call the base URL."
   },
@@ -1698,6 +1691,10 @@
     "archivedBadge": "Archived",
     "archivedOn": "Archived on {when}",
     "archivedWhy": "Nobody can open this page and the agent can't publish it again. After a restore, its public link stays off until you turn it on.",
+    "bettyDashboard": {
+      "description": "Open the built-in Betty dashboard.",
+      "title": "Betty"
+    },
     "askForAccess": "Ask an administrator for access to pages.",
     "autoRefreshEvery": "{minutes, plural, =1 {Every minute} =60 {Every hour} other {Every # minutes}}",
     "autoRefreshOff": "Off",
@@ -1983,7 +1980,8 @@
     "versionUnavailableWhy": "It was replaced by newer versions and is no longer kept, or your access changed a moment ago. Pick the latest version above.",
     "versions": "Versions",
     "viewerControls": "Page controls",
-    "wrongPassword": "That password is not right."
+    "wrongPassword": "That password is not right.",
+    "statusPublished": "Published"
   },
   "assistantSettings": {
     "organization": "For the organization",
@@ -2028,7 +2026,7 @@
       "failedRun": {
         "action": "Explain it",
         "ask": "Why did my run {run} fail? Explain it in plain words and tell me what I can change.",
-        "say": "One of your runs failed. Want me to explain what happened?"
+        "say": "Your latest run failed. Want me to explain why?"
       },
       "firstSteps": {
         "action": "Build one with me",
@@ -2091,7 +2089,6 @@
     "historySearch": "Search conversations",
     "newConversation": "New conversation",
     "noHistory": "No conversations yet.",
-    "noHistoryLead": "What you ask the Architect is kept here, so you can pick up where you left off.",
     "notNow": "Not now",
     "open": "Open {name}",
     "pageContext": {
@@ -2137,6 +2134,18 @@
       "recipes": {
         "ask": "Show me the ready-made recipes - a FAQ bot, a website widget, a Slack bot, a weekly report - and help me pick one.",
         "label": "Ready-made recipes"
+      },
+      "tasks": {
+        "label": "Plan my tasks",
+        "ask": "Help me put my work on a task board. Ask me what I'm working on, one question at a time, and add the tasks for me."
+      },
+      "routine": {
+        "label": "Set up a routine",
+        "ask": "I'd like something done for me on a schedule. Ask me what and how often, then set up the routine."
+      },
+      "project": {
+        "label": "Start a project",
+        "ask": "Help me start a project for my files, instructions and chats. Ask me what it is for and set it up."
       }
     },
     "tipsOff": "Turn tips off",
@@ -2144,7 +2153,8 @@
     "tipsOn": "Turn tips back on",
     "tipsOnDone": "Tips are on again.",
     "untitled": "Untitled conversation",
-    "welcomeLead": "I build agents with you, find what you have and explain what went wrong - with your permissions. Anything I would change waits for your approval."
+    "welcomeLead": "I build agents with you. Changes wait for your approval.",
+    "welcomeLeadMember": "I set up your tasks, routines and projects. Changes wait for your approval."
   },
   "attention": {
     "badge": "Needs attention",
@@ -2179,10 +2189,9 @@
     "agreeToTerms": "By creating an account, you agree to our <terms>Terms</terms> and <privacy>Privacy Policy</privacy>.",
     "atLeast8Characters": "At least 8 characters",
     "backSign": "Back to sign in",
-    "backSign2": "Back to sign in",
     "checkYourInbox": "Check your inbox",
     "chooseSignInMethod": "Choose another sign-in method",
-    "confirmPassword": "Confirm Password",
+    "confirmPassword": "Confirm password",
     "continueWithGithub": "Continue with GitHub",
     "continueWithGoogle": "Continue with Google",
     "continueWithMicrosoft": "Continue with Microsoft",
@@ -2191,7 +2200,7 @@
     "creatingAccount": "Creating account...",
     "directorySignIn": "Sign in with {provider}",
     "directoryUsername": "{provider} username",
-    "dropYourEmailBelow": "Drop your email below - we'll send you a one-time link to set a new password.",
+    "dropYourEmailBelow": "We'll email you a link to set a new password.",
     "email": "Email",
     "emailChange": {
       "confirming": "Confirming this address…",
@@ -2216,16 +2225,14 @@
     },
     "emailPlaceholder": "name@company.com",
     "emailRequired": "Email is required",
-    "forgotHeading": "Happens to the <em>best of us.</em>",
-    "forgotPasswordPrompt": "Forgot password?",
+    "forgotHeading": "Reset your password",
     "forgotShort": "Forgot?",
     "hasAccount": "Already have an account?",
-    "linkSentHeading": "Link sent. <em>On its way.</em>",
     "loggedOut": "Logged out",
-    "loggingIn": "Logging in...",
-    "login": "Login",
-    "loginFailedPleaseTry": "Login failed. Please try again.",
-    "loginSuccess": "Successfully logged in",
+    "loggingIn": "Signing in…",
+    "login": "Sign in",
+    "loginFailedPleaseTry": "Sign-in failed. Please try again.",
+    "loginSuccess": "Signed in",
     "loginTimedOut": "The server did not answer in time. Check your connection and try again.",
     "magicLink": {
       "errorHeading": "Couldn't sign you in",
@@ -2285,7 +2292,8 @@
       "expired": "This request expired. Start again.",
       "invalidCode": "This code is invalid or has already been used.",
       "factorLocked": "{factor, select, totp {Authenticator code attempts for this account are locked. Use a recovery code or ask your deployment operator to unlock attempts.} recovery {Recovery code attempts for this account are locked. Use your authenticator app or ask your deployment operator to unlock attempts.} other {Verification attempts for this account are locked. Try another available factor or ask your deployment operator to unlock attempts.}}",
-      "wrongPassword": "The current password is incorrect."
+      "wrongPassword": "The current password is incorrect.",
+      "timedOut": "The server did not answer in time. Check your connection and try again."
     },
     "n8Chars": "8+ chars",
     "n8Chars2": "8+ chars",
@@ -2293,8 +2301,6 @@
     "namePlaceholder": "How should we call you?",
     "nativeLogoutFailed": "Signed out, but the app could not clear local access.",
     "noAccount": "Don't have an account?",
-    "orSignInWith": "or sign in with",
-    "orSignUpWith": "or sign up with",
     "orbReady": "Ready to sign in",
     "password": "Password",
     "passwordMismatch": "Passwords do not match",
@@ -2313,14 +2319,12 @@
     "resetPassword": {
       "backToSignIn": "Back to sign in",
       "confirm": "Confirm",
-      "eyebrow": "Reset password",
       "heading": "Set a new password",
-      "intro": "Pick something you haven't used elsewhere. 8+ characters, mixed case, numbers.",
+      "intro": "Use at least 8 characters.",
       "invalidLink": "Reset link is invalid or expired.",
       "minLength": "Password must be at least 8 characters",
       "newPassword": "New password",
       "passwordsDontMatch": "Passwords don't match",
-      "passwordsMatch": "Match",
       "strengthFair": "Fair",
       "strengthGood": "Good",
       "strengthStrong": "Strong",
@@ -2346,7 +2350,11 @@
     "workspace": "workspace.",
     "confirmEmailHeading": "Confirm your <em>address.</em>",
     "confirmEmailSent": "We sent a sign-in link to <strong>{email}</strong>. Open it to confirm your address and sign in.",
-    "confirmEmailToContinue": "Your email address is not confirmed yet. Sign in with your password and we will send a sign-in link to it. Opening the link confirms your address."
+    "confirmEmailToContinue": "Your email address is not confirmed yet. Sign in with your password and we will send a sign-in link to it. Opening the link confirms your address.",
+    "or": "or",
+    "signInLead": "Use your work email and password to continue.",
+    "signupClosedInvitedHeading": "Sign in to accept this invitation",
+    "signupClosedInvitedBody": "{app} is not creating new accounts, so only an account that already exists can accept this invitation. Sign in if you have one. If not, ask whoever invited you to have an administrator open sign-up to invited people."
   },
   "authoring": {
     "aiOff": {
@@ -2682,16 +2690,8 @@
   },
   "avatarColor": {
     "auto": "Automatic colour",
-    "carouselRole": "carousel",
-    "chooseLook": "Choose your look",
     "label": "Avatar colour",
-    "lookHint": "Swipe to explore. Pick one to make it yours.",
-    "lookPosition": "Look {current} of {total}",
-    "nextLook": "Next look",
-    "option": "Colour {n}",
-    "photoLookHint": "Your photo stays visible. Choose a colour for when it isn’t available.",
-    "previousLook": "Previous look",
-    "slideRole": "look"
+    "option": "Colour {n}"
   },
   "betty": {
     "whatsNew": {
@@ -2804,7 +2804,7 @@
         },
         "351": {
           "title": "See sentiment in Executive Summary",
-          "body": "Executive Summary now shows the mix of sentiment from Accenture’s research when data is available. This helps you quickly understand how people feel about talent in Singapore."
+          "body": "Executive Summary now shows the mix of sentiment from the client’s research when data is available. This helps you quickly understand how people feel about talent in Singapore."
         },
         "352": {
           "title": "See weekly changes in mapped role families",
@@ -2968,7 +2968,7 @@
         },
         "463": {
           "title": "More Glassdoor reviews in Market Signals",
-          "body": "Market Signals now includes Accenture Glassdoor reviews from Singapore, Malaysia, Thailand and Indonesia. This gives you more employee feedback to explore across these markets."
+          "body": "Market Signals now includes the client’s Glassdoor reviews from Singapore, Malaysia, Thailand and Indonesia. This gives you more employee feedback to explore across these markets."
         },
         "464": {
           "title": "A cleaner About Betty page",
@@ -3388,11 +3388,11 @@
         },
         "899": {
           "title": "Clarify Talent Planning headings",
-          "body": "Talent Planning now labels the content Metrics Summary instead of repeating the page name, making the section easier to identify. The sidebar product name now reads Accenture AI Futurist."
+          "body": "Talent Planning now labels the content Metrics Summary instead of repeating the page name, making the section easier to identify. The sidebar product name has been updated."
         },
         "900": {
           "title": "Clarify sidebar branding",
-          "body": "The sidebar now shows Betty as the title and Accenture AI Futurist as the subtitle, making the product and customer branding clearer."
+          "body": "The sidebar now shows Betty as the title and the product name as the subtitle, making the product and customer branding clearer."
         },
         "921": {
           "title": "Slow audit writes no longer disrupt profile saves",
@@ -3614,6 +3614,10 @@
       "ddss-sea": {
         "title": "DDSS Demand",
         "description": "Country demand and candidate-pipeline coverage."
+      },
+      "data-flow": {
+        "title": "Data flow",
+        "description": "Where Betty's data comes from, how it flows to each module, and the solution architecture."
       }
     },
     "executive": {
@@ -3889,6 +3893,14 @@
         "recommended_action": "Action"
       },
       "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}",
+      "ruleActions": {
+        "train": "Train",
+        "hire": "Hire",
+        "borrowRent": "Borrow/Rent",
+        "atRisk": "At risk",
+        "onTrack": "On track",
+        "notAssessed": "Not assessed"
+      },
       "pillars": {
         "title": "Readiness pillars",
         "withheldRows": "{count, plural, one {# row is withheld: its counts are under five or unknown, so it is not counted in the totals above} other {# rows are withheld: their counts are under five or unknown, so they are not counted in the totals above}}",
@@ -3903,7 +3915,7 @@
         "action": "Rule action",
         "overrideApplied": "Override applied",
         "empty": "No capabilities in this pillar yet.",
-        "skillsPending": "Per-skill drill-down is pending — person_skills and skills rows are not imported."
+        "skillsPending": "Per-skill drill-down is pending until skill-level data is imported."
       },
       "exploration": {
         "empty": "No exploration charts in the latest diagnostics payload.",
@@ -4109,7 +4121,7 @@
       "clientsPending": "Client identity needs an account/country visibility decision; named-client rows are not imported."
     },
     "shell": {
-      "product": "Accenture AI Futurist",
+      "product": "AI Futurist",
       "browse": "Browse Betty modules",
       "search": "Quick search",
       "section": "Sidebar section",
@@ -4137,7 +4149,8 @@
         "scenario": "Scenario Planning",
         "jobs": "Jobs to be Done",
         "future": "Into The Future",
-        "demand": "Demand (DDSS)"
+        "demand": "Demand (DDSS)",
+        "dataFlow": "Data flow"
       },
       "header": {
         "viewControls": "View controls",
@@ -5061,7 +5074,7 @@
           "f5": {
             "short": "Employer brand",
             "lead": "The employer brand doesn't make up for pay.",
-            "text": "Accenture rates level with Amazon and behind Microsoft and Meta."
+            "text": "This firm rates level with a hyperscale cloud rival and behind Microsoft and Meta."
           },
           "f6": {
             "short": "Key-talent exits",
@@ -5140,8 +5153,8 @@
       "metaDescription": "A monthly futurist view on preparing the workforce for change.",
       "mast": {
         "wrap": {
-          "wordmarkLabel": "accenture",
-          "wordmark": "accenture<span>></span>",
+          "wordmarkLabel": "Betty",
+          "wordmark": "Betty<span>></span>",
           "issue": "Monthly Perspective, Singapore edition<br></br>November 2026 (prototype)"
         }
       },
@@ -5150,7 +5163,7 @@
         "wrap": {
           "kicker": "A futurist's view of Project SuperNova",
           "h1": "Future proofing SuperNova",
-          "dek": "SuperNova aims to make Accenture Singapore's AI Reinvention Partner of Choice. The pipeline is there: named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
+          "dek": "SuperNova aims to make the Singapore business an AI Reinvention Partner of Choice. The pipeline is there: named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
           "forLabel": "Jump to section",
           "for": {
             "a1": "The futurist view",
@@ -5172,7 +5185,7 @@
             "small": "of open Singapore roles name agentic or GenAI skills"
           },
           "stat3": {
-            "small": "firms accredited to test AI in Singapore; Accenture is not yet one"
+            "small": "firms accredited to test AI in Singapore; the client is not yet one"
           },
           "stat4": {
             "b": "S$6,000",
@@ -5509,7 +5522,7 @@
                   "f": "Local IT firm"
                 },
                 "acn": {
-                  "f": "Accenture"
+                  "f": "Client"
                 },
                 "tr4": {
                   "f": "Advisory firm A"
@@ -5537,7 +5550,7 @@
                 "mv1": {
                   "h4": "Physical AI is a local race we have not entered",
                   "ul": {
-                    "li1": "A regional engineering group and a local IT firm led the Physical AI postings. Accenture trailed, ahead of our Q4 launch.",
+                    "li1": "A regional engineering group and a local IT firm led the Physical AI postings. The client trailed, ahead of our Q4 launch.",
                     "li2": "The regional engineering group is also a SuperNova lighthouse client, so we compete with a client for the same engineers."
                   }
                 },
@@ -5551,15 +5564,15 @@
               }
             },
             "div2": {
-              "h3": "Ecosystem hiring: Accenture's share of postings",
-              "ecoBarsLabel": "Accenture share of competitor postings: SAP, AWS, Microsoft",
+              "h3": "Ecosystem hiring: the client's share of postings",
+              "ecoBarsLabel": "Client share of competitor postings: SAP, a hyperscale cloud rival, Microsoft",
               "ecoBars": {
                 "row1": {
                   "span": "SAP",
                   "lead": "An advisory firm leads"
                 },
                 "row2": {
-                  "span": "AWS",
+                  "span": "Cloud rival",
                   "lead": "A global IT firm and an engineering group lead"
                 },
                 "row3": {
@@ -5611,7 +5624,7 @@
         "section6": {
           "sh": {
             "gt": ">",
-            "h2": "What this means for Accenture Singapore"
+            "h2": "What this means for the client in Singapore"
           },
           "lede": "Nine implications for how we plan, source and grow talent behind SuperNova.",
           "imps": {
@@ -5815,8 +5828,8 @@
           "p1": "Project SuperNova Leadership Deck v2 (August 2026). AO demand extract, 17 October 2026: open roles based in Singapore, excluding on-hold, filled and cancelled. Talent market: MOM Labour Market Advance Release Q3 2026; Singapore Budget 2026; IMDA and AI Verify Foundation announcements (October 2026); Singapore EDB; Singapore Global Network on Employment Pass changes; HSBC; ManpowerGroup 2026 Talent Shortage Survey; cyber workforce figures from secondary reporting of CSA data. Competitors: Singapore Competitive Landscape discussion document (draft, April 2026), including Lightcast job postings from 1 January to 15 March 2026 (internal use only under the Lightcast licence agreement), win-loss data and competitor press releases.",
           "p2": "Futurist shifts, readiness and scarcity ratings, implications and recommendations are our analysis, not announced plans. Internal use only.",
           "sign": {
-            "wordmarkLabel": "accenture",
-            "wordmark": "accenture<span>></span>",
+            "wordmarkLabel": "Betty",
+            "wordmark": "Betty<span>></span>",
             "ltbc": "Let there be change."
           }
         }
@@ -5854,7 +5867,7 @@
       },
       "dataSources": {
         "title": "Data sources",
-        "body": "The imported source files behind the dashboard, from the Betty source_files table.",
+        "body": "The imported source files behind the dashboard, from the Betty source file index.",
         "columns": {
           "family": "Source family",
           "file": "Source file",
@@ -5897,12 +5910,757 @@
         "pendingTitle": "Not available yet",
         "pendingBody": "This admin surface needs its backend API, which does not exist in BettyOS yet: {endpoint}. It is shown only to app admins until the betty:view / admin access decision is made.",
         "endpoints": {
-          "invitations": "/api/admin/invites + /api/admin/grants",
-          "backups": "/api/admin/backups",
-          "bee-runs": "/api/admin/bee-runs",
-          "ask-betty-feedback": "/api/admin/ask-betty-feedback",
-          "component-comments": "/api/component-comments",
-          "ai-usage": "/api/admin/ai-usage"
+          "invitations": "Invitations and grants",
+          "backups": "Backups",
+          "bee-runs": "Bee runs",
+          "ask-betty-feedback": "Ask Betty feedback",
+          "component-comments": "Component comments",
+          "ai-usage": "AI usage"
+        }
+      }
+    },
+    "dataFlow": {
+      "topics": {
+        "workforce": {
+          "name": "Who works for us",
+          "description": "Every employee in scope, with their job, level, team, country and Reinvention Partner, as of the latest headcount snapshot."
+        },
+        "contractors": {
+          "name": "Contractors and agency staff",
+          "description": "People working with us who are not employees, and where they are assigned."
+        },
+        "skills": {
+          "name": "Skills people have",
+          "description": "The skills each person has recorded, and how strong they are in each."
+        },
+        "learning": {
+          "name": "Training people have taken",
+          "description": "Courses people have enrolled in and completed."
+        },
+        "attrition": {
+          "name": "Who is leaving",
+          "description": "Recent resignation and exit rates, including key talent, by country, partner and level."
+        },
+        "hiring": {
+          "name": "Hiring and offers",
+          "description": "Offers made and accepted, campus hiring yield, competing offers and the cost of each hire."
+        },
+        "talent-plan": {
+          "name": "The talent plan",
+          "description": "Planned headcount, joiners and leavers for FY25 to FY27, by team and level."
+        },
+        "client-demand": {
+          "name": "What clients need",
+          "description": "Open client roles, how long they've been open, the skills they ask for, and the candidates lined up for them."
+        },
+        "labour-market": {
+          "name": "The labour market",
+          "description": "Talent supply, movement between employers, competitors and how hard it is to hire, per country."
+        },
+        "employer-reputation": {
+          "name": "How people see us as an employer",
+          "description": "Employee reviews and survey results about what candidates want and would give up."
+        },
+        "job-market": {
+          "name": "Jobs advertised elsewhere",
+          "description": "A sample of external job ads and the skills they ask for. Seed data for now."
+        },
+        "role-families": {
+          "name": "Job family dictionary",
+          "description": "A shared list of job families so internal roles and external job ads can be compared like for like."
+        },
+        "strategy": {
+          "name": "Business strategy",
+          "description": "Revenue targets and focus areas for each business line (FY27 strategy on a page)."
+        },
+        "reference": {
+          "name": "Curated reference figures",
+          "description": "Figures written up by the T3 team (e.g. levers, scenarios, AI maturity questions), stored per country and sector and versioned."
+        },
+        "file-history": {
+          "name": "File history and quality checks",
+          "description": "A record of every file loaded, an exact copy of its rows, and any data problems found. This is how every number can be traced back to a file."
+        }
+      },
+      "sources": {
+        "headcount": {
+          "name": "Headcount workbook",
+          "description": "The Workday roster of everyone in South East Asia: job, level, team, Reinvention Partner and status. Refreshed when a new snapshot arrives.",
+          "format": "Excel (from Workday)"
+        },
+        "contractors": {
+          "name": "Contractor roster",
+          "description": "Contractors and agency workers, from Workday's contingent worker report.",
+          "format": "Excel (from Workday)"
+        },
+        "skills": {
+          "name": "Skills and specialisations",
+          "description": "Each person's recorded skills and proficiency levels.",
+          "format": "Excel (from Workday)"
+        },
+        "learning": {
+          "name": "Learning records",
+          "description": "FY26 learning insights: which courses people enrolled in and finished.",
+          "format": "Excel"
+        },
+        "attrition": {
+          "name": "Attrition and retention report",
+          "description": "Voluntary, involuntary and key-talent exits over the last three months.",
+          "format": "Excel (from Workday)"
+        },
+        "recruiting": {
+          "name": "Recruiting report and cost per hire",
+          "description": "Offers made and accepted (OAOB), campus yield, competing offers, and the cost-per-hire workings.",
+          "format": "Excel"
+        },
+        "atp": {
+          "name": "Annual Talent Plan (FY27 ATP)",
+          "description": "Planned headcount, joiners and attrition for each team and level.",
+          "format": "Excel"
+        },
+        "ddss": {
+          "name": "Demand and supply report (DDSS)",
+          "description": "Open client roles, how old they are, the skills they need and the candidate pipeline, by deal and Market Unit.",
+          "format": "Excel (.xlsb)"
+        },
+        "linkedin": {
+          "name": "LinkedIn Talent Insights",
+          "description": "LinkedIn's per-country labour market reports: talent pool, movement, top skills, competitors.",
+          "format": "PDF reports"
+        },
+        "michael-page": {
+          "name": "Michael Page talent survey",
+          "description": "What candidates say they want and would give up when changing jobs.",
+          "format": "PDF report"
+        },
+        "glassdoor": {
+          "name": "Employee reviews",
+          "description": "Glassdoor reviews and ratings for Singapore, Thailand and Indonesia.",
+          "format": "Excel / CSV / JSON"
+        },
+        "strategy": {
+          "name": "FY27 Strategy on a Page",
+          "description": "Revenue targets and programmes for each business line.",
+          "format": "Document (turned into data)"
+        },
+        "settings-upload": {
+          "name": "Files uploaded in Settings",
+          "description": "Clients can fill data gaps themselves under Settings → Missing data. Betty's intake agent reads the file, a T3 admin checks it, then it goes live.",
+          "format": "Excel / CSV"
+        },
+        "ask-betty-upload": {
+          "name": "Files loaded from Ask Betty",
+          "description": "An administrator with the data-loading grant drops a spreadsheet into Ask Betty. Betty maps it to an existing table, shows what will change, and loads it only after a typed yes. The load can be undone until the next one.",
+          "format": "Excel / CSV"
+        },
+        "ask-betty-saved-table": {
+          "name": "Tables saved from Ask Betty",
+          "description": "An administrator shares a picture or pasted list of a table in Ask Betty. Betty reads it, shows the cells that will change, and saves it only after approval. Saved tables are display data, not governed evidence, and can be deactivated.",
+          "format": "Image / pasted list"
+        },
+        "reference": {
+          "name": "Curated reference figures",
+          "description": "Figures prepared by the T3 team for parts of the story that no client file covers yet.",
+          "format": "Prepared by T3"
+        },
+        "job-ads": {
+          "name": "External job ads (sample)",
+          "description": "A seed sample of job ads from public job boards. Placeholder until a live feed is connected.",
+          "format": "Built-in sample"
+        },
+        "job-families": {
+          "name": "Job family dictionary",
+          "description": "The standard job family list, and the matching that maps our roles and external ads onto it.",
+          "format": "Built into Betty"
+        },
+        "set-up": {
+          "name": "Betty's own set-up",
+          "description": "Rules and starter rows Betty creates itself when the database is set up or upgraded (e.g. which teams count for each country).",
+          "format": "Built into Betty"
+        }
+      },
+      "arrival": {
+        "batch": "Loaded by the T3 team",
+        "upload": "Uploaded in Settings",
+        "knowledgeBase": "Synced from the internal knowledge base",
+        "built-in": "Built into Betty"
+      },
+      "graph": {
+        "m1": {
+          "title": "M1 Executive Summary",
+          "question": "What does my workforce look like, and how is it moving?",
+          "move": "Move 1 · Baseline"
+        },
+        "m2": {
+          "title": "M2 Talent Landscape",
+          "question": "What does my workforce look like, and how is it moving?",
+          "move": "Move 1 · Baseline"
+        },
+        "m3": {
+          "title": "M3 Skills Readiness",
+          "question": "Where are we short on skills, and how hard is the market?",
+          "move": "Move 2 · Pressure"
+        },
+        "m4": {
+          "title": "M4 Market Signals",
+          "question": "Where are we short on skills, and how hard is the market?",
+          "move": "Move 2 · Pressure"
+        },
+        "m5": {
+          "title": "M5 Talent Planning",
+          "question": "What did we commit to, and what does the business need?",
+          "move": "Move 3 · Target"
+        },
+        "m10": {
+          "title": "M10 Demand (DDSS)",
+          "question": "What did we commit to, and what does the business need?",
+          "move": "Move 3 · Target"
+        },
+        "m6": {
+          "title": "M6 Scenario Planning",
+          "question": "Which build / buy / borrow / rent / bot levers close it?",
+          "move": "Move 4 · Close the gap"
+        },
+        "m7": {
+          "title": "M7 Jobs to be Done",
+          "question": "What's the plan and what's next?",
+          "move": "Move 5 · Commit"
+        },
+        "m8": {
+          "title": "Action Planning",
+          "question": "What's the plan and what's next?",
+          "move": "Move 5 · Commit"
+        },
+        "m13": {
+          "title": "Into The Future",
+          "question": "What's the plan and what's next?",
+          "move": "Move 5 · Commit"
+        },
+        "m14": {
+          "title": "Account Vision",
+          "question": "What's the plan and what's next?",
+          "move": "Move 5 · Commit"
+        },
+        "m15": {
+          "title": "Insights to be tested"
+        }
+      },
+      "page": {
+        "metaTitle": "How Betty works | Betty AI Workforce Planner",
+        "metaDescription": "Where Betty's data comes from, how it flows to each module, and the solution architecture at today's size and when scaled up.",
+        "title": "How Betty works",
+        "intro": "Where Betty's data comes from and which pages it feeds. Drag to move; scroll or pinch to zoom."
+      },
+      "views": {
+        "businessLabel": "Where data comes from",
+        "businessIntro": "Follow each client file to what Betty learns from it and the pages that show it. Click any box for a plain-English explanation.",
+        "guidedTourLabel": "Guided tour",
+        "guidedTourIntro": "Follow a synthetic example from a source to a Betty view. The tour does not show client data or live processing status.",
+        "region": "Diagram views",
+        "diagram": "Diagram",
+        "technicalLabel": "Technical data flow",
+        "technicalIntro": "Every ingestion script, database table, API loader and component, grouped by module. Click a box to trace its connections.",
+        "architectureLabel": "Solution architecture",
+        "architectureIntro": "A hand-written, illustrative picture of how Betty is set up, and what we would add to serve 5×, 10× or 20× more users. It is not a live status, and the figures are planning assumptions. Pick a size to see the changes and whether it would cope.",
+        "threeLabel": "3D model",
+        "threeIntro": "The same story as a 3D model you can move around. Drag to rotate, scroll to zoom, or click a part to jump to its step."
+      },
+      "explainer": {
+        "frameTitle": "Guided tour: a sample data flow",
+        "eyebrow": "A synthetic example",
+        "heading": "From source to a useful view",
+        "summary": "Follow a made-up example as information moves through a Betty view.",
+        "disclaimer": "This tour uses synthetic labels. It does not show client data or live processing status.",
+        "flowLabel": "Example data flow",
+        "stepsLabel": "Tour steps",
+        "stepPosition": "Step {current} of {total}",
+        "previous": "Previous",
+        "next": "Next",
+        "restart": "Start over",
+        "steps": {
+          "source": {
+            "stage": "Source",
+            "title": "Start with an input",
+            "body": "A synthetic example begins with a file or another connected source."
+          },
+          "prepare": {
+            "stage": "Prepare",
+            "title": "Shape the information",
+            "body": "The information is organized into fields that a Betty view can read."
+          },
+          "explore": {
+            "stage": "Explore",
+            "title": "Read the result",
+            "body": "A Betty view presents a summary or diagram to help you explore the information."
+          }
+        }
+      },
+      "tour": {
+        "canvasLabel": "Interactive 3D model of how Betty works. Drag to rotate, scroll to zoom.",
+        "fallback": "The 3D view needs WebGL, which this browser or device has turned off.",
+        "ask": "Ask Betty a question",
+        "reset": "Reset the view",
+        "pause": "Pause the tour",
+        "play": "Play the tour",
+        "explainer": "Step explainer",
+        "previous": "Previous step",
+        "next": "Next step",
+        "stepLabel": "Step {number}: {title}",
+        "labels": {
+          "sourceFiles": "Source files",
+          "press": "Press",
+          "database": "Database in a container",
+          "cloudServer": "Cloud server",
+          "tables": "Tables",
+          "documents": "Documents",
+          "vectors": "Vectors (vector search)",
+          "fileStore": "File storage",
+          "modelService": "AI model service",
+          "person": "Person",
+          "askBetty": "Ask Betty chat",
+          "agent": "Betty agent",
+          "webSearch": "Web search"
+        },
+        "steps": {
+          "arrive": {
+            "title": "Files arrive and are pressed into one shape",
+            "body": "Betty starts from {total} source files: {batch} loaded by the T3 team, {upload} uploaded in Settings or Ask Betty and {builtIn} built in. Each one is pressed into the same shape.",
+            "tip": "Watch the press: every file leaves identical."
+          },
+          "tables": {
+            "title": "Tables land in the database",
+            "body": "The staged tables are stored in one database, running in a container on Betty's cloud server.",
+            "tip": "The dashed outline is the container; the bench is the server."
+          },
+          "documents": {
+            "title": "Documents go into the knowledge base",
+            "body": "Files people upload are kept in file storage and filed as knowledge-base documents in the same database. Pages from the internal knowledge base can be added as sources too.",
+            "tip": "Same database, a second bay. Spines are illustrative."
+          },
+          "vectors": {
+            "title": "Vectors let Betty search by meaning",
+            "body": "The AI model service turns each document into vectors, stored in that same database for vector search, so Betty can find text by what it means.",
+            "tip": "Each dot is a vector. Hover one to see its nearest neighbours, or click a dot to show every link: nearby dots mean similar meaning."
+          },
+          "ask": {
+            "title": "Someone asks a question",
+            "body": "A person types a question into Ask Betty.",
+            "tip": "Tap Ask Betty a question to jump here."
+          },
+          "read": {
+            "title": "Betty reads the data",
+            "body": "The Betty agent, an AI model running on the managed AI model service, queries the database and, when needed, searches the web.",
+            "tip": "Blue pulses show which source Betty is reading."
+          },
+          "answer": {
+            "title": "The answer comes back with sources",
+            "body": "Betty writes the answer as text and a chart, with its sources, and sends it to the person who asked.",
+            "tip": "Answers carry citations to the data they used."
+          }
+        }
+      },
+      "business": {
+        "sourceColumn": "Where it comes from",
+        "topicColumn": "What Betty learns",
+        "moduleColumn": "Where you see it",
+        "behindScenes": "Behind the scenes, on every page",
+        "shownPages": "{count, plural, one {Shown on 1 page} other {Shown on # pages}}",
+        "filesArrive": "How files arrive",
+        "sourceKind": "Source file",
+        "topicKind": "What Betty learns",
+        "moduleKind": "Page",
+        "detailsLabel": "{kind}: {title}",
+        "closeDetails": "Close details",
+        "whatItIs": "What it is",
+        "format": "Format",
+        "howItGetsIn": "How it gets in",
+        "learnsFromIt": "What Betty learns from it",
+        "loadedBy": "Loaded by:",
+        "fillsTables": "Fills tables: {tables}",
+        "whatItMeans": "What it means",
+        "comesFrom": "Comes from",
+        "shownOn": "Shown on",
+        "everyPage": "Every page. This is what lets any number be traced back to the file it came from.",
+        "question": "The question it answers",
+        "storyStep": "Step in the story",
+        "uses": "Uses",
+        "preparedContent": "No client files yet. This page shows prepared content.",
+        "openPage": "Open the page",
+        "none": "None",
+        "technical": "Technical detail"
+      },
+      "technical": {
+        "batchLoader": "Batch loader",
+        "intakeAgent": "Intake agent",
+        "syncJob": "Sync job",
+        "migrationSeed": "Migration seed",
+        "appWrite": "App write",
+        "ingestion": "Ingestion",
+        "database": "Database tables & views",
+        "loaders": "API loaders",
+        "modules": "Modules & components",
+        "components": "{count, plural, one {# component} other {# components}}",
+        "moduleSummary": "{move} · {count, plural, one {# component} other {# components}}",
+        "lines": "{count, plural, one {# line} other {# lines}}",
+        "entryLines": "{count, plural, one {# line · entry} other {# lines · entry}}",
+        "loaderSummary": "{endpoint} · {count, plural, one {# table} other {# tables}}",
+        "viewOf": "view of {count}",
+        "readByCount": "read by {count}",
+        "readByViews": "read by views",
+        "writerSummary": "{category} · {count, plural, one {# table} other {# tables}}",
+        "noLiveLoader": " · no live loader",
+        "focus": "Focus on a module",
+        "allModules": "All modules",
+        "searchPlaceholder": "Find a table, file or loader…",
+        "search": "Find a table, file or loader",
+        "matches": "{count, plural, one {# match} other {# matches}}",
+        "legend": "Legend",
+        "table": "Table",
+        "view": "View",
+        "loader": "API loader",
+        "component": "Component",
+        "module": "Module",
+        "databaseView": "Database view",
+        "databaseTable": "Database table",
+        "detailLabel": "{kind}: {label}",
+        "close": "Close details",
+        "type": "Type",
+        "sourceFile": "Source file",
+        "writes": "Writes {count, plural, one {# table} other {# tables}}",
+        "builtFrom": "Built from",
+        "writtenBy": "Written by",
+        "notLoaded": "Not loaded by a Betty script. It is loaded outside Betty or by hand.",
+        "readBy": "Read by",
+        "onlyViews": "Only through the views built on it.",
+        "usedByViews": "Used by views",
+        "none": "None",
+        "endpoint": "Endpoint",
+        "loaderField": "Loader",
+        "route": "Route",
+        "feedsModules": "Feeds modules",
+        "onlyLoaders": "Only other loaders",
+        "callsLoaders": "Calls other loaders",
+        "reads": "Reads {count, plural, one {# table} other {# tables}}",
+        "noneDirectly": "None directly",
+        "walksFiles": "Code it walks through ({count, plural, one {# file} other {# files}})",
+        "journey": "Journey",
+        "page": "Page",
+        "entryComponent": "Entry component",
+        "liveData": "Live data",
+        "noLiveData": "No live data. This page shows content written by hand.",
+        "handAuthored": "Hand-authored data",
+        "file": "File",
+        "size": "Size",
+        "canSee": "Data it can see",
+        "noneLive": "None live",
+        "endpointValue": "GET {endpoint}",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "fitView": "Fit view",
+        "minimap": "Mini map",
+        "controls": "Control Panel",
+        "handle": "Handle",
+        "nodeDescription": "Press enter or space to select a node. Press escape to cancel."
+      },
+      "architecture": {
+        "zones": {
+          "people": "People",
+          "edge": "Front door",
+          "app": "Betty app",
+          "data": "Data & files",
+          "ai": "AI services",
+          "ops": "Sources, backups & delivery"
+        },
+        "status": {
+          "today": "In the current setup (illustrative)",
+          "changed": "Upgraded at this size",
+          "new": "New at this size",
+          "added": "Added at a smaller size"
+        },
+        "load": {
+          "ok": "Fine",
+          "tight": "Tight",
+          "over": "Over capacity"
+        },
+        "tierToday": "Today",
+        "tierUsers": "{tier}× users",
+        "cacheHours": "{count, plural, one {# hour} other {# hours}}",
+        "cacheMinutes": "{count} minutes",
+        "usersGroup": "Number of users",
+        "legend": "Legend",
+        "baseUsers": "Users today",
+        "askTurns": "Ask Betty questions / user / day",
+        "costPerQuestion": "Cost per question (SGD)",
+        "closeDetails": "Close details",
+        "technology": "Technology",
+        "whatItDoes": "What it does",
+        "whyWeAddIt": "Why we add it",
+        "atTier": "At {tier}",
+        "neededFrom": "Needed from",
+        "connectsTo": "Connects to",
+        "capacityLabel": "Capacity estimate",
+        "willItCope": "{tier}: will it cope?",
+        "estimateNote": "Rough planning estimate. Limits come from the code; usage figures are assumptions. Also assumed: {peakShare, number, percent} of users active in the busiest hour, {pageViews} page views each, {cacheHit, number, percent} served from cache, about {reads} database reads per uncached page at about {readMs} ms.",
+        "currentSetup": "Current setup",
+        "withChanges": "With the changes shown",
+        "ifNothing": "If we change nothing",
+        "whatChanges": "What changes at this size",
+        "nodes": {
+          "users": {
+            "label": "Business users",
+            "tech": "Browser",
+            "description": "Business leaders and HR teams using the dashboard and Ask Betty."
+          },
+          "admins": {
+            "label": "T3 admins",
+            "tech": "Browser + scripts",
+            "description": "Load client files, approve uploads, manage access and the knowledge base."
+          },
+          "dns": {
+            "label": "DNS & email",
+            "tech": "DNS and email provider",
+            "description": "Resolves Betty's web address and sends sign-in codes and invites. Not used as a proxy."
+          },
+          "waf": {
+            "label": "Web firewall & content delivery",
+            "tech": "Cloud web firewall + content delivery network",
+            "description": "Serves JavaScript, CSS and images from the edge; filters bad requests.",
+            "why": "Caches static files close to users and blocks abusive traffic before it reaches the app."
+          },
+          "proxy": {
+            "label": "Reverse proxy (TLS)",
+            "tech": "Reverse proxy on the server",
+            "description": "Terminates HTTPS with automatically renewed certificates and forwards to the single app container."
+          },
+          "loadBalancer": {
+            "label": "Load balancer",
+            "tech": "Cloud application load balancer",
+            "description": "Health-checks each app container on /health and shares requests between them.",
+            "why": "Spreads traffic over several app containers and takes unhealthy ones out of rotation.",
+            "changes": {
+              "at20": "Spans two availability zones."
+            }
+          },
+          "sso": {
+            "label": "Single sign-on",
+            "tech": "Corporate identity provider (SAML/OIDC)",
+            "description": "Replaces one-time email codes; access follows the corporate directory.",
+            "why": "Email codes don't scale to thousands of users; SSO also handles joiners and leavers automatically."
+          },
+          "app": {
+            "label": "Betty web app",
+            "tech": "Web app container",
+            "description": "Serves the dashboard and APIs. Each container keeps dashboard data in its own memory for up to {cacheLifetime}, cleared when a data load lands and pre-loaded after each deploy.",
+            "changes": {
+              "at5": "2 containers behind the load balancer.",
+              "at10": "3–4 containers.",
+              "at20": "Auto-scaling group, 4–8 containers across two zones."
+            }
+          },
+          "auth": {
+            "label": "Sign-in & permissions",
+            "tech": "Email code + role-based access",
+            "description": "One-time email codes, invite-only access, sessions in the database, and country/sector/feature permissions per user."
+          },
+          "dashboard": {
+            "label": "Dashboard data APIs",
+            "tech": "Module loaders",
+            "description": "Nine module loaders read the database. Reads are throttled to {dbReadSlots} at a time per container (pool of {dbPoolDefault})."
+          },
+          "askbetty": {
+            "label": "Ask Betty agent",
+            "tech": "Agent pipeline",
+            "description": "Plans the question, runs governed database queries, retrieves knowledge-base and BEE market evidence, checks it, then writes a cited answer. Limited to {turns} questions per {windowMinutes} minutes per user."
+          },
+          "rag": {
+            "label": "Knowledge retrieval (RAG)",
+            "tech": "Vector search + full-text search",
+            "description": "Documents are split into about {chunkTarget}-character chunks ({chunkOverlap} overlap) and embedded. Each question runs a vector search and a keyword search, merges them with reciprocal rank fusion (k={rrfK}) and keeps the top {topK} chunks."
+          },
+          "intake": {
+            "label": "Data intake agent",
+            "tech": "AI column mapping + staging",
+            "description": "Reads files uploaded in Settings → Missing data, maps columns with AI, stages rows for a T3 admin to approve."
+          },
+          "sync": {
+            "label": "Knowledge sync",
+            "tech": "In-app jobs",
+            "description": "Pulls pages, files and URLs from the internal knowledge base into Betty's knowledge search when an admin triggers a sync. Runs inside the web container."
+          },
+          "workers": {
+            "label": "Background workers + job queue",
+            "tech": "Job queue + worker containers",
+            "description": "Runs knowledge-base syncs, intake jobs, exports and embeddings off a queue, with retries.",
+            "why": "Moves syncs, file intake and exports out of the web containers so heavy jobs can't slow page loads."
+          },
+          "cache": {
+            "label": "Shared cache",
+            "tech": "Managed in-memory cache",
+            "description": "One response cache for all containers (data kept up to {cacheLifetime}), plus rate-limit counters (today these live in the database).",
+            "why": "With several containers, each one's private cache misses separately; a shared cache keeps the hit rate and the rate limiter consistent."
+          },
+          "database": {
+            "label": "Database with vector search",
+            "tech": "Container on the same server",
+            "description": "Holds all client data, the knowledge-base vectors, sessions and audit logs. Each app container opens up to {dbPoolDefault} connections. Shares CPU and memory with the app.",
+            "changes": {
+              "at5": "Moved to its own larger server so the app and database stop competing."
+            }
+          },
+          "pooler": {
+            "label": "Connection pooler",
+            "tech": "Connection pooler / managed database proxy",
+            "description": "Shares a small set of database connections across all app containers.",
+            "why": "Every new container adds connections; a pooler keeps the database's connection count flat."
+          },
+          "managedDatabase": {
+            "label": "Managed database",
+            "tech": "Managed database, multi-zone, vector search",
+            "description": "Primary in one zone with a standby in another; fails over automatically.",
+            "why": "Automatic failover, managed patching and point-in-time restore without running it ourselves.",
+            "changes": {
+              "at20": "Larger instance class; vector indexes tuned (HNSW) for the bigger knowledge base."
+            }
+          },
+          "replica": {
+            "label": "Read replicas",
+            "tech": "Managed read replica",
+            "description": "Serve dashboard reads; writes still go to the primary.",
+            "why": "Dashboard pages are almost all reads; replicas take that load off the primary.",
+            "changes": {
+              "at20": "Two replicas."
+            }
+          },
+          "fileStore": {
+            "label": "File storage",
+            "tech": "Object storage (versioned)",
+            "description": "Uploaded client files and database backups. Private bucket, reached through the server's service role."
+          },
+          "modelService": {
+            "label": "Language models",
+            "tech": "Managed AI model service",
+            "description": "Answers and synthesis use a large AI model; classification uses a smaller, faster one. Retries short outages twice; no second provider.",
+            "changes": {
+              "at10": "Raise the model service quotas; route simple questions to the smaller model to cut cost.",
+              "at20": "Provisioned throughput for predictable latency at peak."
+            }
+          },
+          "embed": {
+            "label": "Embeddings",
+            "tech": "Managed AI model service",
+            "description": "An embedding model turns documents and questions into vectors for the knowledge search."
+          },
+          "gate": {
+            "label": "Evidence checker",
+            "tech": "Rules-based checks",
+            "description": "Scores each piece of evidence for relevance and prompt-injection risk before Ask Betty may cite it."
+          },
+          "budget": {
+            "label": "Model cost guardrail",
+            "tech": "Monthly budget alerts",
+            "description": "Planned alerts at 70% and 90% of an SGD {budget, number} monthly model budget (a planning figure, not a live setting)."
+          },
+          "knowledgeBase": {
+            "label": "Internal knowledge base",
+            "tech": "Knowledge base API",
+            "description": "Source for knowledge-base pages."
+          },
+          "loaders": {
+            "label": "Client file loaders",
+            "tech": "Batch scripts (T3)",
+            "description": "T3 loads client files into the database. See the other two views for what each file feeds."
+          },
+          "deploy": {
+            "label": "Build & deploy",
+            "tech": "CI pipeline + deployment platform",
+            "description": "Tests every change; an AI deploy gate decides which merges ship, then the deployment platform rebuilds the container."
+          },
+          "backups": {
+            "label": "Daily backups",
+            "tech": "Database export → object storage (30 days) + an off-site store (14 days)",
+            "description": "One full dump a day to two places. Up to 24 hours of changes could be lost."
+          },
+          "pitr": {
+            "label": "Continuous backups",
+            "tech": "Continuous log archiving / managed point-in-time restore",
+            "description": "Designed to restore to any minute in the last 30 days, plus a daily off-site copy.",
+            "why": "Cuts possible data loss from a day to minutes as more people rely on Betty.",
+            "changes": {
+              "at20": "Plus a copy in a second cloud region."
+            }
+          },
+          "drcopy": {
+            "label": "Restored copy for checks",
+            "tech": "Separate server, daily restore",
+            "description": "Designed to restore the newest backup every day, so backups are checked and live checks never touch production."
+          },
+          "monitoring": {
+            "label": "Monitoring & alerts",
+            "tech": "Cloud metrics + error tracking",
+            "description": "Dashboards for latency, errors, database load and model spend; alerts to the on-call channel.",
+            "why": "Today there is only a health check and logs; with more users, slow pages and errors must page someone."
+          },
+          "dr": {
+            "label": "Standby region",
+            "tech": "Warm standby in a second cloud region",
+            "description": "Replicated database and container images ready in a second region.",
+            "why": "At this scale a regional outage would stop the whole programme; a standby can take over in under an hour."
+          }
+        },
+        "capacity": {
+          "users": {
+            "label": "Users",
+            "value": "{users, number}",
+            "detail": "About {active, number} active in the busiest hour."
+          },
+          "page": {
+            "label": "Page load at the busiest hour",
+            "value": "about {seconds} s (uncached)",
+            "timeout": "Pages time out",
+            "detail": "{reads, number} database reads/s against about {capacity, number} available ({containers, plural, one {# container} other {# containers}} × {slots} parallel reads; {database}). Cached pages return instantly.",
+            "database": {
+              "1": "Database container sharing the app's server",
+              "5": "Database on its own server",
+              "10": "Managed primary + 1 read replica",
+              "20": "Larger managed primary + 2 read replicas"
+            }
+          },
+          "db": {
+            "label": "Database connections",
+            "pooled": "Shared through the connection pooler, so the database sees a small fixed number.",
+            "direct": "{pool} per container, straight to the database."
+          },
+          "ai": {
+            "label": "Ask Betty model spend",
+            "value": "SGD {cost, number} / {budget, number} a month",
+            "detail": "{turns, number} questions a month at about SGD {costPerTurn} each, against today's budget."
+          },
+          "uptime": {
+            "label": "If a server fails",
+            "resilient": {
+              "value": "Others take over",
+              "detail": "Several app containers behind a load balancer, and a database standby in a second zone."
+            },
+            "partial": {
+              "value": "Partly covered",
+              "detail": "Two app containers, but the database is still a single server."
+            },
+            "down": {
+              "value": "Betty is down",
+              "detail": "App and database share one server; a restart or fault takes everything offline."
+            }
+          },
+          "backup": {
+            "label": "Data you could lose",
+            "continuous": {
+              "value": "Minutes",
+              "detail": "Continuous backups allow restore to any minute."
+            },
+            "daily": {
+              "value": "Up to 24 hours",
+              "detail": "One backup a day; changes since then would be lost."
+            }
+          }
         }
       }
     },
@@ -7815,7 +8573,6 @@
     "accessRetry": "Retry",
     "accessRevoked": "Access revoked",
     "agentPicker": {
-      "appliesNext": "Applies from your next message - earlier answers keep their agent.",
       "current": "Agent: {name}",
       "default": "Default",
       "defaultForNewChats": "Default agent for new chats",
@@ -7827,7 +8584,6 @@
       "noneSelected": "none selected",
       "setDefault": "Set {name} as default agent",
       "unsetDefault": "Unset {name} as default agent",
-      "whoAnswers": "Who answers this conversation.",
       "workflows": "Workflows"
     },
     "agentSettings": {
@@ -7946,17 +8702,17 @@
     "close": "Close",
     "closeSourcesPanel": "Close sources panel",
     "commands": {
-      "clearDescription": "Clear the current chat (does not delete the conversation).",
-      "explainDescription": "Ask the agent to explain its last response in simpler terms.",
+      "clearDescription": "Clear the screen",
+      "explainDescription": "Explain the last answer simply",
       "explainPrompt": "Explain your last response again, in simpler terms - assume I don't have technical background.",
-      "regenDescription": "Regenerate the last assistant response.",
-      "settingsDescription": "Open chat settings (the model for this conversation).",
-      "summarizeDescription": "Ask the agent to summarize the conversation so far.",
+      "regenDescription": "Answer again",
+      "settingsDescription": "Chat settings",
+      "summarizeDescription": "Summarize this chat",
       "summarizePrompt": "Please give me a concise summary of our conversation so far - key topics, decisions, and any open questions."
     },
     "compacting": "Summarising the conversation so far, to keep it inside the model's limit…",
-    "compactingCount": "{count, plural, =1 {Summarising 1 earlier message} other {Summarising # earlier messages}} to keep the conversation inside the model's limit…",
-    "compactionImpossible": "Context management cannot run: this agent's instructions and tools take {overhead, number} tokens of the {window, number}-token window it was given, which is already past the point it would compact at. Raise the window or the fraction in the Toolbox.",
+    "compactingCount": "{count, plural, =1 {Summarising 1 earlier message…} other {Summarising # earlier messages…}}",
+    "compactionImpossible": "Context management is off: instructions and tools use {overhead, number} of the {window, number}-token window. Raise the window or the fraction in the Toolbox.",
     "computerLineUsed": "Used a computer",
     "connectAccount": {
       "connect": "Connect",
@@ -8011,7 +8767,6 @@
         "agent": "Agent workspace only",
         "project": "Project sandbox only",
         "overrideHint": "Optional: pin the command target for this chat. Automatic starts with the agent’s own environment.",
-        "noProject": "The agent uses its configured workspace. Ask it to use a project when needed.",
         "workspace": "Agent workspace",
         "checkAgain": "Check again",
         "readiness": {
@@ -8131,7 +8886,8 @@
         },
         "title": "Work on",
         "wholeComputer": "Whole computer"
-      }
+      },
+      "moreActions": "More actions"
     },
     "conversationActions": "Conversation actions",
     "conversationArchived": "This conversation is archived",
@@ -8148,9 +8904,10 @@
       "copy": "Copy",
       "copyQuote": "Copy quote",
       "copyTable": "Copy table",
-      "copyToClipboard": "Copy to clipboard"
+      "copyToClipboard": "Copy to clipboard",
+      "dataTable": "Data table"
     },
-    "copyShareLink": "Copy share link",
+    "copyShareLink": "Copy link",
     "days": {
       "today": "Today",
       "yesterday": "Yesterday"
@@ -8414,14 +9171,13 @@
       "technicalDetails": "Technical details",
       "title": "Files",
       "workspaceNotRetained": "Workspace has not been created yet or is no longer retained",
-      "workspaceNotRetainedBody": "You can still attach a file with + in the message box and send it, or ask the agent to create one. Previously saved files may no longer be available.",
+      "workspaceNotRetainedBody": "Earlier files may be gone. Attach a file with + or ask the agent to create one.",
       "zipFailed": "The folder could not be downloaded."
     },
     "fork": "Fork into a new conversation",
     "forkedFrom": "Forked from <link>{title}</link>",
     "forkedToast": "Conversation forked",
     "forking": "Forking conversation…",
-    "generateShareLink": "Generate share link",
     "helpful": "Helpful",
     "hints": {
       "agent": "Ask <chip></chip> to double-check the numbers",
@@ -8452,14 +9208,13 @@
       "callAgent": "Call {agent}",
       "closeSheet": "Close",
       "commands": "Commands",
-      "commandsHint": "Pick one from a list - the same as typing /",
       "contextUsed": "Context used",
       "dropFilesAttach": "Drop files to attach",
       "dropMaxSize": "Up to {max}MB per file",
       "fileTooLarge": "{file}: File too large. Maximum {max}MB.",
       "modelAndApprovals": "Model and approvals",
       "pastedLabel": "Pasted",
-      "placeholder": "Type a message...",
+      "placeholder": "{agent, select, none {Message your agent} other {Message {agent}}}",
       "project": "Work in a project",
       "projectHint": "Start this chat in a project: its files and instructions",
       "reconnecting": "Reconnecting…",
@@ -8503,8 +9258,8 @@
       "stopRecording": "Stop recording",
       "uploadFailed": "Upload failed",
       "voiceInput": "Voice input",
-      "voiceInputHint": "Speak instead of typing",
-      "voiceUnsupported": "Voice input is only supported in Chrome. Use Chrome for speech-to-text."
+      "voiceUnsupported": "Voice input is only supported in Chrome. Use Chrome for speech-to-text.",
+      "callOff": "Turn on calls on its Voice card"
     },
     "knowledgeBase": "Knowledge base",
     "leaveShared": "Remove from my chats",
@@ -8563,14 +9318,29 @@
         "capability": "Capabilities",
         "collection": "Knowledge bases",
         "context": "Context files",
-        "conversation": "Conversations",
+        "conversation": "Chats",
         "mcp": "MCP servers",
         "project": "Projects",
-        "skill": "Skills"
+        "skill": "Skills",
+        "member": "People"
       },
       "loading": "Loading what this agent can use…",
       "menu": "Point the agent at",
-      "nothing": "Nothing this agent can use matches."
+      "nothing": "Nothing this agent can use matches.",
+      "unreached": "{count, plural, one {{names} can't open this chat and wasn't told.} other {{names} can't open this chat and weren't told.}}",
+      "share": {
+        "title": "{count, plural, one {# person can't open this chat} other {# people can't open this chat}}",
+        "ask": "Share it with them as you send, so they're told about your message. Otherwise they're named and not told.",
+        "cannot": "Only the chat's owner can share it, and a project's chat is shared through its project. If you send it, they're named and not told.",
+        "people": "People who can't open this chat",
+        "notYours": "Can't be shared with",
+        "level": "Share as",
+        "someNotTold": "Whoever it can't be shared with is named and not told.",
+        "cancel": "Keep editing",
+        "withoutSharing": "Send without sharing",
+        "shareAndSend": "Share and send"
+      },
+      "more": "{count} more · type to find"
     },
     "messageJump": {
       "cancel": "Cancel jump",
@@ -8602,7 +9372,6 @@
       "catalogGlobal": "Global",
       "catalogLive": "Provider catalog",
       "catalogRegion": "Catalog region",
-      "catalogRegionHint": "Model availability differs by region. Your selection keeps this region.",
       "catalogUnlisted": "Enter a model ID supplied by your provider.",
       "changeModel": "Change model",
       "connectedProviders": "Connected",
@@ -8623,7 +9392,9 @@
       "searchModels": "Search models…",
       "searchOrType": "Search the catalog or enter a model ID.",
       "selected": "Selected",
-      "thisChat": "Just this chat"
+      "thisChat": "Just this chat",
+      "searchCount": "Search {count, plural, one {# model} other {# models}}",
+      "advanced": "Advanced"
     },
     "modelSelector": {
       "account": "Provider account",
@@ -8659,11 +9430,22 @@
       "ownerHint": "Your workspace administrator can connect AI for the team. You do not need to provide your own key.",
       "provider": "Choose a provider and a chat model",
       "publish": "Publish the agent and return to this conversation",
-      "title": "Give me a model to work with"
+      "title": "Give me a model to work with",
+      "optionsLabel": "Ways to connect a model",
+      "subscription": "Use my subscription",
+      "subscriptionHint": "Claude, ChatGPT or Gemini, signed in as you",
+      "apiKey": "Add an API key",
+      "apiKeyHint": "OpenAI, Anthropic, OpenRouter and others",
+      "local": "Run a local model",
+      "localHint": "Ollama, LM Studio or any server on your network",
+      "contactSubject": "Please connect an AI model in {organization}",
+      "memberTitle": "Waiting for an AI model",
+      "memberDescription": "I can't answer until an AI model is connected for this workspace."
     },
     "moveDown": "Move down",
     "moveToProject": "Move to project…",
     "moveUp": "Move up",
+    "newChat": "New chat",
     "newConversation": "New conversation",
     "noConversations": "No conversations yet",
     "notHelpful": "Not helpful",
@@ -8766,7 +9548,6 @@
       "previous": "Previous message",
       "you": "You"
     },
-    "rating": {},
     "ratingRemoved": "Rating removed",
     "reasoning": {
       "levels": {
@@ -9125,7 +9906,6 @@
     "sentIntoTask": "sent into the task",
     "share": "Share",
     "shareConversationTitle": "Share conversation",
-    "shareDescription": "Share this conversation with other users or generate a public link.",
     "shareDialog": {
       "edit": "Edit",
       "link": "Link",
@@ -9159,10 +9939,10 @@
         "yesterday": "Yesterday"
       },
       "agentFilterHint": "Threads this agent answered in",
-      "agentFilterLabel": "Filter by agent",
+      "agentFilterLabel": "Agent",
       "allAgents": "All agents",
       "apiBadge": "API",
-      "apiFilterLabel": "Hide API conversations",
+      "apiFilterLabel": "Hide API chats",
       "archived": "Archived",
       "archivedHint": "Conversations you archive will appear here.",
       "backToActive": "Back to active",
@@ -9171,10 +9951,9 @@
       "counted": "{count, plural, =1 {1 conversation} other {# conversations}}",
       "expand": "Expand conversations sidebar",
       "filters": "Filter and sort",
-      "flatView": "Most recent first (flat list)",
       "forkOf": "Fork of {title}",
       "groupedView": "Group chats by project",
-      "hideApi": "Hide conversations opened over the API",
+      "hideApi": "Hide chats opened over the API",
       "modeAgents": "Agents",
       "modeChats": "Chats",
       "modeLabel": "Show conversations by",
@@ -9183,13 +9962,13 @@
       "noMatches": "Nothing matches",
       "noMatchesHint": "No conversation matches this search or agent.",
       "noMessageSearchResults": "No messages match.",
-      "noSearchResults": "No conversation matches.",
+      "noSearchResults": "No chat matches.",
       "otherAgents": "Other",
       "retrySearch": "Try again",
       "retryShared": "Retry shared conversations",
-      "searchFailed": "Search failed. Try again.",
+      "searchFailed": "Could not search chats.",
       "searchHint": "Search message text across your conversations, or choose conversation title.",
-      "searchLabel": "Search conversations",
+      "searchLabel": "Search chats",
       "searchModeLabel": "Search by",
       "searchModeMessages": "Message text",
       "searchModeTitles": "Conversation title",
@@ -9198,9 +9977,8 @@
       "searching": "Searching…",
       "sharedFailed": "Shared conversations could not be loaded.",
       "sharedHeading": "Shared with you",
-      "sharedLoading": "Loading shared conversations…",
       "show": "Show",
-      "sortLabel": "Sort conversations",
+      "sortLabel": "Sort",
       "sortLeastRecent": "Least recent activity",
       "sortNewest": "Newest first",
       "sortRecent": "Recent activity",
@@ -9210,7 +9988,11 @@
       "unnamedProject": "A project",
       "unread": "New answer",
       "unreadHeading": "Unread",
-      "untitled": "Untitled"
+      "untitled": "Untitled",
+      "listOptions": "Chat list options",
+      "board": "Board",
+      "railWaiting": "Waiting for you",
+      "railWorking": "Working"
     },
     "skipComment": "Skip comment",
     "sourceCount": "{count, plural, =1 {1 source} other {# sources}}",
@@ -9236,7 +10018,8 @@
       "worked": "Worked · {count, plural, =1 {1 step} other {# steps}}",
       "workedFor": "Worked for {duration} · {count, plural, =1 {1 step} other {# steps}}",
       "working": "Working…",
-      "workingFor": "Working for {duration}…"
+      "workingFor": "Working for {duration}…",
+      "interrupted": "interrupted"
     },
     "suggestions": {
       "acknowledged": "Acknowledged",
@@ -9688,7 +10471,10 @@
       "writingPlan": "Writing the plan",
       "wrote": "{named, select, no {Wrote…} other {Wrote {subject}}}",
       "listingVisuals": "Listing visuals",
-      "listVisuals": "List visuals"
+      "listVisuals": "List visuals",
+      "technicalDetails": "Technical details",
+      "errorResult": "Error",
+      "chartPreviewUnavailable": "Chart preview unavailable."
     },
     "trace": {
       "all": "All activity",
@@ -9751,7 +10537,6 @@
       "codeTab": "Code",
       "copyImage": "Copy as image",
       "copyImageFailed": "The image could not be copied",
-      "dockWorkspace": "Return to side panel",
       "download": "Download",
       "downloadPng": "PNG — image for slides",
       "downloadSvg": "SVG — vector file",
@@ -9763,7 +10548,6 @@
       "followUpEdit": "Edit",
       "followUpLabel": "A follow-up from the drawing",
       "followUpSend": "Send",
-      "fullScreen": "Full screen",
       "imageCopied": "Image copied",
       "openApp": "Open",
       "openInConsole": "Shown in AgenticOS",
@@ -9938,7 +10722,7 @@
           "ended": "Voice call ended · {duration}",
           "newCall": "Start a new call",
           "timeLimit": "{minutes, plural, =1 {Call ended at the 1-minute limit} other {Call ended at the #-minute limit}}",
-          "turns": "{count, plural, =0 {No turns were saved. Keep going by typing, or call again.} =1 {1 turn saved as a message. Keep going by typing, or call again.} other {# turns saved as messages. Keep going by typing, or call again.}}"
+          "turns": "{count, plural, =0 {No turns were saved.} =1 {1 turn saved as a message.} other {# turns saved as messages.}}"
         },
         "talking": "Talking · release to send",
         "tryAgain": "Try again",
@@ -9972,7 +10756,6 @@
       "computerWaiting": "Waiting for the computer’s screenshot…",
       "desktop": "Desktop",
       "disconnected": "Reconnect to the chat before starting a session.",
-      "dock": "Dock workspace",
       "expand": "Expand workspace",
       "files": "Files",
       "lastView": "Last view",
@@ -10014,7 +10797,30 @@
       "search": "Search tasks",
       "thisChat": "This chat",
       "title": "Tasks"
-    }
+    },
+    "jumpToLatest": "Jump to the latest message",
+    "workStatus": {
+      "label": "Status",
+      "all": "All statuses",
+      "none": "No status",
+      "todo": "To do",
+      "in_progress": "In progress",
+      "done": "Done",
+      "mark": "Status: {status}"
+    },
+    "board": {
+      "title": "Chat board",
+      "list": "List",
+      "empty": "No chats",
+      "open": "Open {title}",
+      "untitled": "Untitled chat",
+      "moveTo": "Move to",
+      "moveNamed": "Move {title}",
+      "newest": "The newest {shown} of {total}",
+      "shared": "Shared with you"
+    },
+    "runFailedNoAnswer": "The agent did not answer.",
+    "viewRun": "View run"
   },
   "claudeSubscription": {
     "title": "Claude subscription",
@@ -10033,7 +10839,6 @@
     "expired": "This sign-in has expired. Start again to get a new link.",
     "retry": "Retry",
     "model": "Subscription model",
-    "models": {},
     "savedModels": "Your Claude subscription models",
     "disconnected": "Disconnected"
   },
@@ -10177,9 +10982,8 @@
     "skipToContent": "Skip to content",
     "submit": "Submit",
     "success": "Success",
-    "workspaceCollapse": "Exit full screen",
-    "workspaceExpand": "Full screen",
-    "yes": "Yes"
+    "yes": "Yes",
+    "rename": "Rename"
   },
   "consoleExperience": {
     "announcementExpiry": "Announcement expires",
@@ -10266,8 +11070,8 @@
       "personalHint": "Keep the sections you use. Organization and deployment restrictions still apply.",
       "deploymentTitle": "Console availability",
       "deploymentHint": "Choose navigation and optional product prompts available to organizations. Resource permissions stay unchanged.",
-      "navigationHint": "Hidden pages remain reachable by URL when permitted. Account settings and organization switching stay available.",
-      "simple": "Simple assistant",
+      "navigationHint": "Hidden pages stay reachable by link. Account settings and switching organizations are always there.",
+      "simple": "Simple",
       "inheritNavigation": "Use inherited navigation",
       "role": "Role",
       "preview": "Navigation preview",
@@ -10292,7 +11096,17 @@
         "viewer": "Viewer"
       },
       "loadError": "Console preferences could not be loaded.",
-      "customizeNavigation": "Customize sidebar"
+      "customizeNavigation": "Customize sidebar",
+      "presetsLabel": "Ready selections",
+      "presetUse": "Use",
+      "presetUseHint": "Overview, chat, inbox, projects, apps and documents.",
+      "presetBuild": "Build",
+      "presetBuildHint": "Your organization's default for your role. It changes when your organization changes it.",
+      "presetAdminister": "Administer",
+      "presetAdministerHint": "Every page your organization offers you, kept as your own list.",
+      "presetDefault": "Default",
+      "presetAll": "Everything",
+      "resetNavigation": "Reset to default"
     },
     "remindersDeploymentHint": "Allow reminders about unfinished setup. People can always open setup manually from Settings.",
     "remindersEnabled": "Setup reminders",
@@ -10509,7 +11323,6 @@
       "addToSection": "Add to a section",
       "addWidget": "Add a widget",
       "alreadyPlaced": "{count, plural, =1 {On the page} other {On the page ×#}}",
-      "banner": "Drag, resize and arrange your cards, then Save to keep it or Cancel to discard.",
       "cancel": "Cancel",
       "collapse": "Collapse {title}",
       "customColour": "Custom colour",
@@ -10550,7 +11363,6 @@
       "sectionPlaceholder": "Section name",
       "shorter": "Make {title} shorter",
       "sizeBadge": "{cols} × {rows}",
-      "subtitle": "Arrange your dashboard - drag cards to reorder across sections, resize them, colour and collapse sections, or add more.",
       "taller": "Make {title} taller",
       "tempSaveAsTemplate": "Save as template",
       "tempSaveDescription": "Saving sets this as your active dashboard, but it is not a saved template. Reset to default or applying another layout will replace it, and this arrangement will be lost. Save it as a permanent template to keep it and switch back any time.",
@@ -10558,7 +11370,8 @@
       "tempSaveTitle": "Keep this layout for good?",
       "topSection": "Top",
       "untitledSection": "Untitled section",
-      "wider": "Make {title} wider"
+      "wider": "Make {title} wider",
+      "sectionColour": "Colour of {title}"
     },
     "errors": {
       "description": "The request failed. The rest of the page is unaffected - every card fails alone.",
@@ -10587,7 +11400,8 @@
         "suggestions": "{count, plural, one {# suggestion in Inbox} other {# suggestions in Inbox}}",
         "suites": "{count, plural, =1 {1 failing suite} other {# failing suites}}"
       },
-      "waitingOn": "You have <b>{items}</b>."
+      "waitingOn": "You have <b>{items}</b>.",
+      "help": "Your day at a glance: what your agents did, what is waiting on you and what is left to set up. The tabs switch between your own work, the organization and the deployment."
     },
     "lastActive": "Last active {when}",
     "layoutError": {
@@ -10802,7 +11616,7 @@
       "approvals": {
         "description": "Runs paused on a tool call, waiting for a decision.",
         "empty": {
-          "description": "Every approval has been decided. This card earns its place by being empty.",
+          "description": "Every approval has been decided.",
           "title": "Nothing waiting"
         },
         "forChatAccount": "for {name} (unverified) · waiting {ago}",
@@ -11140,8 +11954,6 @@
       "my-summary": {
         "description": "Your runs, how many finished, what is waiting on a decision and what it cost.",
         "finished": "Finished",
-        "finishedOf": "of {total} runs",
-        "nothingWaiting": "Nothing waiting",
         "review": "Review them",
         "runs": "Your runs",
         "spent": "Spent",
@@ -11190,7 +12002,7 @@
         "title": "Answer quality"
       },
       "outcomes": {
-        "attention": "1 in {n} runs needed attention this period",
+        "attention": "{count} of {total, plural, =1 {1 run} other {# runs}} needed attention this period",
         "completed": "completed",
         "description": "How runs ended - completed, failed, over budget, waiting.",
         "empty": {
@@ -11329,7 +12141,7 @@
         "delta": "vs the previous period",
         "description": "How many runs happened over the period, day by day.",
         "empty": {
-          "description": "Publish an agent and give it a surface - adoption shows up here.",
+          "description": "Publish an agent and its runs show up here.",
           "title": "No runs in this period"
         },
         "title": "Runs over time",
@@ -11437,15 +12249,16 @@
         },
         "more": "{count, plural, =1 {1 more in your inbox} other {# more in your inbox}}",
         "skills": "{count, plural, =1 {1 skill change} other {# skill changes}} to review",
-        "title": "Briefing"
+        "title": "Briefing",
+        "seeAll": "Inbox",
+        "turnOn": "Turn on in settings"
       },
       "summary": {
         "completed": "Completed",
-        "completedOf": "{total, plural, =1 {of 1 run} other {of # runs}}",
         "delta": "vs the previous period",
         "description": "Runs, how they ended, what they cost, and how many people used it.",
         "empty": {
-          "description": "Pick a wider window, or give an agent a surface and the numbers start here.",
+          "description": "Pick a wider window, or run an agent.",
           "title": "Nothing ran in this period"
         },
         "ofMembers": "{total, plural, =1 {of 1 member} other {of # members}}",
@@ -11506,7 +12319,7 @@
           "person": "Person",
           "runs": "Runs"
         },
-        "description": "The people using it most, by runs, with cost alongside.",
+        "description": "The people using it most, by runs, with cost alongside. Builders and operators see this list too, not only owners and admins.",
         "disclosure": "Everyone holding runs:view sees this - builders and operators as well as owners and admins.",
         "empty": {
           "description": "The first person's first run puts a name here.",
@@ -11567,6 +12380,30 @@
         "succeeded": "{count, number} succeeded",
         "title": "Workflows"
       }
+    },
+    "finishSetup": {
+      "title": "Finish setup",
+      "hide": "Hide the list",
+      "items": {
+        "ai": "Connect AI",
+        "aiHint": "Agents answer once a model is connected",
+        "team": "Invite your team",
+        "teamHint": "Colleagues join this organization by invitation",
+        "access": "Decide who can join",
+        "accessHint": "Now: by invitation only",
+        "mfa": "Require two-step verification",
+        "mfaHint": "For everyone in this organization",
+        "budget": "Set the monthly budget",
+        "budgetHint": "A cap on what agents may spend",
+        "branding": "Add your branding",
+        "brandingHint": "Name, logo and colours of this deployment"
+      },
+      "progress": "{done} of {total} done"
+    },
+    "moreActions": "More actions",
+    "finishedFigure": {
+      "ofRuns": "{total, plural, =1 {of 1 run} other {of # runs}}",
+      "ofRunsFailed": "{total, plural, =1 {of 1 run} other {of # runs}} · <link>{failed} failed</link>"
     }
   },
   "datasets": {
@@ -11684,7 +12521,7 @@
       "expectationsHint": "What a good answer includes, and how to check it."
     },
     "empty": "No datasets yet",
-    "emptyBody": "Save example questions and expected answers, then run evals to check an agent. Reuse the same cases to compare models or catch regressions in a new version.",
+    "emptyBody": "Example questions and expected answers to check an agent against.",
     "estimate": "{count, plural, =1 {1 case} other {# cases}}, estimated {cost, number, ::currency/USD}",
     "estimateCost": "Estimate cost",
     "estimateUnderCent": "{count, plural, =1 {1 case} other {# cases}}, estimated under $0.01",
@@ -11913,7 +12750,7 @@
       "knowledge": "From knowledge",
       "red_team": "Red team"
     },
-    "pageDescription": "The questions your agents are tested on. Every change to a dataset's cases makes a new version, so two eval runs on one version saw the same questions.",
+    "pageDescription": "The questions your agents are tested on, versioned with every change.",
     "placeholder": {
       "counter_example": "e.g. Refunds always take 30 days.",
       "input": "e.g. When will my refund arrive?",
@@ -12688,7 +13525,6 @@
     "group": "Group",
     "groupHint": "Optional. Signing in also places the person in this group.",
     "howItWorks": "When somebody signs in through the directory (LDAP or Kerberos), or through an OIDC provider that sends a groups claim, every mapping below that matches one of their directory groups places them in this organization with the mapped role, and in the mapped group if there is one.",
-    "howSyncWorks": "How directory sync works",
     "listTitle": "Mappings",
     "mappingAdded": "Mapping added",
     "mappingCount": "{count, plural, =0 {No mappings} =1 {1 mapping} other {# mappings}}",
@@ -12777,7 +13613,8 @@
     },
     "taskTable": "Task table",
     "tasks": "Tasks",
-    "title": "Task"
+    "title": "Task",
+    "startBoard": "Start a task table"
   },
   "environmentConnection": {
     "needsSandbox": "Choose a service connection and the desktop runtime in this agent’s Sandbox settings.",
@@ -12842,7 +13679,7 @@
     "all": {
       "description": "Every eval run you may see, across agents, newest first.",
       "empty": {
-        "body": "An eval runs an agent over the cases of a dataset and says what a change did to them - which broke, which were fixed. Start one from an agent's Evals tab or from a dataset.",
+        "body": "Start one from an agent's Evals tab or from a dataset.",
         "cta": "Open datasets",
         "title": "No eval runs yet"
       },
@@ -13583,7 +14420,7 @@
     "sampleTooLarge": "This sample exceeds the {limit}-byte editor limit.",
     "useExample": "Use example",
     "noView": "You do not have permission to view event sources.",
-    "empty": "No event sources yet. Create a source to receive events for routines and workflows.",
+    "empty": "No event sources yet",
     "edit": "Edit",
     "done": "Done",
     "pause": "Pause source",
@@ -13612,7 +14449,8 @@
     },
     "eventPreset": "Events for this routine",
     "currentFilters": "Current or default filters",
-    "presetError": "Event presets could not be loaded."
+    "presetError": "Event presets could not be loaded.",
+    "emptyDescription": "Create one to receive events in routines and workflows."
   },
   "failureLearning": {
     "accept": "Accept",
@@ -14793,9 +15631,7 @@
     "waiting": "{count, plural, =0 {Nothing waiting} =1 {1 waiting} other {# waiting}}"
   },
   "invitations": {
-    "acceptSuccess": "Joined organization!",
     "description": "You've been invited to join an organization.",
-    "failedTitle": "Failed to accept invitation",
     "received": {
       "description": "You have been invited to these workspaces using your account’s email. Choose where you want to join.",
       "failed": "Could not accept this invitation. It may have expired or been withdrawn. Try again.",
@@ -14813,9 +15649,46 @@
         "owner": "Owner",
         "viewer": "Viewer"
       },
-      "title": "Your team is waiting"
+      "title": "Your team is waiting",
+      "proofTitle": "Invitations sent to your email",
+      "proofDescription": "Invitations addressed to {email} appear here once you confirm that address. We will email you a sign-in link; opening it confirms the address and brings you back here.",
+      "proofSend": "Email me a sign-in link",
+      "proofSending": "Sending…",
+      "proofSent": "Check {email} for a sign-in link. Opening it brings you back here with your invitations.",
+      "proofFailed": "We could not send the link. Try again in a moment."
     },
-    "title": "Team invitation"
+    "title": "Team invitation",
+    "staged": {
+      "label": "Invitation",
+      "title": "Join {organization}",
+      "signUp": "You were invited as {role}. Create your account and you will be in the workspace right away.",
+      "signIn": "You were invited as {role}. Sign in and you will be in the workspace right away.",
+      "joining": "Joining {organization}…"
+    },
+    "failure": {
+      "wrongAccountTitle": "This invitation is for a different account",
+      "wrongAccountEmail": "It was sent to {invited}, and you are signed in as {current}.",
+      "wrongAccountDomain": "It is for @{domain} addresses, and you are signed in as {current}.",
+      "signOutAndContinue": "Sign out and continue",
+      "alreadyMemberTitle": "You are already in {organization}",
+      "alreadyMemberUnnamed": "You are already a member of this organization",
+      "alreadyMemberBody": "There is nothing to accept: your account already belongs to it.",
+      "open": "Open {organization}",
+      "openUnnamed": "Open the organization",
+      "expiredTitle": "This invitation has expired",
+      "revokedTitle": "This invitation was withdrawn",
+      "usedTitle": "This invitation has already been used",
+      "askForNewLink": "Ask whoever invited you to send a new link.",
+      "refusedTitle": "This invitation link can no longer be used",
+      "refusedBody": "It has expired, been withdrawn or already been used. Ask whoever invited you for a new link.",
+      "lapsedTitle": "Open your invitation link again",
+      "lapsedBody": "Too much time passed since you opened it. Open the invitation link again to continue; if it no longer works, ask whoever invited you for a new one.",
+      "seatLimitTitle": "No free seats",
+      "seatLimitBody": "Every seat in this organization is taken. Ask one of its administrators to free a seat or add more, then try again.",
+      "unavailableTitle": "We could not reach the server",
+      "unavailableBody": "Your invitation is still open. Try again in a moment.",
+      "failedBody": "Try again. If it keeps failing, ask whoever invited you for a new link."
+    }
   },
   "kb": {
     "addIntegration": "Add integration",
@@ -14864,7 +15737,7 @@
     "connectionKey": "Vault key",
     "connectionKeyHint": "Sent with every request. Choose a key from your organization's vault, or add one here.",
     "create": "Create",
-    "createKbDescription": "Upload documents into it once it exists. Agents search it when it is attached to them or picked in chat.",
+    "createKbDescription": "Agents search it once it is added to them or picked in chat.",
     "createKnowledgeBase": "Create knowledge base",
     "creating": "Creating...",
     "customModel": "Model",
@@ -14904,7 +15777,6 @@
     "embeddings": "Embeddings",
     "embeddingsKeyName": "{provider} (embeddings)",
     "endpointLacksCollectionModel": "This endpoint does not serve {model}, the model this collection's vectors were made with. Leave the endpoint empty, or choose one that serves it.",
-    "endpointModelsListed": "Only the models this endpoint serves are listed.",
     "endpointModelsUnconfirmed": "This endpoint could not be asked which models it serves, so every OpenRouter model is listed. A model it does not serve will fail on the first upload.",
     "endpointServesNoModel": "This endpoint serves none of the embedding models AgenticOS offers. Leave the endpoint empty, or choose another provider.",
     "eng": "eng",
@@ -14947,7 +15819,7 @@
     "knowledgeBase": "Knowledge base",
     "knowledgeBasesAlreadyUsing": "Knowledge bases already using it keep their own copy - this only removes the one nothing is syncing from.",
     "leaveEmptyAutoGenerate": "Leave empty to auto-generate",
-    "leftAloneCollectionInherits": "Left alone, this collection inherits whatever defaults the deployment is configured with. The values below are the platform's; changing any one of them sends all of them, and they become this collection's until somebody edits them.",
+    "leftAloneCollectionInherits": "Untouched, the deployment's defaults apply. Changing any value saves all of them for this collection.",
     "liteparseReadsTextLayer": "With the text layer first, a page is OCRed only when there is nothing there. OCR dominates the cost of a parse, and most documents are born digital. Turn this off to OCR every page regardless.",
     "llamaparseKey": "LlamaParse key",
     "llamaparseTier": "LlamaParse tier",
@@ -15087,9 +15959,10 @@
     "whereLiteparseStopsWhat": "Where LiteParse stops. This is what bounds the cost of one document - the timeout only bounds the wait.",
     "whoCanSearchIt": "Who can search it",
     "whoseAccountEachParse": "Whose account each parse is billed to.",
-    "widthIsFixed": "The width comes with the model, and the collection is created at it.",
     "editDetails": "Edit details",
-    "editDetailsBody": "Rename the knowledge base or change its description. Nothing already indexed changes."
+    "editDetailsBody": "Rename the knowledge base or change its description. Nothing already indexed changes.",
+    "endpointPrice": "Price (USD per 1M tokens)",
+    "endpointPriceHint": "What this endpoint charges for the model, if nobody publishes a price for it - a self-hosted model, or a gateway's own name. 0 if it is free. Without a price, an organization with a monthly dollar budget cannot embed through a model with no published price."
   },
   "knowledgeBases": {
     "active": "Active",
@@ -15270,8 +16143,6 @@
     "sessionUnavailableHint": "The server is temporarily unavailable. Your saved session has been kept. Try again when the connection returns.",
     "sidebarPromotions": {
       "title": "Getting started",
-      "carousel": "carousel",
-      "slide": "slide",
       "position": "{current} of {total}"
     },
     "signInAgain": "Sign in again",
@@ -15312,7 +16183,6 @@
     "essential2": "Essential",
     "eventMergerSaleWith": "in the event of a merger or sale, with continuing obligations under this Policy.",
     "extentPermittedByLaw": "To the extent permitted by law, our aggregate liability for any claim arising from or related to the Service won't exceed the greater of (a) what you paid us in the 12 months before the claim or (b) USD 100. Neither of us is liable for indirect, incidental, consequential, or punitive damages.",
-    "eyebrow": "Legal",
     "functional": "Functional",
     "functional2": "Functional",
     "generateContentIllegalHarmful": "Generate content that is illegal, harmful to minors, fraudulent, or designed to deceive;",
@@ -15446,7 +16316,7 @@
     "authNoCredentials": "No credentials",
     "authNoneHint": "The server is open, or it is on a network only you can reach.",
     "authOauth": "OAuth",
-    "authOauthHint": "Sign in at the provider. Discovered from the server's own metadata - usually nothing to configure here.",
+    "authOauthHint": "Sign in at the provider. Usually nothing to configure.",
     "authTokenHint": "A static credential, sent as `Authorization: Bearer`.",
     "authentication": "Authentication",
     "authentication2": "Authentication",
@@ -15469,9 +16339,6 @@
     "cancel": "Cancel",
     "cancel2": "Cancel",
     "cardNotConnected": "Not connected",
-    "cardOrganizations": "{count, plural, =1 {The organization's account} other {The organization's # accounts}}",
-    "cardYours": "{count, plural, =1 {Your account} other {Your # accounts}}",
-    "cardYoursAndOrganizations": "Yours and the organization's",
     "catalogLoadFailed": "Could not load servers",
     "category": "Category",
     "checkFailed": "The check failed",
@@ -15504,12 +16371,11 @@
     "disconnectServerTitle": "Disconnect server?",
     "disconnectWarning": "Disconnect \"{name}\"?",
     "displayName": "Name",
-    "displayNameHint": "What this connection is called on screen. Optional - without one it is shown under its tool prefix.",
     "displayNamePlaceholder": "Company wiki",
     "documentation": "Documentation",
     "edit": "Edit",
     "editNamed": "Edit \"{name}\"",
-    "everyAgentCanReach": "Set up once, for everyone. Every agent in the organization can use it, with this one account's access - connect a service account, not your personal one.",
+    "everyAgentCanReach": "One shared account for every agent. Use a service account, not your own.",
     "existingConnectionCannotChange": "An existing connection cannot change owner.",
     "failedLoadConnections": "Failed to load connections",
     "failedLoadOrgServers": "Failed to load the organization's MCP servers",
@@ -15581,7 +16447,7 @@
     "serverCount": "{count, plural, =1 {1 server} other {# servers}}",
     "serverDisconnected": "{name} disconnected.",
     "serverPageDomains": "Allowed page origins",
-    "serverPageDomainsHint": "One exact HTTPS origin per line, such as https://viewer.diagrams.net. Only origins also requested by the server are allowed. Leave empty to block external resources. Approved origins may receive page data.",
+    "serverPageDomainsHint": "One HTTPS origin per line, e.g. https://viewer.diagrams.net. Approved origins may receive page data; leave empty to block external resources.",
     "serverUpdated": "{name} updated.",
     "serverUrl": "Server URL",
     "servers": "Servers",
@@ -15608,20 +16474,18 @@
     "unreachable": "Unreachable",
     "unreviewedWarning": "These come from the public registry and nobody here reviewed them - check the server yourself before connecting it or pasting in a credential.",
     "urlMustStartWithHttp": "URL must start with http:// or https://",
-    "useServiceCredentialNot": "Use a service credential, not your own - every agent bound to this server acts with it. Sealed for this organization and never shown again.",
     "watch": "Watch",
     "whichToolsAgent": "Which of these tools this agent may call. The connection's own list still applies - this narrows within it. Selecting all leaves the agent following the connection, including tools the server adds later.",
     "whichToolsConnection": "Which tools this connection exposes at all. Selecting all keeps tools the server adds later enabled automatically.{scope, select, organization { It applies to every agent bound to this server; an agent can narrow further, and cannot reach past it.} other {}}",
     "whoCanUse": "Who can use it",
     "whoCanUseHint": "Everyone who manages MCP servers sees and binds it, unless you limit it to groups or people. An agent bound to it keeps working for everyone who may run that agent.",
     "whoCanUseNamed": "Who can use {name}",
-    "whoeverSignsGrantsIf": "Whoever signs in grants it. If their access at the provider is revoked, this server stops working for every agent until somebody signs in again - so use an account the organization controls.",
+    "whoeverSignsGrantsIf": "Sign in with an account the organization controls: if its access is revoked, every agent loses this server.",
     "yourChatAndDirectMessages": "Yours alone - your chat, and your direct messages in a channel.",
     "yours": "Yours",
-    "yoursAloneYourOwn": "Only you. Used in your chats, and by agents set up to act as each person, with your own access."
+    "yoursAloneYourOwn": "Your own account, for your chats and agents acting as you."
   },
   "mcpConnect": {
-    "browserHint": "The client opens this console, you choose the organization and what it may do, and its access renews itself. Connected clients are listed below.",
     "client": "MCP client",
     "docs": "What the MCP server can do",
     "keyHint": "For a client that cannot open a browser. Create a key above and set it as AGENTICOS_API_KEY in the client’s environment.",
@@ -15652,7 +16516,7 @@
     "title": "Connect an MCP client",
     "viaBrowser": "Through the browser",
     "viaKey": "With an API key",
-    "why": "Claude Code, Codex, Cursor or any other MCP client can work in this organization through AgenticOS's own MCP server: list and run agents, read runs and what they cost, search and fill knowledge bases, invite members."
+    "why": "Use AgenticOS from Claude Code, Codex, Cursor or any MCP client."
   },
   "mcpOauth": {
     "access": "Access",
@@ -15701,7 +16565,7 @@
     "clearTitle": "Clear this agent's memory",
     "clearedToast": "{count, plural, =0 {There was nothing to clear} =1 {1 item deleted} other {# items deleted}}",
     "forgetAction": "Forget everything about me",
-    "forgetBody": "Every agent in this organization forgets what it has written down about you - in this deployment. Your conversations stay; only what agents noted about you goes.",
+    "forgetBody": "Every agent in this organization forgets what it noted about you. Your conversations stay.",
     "forgetConfirm": "Every agent in this organization will forget what it noted about you. Your conversations are untouched.",
     "forgetMemberConfirm": "Every agent in this organization will forget what it noted about {name}. Their conversations are untouched.",
     "forgetNamed": "Forget what agents know about {name}",
@@ -15737,7 +16601,7 @@
   "mobile": {
     "activity": {
       "anAgent": "An agent",
-      "approvalTitle": "{agent} wants to run {tool}",
+      "approvalTitle": "{agent} needs your approval",
       "approve": "Approve",
       "callAsking": "It is asking you something - tap to answer.",
       "callBody": "Tap to go back to the call.",
@@ -16141,7 +17005,7 @@
         "configurationChanged": "The deployment's settings were changed more times in one minute than this inbox lists individually. Every change is in the audit log.",
         "securityEvent": "More security events arrived in one minute than this inbox lists individually. Every one of them is in the audit log."
       },
-      "configurationChanged": "The deployment's settings were updated.",
+      "configurationChanged": "{by, select, yes {{actor} changed the deployment's settings} other {The deployment's settings were updated}}{listed, select, yes {: {fields}} other {}}.",
       "conversationShared": "{by} shared {titled, select, yes {“{title}”} other {a conversation}} with you.",
       "evalReason": {
         "belowThreshold": "below its threshold",
@@ -16220,7 +17084,8 @@
         "passed": "passed"
       },
       "workflowApproval": "Approval needed: {title}",
-      "workflowLogAlert": "{rule}: {count, plural, one {# occurrence} other {# occurrences}} in the log of {workflow} in the last {unit, select, hours {{hours, plural, one {# hour} other {# hours}}} other {{minutes, plural, one {# minute} other {# minutes}}}}."
+      "workflowLogAlert": "{rule}: {count, plural, one {# occurrence} other {# occurrences}} in the log of {workflow} in the last {unit, select, hours {{hours, plural, one {# hour} other {# hours}}} other {{minutes, plural, one {# minute} other {# minutes}}}}.",
+      "mentioned": "{by} mentioned you in {titled, select, yes {“{title}”} other {a conversation}}."
     },
     "loadMore": "Load more",
     "markAllRead": "Mark all read",
@@ -16256,7 +17121,8 @@
     "rowRead": "Read",
     "rowUnread": "Unread",
     "triggerLabel": "Notifications{count, plural, =0 {} other {, # unread}}",
-    "unreadCount": "{count, plural, =1 {1 unread notification} other {# unread notifications}}"
+    "unreadCount": "{count, plural, =1 {1 unread notification} other {# unread notifications}}",
+    "repeated": "Repeated {count} times"
   },
   "onboarding": {
     "back": "Back",
@@ -16731,12 +17597,12 @@
         "title": "Find a step in this turn"
       },
       "chat-visual": {
-        "body": "An agent with Visuals draws diagrams, explainers and 3D scenes here, live while it writes them. Open one full screen, download it, ask about it, or save it as a page with a link you can share.",
+        "body": "An agent with Visuals draws diagrams, explainers and 3D scenes here, live while it writes them. Open one beside the chat, download it, ask about it, or save it as an app with a link you can share.",
         "title": "Drawings"
       },
       "chat-visual-workspace": {
         "title": "A page beside your chat",
-        "body": "Open a visual in the resizable side panel to keep chatting while you use it. Switch between Preview and Code, expand it, or close the panel without resetting its controls."
+        "body": "Open a visual in the resizable side panel to keep chatting while you use it. Switch between Preview and Code, or close the panel without resetting its controls."
       },
       "chat-voice-call": {
         "body": "Start a voice call. The agent answers aloud, uses its tools, and asks you before acting; every turn is saved here as text.",
@@ -16748,7 +17614,7 @@
       },
       "chat-workspace-tabs": {
         "title": "One workspace beside your chat",
-        "body": "Switch between Visuals, Browser and Files here. Your selected page and file stay open when you change tabs. Expand the workspace for more room or close it to return to the conversation."
+        "body": "Switch between Visuals, Browser and Files here. Your selected page and file stay open when you change tabs. Close the workspace to return to the conversation."
       },
       "chat-workspace-tasks": {
         "body": "Open background tasks for this chat or all your agents. Review work that needs you, open its conversation, or stop an active task.",
@@ -16791,8 +17657,8 @@
         "title": "Make it your own"
       },
       "dashboard-filters": {
-        "body": "Every number on this page follows the period you pick here, and you can hide sections you don't need. The view lives in the URL, so it survives a reload and travels in a link.",
-        "title": "Slice the dashboard"
+        "body": "Every number on this page follows the period you pick here. It lives in the URL, so it survives a reload and travels in a link.",
+        "title": "Pick the period"
       },
       "dataset-grading": {
         "body": "Choose the checks every answer must pass and the tool calls a case expects. Save the grading changes together at the bottom.",
@@ -17019,8 +17885,8 @@
         "title": "Type and send"
       },
       "flow-chat-controls": {
-        "body": "Open Controls to run this chat on a different model, or change how hard it thinks - just for this conversation, without touching the agent itself. Choose Next.",
-        "title": "Tune this conversation"
+        "body": "Choose the model here to run this chat on another one - only this conversation, the agent stays as it is. Choose Next.",
+        "title": "Pick the model"
       },
       "flow-chat-needs-agent": {
         "body": "Chat talks to a published agent, and you don't have one yet. Want to build one first? We'll guide you through it and you can come back to chat after. Or skip to look around chat for now.",
@@ -17203,7 +18069,7 @@
         "title": "Connect and choose a model"
       },
       "flow-project-tracker-create": {
-        "body": "Open Task table options, then choose Automate task updates. Review an editable published agent and its accounts, then explicitly publish a private tracker with scheduled checks of this project’s task table.",
+        "body": "Choose Automate task updates. Review an editable published agent and its accounts, then explicitly publish a private tracker with scheduled checks of this project’s task table.",
         "title": "Set up a project tracker?"
       },
       "flow-routine-create": {
@@ -17679,11 +18545,11 @@
         "body": "Link existing agents, workflows, Apps and tables without changing their permissions. Open them from here, or choose a linked workflow as the project's entrypoint."
       },
       "project-tabs": {
-        "body": "Group existing agents, workflows, apps and tables in Resources. Chats opens first; Files and Instructions hold the workspace shared by project chats.",
+        "body": "Group existing agents, workflows, apps and tables in Resources. Chats opens first; Tasks holds the project’s task table; Files and Settings hold the workspace shared by project chats.",
         "title": "Chats, files and instructions"
       },
       "project-tracking": {
-        "body": "Open Task table options beside Task table, then choose Automate task updates. Review a published source agent and its accounts before explicitly publishing a private tracker that updates the same task table on a schedule.",
+        "body": "Choose Automate task updates. Review a published source agent and its accounts before explicitly publishing a private tracker that updates the project’s task table on a schedule.",
         "title": "Keep project on track"
       },
       "projects-list": {
@@ -17948,7 +18814,7 @@
       },
       "workflow-python-actions": {
         "title": "Call tools from Python",
-        "body": "Open a Python with actions step to call tools by namespace. Use Bind function to set up reusable calls and Full view to open a larger script editor."
+        "body": "Open a Python with actions step to call tools by namespace. Use Bind function to set up reusable calls."
       },
       "workflow-python-bind-function": {
         "title": "Bind function",
@@ -18221,9 +19087,7 @@
       "domainsAdd": "Add",
       "domainsPlaceholder": "acme.com",
       "domainsRemove": "Remove {domain}",
-      "eachRowSaysWhat": "Each row says what was checked. Auto-refreshes every 30s.",
       "everyCheckPassed": "Every check passed",
-      "everyStatusHereComes": "Live checks from this deployment. Results refresh every 30 seconds while auto-refresh is on.",
       "failedFetchHealth": "Failed to fetch health",
       "failingServices": "Failing: {names}",
       "filterByKind": "Filter by kind",
@@ -18320,7 +19184,8 @@
       "view": "View",
       "workspaceAdministration": "Deployment administration",
       "emailConfirmationRequired": "Require confirmed email addresses",
-      "emailConfirmationRequiredHint": "When on, an account whose address is not confirmed cannot sign in or use the API until it opens the sign-in link mailed to it. Application administrators are exempt. Mark the people you know as confirmed in the users list first. When you enable this setting, the deployment sends you a test email."
+      "emailConfirmationRequiredHint": "When on, an account whose address is not confirmed cannot sign in or use the API until it opens the sign-in link mailed to it. Application administrators are exempt. Mark the people you know as confirmed in the users list first. When you enable this setting, the deployment sends you a test email.",
+      "help": "The whole deployment, across every organization on it: its accounts, its organizations, system health, background jobs and the settings that apply everywhere. Only deployment administrators see this."
     },
     "adminApns": {
       "cancel": "Cancel",
@@ -18438,14 +19303,13 @@
       "title": "Application updates",
       "updateNow": "Update now"
     },
-    "agentDetail": {},
     "agents": {
       "addCategory": "Add a category",
       "addCategoryPlaceholder": "Add a category",
       "addTag": "Add a tag",
       "addTagPlaceholder": "Add a tag",
       "agentAposSBehaviour": "The agent's behaviour lives here, not in code. Be specific about what it should do, what it should refuse, and how it should cite. Markdown, and the model reads the structure - headings and lists are what make a long prompt followable, so being able to see them rendered is the point of the preview.",
-      "agentAposSOwn": "This agent's own monthly spending limit. The organization's limit still applies on top - an agent can tighten it, never loosen it. The step limit catches the other kind of runaway: a tool loop that is cheap per call and never finishes.",
+      "agentAposSOwn": "This agent's monthly spending limit. The organization's limit still applies on top.",
       "agentCannotBePublished": "This agent cannot be published yet",
       "agentConfigurationNotCode": "An agent is an assistant with its own instructions, knowledge and tools. Build one here, publish it, and people use it in chat, in Slack or Telegram, or through the API.",
       "agentDescriptionLabel": "Description",
@@ -18457,7 +19321,7 @@
       "archive": "Archive",
       "archive2": "Archive",
       "availability": "Availability",
-      "avatarColour": "Fallback colour",
+      "avatarColour": "Colour",
       "backToAgents": "Back to agents",
       "budget": "Budget",
       "build": "Build",
@@ -18474,14 +19338,13 @@
       "connectServer": "Connect a server",
       "connectServerOrganizationBecomes": "Connect a server for the organization and it becomes bindable here. A personal connection is for your own chat and is refused at publish, so an agent everyone runs never depends on whose credential is behind it.",
       "continueConversation": "Continue my conversation",
-      "createOneGiveInstructions": "Start with a support assistant, a researcher or a report writer. Give it instructions and tools, try a conversation, then publish when it is ready.",
+      "createOneGiveInstructions": "Give it instructions and tools, try a conversation, then publish.",
       "delegateUnreachable": "An agent you cannot see",
       "delete": "Delete",
       "delete2": "Delete",
       "deletePermanently": "Delete permanently",
       "discardDraft": "Discard draft",
       "discardDraftBody": "The draft will be reset to version {version}. Unpublished changes will be lost. This does not publish a version or change what runs live.",
-      "discardDraftHint": "Reset unpublished edits without publishing.",
       "discardDraftTitle": "Discard unpublished changes?",
       "discardVersionChanged": "A newer version was published. Review it before discarding the draft.",
       "discovery": "Categories and tags",
@@ -18506,10 +19369,10 @@
       "goToModel": "Go to Model",
       "history": "History",
       "howAgentAsksIts": "Adjust how the agent responds. Unchanged settings use the model profile defaults.",
-      "howManyModelRequests": "How many model requests one run may make. A tool loop hits this long before it costs enough to hit a budget.",
+      "howManyModelRequests": "How many model requests one run may make (100 if blank). A tool loop hits this long before a budget.",
       "identity": "Name and description",
       "identityHelp": "Saved with the draft. Renaming keeps the handle @{slug}, so delegations and mentions wired to it keep working.",
-      "improveFromGaps": "Improve this agent from these gaps",
+      "improveFromGaps": "Improve",
       "improveSession": "Improve",
       "inCategoryUse": "Categories already in use",
       "inTagUse": "Tags already in use",
@@ -18538,8 +19401,6 @@
       "modelSettings": "Model settings",
       "monthlyUsd": "Monthly ({currency})",
       "monthlyUsdHint": "Runs stop once this agent spends this much in a calendar month. Blank leaves only the organization's limit.",
-      "moreActions": "More actions",
-      "n100Default": "100 (default)",
       "namedMissing": "{name} (missing)",
       "namedPointersAtPublished": "A publish mints a version; putting it somewhere is a separate decision. An environment either waits to be promoted onto or follows every publish. Production follows while it is the only environment; pin it once a dev or staging sits beside it. A bot bound to an environment serves its version.",
       "newAgent": "New agent",
@@ -18563,7 +19424,6 @@
       "personalModelKey": "Each user connects their own key",
       "personalModelLimits": "The model and endpoint stay fixed. Signed-in web chat only. Disable active channels, widgets, hosted pages and routines before publishing. HTTP API runs, background topics, voice, reviewers, separate step models and model fallbacks are not supported. Delegation in signed-in web chat resolves each personal-mode agent for the original caller.",
       "publish": "Publish",
-      "publishAgentChatWith": "Publish this agent to chat with it - the chat runs the published version",
       "reloadDraft": "Reload latest draft",
       "removeCategory": "Remove category {value}",
       "removeTag": "Remove tag {value}",
@@ -18585,7 +19445,6 @@
         "reload": "Reload diff",
         "review": "Review built-in update"
       },
-      "shownCount": "{count, plural, =1 {1 agent} other {# agents}}",
       "shownOfTotal": "{visible} of {total} shown",
       "skills": "Skills",
       "speechOrganizationDefaultsHint": "Inherit the organization’s provider, model, voice and key together. Turn off to configure this agent’s own voice.",
@@ -18620,17 +19479,28 @@
     "auth": {
       "backSign": "Back to sign in",
       "checkSpamFolder": "Don't see it? Check your spam folder, or <link>try again</link>.",
-      "inboxIncoming": "Inbox, <em>incoming.</em>",
       "magicLink": "Magic link",
       "magicLinkSent": "We sent a sign-in link. Click it to continue - expires in 15 minutes.",
       "magicLinkSentTo": "We sent a sign-in link to <strong>{email}</strong>. Click it to continue - expires in 15 minutes.",
       "missingExpiredLink": "Missing or expired link",
-      "orReturnToSignIn": "Or <link>return to sign in</link>.",
-      "pageExpectsTokenFrom": "This page expects a token from your reset email. Request a new link to continue.",
+      "pageExpectsTokenFrom": "Request a new reset link to continue.",
       "requestNewLink": "Request a new link",
       "resetPassword": "Reset password",
       "tagline": "One place to <b>build</b>, <b>run</b> and <b>govern</b> your company’s AI agents.",
-      "tryAgain": "try again"
+      "tryAgain": "try again",
+      "panelTitle": "Agents that work where your team works",
+      "panelArt": {
+        "agentName": "Support agent",
+        "question": "Where's my order #4821? It should have arrived on Monday.",
+        "step": "Checked order #4821 in Stripe",
+        "reply": "It shipped on Tuesday and arrives tomorrow. You were charged twice, so I've asked for the second payment back.",
+        "approvalAsk": "Support agent asks for approval",
+        "approvalAction": "Refund €49 on order #4821",
+        "approve": "Approve",
+        "deny": "Deny",
+        "composer": "Message Support agent",
+        "approved": "Approved · refund sent"
+      }
     },
     "backgroundJobs": {
       "actionFailed": "That did not go through.",
@@ -18718,7 +19588,6 @@
       "connectYourChatAccount": "Connect your chat account",
       "connected": "Connected",
       "disconnectAnyTime": "You can disconnect it at any time from your profile.",
-      "goBackToTheChat": "This chat account is now yours.",
       "nowSaySomething": "Go back to the chat and ask the agent something.",
       "runsWithYourPermissions": "The agent answers as you - your permissions, your budget, your name on the audit trail.",
       "seeConnectedAccounts": "See your connected accounts",
@@ -18896,7 +19765,11 @@
       "weConnectToSlack": "AgenticOS connects to Slack",
       "weConnectToSlackHint": "This deployment opens the connection itself (Socket Mode), so it needs no public address - for a deployment behind a firewall. Needs the app-level token.",
       "webhook": "Webhook",
-      "webhookToken": "No webhook token"
+      "webhookToken": "No webhook token",
+      "botTokenHintGoogleChat": "The JSON key of the service account the Chat app answers as: in Google Cloud, create a service account in the app's project, add a key and paste the downloaded file here. The Chat API must be enabled in that project.",
+      "googleChatServiceAccountKey": "Service account key (JSON)",
+      "googleChatEndpoint": "HTTP endpoint URL",
+      "googleChatEndpointHint": "In the Google Chat API's Configuration, choose HTTP endpoint URL as the connection, paste this address, and set Authentication Audience to HTTP endpoint URL. Then add the app to a space or message it directly."
     },
     "connectors": {
       "advancedDescription": "Manage Tailscale devices, chat channels, remote agents, the vault and sandboxes.",
@@ -18938,7 +19811,6 @@
       "clickBelowAcceptInvitation": "Click below to accept this invitation and join the team.",
       "failedAcceptInvitation": "Failed to accept invitation",
       "joining": "Joining...",
-      "redirectingYourOrganizations": "Redirecting to your organizations...",
       "teamInvitation": "Team invitation",
       "youAposVeBeen": "You've been invited to join an organization.",
       "youJoinedOrganization": "You joined the organization!"
@@ -18956,7 +19828,7 @@
       "connectorsFailedDescription": "The connector list request failed, so whether any are enabled is unknown.",
       "connectorsFailedTitle": "Couldn't load the connectors",
       "createKnowledgeBase": "Create knowledge base",
-      "createOneGiveYour": "Collect handbooks, policies or product documents in a knowledge base. Attach it to an agent so it can search relevant passages when answering.",
+      "createOneGiveYour": "Collect handbooks, policies and product docs for agents to search.",
       "default": "Default",
       "delete": "Delete",
       "deleteCollectionTitle": "Delete {name}?",
@@ -18994,7 +19866,6 @@
       "listFailedTitle": "Couldn't load the knowledge bases",
       "loadMore": "Load more",
       "loading": "Loading…",
-      "moreActions": "More actions",
       "moreUploads": "{count, plural, one {# more file in the upload queue} other {# more files in the upload queue}}",
       "name": "Name",
       "never": "Never",
@@ -19039,7 +19910,6 @@
       "showingOfTotal": "Showing {loaded} of {total, plural, =1 {1 document} other {# documents}}",
       "sourcePaused": "This source is paused. Activate it to sync.",
       "status2": "Status",
-      "storedCount": "{count, plural, =1 {1 knowledge base} other {# knowledge bases}}",
       "syncSources": "Sync sources",
       "syncSourcesFailedDescription": "The request for this base's sync sources failed, so whether it has any is unknown.",
       "syncSourcesFailedTitle": "Couldn't load the sync sources",
@@ -19101,7 +19971,6 @@
         "noteCount": "{count, plural, one {# note} other {# notes}}",
         "noteDetails": "Memory details",
         "notes": "Notes",
-        "notesHint": "Longer notes and checklists kept by your agents. Open a file to read it or manage whether the agent can use it.",
         "recorded": "Recorded",
         "retractHint": "The agent will stop using this memory. The entry stays in history, along with its source.",
         "scope": {
@@ -19203,7 +20072,6 @@
       "allRoles": "All roles",
       "assistantServices": "Assistant and conversations",
       "assistantServicesHint": "Choose how people get help, receive updates and use voice.",
-      "avatarColour": "Fallback colour",
       "avatarTooLargeMaximum": "Avatar too large. Maximum 2MB.",
       "awaitingSignup": "{count, plural, =1 {1 registered, not joined yet} other {# registered, not joined yet}}",
       "backgroundServices": "Background services",
@@ -19346,10 +20214,9 @@
         "workspaces": "Documents"
       },
       "conflictingBounds": "This deployment's own bounds contradict each other for: {classes}. An administrator has to settle which applies before those periods mean anything.",
-      "dataClass": "Data",
       "deploymentPeriod": "Deployment default",
       "description": "How long this organization keeps each class of data, and what the deployment allows.",
-      "emptyPeriodHint": "An untouched blank uses the deployment default. Clearing a set period requests no time limit. The effective period shows what the deployment will apply.",
+      "emptyPeriodHint": "Leave blank for the deployment default; clear a set period for no limit.",
       "forEver": "for ever",
       "hardDeleteNotice": "A sweep runs once a day and deletes for good. What a purged run spent still counts toward the month's bill.",
       "howLongEachClassLives": "How long each class lives",
@@ -19361,8 +20228,7 @@
       "save": "Save",
       "saved": "Saved",
       "saving": "Saving…",
-      "title": "Data retention",
-      "whatSweeps": "What actually happens"
+      "title": "Data retention"
     },
     "root": {
       "completingSignIn": "Completing sign-in…",
@@ -19465,7 +20331,6 @@
       "cacheExpired": "cache expired",
       "cacheExpiredDetail": "{missed, number} cached tokens not read back from the cache - the provider's cache had expired",
       "cacheSplit": "Of the input, {read, number} read from the provider's cache and {write, number} written to it - priced apart from the rest",
-      "calendarAligned": "Calendar month, so it reconciles against an invoice.",
       "closeRunDetail": "Close the run detail",
       "codeCallState": "{status, select, held {{reason, select, writes {not executed (would have written data)} external {not executed (would have reached outside)} needs_approval {not executed (needs approval)} other {not executed}}} replayed {from recording} divergent {not in recording} other {Unknown}}",
       "codeRunCalls": "{count, plural, =0 {It called no tools} =1 {It made 1 tool call} other {It made # tool calls}}",
@@ -19595,8 +20460,7 @@
       "openTheTraceInLogfire": "Open the trace in Logfire",
       "othersRanAgents": "{count, plural, =1 {1 more person ran at least one agent} other {# more people ran at least one agent}}",
       "overRunsInWindow": "Over {count, plural, =0 {no runs} =1 {1 run} other {# runs}} in this window.",
-      "overTheWindowAbove": "Over the window above, so the two figures agree.",
-      "perPersonDisclosure": "Everyone holding runs:view sees this - builders and operators as well as owners and admins.",
+      "perPersonDisclosure": "Builders and operators see this list too, not only owners and admins.",
       "perRun": "Cost per run",
       "perVersionCompleted": "completed",
       "perVersionCostPerRun": "per run",
@@ -19774,11 +20638,12 @@
       "whyItStopped": "Why it stopped",
       "widenTheWindowAbove": "Nothing ran in the window above. Widen it, or run an agent.",
       "partialOnly": "Partial answers",
-      "wholeOnly": "Completed in full"
+      "wholeOnly": "Completed in full",
+      "surfaceGoogleChat": "Google Chat"
     },
     "sandboxes": {
       "addConnection": "Add connection",
-      "agentsCanStillKeep": "Agents can still keep files without one: the stored workspace needs nothing and works on every deployment. Register a connection when an agent needs a real shell.",
+      "agentsCanStillKeep": "Agents keep files without one. Add a connection when an agent needs a real shell.",
       "deleteFailed": "Could not delete the connection",
       "noAccess": "No access to sandbox connections",
       "noAccessBody": "Ask an organization administrator for permission to view connections.",
@@ -19816,10 +20681,7 @@
         "workingHours": "When you work",
         "workingHoursHint": "In your time zone. Agents plan around it; nothing is held back or moved."
       },
-      "allConversationsKnowledgeBase": "All conversations, knowledge base contents, API keys, and personal data will be permanently deleted. Active subscriptions will be canceled.",
       "alwaysSent": "Always sent",
-      "avatarColour": "Fallback colour",
-      "avatarColourHint": "Shown as your avatar until you upload a picture.",
       "avatarTooLargeMaximum2": "Avatar too large. Maximum 2MB.",
       "avatarUpdated": "Avatar updated",
       "cancel": "Cancel",
@@ -19830,7 +20692,7 @@
       "chatAccountNoAgentsHere": "No agent you can see answers on this bot.",
       "chatAccountNotUsedYet": "Not used anywhere yet. Send one of your organization's bots a message.",
       "chatAccounts": "Chat accounts",
-      "chatAccountsDescription": "Slack, Microsoft Teams, Telegram, Mattermost, Discord and Matrix accounts connected to you. An agent reached from one of these answers as you, with your permissions and your budget.",
+      "chatAccountsDescription": "Chat app accounts linked to you. Agents reached from them act as you.",
       "chatChannelPreferences": "Chat channel preferences",
       "confirmNewPassword": "Confirm new password",
       "currentPassword": "Current password",
@@ -19856,18 +20718,13 @@
       "howShouldWeCall": "How should we call you?",
       "imessageChannel": "iMessage",
       "inAppChannel": "In-app",
-      "irreversible": "This is irreversible",
       "mattermostChannel": "Mattermost",
       "memberSince": "Member since {date}",
       "mobileAccountHint": "Use AgenticOS on your phone with the same account.",
       "newPassword": "New password",
       "newPasswordMustBe": "New password must be at least 8 characters",
-      "noBillingEmail": "No billing email.",
       "noChatAccountsYet": "None connected. Message one of your organization's bots and it will send you a link.",
-      "noMarketingEmail": "No marketing email.",
-      "notOptional": "Not optional -",
       "nothingChanged": "Nothing changed",
-      "nothingHereChargesYou": "Nothing here charges you, so there are no renewals, payment failures or credit warnings.",
       "notificationClearSearch": "Clear search",
       "notificationEventCount": "{count, plural, =1 {1 event} other {# events}}",
       "notificationNoMatches": "No matching notifications",
@@ -19988,16 +20845,11 @@
       "revokeEveryActiveSession": "Revoke every active session including this one. You'll be signed out immediately.",
       "revokesEveryActiveSession": "This revokes every active session and signs you out of this device too.",
       "saveChanges": "Save changes",
-      "selfDeleteNotEnabled": "Self-delete not enabled. Contact support.",
-      "selfHostedDeploymentThere": "This is a self-hosted deployment. There is no newsletter and no subscriber list.",
       "sentInvitation": "Organization invitation",
-      "sentInvitationReason": "It goes to the person being invited, who often has no account here yet - there is no recipient whose preference could be consulted.",
       "sentInvitationTrigger": "When a member invites an email address to an organization.",
       "sentPasswordReset": "Password reset",
-      "sentPasswordResetReason": "Security mail is not a preference. Switching this off would leave you unable to recover your own account, so the control does not exist rather than existing and being dangerous.",
       "sentPasswordResetTrigger": "Each time someone asks for a reset link for your address.",
       "sentWelcome": "Welcome",
-      "sentWelcomeReason": "It is sent while the account is being created, before there is anywhere to record a preference, and the sign-in link is how you get in.",
       "sentWelcomeTrigger": "Once, when your account is created - and again for each sign-in link you request.",
       "settings": "Personal settings",
       "signOutEverywhere": "Sign out everywhere",
@@ -20007,7 +20859,6 @@
       "slackChannel": "Slack",
       "slashCommands": "Slash commands",
       "smsChannel": "SMS",
-      "squareImagesLookBest": "Your photo is cropped to a circle.",
       "teamsChannel": "Microsoft Teams",
       "telegramChannel": "Telegram",
       "updatePassword": "Update password",
@@ -20016,10 +20867,11 @@
       "uploading3": "Uploading…",
       "useStrongUniquePassword": "Use a strong, unique password - 8+ characters, mixed case, numbers.",
       "visibleTeammatesSharedOrganizations": "Visible to teammates in shared organizations.",
-      "whatNotSent": "What is not sent",
-      "whoReceivesThis": "Who receives this?",
       "yesDeleteMyAccount": "Yes, delete my account",
-      "yourConversationsKnowledgeBase": "Your conversations, knowledge base contents, API keys, and all personal data will be permanently deleted. Active subscriptions will be canceled. This cannot be undone."
+      "yourConversationsKnowledgeBase": "Your account and personal organization will be permanently deleted. Shared organization records remain. Private credentials you leave in a shared organization’s Vault become available under that organization’s Vault permissions. Remove those credentials before deleting your account to keep them private.",
+      "prefMentioned": "Mentions",
+      "prefMentionedTrigger": "Somebody names you with @ in a chat you can open.",
+      "help": "Settings that belong to you alone: your profile and sign-in, subscriptions, memory, notifications, API keys and how the console and apps behave for you. Nobody else in the organization sees them."
     },
     "signIns": {
       "cancel": "Cancel",
@@ -20133,7 +20985,7 @@
         }
       },
       "empty": {
-        "description": "Track contacts, requests or project work with typed columns. Agents and workflows can read and update these records; start from a CSV file or define your own columns.",
+        "description": "Track contacts, requests or project work. Agents and workflows can read and update the records.",
         "filteredTitle": "No table matches",
         "title": "No tables yet"
       },
@@ -20172,12 +21024,11 @@
         "historyEmpty": "Nothing has happened to a record since it was switched on.",
         "historyOf": "History of {name}",
         "historyTitle": "What {name} did",
-        "howToAdd": "To run a workflow when a record here is added, changed or deleted, start it from a “Table record” trigger on this table and publish it.",
+        "howToAdd": "Add a “Table record” trigger on this table to a workflow, then publish it.",
         "listensFor": "Starts when a record is {events}",
         "off": "Off",
         "openRun": "Open the run",
         "openWorkflows": "Open workflows",
-        "panelDescription": "Workflows that start from what happens to records in this table. Each runs the version that switched it on, as whoever published it.",
         "paused": "Trigger paused",
         "reason": {
           "budget": "The workflow's monthly budget is spent",
@@ -20227,18 +21078,20 @@
         "setDefault": "Set as default",
         "shared": "Shared",
         "unsavedView": "All records",
-        "visibilityLabel": "Visibility"
+        "visibilityLabel": "Visibility",
+        "count": "{count, number}",
+        "countCapped": "{count, number}+"
       },
       "visibility": {
         "org": "Organization",
         "private": "Private",
         "team": "Team"
-      }
+      },
+      "statusActive": "Active"
     },
     "vault": {
       "accessTo": "Access to {name}",
       "addKey": "Add key",
-      "connectAccount": "Connect account",
       "connectedAccounts": {
         "connect": "Connect Google account",
         "count": "{count, plural, one {# account} other {# accounts}}",
@@ -20257,7 +21110,9 @@
       "pageDescription": "Every key this organization has stored. Encrypted, bound to this organization, and never readable again - a key can be replaced, not revealed.",
       "personalAccount": "Your account",
       "vault": "Vault",
-      "whoCanBindKey": "Who can bind this key to an agent, and who can rotate or delete it. A key nobody can reach is a capability nobody can configure."
+      "whoCanBindKey": "Who can bind this key to an agent, and who can rotate or delete it. A key nobody can reach is a capability nobody can configure.",
+      "connectYourAccount": "Connect your account",
+      "connectOrganizationAccount": "Connect organization account"
     },
     "workflows": {
       "activeHintOff": "Its trigger is paused. Switch on to start runs again.",
@@ -20335,7 +21190,6 @@
       "cancelRun": "Cancel run",
       "cardNoDescription": "No description.",
       "catalog": "Workflows",
-      "clearFilter": "Clear filter",
       "copied": "Copied",
       "copyNamed": "Copy {name}",
       "copyOfName": "{name} (copy)",
@@ -20843,7 +21697,7 @@
       },
       "templatesNeedTables": "Requires permission to create and edit tables.",
       "testSkeletonVerified": "Only the workflow skeleton was tested. No integration actions were executed.",
-      "testVerificationScope": "Test run: check each action’s result to confirm the intended effect. A successful run alone does not verify the complete integration.",
+      "testVerificationScope": "Test run: check each step's result to confirm it did what you expect.",
       "title": "Workflows",
       "trigger": {
         "agent": "An agent",
@@ -21344,7 +22198,7 @@
     "noProjectsYet": "No projects yet",
     "pageDescription": "Instructions and files shared by every chat started in a project, whichever agent answers.",
     "pickEmpty": "Keep related chats, files and instructions together in a project. Create one from Projects, or continue without one.",
-    "pickHint": "The chat reads the project's instructions and works in its files. It stays in the project.",
+    "pickHint": "The chat uses the project's instructions and files.",
     "pickNoMatches": "No available project matches this search. Try a different name or continue without a project.",
     "pickTitle": "Work in a project",
     "projectCount": "{count, plural, =1 {1 project} other {# projects}}",
@@ -21378,7 +22232,7 @@
       "computer": "Computer · your files",
       "computerHint": "Use a folder on this computer for your chats. This is your personal choice; other project members keep using the shared project workspace.",
       "configured": "Configured sandbox",
-      "containerHint": "A dedicated container on this connection. It stays selected until you explicitly move the project’s files.",
+      "containerHint": "Agents can run code in this container.",
       "executionHelp": "In a container-backed project, agents receive the project’s Sandbox tools and can execute code in that environment. Existing tool approval requirements still apply. Stored files have no shell, so agents can read and write files but cannot run code there.",
       "executionTitle": "When an agent can run code",
       "failed": "Could not load sandbox connections. Automatic selection and stored files are still available.",
@@ -21397,7 +22251,7 @@
       "sharingHelp": "Files persist across conversations and are shared with everyone who can access this project. Chats in this project use its workspace instead of the agent’s own sandbox connection.",
       "sharingTitle": "One workspace for the whole project",
       "stored": "Stored files only",
-      "storedHint": "Files are stored by the platform. Agents can read and write them, but cannot execute code here.",
+      "storedHint": "Agents can read and write files here but cannot run code.",
       "transferHint": "Copies existing files and empty folders, then verifies the copy before switching. New runs and file changes pause during the transfer. On failure, the current workspace remains selected. Up to 10,000 entries, 64 MiB per file and 1 GiB total; symbolic links must be removed first. Installed packages and running processes are not transferred."
     },
     "save": "Save",
@@ -21642,7 +22496,7 @@
     "cancel": "Cancel",
     "cardUrl": "Agent card address",
     "cardUrlHint": "The card's URL, or the agent's base address, where /.well-known/agent-card.json is read.",
-    "emptyDescription": "Register an agent by the address of its A2A agent card, and your agents can delegate to it like to one of your own.",
+    "emptyDescription": "Register one by its A2A agent card address.",
     "emptyTitle": "No remote agents yet",
     "failedToLoad": "The remote agents could not be loaded.",
     "handle": "Handle",
@@ -21654,7 +22508,7 @@
     "noAccessBody": "Ask an organization administrator for permission to view agents.",
     "noKey": "No key",
     "optionalSettings": "Authentication and handle (optional)",
-    "pageDescription": "Other vendors' agents your agents can hand work to over the A2A protocol. Register one here by its agent card, then pick it in an agent's delegation settings.",
+    "pageDescription": "Other vendors' agents your agents can hand work to over A2A.",
     "reading": "Reading the card…",
     "refresh": "Read the card again",
     "refreshNamed": "Read {name}'s card again",
@@ -21820,7 +22674,7 @@
       "idle": "Idle",
       "memory": "Memory",
       "noContainerConnection": "No container connection registered",
-      "noContainerConnectionHint": "What is running can only be listed from a container service. Register one under Connections; Daytona sandboxes are managed on the Daytona account they bill to.",
+      "noContainerConnectionHint": "Running sandboxes are listed from a container connection. Add one under Connections.",
       "noOperationMatches": "No operation matches that.",
       "noSessionMatches": "No running sandbox matches that.",
       "nothingRunningSandboxOpens": "No running sandboxes",
@@ -21911,7 +22765,7 @@
     }
   },
   "settings": {
-    "builtCommands": "Built-in commands",
+    "builtCommands": "Built-in",
     "cancel": "Cancel",
     "commandCatalog": "Slash commands",
     "commandCreated": "/{name} created.",
@@ -22355,7 +23209,7 @@
     "apply": "Apply",
     "architect": "Architect",
     "architectHint": "Installed for the AI Architect, which reads it. Editing it changes how the Architect works.",
-    "availableEveryAgentOrganization": "Choose below who can use it. An agent reads it once it is added to that agent.",
+    "availableEveryAgentOrganization": "Agents read it once it is added to them.",
     "bodyPlaceholder": "# Refunds\n\nUse this when a customer asks for their money back.\n\n## Steps\n\n1. Check the order date.\n2. Within 14 days, refund without asking.\n3. After that, ask a person to approve it.",
     "cancel": "Cancel",
     "cancel2": "Cancel",
@@ -22477,11 +23331,10 @@
     },
     "groupsListingNeverReaches": "Groups the listing. Never reaches the model.",
     "hide": "Hide",
-    "howModelRefersSkill": "How the model refers to this skill: lowercase letters, digits and hyphens, such as refund-policy. It cannot be changed later.",
+    "howModelRefersSkill": "How the model refers to this skill, e.g. refund-policy. It cannot be renamed later.",
     "howRefundsTheirExceptions": "How refunds and their exceptions are handled.",
     "instructions": "Instructions",
     "markdownLoadedOnlyAfter": "Markdown. Loaded only after the description convinced the model to, so length costs nothing until it is needed.",
-    "markdownYouCanFill": "Markdown. You can fill this in later - it is loaded only after the description convinced the model to.",
     "moreFiles": "{count, plural, =1 {+1 file} other {+# files}}",
     "name": "Name",
     "new": "New",
@@ -23042,13 +23895,11 @@
       "inviteBody": "Your team chooses who comes in. New people need an invitation.",
       "inviteTitle": "By invitation",
       "keepCurrent": "Keep current settings",
-      "letsGo": "Let's get started",
       "livePreview": "Live preview",
       "loadFailed": "I couldn't load these settings",
       "maintenanceActive": "Maintenance mode is currently active. Review it in deployment settings before inviting your team.",
       "maintenanceBody": "Diagnostics, updates and planned downtime belong here. Maintenance mode can block the app, so it isn't a first-run switch.",
       "maintenanceTitle": "Health and maintenance",
-      "memberExistingProfile": "Your name, photo and work context follow your account. You can use them here or review them before continuing.",
       "memberNewGuide": "Hi! I'll help you settle in: a quick introduction, a little context, then a first task. You can skip any personal details. Your administrator handles the organization's setup.",
       "memberReturningGuide": "Welcome to a new organization. Your personal profile already exists, so you can keep it and go straight to a first task. You won't be asked to configure the organization.",
       "memberStep": {
@@ -23058,7 +23909,6 @@
         "task": "First task",
         "welcome": "Welcome"
       },
-      "memberWelcome": "Welcome to {workspace}",
       "memberWelcomeBody": "Your people, agents and shared knowledge are here. Let's make your first visit useful — one small step at a time.",
       "mobileBody": "Push notifications for your own iOS build need Apple credentials. There is no need to upload them during your first session.",
       "mobileTitle": "Mobile notifications",
@@ -23076,23 +23926,20 @@
       "question": "Question {current} of {total}",
       "readyForPeopleBody": "{workspace} has its own identity and settings. Your existing agents, conversations and policies stay in place.",
       "retry": "Try again",
-      "reviewProfile": "Review my profile",
       "saveFailed": "Your changes weren't saved. Stay here and try again.",
       "saving": "Saving…",
       "subscriptionsGuide": "Connect the subscriptions you already use. You can add more accounts later or continue without connecting.",
       "taskGuide": "Let's try something useful. Pick an example and explore its result. You can finish setup without connecting a model or running AI.",
       "teamGuide": "It's easier to try this together. Invite your teammates now, or leave invitations for later — both paths are fine.",
       "unlimited": "No limit",
-      "useSavedProfile": "Use my saved profile",
       "voiceBody": "Choose recording preferences for dictation here. Voice models can be configured later in your organization settings.",
       "voiceTitle": "Voice and dictation",
       "warning": "Notice",
       "welcomeMessage": "Team announcement",
       "workspaceGuide": "Choose the organization you want to set up, or create one.",
-      "workspaceReadyGuide": "The essentials are in place. We can try a first task now. Advanced policies and voice features are here if you need them — opening a section doesn't change its settings.",
+      "workspaceReadyGuide": "Your organization is set up. Advanced policies and voice features are here if you need them — opening a section doesn't change its settings.",
       "workspaceReadyTitle": "Ready for your first task"
     },
-    "invitationFailure": "We couldn't accept this invitation. It may be expired, revoked, already accepted or belong to another email address. Check the account you signed in with and ask the sender for a new link if needed.",
     "invite": "Invite a teammate",
     "lastResult": "Continue your last completed chat",
     "loadFailed": "We couldn't check your organization",
@@ -23112,7 +23959,12 @@
       "loadFailed": "We could not load the available providers. Try again.",
       "noProviders": "No model providers are available on this deployment.",
       "existingModels": "Choose a model already connected to your workspace.",
-      "noExistingModels": "No workspace models are ready yet. Ask an organization admin to connect one, or use your own subscription in the previous step."
+      "noExistingModels": "No workspace models are ready yet. Ask an organization admin to connect one, or use your own subscription in the previous step.",
+      "modelContext": "{context} context",
+      "modelPrice": "{input} in, {output} out per 1M tokens",
+      "useModel": "Use this model",
+      "modelInUse": "In use",
+      "pickModel": "Pick a model from the catalog below."
     },
     "noOrganization": "Choose your organization",
     "noOrganizationHint": "Your account is signed in, but no organization is assigned. Open your invitation or ask the person who manages your deployment.",
@@ -23122,7 +23974,6 @@
     "offerHint": "Try a ready-made example. You can come back to it later.",
     "offerTitle": "Start with something useful",
     "openStart": "Get started",
-    "optionalHint": "Text tasks do not require screen access, microphone, notifications or shortcuts. You can enable these optional features when needed.",
     "organizations": "Your organizations",
     "preferences": {
       "languageTitle": "Which language feels natural?",
@@ -23155,8 +24006,6 @@
       "position": "Stage {current} of {total}",
       "completed": "Completed",
       "saveFailed": "Your setup progress could not be saved. Try this step again.",
-      "allDoneTitle": "Setup is complete",
-      "allDoneHint": "Shared setup is finished and your personal progress is preserved. Review any stage or open the app.",
       "openApp": "Open the app",
       "workspaceTitle": "Create or choose an organization",
       "workspaceHint": "Deployment setup is complete. Choose a company workspace for its shared defaults, then continue with your personal setup.",
@@ -23195,17 +24044,18 @@
       "manualAction": "Open setup",
       "manualHint": "Return to setup whenever you need, even with reminders turned off.",
       "manualTitle": "Guided setup",
-      "organizationHint": "Set shared defaults for your team.",
       "saveFailed": "Could not hide the reminder. Try again.",
       "snoozeDays": "{days, plural, one {Remind me tomorrow} other {Remind me in # days}}",
-      "title": "Finish setup"
+      "title": "Finish setup",
+      "progress": "{done} of {total}"
     },
     "snooze": "Hide for 24 hours",
     "subscriptions": {
       "title": "Which subscriptions do you already have?",
       "description": "Select your plans and sign in here. You can connect more than one, or continue without connecting any.",
       "connected": "Connected",
-      "hint": "Your accounts are personal. Choose their models in chat; they do not replace the shared model for your organization."
+      "hint": "Your accounts are personal. Choose their models in chat; they do not replace the shared model for your organization.",
+      "personalHint": "Your accounts are personal and stay yours. They do not replace the shared model for your organization."
     },
     "team": "Prepare for your team",
     "teamHint": "Before inviting: check that a member can run the shared agent and that your server address is reachable from their computer. A localhost address works only on your computer.",
@@ -23270,6 +24120,226 @@
       "task": "Action",
       "title": "What could an agent help you with?",
       "views": "Example views"
+    },
+    "quick": {
+      "title": "Set up {app}",
+      "conversation": "Setup conversation",
+      "openApp": "Open the app",
+      "progress": "Setup progress",
+      "progressValue": "Step {step} of {total}: {name}",
+      "keys": "Press 1–{last} to choose",
+      "saveFailed": "I couldn't save that ({reason}). Want to try again?",
+      "steps": {
+        "company": "Company",
+        "language": "Language",
+        "role": "Role",
+        "ai": "AI",
+        "tools": "Tools",
+        "task": "First task",
+        "access": "Sign-up",
+        "mfa": "Two-step sign-in",
+        "landing": "Newcomers",
+        "team": "Team"
+      },
+      "chat": {
+        "agent": "AgenticOS",
+        "company": "Hi! I'll set this up with you in a few quick questions. First: what is your company called?",
+        "language": "Now a few things about you. Which language should we use?",
+        "role": "Got it. What will you mostly do here?",
+        "ai": "Now the important part: how should your agents reach a model?",
+        "tools": "Should your agents reach any tools, like GitHub, Linear or Notion? This one is optional.",
+        "task": "All set. Want to try a first task together?",
+        "skipped": "Skipped for now",
+        "typing": "AgenticOS is typing",
+        "access": "Thanks. Who should be able to create an account here?",
+        "mfa": "Should everyone sign in with a second step, like an authenticator app?",
+        "landing": "Where should new people start when they join?",
+        "team": "Want to invite your team now?"
+      },
+      "company": {
+        "hint": "It names the workspace your team joins. You can change it later.",
+        "label": "Company name",
+        "placeholder": "Northwind",
+        "send": "Send",
+        "enter": "Press Enter to send",
+        "count": "{count} / {max}",
+        "problems": {
+          "empty": "I didn't get a name there. What is your company called?",
+          "short": "That's a bit short for a company name: it needs at least two characters. What is the full name?",
+          "long": "That's {count} characters, and a company name can have at most {max}. What's the short name you'd put on an invoice?",
+          "symbols": "That doesn't read as a name: there are no letters or digits in it. What is the company called?",
+          "email": "That looks like an email address. I need the company's name, like Northwind. What is it called?",
+          "url": "That looks like a web address. I need the company's name rather than its site. What is it called?",
+          "server": "I couldn't create the workspace with that name. The server said: “{reason}”. Could you try another name?"
+        },
+        "renameFailed": "The company could not be renamed."
+      },
+      "language": {
+        "hint": "The console and your agents’ answers follow it. You can change it any time in Settings.",
+        "label": "Languages"
+      },
+      "role": {
+        "hint": "This sets your sidebar. Everything stays one click away under More.",
+        "label": "Roles",
+        "use": "Use agents",
+        "useHint": "Chat, projects and approvals",
+        "build": "Build agents",
+        "buildHint": "Agents, workflows and knowledge",
+        "administer": "Run the platform",
+        "administerHint": "Everything, including connections and the team"
+      },
+      "ai": {
+        "hint": "Agents answer once a model is connected. You can add more later.",
+        "label": "Ways to connect AI",
+        "subscription": "My subscription",
+        "subscriptionHint": "Claude or ChatGPT you already pay for",
+        "localPlans": "{names} {count, plural, one {is} other {are}} signed in on this computer. Sign in here with the same {count, plural, one {account} other {accounts}} and your agents use {count, plural, one {that plan} other {those plans}}.",
+        "key": "API key",
+        "keyHint": "Anthropic, OpenAI, Google, OpenRouter and more",
+        "local": "Local model",
+        "localHint": "Ollama or a LiteLLM proxy on your network",
+        "connected": "{count, plural, one {# model connected} other {# models connected}}",
+        "skip": "Skip for now",
+        "another": "Choose another way",
+        "continueWith": "Continue with {model}",
+        "pickModel": "Which of its models should answer you?",
+        "intro": {
+          "subscription": "Sign in with the subscription you already have. Your agents use it, and it stays yours.",
+          "key": "Pick the provider and paste a key. I’ll check it before saving.",
+          "local": "Tell me where your model server runs and which model to use."
+        }
+      },
+      "tools": {
+        "hint": "Connect a service and your agents can read and act in it. Each connection asks for its account.",
+        "later": "You can add tools any time from Connections.",
+        "skip": "Skip for now",
+        "continue": "Continue with {count, plural, one {# tool} other {# tools}}"
+      },
+      "task": {
+        "hint": "Pick an example and I’ll open it in the chat.",
+        "label": "First task examples",
+        "later": "Who can join, two-step verification, budget and branding wait on the dashboard’s Finish setup list. New accounts join by invitation until you change it there.",
+        "dashboard": "Go to the dashboard",
+        "open": "Try it",
+        "preparing": "Preparing your agent…",
+        "noModel": "There’s no model yet, so an agent can’t answer. Connect one and we’ll try a first task together.",
+        "ownModel": "Your {model} subscription answers your own chats, so pick an example to try it. Teammates’ agents need a shared model; add one from Finish setup on the dashboard.",
+        "connect": "Connect AI",
+        "failed": "Something went wrong: {reason}"
+      },
+      "chapters": {
+        "deployment": "Deployment",
+        "organization": "Organization",
+        "you": "You"
+      },
+      "access": {
+        "hint": "You can change it any time in the deployment settings.",
+        "label": "Sign-up",
+        "invite_only": "Only people we invite",
+        "invite_onlyHint": "New people need an invitation",
+        "open": "Anyone who can reach this address",
+        "openHint": "Within your allowed email domains",
+        "closed": "Nobody new for now",
+        "closedHint": "Existing accounts keep their access"
+      },
+      "mfa": {
+        "hint": "It applies to every account on this deployment. You can change it later.",
+        "label": "Two-step sign-in",
+        "require": "Require it for everyone",
+        "requireHint": "Each person sets up an authenticator app",
+        "optional": "Leave it to each person",
+        "optionalHint": "Anyone can turn it on in their settings",
+        "yoursFirst": "Set up your own second step first, so you are not the one locked out. Then I'll turn it on for everyone.",
+        "back": "Back",
+        "turnOn": "Turn it on for everyone"
+      },
+      "landing": {
+        "hint": "This applies to accounts created from now on; nobody already here moves.",
+        "label": "Where new people start",
+        "company": "In {company}",
+        "companyHint": "With the company's agents from the first sign-in",
+        "both": "In {company}, with a space of their own",
+        "bothHint": "The company and a personal organization",
+        "personal": "In a space of their own",
+        "personalHint": "They join the company when invited"
+      },
+      "team": {
+        "hint": "They get an email with a link. You can invite more any time from Members.",
+        "email": "Invite by email",
+        "link": "Create an invite link",
+        "local": "This deployment runs on a local address, so nobody else can open an invitation yet. Invite your team once it has an address they can reach.",
+        "invited": "{count, plural, one {# person invited} other {# people invited}}",
+        "continue": "Continue",
+        "skip": "Not now"
+      },
+      "summary": {
+        "title": "Your setup",
+        "done": "Setup complete",
+        "intro": "Everything is set. This is what we chose; change anything you like.",
+        "change": "Change",
+        "notSet": "Not set",
+        "openApp": "Open the app",
+        "noAi": "One thing is left: no model is connected yet, so agents cannot answer. Change AI below to use your own subscription, a provider key or a local model.",
+        "waitForAi": "This is what we chose. No agent can answer you yet: an administrator still has to connect an AI model. You can look around in the meantime.",
+        "back": "Back to the summary"
+      }
+    },
+    "member": {
+      "title": "Get started in {workspace}",
+      "steps": {
+        "name": "Name",
+        "language": "Language",
+        "role": "Role",
+        "ai": "AI",
+        "task": "First task"
+      },
+      "greeting": "Hi! Welcome to {workspace}. A few quick questions and you're in.",
+      "greetingNamed": "Hi {name}! Welcome to {workspace}. A few quick questions and you're in.",
+      "chat": {
+        "name": "First: what should your teammates call you?",
+        "language": "Which language should we use?",
+        "role": "Got it. What will you mostly do here?",
+        "ai": "Before you start: no agent can answer you here yet. An administrator connects the AI model and decides which agents you can use.",
+        "aiConnect": "Before you start: no agent can answer here yet, because no AI model is connected.",
+        "task": "All set. Want to try a first task?",
+        "taskWaiting": "That's all I need. Once an agent can answer you, you'll find it in the chat."
+      },
+      "name": {
+        "hint": "Teammates and agents see it. You can change it later in your profile.",
+        "label": "Your name",
+        "placeholder": "Alex Morgan",
+        "send": "Send",
+        "enter": "Press Enter to send",
+        "count": "{count} / {max}",
+        "problems": {
+          "empty": "I didn't get a name there. What should we call you?",
+          "long": "That's {count} characters, and a name can have at most {max}. What's the shorter form you go by?",
+          "letters": "That doesn't read as a name: there are no letters in it. What should we call you?",
+          "email": "That looks like an email address. I need your name, like Alex Morgan. What should we call you?",
+          "url": "That looks like a web address. I need your name. What should we call you?",
+          "server": "I couldn't save that name. The server said: “{reason}”. Could you try again?"
+        }
+      },
+      "role": {
+        "hint": "This sets your sidebar. You can change it any time from the sidebar."
+      },
+      "ai": {
+        "hint": "The administrators of {workspace} set this up. You can carry on and look around meanwhile.",
+        "hintContact": "If you're waiting on it, ask {email}. You can carry on and look around meanwhile.",
+        "hintConnect": "You can connect one in the chat: your own subscription, a provider key or a local model.",
+        "email": "Email {email}",
+        "subject": "Connecting an AI model in {workspace}",
+        "continue": "Continue"
+      },
+      "task": {
+        "hint": "Pick an example and I'll open it in the chat.",
+        "hintWaiting": "Meanwhile, the dashboard shows what's shared with you.",
+        "hintConnect": "The chat is where you connect a model; your agents answer once one is there.",
+        "chat": "Go to the chat",
+        "connect": "Connect AI in the chat",
+        "dashboard": "Go to the dashboard",
+        "failed": "Something went wrong: {reason}"
+      }
     }
   },
   "starterIcons": {
@@ -23353,7 +24423,7 @@
   },
   "subscriptionAccounts": {
     "title": "Subscription accounts",
-    "description": "Connect your own subscriptions here or directly in the model picker. AgenticOS uses your accounts only when you are chatting, never for somebody else or for background work.",
+    "description": "Connect your own subscriptions here or in the model picker. They are used only in your own chats.",
     "risk": "Providers may limit how a subscription is used outside their own apps and can suspend an account for it. You connect at your own risk.",
     "notConnected": "Not connected",
     "unavailable": "Unavailable",
@@ -23389,7 +24459,6 @@
     "tableProvider": "Provider",
     "tableStatus": "Status",
     "tableActions": "Actions",
-    "noAccount": "No account yet",
     "search": "Search subscriptions...",
     "noMatches": "No subscriptions match your search."
   },
@@ -23449,7 +24518,7 @@
     },
     "columnMenu": {
       "add": "Add column",
-      "addDescription": "The column starts optional, since the records already here hold nothing for it. Its type can change later to one its values convert to.",
+      "addDescription": "Existing records start with it empty.",
       "addTitle": "Add column",
       "aggregate": "Works out",
       "aggregates": {
@@ -23496,14 +24565,12 @@
       "csvColumn": "Column {n}",
       "csvEmpty": "That file has no rows under its header.",
       "csvTooWide": "A table holds at most {max} columns.",
-      "defaultValue": "Default value",
       "descriptionLabel": "Description",
       "descriptionPlaceholder": "What the records are, and who fills them in",
       "firstColumn": "Name",
       "fromCsv": "Start from a CSV file",
       "fromCsvChosen": "{file} - {count, plural, one {# row} other {# rows}} to import",
-      "fromCsvHint": "Its header becomes the columns, each typed from its values, and its rows are imported once the table exists.",
-      "fromCsvTypes": "Each column's type was read from its values. Check them before creating: a type changes later only to one its values convert to.",
+      "fromCsvTypes": "Column types were read from the file. Check them before creating.",
       "moreOptions": "More options",
       "nameLabel": "Name",
       "namePlaceholder": "Leads",
@@ -23552,7 +24619,7 @@
         "red": "Red",
         "yellow": "Yellow"
       },
-      "hint": "Used for new records when this field is omitted. Existing records stay unchanged.",
+      "hint": "Applies to new records only.",
       "none": "No default value",
       "optionColor": "Color for {name}",
       "value": "Default value"
@@ -23624,7 +24691,7 @@
     },
     "grid": {
       "addColumn": "Add column",
-      "clearSelection": "Clear",
+      "clearSelection": "Clear selection",
       "delete": "Delete",
       "deleteConflict": "{count, plural, one {# record changed since you loaded it and was kept. Check it and try again.} other {# records changed since you loaded them and were kept. Check them and try again.}}",
       "deleteDescription": "Deleted records leave every view, and a table trigger watching deletions fires for each. You can undo it for a few seconds.",
@@ -23639,7 +24706,27 @@
       "selectAll": "Select every row on this page",
       "selectRow": "Select row",
       "selected": "{count, plural, one {# selected} other {# selected}}",
-      "undo": "Undo"
+      "undo": "Undo",
+      "rowNumber": "Row",
+      "clearSelectionHint": "Clear selection (Esc)",
+      "aggregate": {
+        "calculate": "Calculate",
+        "trigger": "Calculate for {column}",
+        "chosen": "{column}: {kind} {value}",
+        "none": "None",
+        "partial": "{loaded, plural, one {Over the # record loaded so far, not every matching one} other {Over the # records loaded so far, not every matching one}}",
+        "kinds": {
+          "count": "Count",
+          "empty": "Empty",
+          "filled": "Filled",
+          "checked": "Checked",
+          "unchecked": "Unchecked",
+          "sum": "Sum",
+          "average": "Average",
+          "min": "Min",
+          "max": "Max"
+        }
+      }
     },
     "import": {
       "back": "Back",
@@ -23648,7 +24735,7 @@
       "chooseHint": "The first row names the columns. Comma or semicolon separated, UTF-8.",
       "close": "Close",
       "created": "{count, plural, =0 {No records were added.} one {# record added.} other {# records added.}}",
-      "description": "Each row of the file becomes a record. Say which column each of the file's columns goes to; a table trigger starts for every record added.",
+      "description": "Each row becomes a record and starts this table's triggers. Match each file column to a table column.",
       "duplicateMapping": "Map each table column only once. Choose a different column or Don't import.",
       "empty": "That file has no rows under its header.",
       "externalId": "External id",
@@ -24089,7 +25176,8 @@
     "waiverAllowed": "Conversations may now waive approvals",
     "waiverFailed": "Could not change whether chats may waive approvals",
     "waiverForbidden": "Conversations may no longer waive approvals",
-    "you": "(you)"
+    "you": "(you)",
+    "signupClosedInviteNote": "Sign-up is closed on this deployment, so only someone who already has an account can accept. To invite somebody without one, an administrator has to open sign-up to invited people first."
   },
   "theme": {
     "appearance": "Appearance",
@@ -24577,7 +25665,8 @@
     "weekdayThu": "Thu",
     "weekdayTue": "Tue",
     "weekdayWed": "Wed",
-    "weekdaysLabel": "On these days"
+    "weekdaysLabel": "On these days",
+    "schedulePreview": "Schedule: {cadence}"
   },
   "ui": {
     "backToOptions": "Back to the options",
@@ -24591,7 +25680,6 @@
     "continue": "Continue",
     "dismissQuestions": "Dismiss questions",
     "done": "Done",
-    "expandEditor": "Expand {label}",
     "goToQuestion": "Go to question {step}",
     "jsonItems": "{count, plural, =0 {empty} =1 {1 item} other {# items}}",
     "jsonKeys": "{count, plural, =0 {empty} =1 {1 key} other {# keys}}",
@@ -24639,7 +25727,14 @@
     "typeToConfirm": "Type <mono>{phrase}</mono> to confirm",
     "typeYourAnswer": "Type your answer…",
     "useProviderDefault": "Use provider default",
-    "useThisAnswer": "Use this"
+    "useThisAnswer": "Use this",
+    "selectEmpty": "Nothing to choose from yet",
+    "couldNotLoad": "Couldn't load this list",
+    "retry": "Try again",
+    "pageNotFound": {
+      "title": "Page not found",
+      "description": "This address does not lead to a page. It may have moved, or the link is mistyped."
+    }
   },
   "unsaved": {
     "body": "If you leave now, they are lost. Save them first, or stay and keep working.",
@@ -24707,7 +25802,7 @@
     "name": "Name",
     "nameCurrentlyEnds": "{name} · currently ends",
     "namingServiceWhatLets": "Naming the service is what lets a model picker offer it and a capability ask for the right key.",
-    "newValueReplacesOld": "The new value replaces the old one the moment you save, and the old one is gone. Every agent bound to this secret keeps working - they name it by id, and the id does not change.",
+    "newValueReplacesOld": "The old value is replaced on save. Agents using this secret keep working.",
     "noLongerHere": "no longer here",
     "notRecorded": "Not recorded",
     "notUsedYet": "not used yet",
@@ -24768,7 +25863,8 @@
     "whichOne": "Which one",
     "whoCanUse": "Who can use it",
     "yoursAloneYouCan": "Yours alone. You can share it with named people afterwards.",
-    "zendeskApiToken": "Zendesk API token"
+    "zendeskApiToken": "Zendesk API token",
+    "noKeysYet": "No keys yet"
   },
   "voiceGlow": {
     "off": "Off",
@@ -25214,6 +26310,51 @@
           },
           "file__kind": {
             "title": "Kind"
+          }
+        }
+      },
+      "betty_research_publish": {
+        "config": {
+          "mode": {
+            "title": "Mode"
+          },
+          "table": {
+            "description": "The table this step works on, pinned when the workflow is published."
+          },
+          "table__kind": {
+            "title": "Kind"
+          },
+          "table__table_id": {
+            "title": "Table Id"
+          },
+          "table__column_ids": {
+            "title": "Column Ids"
+          },
+          "table__schema_version": {
+            "title": "Schema Version"
+          }
+        },
+        "input": {
+          "review_fingerprint": {
+            "title": "Review Fingerprint"
+          }
+        }
+      },
+      "betty_research_review_gate": {
+        "config": {
+          "reviewer": {
+            "title": "Reviewer"
+          }
+        },
+        "input": {
+          "findings": {
+            "title": "Findings"
+          },
+          "reviewed_finding_ids": {
+            "title": "Reviewed Finding Ids"
+          },
+          "approved": {
+            "title": "Approved"
           }
         }
       },
@@ -27601,6 +28742,14 @@
         "description": "Validate a run file's actual media type, size, dimensions and duration without generating or fetching media.",
         "name": "Inspect a media asset"
       },
+      "betty_research_publish": {
+        "description": "Recomputes findings and their review fingerprint, or publishes a brief only when the current findings still match the reviewed snapshot.",
+        "name": "Publish research rows (guard)"
+      },
+      "betty_research_review_gate": {
+        "description": "Allows a research review to continue only when every publishable finding was reviewed.",
+        "name": "Check research review coverage"
+      },
       "code_javascript_sandbox": {
         "description": "Run JavaScript on Node with the run's files as a durable job on the organization's sandbox host, with no platform credentials inside it.",
         "name": "JavaScript in a sandbox"
@@ -28120,7 +29269,6 @@
     "chatPanelSend": "Send",
     "chatPanelTitle": "Chat with the draft",
     "codeArgKeys": "Keys of args",
-    "codeFullView": "Full view",
     "codeKeysHint": "Tab indents and Shift+Tab outdents. Press Esc, then Tab, to leave the editor.",
     "conditionAdd": "Add a condition",
     "conditionBuild": "Build it from conditions",
@@ -28309,7 +29457,7 @@
         "placeholder": "Thank you - your answers were sent."
       },
       "testForm": "Test form",
-      "testHint": "Uses the saved draft and starts a test run. Only signed-in members can open this preview. Workflow actions may still have effects.",
+      "testHint": "Submitting starts a test run of the saved draft. Its actions may still have effects.",
       "testStarted": "Test run started. Open the run to check its result.",
       "title": {
         "label": "Title",
@@ -28527,7 +29675,6 @@
     },
     "noteEdit": "Edit note",
     "noteEmpty": "Double-click to write a note",
-    "noteExpand": "Open note",
     "noteLabel": "Note",
     "noteSize": "Note size",
     "noteSizeLarge": "Large",
@@ -28924,7 +30071,32 @@
     "webhookTestListen": "Listen for test event",
     "webhookTestStop": "Stop listening",
     "webhookTestUrl": "Test URL",
-    "webhookTestWaiting": "Waiting for a call"
+    "webhookTestWaiting": "Waiting for a call",
+    "zoomBarLabel": "Canvas view",
+    "zoomMenu": "Zoom, {percent}%",
+    "zoomPercent": "{percent}%",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "zoomActual": "Zoom to 100%",
+    "zoomFit": "Fit to view",
+    "summaryLabel": "Workflow summary",
+    "summaryCollapse": "Hide the summary",
+    "summaryExpand": "Show the summary",
+    "summaryChecklist": "Checklist",
+    "summaryChecklistReady": "Nothing to fix before publishing.",
+    "summaryChecklistFix": "Fix these before publishing.",
+    "summaryStartsWith": "Starts with {trigger}",
+    "summaryStepsReady": "Every step is set up",
+    "summaryDetails": "Details",
+    "summaryStatus": "Status",
+    "summaryStartsWhen": "Trigger",
+    "summarySteps": "Steps",
+    "summaryLastRun": "Last run",
+    "summaryRuns": "Runs",
+    "summaryNoRuns": "No runs yet",
+    "summaryRunOpen": "Open the run",
+    "toolPan": "Hand: drag to move the canvas",
+    "toolSelect": "Select: drag to select steps"
   },
   "workspaceHome": {
     "active": "In progress",
@@ -28932,7 +30104,7 @@
     "backToChat": "Start a conversation",
     "background": "Background work",
     "backgroundDescription": "Follow the work your agents continue outside the conversation.",
-    "backgroundEmpty": "Ask an agent to work on something in the background. You can follow its progress here and open the conversation whenever you need to.",
+    "backgroundEmpty": "Ask an agent to work in the background and follow it here.",
     "history": "History",
     "historyDescription": "Completed tasks and their results will appear here.",
     "lead": "Ask, create, or hand a task to your agents.",
@@ -29013,5 +30185,13 @@
     "reviewSources": "Review this routine's sources before it can run again. <link>Open the routine</link>",
     "resumed": "Turned back on",
     "deleted": "Deleted"
+  },
+  "settingsSaveBar": {
+    "unsaved": "Unsaved changes",
+    "saving": "Saving…",
+    "failed": "Your changes were not saved. Try again.",
+    "discard": "Discard",
+    "save": "Save",
+    "invalid": "Some changes are not valid yet. Correct them to save."
   }
 }

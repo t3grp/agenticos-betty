@@ -1,0 +1,9 @@
+A count3 withheld      figure=withheld check=verified  privacy=block  briefed=False
+B valid n7             figure=value    check=verified  privacy=pass   briefed=True
+C disputed             figure=value    check=disputed  privacy=block  briefed=False
+D held name            figure=value    check=verified  privacy=block  briefed=False
+E missing citation     figure=value    check=disputed  privacy=block  briefed=False
+B valid, guard not wired: block
+brief rows: 1 summary has numeral: False
+expected briefed only: ['B valid n7'] | got: ['B valid n7']
+RESULT: PASS

@@ -41,6 +41,7 @@ export { useConversationSearch, useConversations } from "./use-conversations";
 export { useWaitingChatQuestions } from "./use-waiting-chat-questions";
 export { useConversationShares } from "./use-conversation-shares";
 export { useOrganizations, useOrganizationList, preferredOrg } from "./use-organizations";
+export { useBettyAppAvailability } from "./use-betty-app-availability";
 export { useActiveOrganizationRecovery } from "./use-active-organization";
 export { useMembers } from "./use-members";
 export { useMounted } from "./use-mounted";

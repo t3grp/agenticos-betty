@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as authLock from "./auth-lock";
-import { ApiError, SessionChangedError } from "./api-error";
+import { SessionChangedError } from "./api-error";
 import { apiClient } from "./api-client";
 import { useAuthStore, useOrgStore } from "@/stores";
 
@@ -104,21 +104,19 @@ it("retains ordinary refresh for the same owner after a profile update", async (
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
 
-it("can recover the initial auth/me request before an owner or user is loaded", async () => {
+it("does not retry the initial auth/me request when there is no browser session", async () => {
   useAuthStore.getState().logout();
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(unauthorized())
-    .mockResolvedValueOnce(ok())
-    .mockResolvedValueOnce(new Response(JSON.stringify({ id: "A" }), { status: 200 }));
+  const noSession = new Response(
+    JSON.stringify({ error: { code: "NOT_AUTHENTICATED", message: "Not authenticated" } }),
+    { status: 401 },
+  );
+  const fetchMock = vi.fn().mockResolvedValue(noSession);
   vi.stubGlobal("fetch", fetchMock);
-  await expect(apiClient.get("/auth/me")).resolves.toEqual({ id: "A" });
-  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/api/auth/me",
-    "/api/auth/refresh",
-    "/api/auth/me",
-  ]);
-  expect(useAuthStore.getState().accessToken).toBe("refreshed-token");
+  const generation = useAuthStore.getState().sessionGeneration;
+  await expect(apiClient.get("/auth/me")).rejects.toMatchObject({ status: 401 });
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/auth/me"]);
+  expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  expect(useAuthStore.getState().sessionGeneration).toBe(generation);
 });
 
 it("keeps B's refresh flight after A settles, and deduplicates B's concurrent retries", async () => {
@@ -534,19 +532,18 @@ it.each([false, true])(
   },
 );
 
-it("keeps an initial anonymous refusal from cancelling a queued first sign-in", async () => {
+it("keeps an anonymous auth/me refusal from cancelling a queued first sign-in", async () => {
   useAuthStore.getState().logout();
   vi.stubGlobal("navigator", {});
   const refusal = deferred();
-  let refreshing = false;
+  let readingSession = false;
   const sent: string[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
       sent.push(url);
-      if (url === "/api/auth/me") return Promise.resolve(unauthorized());
-      if (url === "/api/auth/refresh") {
-        refreshing = true;
+      if (url === "/api/auth/me") {
+        readingSession = true;
         return refusal.promise;
       }
       if (url === "/api/auth/login")
@@ -557,35 +554,33 @@ it("keeps an initial anonymous refusal from cancelling a queued first sign-in", 
     }),
   );
   const checking = apiClient.get("/auth/me").catch((error: unknown) => {
-    if (error instanceof ApiError && error.status === 401) {
-      useAuthStore.getState().setUser(null);
-      useAuthStore.getState().setAccessToken(null);
-    }
     return error;
   });
-  await vi.waitFor(() => expect(refreshing).toBe(true));
+  await vi.waitFor(() => expect(readingSession).toBe(true));
   const signingIn = apiClient.post("/auth/login", {
     email: "B@example.test",
     password: "synthetic-only",
   });
   refusal.release(unauthorized());
   try {
+    await expect(checking).resolves.toBeInstanceOf(SessionChangedError);
     await expect(signingIn).resolves.toMatchObject({ user: { id: "B" } });
     expect(sent.filter((url) => url === "/api/auth/login")).toHaveLength(1);
+    expect(sent).toEqual(["/api/auth/me", "/api/auth/login"]);
   } finally {
     refusal.release(unauthorized());
     await checking;
   }
 });
 
-it("keeps an empty anonymous retried refusal idempotent", async () => {
+it("keeps an empty anonymous auth/me refusal idempotent after a recent refresh", async () => {
   useAuthStore.getState().logout();
   const generation = useAuthStore.getState().sessionGeneration;
   authLock.markRefreshed();
   const fetchMock = vi.fn().mockImplementation(async () => unauthorized());
   vi.stubGlobal("fetch", fetchMock);
   await expect(apiClient.get("/auth/me")).rejects.toMatchObject({ status: 401 });
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(useAuthStore.getState().sessionGeneration).toBe(generation);
 });
 

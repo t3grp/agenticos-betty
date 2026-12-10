@@ -32,13 +32,21 @@ vi.mock("next/navigation", async () => {
 });
 let canEdit = true;
 let canView = true;
+let activeOrgId: string | null = "betty-org";
+let bettyAvailable = false;
+let bettyCheckFails = false;
 vi.mock("@/hooks", async () => {
   // The real URL state: the archive choice is kept in the address.
   const { useUrlState } =
     await vi.importActual<typeof import("@/hooks/use-url-state")>("@/hooks/use-url-state");
+  const { useBettyAppAvailability } = await vi.importActual<
+    typeof import("@/hooks/use-betty-app-availability")
+  >("@/hooks/use-betty-app-availability");
   return {
     useUrlState,
+    useBettyAppAvailability,
     useGroups: () => ({ groups: [] }),
+    useOrganizations: () => ({ activeOrgId }),
     usePermissions: () => ({
       can: (perm: string) =>
         perm === "artifacts:view" ? canView : perm !== "artifacts:edit" || canEdit,
@@ -77,6 +85,11 @@ function page(overrides: Partial<Artifact> = {}): Artifact {
 function serve(live: Artifact[], all: Artifact[]) {
   vi.mocked(apiClient.get).mockImplementation((path: string) => {
     if (path === "/apps/agents") return Promise.resolve({ items: [] });
+    if (path === "/betty-app-availability") {
+      return bettyCheckFails
+        ? Promise.reject(new Error("check failed"))
+        : Promise.resolve({ available: bettyAvailable });
+    }
     const items = path.includes("include_archived=true") ? all : live;
     return Promise.resolve({ items, total: items.length });
   });
@@ -92,6 +105,9 @@ function listRequests(): string[] {
 beforeEach(() => {
   canEdit = true;
   canView = true;
+  activeOrgId = "betty-org";
+  bettyAvailable = false;
+  bettyCheckFails = false;
   params = new URLSearchParams();
   pushMock.mockReset();
   window.history.replaceState({}, "", "/apps");
@@ -104,6 +120,46 @@ beforeEach(() => {
 const MAKE_APP_URL = "/chat?new=1&prompt=Build%20me%20a%20page%20that%E2%80%A6";
 
 describe("the artifacts list", () => {
+  it("lists the built-in Betty dashboard when the server confirms the Betty organization", async () => {
+    bettyAvailable = true;
+    serve([], []);
+    render(<ArtifactsPage />, { wrapper });
+
+    expect(await screen.findByRole("link", { name: "Open Betty" })).toHaveAttribute(
+      "href",
+      "/betty",
+    );
+    expect(apiClient.get).toHaveBeenCalledWith("/betty-app-availability", {
+      headers: { "X-Organization-Id": "betty-org" },
+    });
+  });
+
+  it("does not list Betty when the server says the active organization is different", async () => {
+    activeOrgId = "another-org";
+    serve([], []);
+    render(<ArtifactsPage />, { wrapper });
+
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith("/betty-app-availability", {
+        headers: { "X-Organization-Id": "another-org" },
+      }),
+    );
+    expect(screen.queryByRole("link", { name: "Open Betty" })).toBeNull();
+  });
+
+  it("hides Betty when the server check fails", async () => {
+    bettyCheckFails = true;
+    serve([], []);
+    render(<ArtifactsPage />, { wrapper });
+
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith("/betty-app-availability", {
+        headers: { "X-Organization-Id": "betty-org" },
+      }),
+    );
+    expect(screen.queryByRole("link", { name: "Open Betty" })).toBeNull();
+  });
+
   it("stars an app from its card and updates the control optimistically", async () => {
     const app = page({ is_favourite: false });
     serve([app], [app]);
@@ -136,6 +192,7 @@ describe("the artifacts list", () => {
     expect(screen.queryByText("Old report")).toBeNull();
     expect(listRequests().every((path) => !path.includes("include_archived"))).toBe(true);
 
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.click(screen.getByRole("combobox", { name: "Which pages" }));
     await user.click(screen.getByRole("option", { name: "Archived included" }));
 
@@ -165,6 +222,7 @@ describe("the artifacts list", () => {
     render(<ArtifactsPage />, { wrapper });
 
     expect(await screen.findByText("Nothing published yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Filters" }));
     expect(screen.getByRole("combobox", { name: "Which pages" })).toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Search pages…")).toBeNull();
   });

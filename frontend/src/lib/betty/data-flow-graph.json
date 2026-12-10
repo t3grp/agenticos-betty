@@ -1,0 +1,2444 @@
+{
+  "modules": [
+    {
+      "id": "m1",
+      "title": "graph.m1.title",
+      "route": "/",
+      "move": "graph.m1.move",
+      "question": "graph.m1.question",
+      "entry": "components/betty/modules/executive-summary-preboardui.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/executive-summary-preboardui.tsx",
+          "lines": 210
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/module-skeleton.tsx",
+          "lines": 45
+        },
+        {
+          "file": "components/betty/modules/preboardui/m1/m1-evidence-panels.tsx",
+          "lines": 108
+        },
+        {
+          "file": "components/betty/modules/preboardui/m1/m1-findings-lead.tsx",
+          "lines": 59
+        },
+        {
+          "file": "components/betty/modules/preboardui/m1/m1-live-panels.tsx",
+          "lines": 248
+        },
+        {
+          "file": "components/betty/modules/preboardui/m1/m1-rag-heatmap.tsx",
+          "lines": 471
+        },
+        {
+          "file": "components/betty/modules/preboardui/m1/m1-rag-parts.tsx",
+          "lines": 145
+        },
+        {
+          "file": "components/betty/modules/preboardui/m1/m1-strategy-sections.tsx",
+          "lines": 83
+        },
+        {
+          "file": "components/betty/modules/preboardui/preboardui-hero.tsx",
+          "lines": 82
+        },
+        {
+          "file": "components/betty/modules/shared/chart-components.tsx",
+          "lines": 2304
+        },
+        {
+          "file": "components/betty/modules/shared/chart-utils.tsx",
+          "lines": 331
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/modules/shared/general-ui.tsx",
+          "lines": 771
+        },
+        {
+          "file": "components/betty/modules/shared/m1-strategy-cards.tsx",
+          "lines": 204
+        },
+        {
+          "file": "components/betty/shared/board-charts.tsx",
+          "lines": 1210
+        },
+        {
+          "file": "components/betty/shared/board-mini-charts.tsx",
+          "lines": 120
+        },
+        {
+          "file": "components/betty/shared/board-skeleton.tsx",
+          "lines": 189
+        },
+        {
+          "file": "components/betty/shared/reveal-once.tsx",
+          "lines": 24
+        },
+        {
+          "file": "components/betty/shared/status-pills.tsx",
+          "lines": 267
+        }
+      ],
+      "staticData": [],
+      "dataKeys": ["m1", "market", "skills"]
+    },
+    {
+      "id": "m2",
+      "title": "graph.m2.title",
+      "route": "/executive-landscape",
+      "move": "graph.m2.move",
+      "question": "graph.m2.question",
+      "entry": "components/betty/modules/talent-landscape-preboardui.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/talent-landscape-preboardui.tsx",
+          "lines": 893
+        },
+        {
+          "file": "components/betty/modules/landscape-pyramid-overlay.tsx",
+          "lines": 109
+        },
+        {
+          "file": "components/betty/modules/landscape-workforce-charts.tsx",
+          "lines": 414
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/module-skeleton.tsx",
+          "lines": 45
+        },
+        {
+          "file": "components/betty/modules/preboardui/m2/m2-compare-charts.tsx",
+          "lines": 48
+        },
+        {
+          "file": "components/betty/modules/preboardui/m2/md-ratio-bars.tsx",
+          "lines": 119
+        },
+        {
+          "file": "components/betty/modules/preboardui/m3/m3-charts.tsx",
+          "lines": 809
+        },
+        {
+          "file": "components/betty/modules/preboardui/m3/m3-decision-evidence.tsx",
+          "lines": 246
+        },
+        {
+          "file": "components/betty/modules/preboardui/preboardui-hero.tsx",
+          "lines": 82
+        },
+        {
+          "file": "components/betty/modules/shared/chart-components.tsx",
+          "lines": 2304
+        },
+        {
+          "file": "components/betty/modules/shared/chart-utils.tsx",
+          "lines": 331
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/modules/shared/general-ui.tsx",
+          "lines": 771
+        },
+        {
+          "file": "components/betty/modules/shared/m2-landscape-hero.tsx",
+          "lines": 369
+        },
+        {
+          "file": "components/betty/modules/shared/md-ratio-chart.tsx",
+          "lines": 269
+        },
+        {
+          "file": "components/betty/shared/board-charts.tsx",
+          "lines": 1210
+        },
+        {
+          "file": "components/betty/shared/board-skeleton.tsx",
+          "lines": 189
+        },
+        {
+          "file": "components/betty/shared/board-small-multiples.tsx",
+          "lines": 94
+        },
+        {
+          "file": "components/betty/shared/market-role-treemap.tsx",
+          "lines": 160
+        },
+        {
+          "file": "components/betty/shared/status-pills.tsx",
+          "lines": 267
+        }
+      ],
+      "staticData": [],
+      "dataKeys": ["landscape", "atp"]
+    },
+    {
+      "id": "m3",
+      "title": "graph.m3.title",
+      "route": "/readiness",
+      "move": "graph.m3.move",
+      "question": "graph.m3.question",
+      "entry": "components/betty/modules/skills-readiness-preboardui.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/skills-readiness-preboardui.tsx",
+          "lines": 668
+        },
+        {
+          "file": "components/betty/modules/m3-readiness-tab-list.tsx",
+          "lines": 26
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/module-skeleton.tsx",
+          "lines": 45
+        },
+        {
+          "file": "components/betty/modules/preboardui/m3/m3-charts.tsx",
+          "lines": 809
+        },
+        {
+          "file": "components/betty/modules/preboardui/m3/m3-decision-evidence.tsx",
+          "lines": 246
+        },
+        {
+          "file": "components/betty/modules/preboardui/m3/m3-exploration.tsx",
+          "lines": 92
+        },
+        {
+          "file": "components/betty/modules/preboardui/preboardui-hero.tsx",
+          "lines": 82
+        },
+        {
+          "file": "components/betty/modules/shared/chart-components.tsx",
+          "lines": 2304
+        },
+        {
+          "file": "components/betty/modules/shared/chart-utils.tsx",
+          "lines": 331
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/modules/shared/general-ui.tsx",
+          "lines": 771
+        },
+        {
+          "file": "components/betty/modules/shared/m3-capability-scope-matrix.tsx",
+          "lines": 174
+        },
+        {
+          "file": "components/betty/modules/shared/m3-learning-contributions-calendar.tsx",
+          "lines": 293
+        },
+        {
+          "file": "components/betty/modules/shared/m3-supply-visuals.tsx",
+          "lines": 583
+        },
+        {
+          "file": "components/betty/modules/shared/readiness-pillars-panel.tsx",
+          "lines": 253
+        },
+        {
+          "file": "components/betty/shared/board-charts.tsx",
+          "lines": 1210
+        },
+        {
+          "file": "components/betty/shared/board-skeleton.tsx",
+          "lines": 189
+        },
+        {
+          "file": "components/betty/shared/board-small-multiples.tsx",
+          "lines": 94
+        },
+        {
+          "file": "components/betty/shared/status-pills.tsx",
+          "lines": 267
+        },
+        {
+          "file": "components/betty/shared/terrain/capability-terrain.tsx",
+          "lines": 299
+        }
+      ],
+      "staticData": [],
+      "dataKeys": ["skills", "market"]
+    },
+    {
+      "id": "m4",
+      "title": "graph.m4.title",
+      "route": "/market",
+      "move": "graph.m4.move",
+      "question": "graph.m4.question",
+      "entry": "components/betty/modules/market-intelligence-preboardui.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/market-intelligence-preboardui.tsx",
+          "lines": 178
+        },
+        {
+          "file": "components/betty/market-research/research-entry.tsx",
+          "lines": 21
+        },
+        {
+          "file": "components/betty/modules/market-intelligence-raw-tables.tsx",
+          "lines": 330
+        },
+        {
+          "file": "components/betty/modules/market-intelligence.tsx",
+          "lines": 1227
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/preboardui/m4/m4-curated-reviews.tsx",
+          "lines": 242
+        },
+        {
+          "file": "components/betty/modules/preboardui/m4/m4-glassdoor-comparison-sections.tsx",
+          "lines": 185
+        },
+        {
+          "file": "components/betty/modules/preboardui/m4/m4-market-tab.tsx",
+          "lines": 263
+        },
+        {
+          "file": "components/betty/modules/preboardui/m4/m4-pay-section.tsx",
+          "lines": 92
+        },
+        {
+          "file": "components/betty/modules/preboardui/m4/m4-postings-sections.tsx",
+          "lines": 582
+        },
+        {
+          "file": "components/betty/modules/preboardui/m4/m4-signal-table.tsx",
+          "lines": 59
+        },
+        {
+          "file": "components/betty/modules/preboardui/m4/m4-signals-charts.tsx",
+          "lines": 344
+        },
+        {
+          "file": "components/betty/modules/preboardui/m4/m4-signals-sections.tsx",
+          "lines": 213
+        },
+        {
+          "file": "components/betty/modules/preboardui/m4/m4-workforce.tsx",
+          "lines": 88
+        },
+        {
+          "file": "components/betty/modules/preboardui/preboardui-hero.tsx",
+          "lines": 82
+        },
+        {
+          "file": "components/betty/modules/shared/chart-utils.tsx",
+          "lines": 331
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/modules/shared/general-ui.tsx",
+          "lines": 771
+        },
+        {
+          "file": "components/betty/shared/betty-skeleton.tsx",
+          "lines": 19
+        },
+        {
+          "file": "components/betty/shared/board-charts.tsx",
+          "lines": 1210
+        },
+        {
+          "file": "components/betty/shared/dashboard-shared.tsx",
+          "lines": 612
+        }
+      ],
+      "staticData": [],
+      "dataKeys": ["market"]
+    },
+    {
+      "id": "m5",
+      "title": "graph.m5.title",
+      "route": "/automation",
+      "move": "graph.m5.move",
+      "question": "graph.m5.question",
+      "entry": "components/betty/modules/talent-planning-preboardui.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/talent-planning-preboardui.tsx",
+          "lines": 557
+        },
+        {
+          "file": "components/betty/modules/m5-bridge-chart.tsx",
+          "lines": 62
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/preboardui/m5/m5-panels.tsx",
+          "lines": 371
+        },
+        {
+          "file": "components/betty/modules/preboardui/preboardui-hero.tsx",
+          "lines": 82
+        },
+        {
+          "file": "components/betty/modules/sea-fy27-metrics-summary.tsx",
+          "lines": 482
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/shared/board-charts.tsx",
+          "lines": 1210
+        },
+        {
+          "file": "components/betty/shared/flow/board-flow-lazy.tsx",
+          "lines": 27
+        },
+        {
+          "file": "components/betty/shared/status-pills.tsx",
+          "lines": 267
+        },
+        {
+          "file": "components/betty/shared/table-filters.tsx",
+          "lines": 233
+        }
+      ],
+      "staticData": [],
+      "dataKeys": ["atp", "action", "skills", "market"]
+    },
+    {
+      "id": "m10",
+      "title": "graph.m10.title",
+      "route": "/ddss-sea",
+      "move": "graph.m10.move",
+      "question": "graph.m10.question",
+      "entry": "components/betty/modules/ddss-demand.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/ddss-demand.tsx",
+          "lines": 1437
+        },
+        {
+          "file": "components/betty/modules/ddss-demand-charts.tsx",
+          "lines": 237
+        },
+        {
+          "file": "components/betty/modules/market-intelligence.tsx",
+          "lines": 1227
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/module-skeleton.tsx",
+          "lines": 45
+        },
+        {
+          "file": "components/betty/modules/shared/chart-components.tsx",
+          "lines": 2304
+        },
+        {
+          "file": "components/betty/modules/shared/chart-utils.tsx",
+          "lines": 331
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/modules/shared/general-ui.tsx",
+          "lines": 771
+        },
+        {
+          "file": "components/betty/shared/board-charts.tsx",
+          "lines": 1210
+        },
+        {
+          "file": "components/betty/shared/board-skeleton.tsx",
+          "lines": 189
+        }
+      ],
+      "staticData": [],
+      "dataKeys": ["ddss"]
+    },
+    {
+      "id": "m6",
+      "title": "graph.m6.title",
+      "route": "/scenario",
+      "move": "graph.m6.move",
+      "question": "graph.m6.question",
+      "entry": "components/betty/modules/scenario-planning-preboardui.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/scenario-planning-preboardui.tsx",
+          "lines": 101
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/module-skeleton.tsx",
+          "lines": 45
+        },
+        {
+          "file": "components/betty/modules/preboardui/preboardui-hero.tsx",
+          "lines": 82
+        },
+        {
+          "file": "components/betty/modules/preboardui/programme-console/index.tsx",
+          "lines": 117
+        },
+        {
+          "file": "components/betty/modules/preboardui/programme-console/lever-panels.tsx",
+          "lines": 332
+        },
+        {
+          "file": "components/betty/modules/preboardui/programme-console/story-panels.tsx",
+          "lines": 232
+        },
+        {
+          "file": "components/betty/modules/preboardui/scenario-mission-control/cockpit-panel.tsx",
+          "lines": 141
+        },
+        {
+          "file": "components/betty/modules/preboardui/scenario-mission-control/index.tsx",
+          "lines": 280
+        },
+        {
+          "file": "components/betty/modules/preboardui/scenario-mission-control/mission-control-insight.tsx",
+          "lines": 61
+        },
+        {
+          "file": "components/betty/modules/preboardui/scenario-mission-control/mission-control-kpis.tsx",
+          "lines": 78
+        },
+        {
+          "file": "components/betty/modules/preboardui/scenario-mission-control/output-canvas.tsx",
+          "lines": 102
+        },
+        {
+          "file": "components/betty/modules/preboardui/scenario-mission-control/planning-assumptions.tsx",
+          "lines": 148
+        },
+        {
+          "file": "components/betty/modules/preboardui/scenario-mission-control/swot-explorer.tsx",
+          "lines": 384
+        },
+        {
+          "file": "components/betty/modules/shared/chart-components.tsx",
+          "lines": 2304
+        },
+        {
+          "file": "components/betty/modules/shared/chart-utils.tsx",
+          "lines": 331
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/modules/shared/general-ui.tsx",
+          "lines": 771
+        },
+        {
+          "file": "components/betty/shared/board-skeleton.tsx",
+          "lines": 189
+        },
+        {
+          "file": "components/betty/shared/lever-recommendations.tsx",
+          "lines": 450
+        }
+      ],
+      "staticData": [],
+      "dataKeys": ["action", "skills", "atp"]
+    },
+    {
+      "id": "m7",
+      "title": "graph.m7.title",
+      "route": "/jobs-to-be-done",
+      "move": "graph.m7.move",
+      "question": "graph.m7.question",
+      "entry": "components/betty/modules/jtbd-preboardui.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/jtbd-preboardui.tsx",
+          "lines": 353
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/preboardui/m7-aug/jtbd-contents-drawer.tsx",
+          "lines": 130
+        },
+        {
+          "file": "components/betty/modules/preboardui/m7-aug/jtbd-theme-card.tsx",
+          "lines": 339
+        },
+        {
+          "file": "components/betty/modules/preboardui/m7/jtbd-hero-brief.tsx",
+          "lines": 57
+        },
+        {
+          "file": "components/betty/modules/preboardui/m7/jtbd-pipeline-charts.tsx",
+          "lines": 168
+        },
+        {
+          "file": "components/betty/modules/preboardui/m7/jtbd-section-panels.tsx",
+          "lines": 61
+        },
+        {
+          "file": "components/betty/modules/preboardui/m7/jtbd-theme-flow.tsx",
+          "lines": 223
+        },
+        {
+          "file": "components/betty/modules/preboardui/preboardui-hero.tsx",
+          "lines": 82
+        },
+        {
+          "file": "components/betty/modules/shared/chart-components.tsx",
+          "lines": 2304
+        },
+        {
+          "file": "components/betty/modules/shared/chart-utils.tsx",
+          "lines": 331
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/modules/shared/general-ui.tsx",
+          "lines": 771
+        },
+        {
+          "file": "components/betty/modules/shared/jtbd-sector-ambition.tsx",
+          "lines": 76
+        },
+        {
+          "file": "components/betty/shared/board-charts.tsx",
+          "lines": 1210
+        },
+        {
+          "file": "components/betty/shared/board-mini-charts.tsx",
+          "lines": 120
+        },
+        {
+          "file": "components/betty/shared/flow/board-flow-lazy.tsx",
+          "lines": 27
+        },
+        {
+          "file": "components/betty/shared/future-skill-priorities.tsx",
+          "lines": 192
+        },
+        {
+          "file": "components/betty/shared/status-pills.tsx",
+          "lines": 267
+        }
+      ],
+      "staticData": [],
+      "dataKeys": ["m7", "world", "landscape"]
+    },
+    {
+      "id": "m8",
+      "title": "graph.m8.title",
+      "route": "/action",
+      "move": "graph.m8.move",
+      "question": "graph.m8.question",
+      "entry": "components/betty/modules/action-planning.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/action-planning.tsx",
+          "lines": 339
+        },
+        {
+          "file": "components/betty/modules/m8-interventions-by-level.tsx",
+          "lines": 94
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/module-skeleton.tsx",
+          "lines": 45
+        },
+        {
+          "file": "components/betty/modules/shared/chart-components.tsx",
+          "lines": 2304
+        },
+        {
+          "file": "components/betty/modules/shared/chart-utils.tsx",
+          "lines": 331
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/modules/shared/general-ui.tsx",
+          "lines": 771
+        },
+        {
+          "file": "components/betty/shared/board-charts.tsx",
+          "lines": 1210
+        },
+        {
+          "file": "components/betty/shared/board-skeleton.tsx",
+          "lines": 189
+        }
+      ],
+      "staticData": [],
+      "dataKeys": ["action", "ddss", "landscape", "atp"]
+    },
+    {
+      "id": "m13",
+      "title": "graph.m13.title",
+      "route": "/into-the-future",
+      "move": "graph.m13.move",
+      "question": "graph.m13.question",
+      "entry": "components/betty/modules/into-the-future-preboardui.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/into-the-future-preboardui.tsx",
+          "lines": 88
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/preboardui/future-skills/future-skills-content.tsx",
+          "lines": 1072
+        },
+        {
+          "file": "components/betty/modules/preboardui/future-skills/future-skills-scroll.tsx",
+          "lines": 63
+        },
+        {
+          "file": "components/betty/modules/preboardui/future-skills/future-skills-visuals.tsx",
+          "lines": 493
+        },
+        {
+          "file": "components/betty/modules/preboardui/preboardui-hero.tsx",
+          "lines": 82
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        },
+        {
+          "file": "components/betty/shared/table-filters.tsx",
+          "lines": 233
+        }
+      ],
+      "staticData": [],
+      "dataKeys": []
+    },
+    {
+      "id": "m14",
+      "title": "graph.m14.title",
+      "route": "/account-vision",
+      "move": "graph.m14.move",
+      "question": "graph.m14.question",
+      "entry": "components/betty/modules/account-vision-view.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/account-vision-view.tsx",
+          "lines": 375
+        },
+        {
+          "file": "components/betty/modules/account-vision-parts.tsx",
+          "lines": 200
+        },
+        {
+          "file": "components/betty/modules/account-vision-singapore-view.tsx",
+          "lines": 280
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        }
+      ],
+      "staticData": [],
+      "dataKeys": []
+    },
+    {
+      "id": "m15",
+      "title": "graph.m15.title",
+      "route": "/insights-to-be-tested",
+      "move": null,
+      "question": null,
+      "entry": "components/betty/modules/insights-to-be-tested-view.tsx",
+      "components": [
+        {
+          "file": "components/betty/modules/insights-to-be-tested-view.tsx",
+          "lines": 11
+        },
+        {
+          "file": "components/betty/modules/early-insights-panels.tsx",
+          "lines": 160
+        },
+        {
+          "file": "components/betty/modules/module-context.tsx",
+          "lines": 86
+        },
+        {
+          "file": "components/betty/modules/shared/component-evidence-marker.tsx",
+          "lines": 158
+        }
+      ],
+      "staticData": [],
+      "dataKeys": []
+    }
+  ],
+  "loaders": [
+    {
+      "key": "action",
+      "endpoint": "/api/dashboard/modules/action",
+      "fn": "fetchActionModule",
+      "file": "lib/betty/dashboard-modules.ts",
+      "line": 1139,
+      "route": "app/api/dashboard/modules/[module]/route.ts",
+      "tables": ["demand_roles", "reference_datasets", "supply_pipeline"],
+      "uses": ["atp", "landscape", "skills"],
+      "via": [
+        "components/betty/data/country-module-data.ts",
+        "lib/betty/build-buy-borrow-rent.ts",
+        "lib/betty/dashboard-builders.ts",
+        "lib/betty/dashboard-response-cache.ts",
+        "lib/betty/dashboard-runtime.ts",
+        "lib/betty/db.ts",
+        "lib/betty/format.ts",
+        "lib/betty/ingestion/country-pack-activation.ts",
+        "lib/betty/ingestion/country-pack-adapter.ts",
+        "lib/betty/ingestion/country-section-provenance-repository.ts",
+        "lib/betty/ingestion/country-section-provenance.ts",
+        "lib/betty/m6-demand-inputs.ts",
+        "lib/betty/planning-cockpit.ts",
+        "lib/betty/queries/ddss-cluster-supply-gap.ts",
+        "lib/betty/reference-datasets/index.ts",
+        "lib/betty/reference-datasets/m1-ai-first-questions.ts",
+        "lib/betty/reference-datasets/m1-ai-insights.ts",
+        "lib/betty/reference-datasets/m1-ai-maturity-assessment.ts",
+        "lib/betty/reference-datasets/m1-executive-headlines.ts",
+        "lib/betty/reference-datasets/m1-strategic-findings.ts",
+        "lib/betty/reference-datasets/m1-workforce-planning.ts",
+        "lib/betty/reference-datasets/m4-employer-reviews.ts",
+        "lib/betty/reference-datasets/m4-glassdoor-benchmark.ts",
+        "lib/betty/reference-datasets/m5-levers.ts",
+        "lib/betty/reference-datasets/m6-defaults.ts",
+        "lib/betty/reference-datasets/m6-swot-scenarios.ts",
+        "lib/betty/reference-datasets/m7-presentation.ts",
+        "lib/betty/reference-datasets/m7-themes.ts",
+        "lib/betty/reference-datasets/m8-account-tiers.ts",
+        "lib/betty/reference-datasets/m8-ap27-coverage.ts",
+        "lib/betty/repositories/reference-datasets.ts",
+        "src/contracts/country-module.ts",
+        "src/contracts/country.ts"
+      ]
+    },
+    {
+      "key": "atp",
+      "endpoint": "/api/dashboard/modules/atp",
+      "fn": "fetchAtpModule",
+      "file": "lib/betty/dashboard-modules.ts",
+      "line": 1254,
+      "route": "app/api/dashboard/modules/[module]/route.ts",
+      "tables": [
+        "atp_hc_fact",
+        "m1_attrition_retention_fact",
+        "reference_datasets",
+        "source_files"
+      ],
+      "uses": [],
+      "via": [
+        "lib/betty/country-instance-config.ts",
+        "lib/betty/dashboard-response-cache.ts",
+        "lib/betty/dashboard-runtime.ts",
+        "lib/betty/db.ts",
+        "lib/betty/ingestion/atp-loader.ts",
+        "lib/betty/ingestion/country-pack-adapter.ts",
+        "lib/betty/ingestion/country-section-provenance-repository.ts",
+        "lib/betty/ingestion/country-section-provenance.ts",
+        "lib/betty/m1-country-scope.ts",
+        "lib/betty/m5-partner-data.ts",
+        "lib/betty/planning/atp-baseline.ts",
+        "lib/betty/planning/canonical-json.ts",
+        "lib/betty/queries/atp.ts",
+        "lib/betty/queries/m5-partner-attrition.ts",
+        "lib/betty/reference-datasets/index.ts",
+        "lib/betty/reference-datasets/m1-ai-first-questions.ts",
+        "lib/betty/reference-datasets/m1-ai-insights.ts",
+        "lib/betty/reference-datasets/m1-ai-maturity-assessment.ts",
+        "lib/betty/reference-datasets/m1-executive-headlines.ts",
+        "lib/betty/reference-datasets/m1-strategic-findings.ts",
+        "lib/betty/reference-datasets/m1-workforce-planning.ts",
+        "lib/betty/reference-datasets/m4-employer-reviews.ts",
+        "lib/betty/reference-datasets/m4-glassdoor-benchmark.ts",
+        "lib/betty/reference-datasets/m5-levers.ts",
+        "lib/betty/reference-datasets/m6-defaults.ts",
+        "lib/betty/reference-datasets/m6-swot-scenarios.ts",
+        "lib/betty/reference-datasets/m7-presentation.ts",
+        "lib/betty/reference-datasets/m7-themes.ts",
+        "lib/betty/reference-datasets/m8-account-tiers.ts",
+        "lib/betty/reference-datasets/m8-ap27-coverage.ts",
+        "lib/betty/reinvention-partner.ts",
+        "lib/betty/repositories/reference-datasets.ts",
+        "src/contracts/country-module.ts",
+        "src/contracts/country.ts"
+      ]
+    },
+    {
+      "key": "ddss",
+      "endpoint": "/api/dashboard/modules/ddss",
+      "fn": "fetchDdssModule",
+      "file": "lib/betty/dashboard-modules.ts",
+      "line": 921,
+      "route": "app/api/dashboard/modules/[module]/route.ts",
+      "tables": [
+        "ddss_demand_acceptance_matrix",
+        "demand_roles",
+        "mu_demands",
+        "overall_demands",
+        "proactive_demands",
+        "raw_workbook_rows",
+        "role_skill",
+        "source_files",
+        "supply_pipeline"
+      ],
+      "uses": [],
+      "via": [
+        "lib/betty/dashboard-response-cache.ts",
+        "lib/betty/dashboard-runtime.ts",
+        "lib/betty/db.ts",
+        "lib/betty/queries/ddss-demand.ts",
+        "lib/betty/queries/workbook-snapshots.ts",
+        "src/contracts/country.ts"
+      ]
+    },
+    {
+      "key": "landscape",
+      "endpoint": "/api/dashboard/modules/landscape",
+      "fn": "fetchLandscapeModule",
+      "file": "lib/betty/dashboard-modules.ts",
+      "line": 427,
+      "route": "app/api/dashboard/modules/[module]/route.ts",
+      "tables": [
+        "canonical_role_family_comparison",
+        "contingent_assignments",
+        "dashboard_headcount_derived_insight_rollup",
+        "dashboard_industry_cluster_rollup",
+        "dashboard_role_family_comparison_rollup",
+        "data_quality_checks",
+        "data_quality_findings",
+        "ddss_demand_acceptance_matrix",
+        "demand_roles",
+        "headcount_workbook_diagnostics",
+        "job_postings",
+        "learning_enrolments",
+        "market_companies",
+        "market_sources",
+        "market_trends",
+        "mu_demands",
+        "overall_demands",
+        "people",
+        "people_current",
+        "person_skills",
+        "proactive_demands",
+        "raw_workbook_rows",
+        "role_family_mapping_snapshot",
+        "role_skill",
+        "sector_classifications",
+        "skills",
+        "source_files",
+        "supply_pipeline",
+        "workforce_industry_clusters"
+      ],
+      "uses": [],
+      "via": [
+        "lib/betty/dashboard-builders.ts",
+        "lib/betty/dashboard-queries.ts",
+        "lib/betty/dashboard-response-cache.ts",
+        "lib/betty/dashboard-runtime.ts",
+        "lib/betty/db.ts",
+        "lib/betty/format.ts",
+        "lib/betty/ingestion/country-pack-adapter.ts",
+        "lib/betty/ingestion/country-section-provenance-repository.ts",
+        "lib/betty/ingestion/country-section-provenance.ts",
+        "lib/betty/market-attention.ts",
+        "lib/betty/orm/client.ts",
+        "lib/betty/orm/schema-core.ts",
+        "lib/betty/orm/schema/dashboard-rollups.ts",
+        "lib/betty/queries/ddss-demand.ts",
+        "lib/betty/queries/headcount-derived-insights-sql.ts",
+        "lib/betty/queries/m1-derived-sections.ts",
+        "lib/betty/queries/m2-contingent-capacity.ts",
+        "lib/betty/queries/m2-source-payload-rollups.ts",
+        "lib/betty/queries/role-family-pyramid-sql.ts",
+        "lib/betty/queries/workbook-snapshots.ts",
+        "lib/betty/repositories/dashboard-rollups.ts",
+        "lib/betty/sector-query-scope.ts",
+        "lib/betty/workbook-diagnostics/headcount-diagnostics.ts",
+        "src/contracts/country-module.ts",
+        "src/contracts/country.ts"
+      ]
+    },
+    {
+      "key": "m1",
+      "endpoint": "/api/dashboard/modules/m1",
+      "fn": "fetchM1Module",
+      "file": "lib/betty/dashboard-modules.ts",
+      "line": 1326,
+      "route": "app/api/dashboard/modules/[module]/route.ts",
+      "tables": [
+        "atp_hc_fact",
+        "fy27_business_line_strategy",
+        "job_postings",
+        "m1_attrition_retention_fact",
+        "m1_oaob_campus_yield",
+        "m1_oaob_cost_per_hire",
+        "m1_oaob_hiring_fact",
+        "m1_oaob_market_competitive_offer",
+        "market_companies",
+        "market_sources",
+        "people_current",
+        "raw_workbook_rows",
+        "reference_datasets",
+        "sector_classifications",
+        "source_files",
+        "workforce_industry_clusters"
+      ],
+      "uses": [],
+      "via": [
+        "components/betty/data/fy27-strategy-on-a-page.ts",
+        "lib/betty/atp-level-bands.ts",
+        "lib/betty/country-instance-config.ts",
+        "lib/betty/dashboard-queries.ts",
+        "lib/betty/dashboard-response-cache.ts",
+        "lib/betty/dashboard-runtime.ts",
+        "lib/betty/db.ts",
+        "lib/betty/ingestion/atp-loader.ts",
+        "lib/betty/ingestion/country-pack-adapter.ts",
+        "lib/betty/ingestion/country-section-provenance-repository.ts",
+        "lib/betty/ingestion/country-section-provenance.ts",
+        "lib/betty/m1-country-scope.ts",
+        "lib/betty/planning/atp-baseline.ts",
+        "lib/betty/planning/canonical-json.ts",
+        "lib/betty/queries/atp.ts",
+        "lib/betty/queries/fy27-business-line-strategy.ts",
+        "lib/betty/queries/m1-derived-sections.ts",
+        "lib/betty/queries/m1-oaob-attrition.ts",
+        "lib/betty/reference-datasets/index.ts",
+        "lib/betty/reference-datasets/m1-ai-first-questions.ts",
+        "lib/betty/reference-datasets/m1-ai-insights.ts",
+        "lib/betty/reference-datasets/m1-ai-maturity-assessment.ts",
+        "lib/betty/reference-datasets/m1-executive-headlines.ts",
+        "lib/betty/reference-datasets/m1-strategic-findings.ts",
+        "lib/betty/reference-datasets/m1-workforce-planning.ts",
+        "lib/betty/reference-datasets/m4-employer-reviews.ts",
+        "lib/betty/reference-datasets/m4-glassdoor-benchmark.ts",
+        "lib/betty/reference-datasets/m5-levers.ts",
+        "lib/betty/reference-datasets/m6-defaults.ts",
+        "lib/betty/reference-datasets/m6-swot-scenarios.ts",
+        "lib/betty/reference-datasets/m7-presentation.ts",
+        "lib/betty/reference-datasets/m7-themes.ts",
+        "lib/betty/reference-datasets/m8-account-tiers.ts",
+        "lib/betty/reference-datasets/m8-ap27-coverage.ts",
+        "lib/betty/repositories/dashboard-rollups.ts",
+        "lib/betty/repositories/reference-datasets.ts",
+        "lib/betty/sector-query-scope.ts",
+        "src/contracts/country-module.ts",
+        "src/contracts/country.ts"
+      ]
+    },
+    {
+      "key": "m7",
+      "endpoint": "/api/dashboard/modules/m7",
+      "fn": "fetchM7Module",
+      "file": "lib/betty/dashboard-modules.ts",
+      "line": 1449,
+      "route": "app/api/dashboard/modules/[module]/route.ts",
+      "tables": [
+        "demand_roles",
+        "fy27_business_line_strategy",
+        "reference_datasets",
+        "supply_pipeline"
+      ],
+      "uses": ["atp", "landscape", "skills"],
+      "via": [
+        "components/betty/data/country-module-data.ts",
+        "components/betty/data/fy27-strategy-on-a-page.ts",
+        "lib/betty/build-buy-borrow-rent.ts",
+        "lib/betty/dashboard-response-cache.ts",
+        "lib/betty/dashboard-runtime.ts",
+        "lib/betty/db.ts",
+        "lib/betty/ingestion/country-pack-activation.ts",
+        "lib/betty/ingestion/country-pack-adapter.ts",
+        "lib/betty/ingestion/country-section-provenance-repository.ts",
+        "lib/betty/ingestion/country-section-provenance.ts",
+        "lib/betty/queries/ddss-cluster-supply-gap.ts",
+        "lib/betty/queries/fy27-business-line-strategy.ts",
+        "lib/betty/reference-datasets/index.ts",
+        "lib/betty/reference-datasets/m1-ai-first-questions.ts",
+        "lib/betty/reference-datasets/m1-ai-insights.ts",
+        "lib/betty/reference-datasets/m1-ai-maturity-assessment.ts",
+        "lib/betty/reference-datasets/m1-executive-headlines.ts",
+        "lib/betty/reference-datasets/m1-strategic-findings.ts",
+        "lib/betty/reference-datasets/m1-workforce-planning.ts",
+        "lib/betty/reference-datasets/m4-employer-reviews.ts",
+        "lib/betty/reference-datasets/m4-glassdoor-benchmark.ts",
+        "lib/betty/reference-datasets/m5-levers.ts",
+        "lib/betty/reference-datasets/m6-defaults.ts",
+        "lib/betty/reference-datasets/m6-swot-scenarios.ts",
+        "lib/betty/reference-datasets/m7-presentation.ts",
+        "lib/betty/reference-datasets/m7-themes.ts",
+        "lib/betty/reference-datasets/m8-account-tiers.ts",
+        "lib/betty/reference-datasets/m8-ap27-coverage.ts",
+        "lib/betty/repositories/reference-datasets.ts",
+        "src/contracts/country-module.ts",
+        "src/contracts/country.ts"
+      ]
+    },
+    {
+      "key": "market",
+      "endpoint": "/api/dashboard/modules/market",
+      "fn": "fetchMarketModule",
+      "file": "lib/betty/dashboard-modules.ts",
+      "line": 734,
+      "route": "app/api/dashboard/modules/market/route.ts",
+      "tables": [
+        "data_quality_checks",
+        "data_quality_findings",
+        "ddss_demand_acceptance_matrix",
+        "demand_roles",
+        "job_posting_skills",
+        "job_postings",
+        "m4_competitor_watch",
+        "m4_country_metrics",
+        "m4_glassdoor_reviews",
+        "m4_market_ingestion_batches",
+        "m4_ranked_signals",
+        "m4_sentiment_signals",
+        "m4_talent_flow",
+        "m4_tension_scores",
+        "m4_workforce_locations",
+        "m4_workforce_trend",
+        "market_companies",
+        "market_sources",
+        "market_trends",
+        "mu_demands",
+        "overall_demands",
+        "people_current",
+        "person_skills",
+        "proactive_demands",
+        "reference_datasets",
+        "role_skill",
+        "sector_classifications",
+        "skills",
+        "source_files",
+        "supply_pipeline",
+        "workforce_industry_clusters"
+      ],
+      "uses": [],
+      "via": [
+        "lib/betty/coerce.ts",
+        "lib/betty/dashboard-builders.ts",
+        "lib/betty/dashboard-queries.ts",
+        "lib/betty/dashboard-response-cache.ts",
+        "lib/betty/dashboard-runtime.ts",
+        "lib/betty/db.ts",
+        "lib/betty/format.ts",
+        "lib/betty/glassdoor-derived-metrics.ts",
+        "lib/betty/ingestion/country-pack-adapter.ts",
+        "lib/betty/ingestion/country-section-provenance-repository.ts",
+        "lib/betty/ingestion/country-section-provenance.ts",
+        "lib/betty/m4-glassdoor-comparison.ts",
+        "lib/betty/m4-market-intelligence.ts",
+        "lib/betty/m4-talent-flow-sankey.ts",
+        "lib/betty/market-attention.ts",
+        "lib/betty/notion-request.ts",
+        "lib/betty/notion-sentiment.ts",
+        "lib/betty/orm/client.ts",
+        "lib/betty/orm/schema-core.ts",
+        "lib/betty/orm/schema/dashboard-rollups.ts",
+        "lib/betty/orm/schema/governance.ts",
+        "lib/betty/orm/schema/market.ts",
+        "lib/betty/pay-period.ts",
+        "lib/betty/quadrant-decision.ts",
+        "lib/betty/queries/ddss-demand.ts",
+        "lib/betty/reference-datasets/index.ts",
+        "lib/betty/reference-datasets/m1-ai-first-questions.ts",
+        "lib/betty/reference-datasets/m1-ai-insights.ts",
+        "lib/betty/reference-datasets/m1-ai-maturity-assessment.ts",
+        "lib/betty/reference-datasets/m1-executive-headlines.ts",
+        "lib/betty/reference-datasets/m1-strategic-findings.ts",
+        "lib/betty/reference-datasets/m1-workforce-planning.ts",
+        "lib/betty/reference-datasets/m4-employer-reviews.ts",
+        "lib/betty/reference-datasets/m4-glassdoor-benchmark.ts",
+        "lib/betty/reference-datasets/m5-levers.ts",
+        "lib/betty/reference-datasets/m6-defaults.ts",
+        "lib/betty/reference-datasets/m6-swot-scenarios.ts",
+        "lib/betty/reference-datasets/m7-presentation.ts",
+        "lib/betty/reference-datasets/m7-themes.ts",
+        "lib/betty/reference-datasets/m8-account-tiers.ts",
+        "lib/betty/reference-datasets/m8-ap27-coverage.ts",
+        "lib/betty/repositories/dashboard-rollups.ts",
+        "lib/betty/repositories/governance.ts",
+        "lib/betty/repositories/m4-market-intelligence.ts",
+        "lib/betty/repositories/reference-datasets.ts",
+        "lib/betty/sector-query-scope.ts",
+        "lib/betty/sentiment-word-cloud.ts",
+        "src/contracts/country-module.ts",
+        "src/contracts/country.ts"
+      ]
+    },
+    {
+      "key": "skills",
+      "endpoint": "/api/dashboard/modules/skills",
+      "fn": "fetchSkillsModule",
+      "file": "lib/betty/dashboard-modules.ts",
+      "line": 615,
+      "route": "app/api/dashboard/modules/[module]/route.ts",
+      "tables": [
+        "canonical_role_family_comparison",
+        "classify_capability_text",
+        "dashboard_person_capability_rollup",
+        "dashboard_role_family_comparison_rollup",
+        "ddss_demand_acceptance_matrix",
+        "demand_roles",
+        "job_posting_skills",
+        "job_postings",
+        "learning_enrolments",
+        "market_companies",
+        "market_sources",
+        "mu_demands",
+        "overall_demands",
+        "people",
+        "people_current",
+        "person_skills",
+        "proactive_demands",
+        "readiness_capability_pillar",
+        "readiness_capability_rule_overrides",
+        "readiness_pillars",
+        "readiness_rule_outcomes",
+        "readiness_rule_settings",
+        "role_family_mapping_snapshot",
+        "role_skill",
+        "sector_classifications",
+        "skill_evidence_signals",
+        "skills",
+        "supply_pipeline",
+        "workforce_industry_clusters"
+      ],
+      "uses": [],
+      "via": [
+        "lib/betty/build-buy-borrow-rent.ts",
+        "lib/betty/dashboard-builders.ts",
+        "lib/betty/dashboard-queries.ts",
+        "lib/betty/dashboard-response-cache.ts",
+        "lib/betty/dashboard-runtime.ts",
+        "lib/betty/db.ts",
+        "lib/betty/format.ts",
+        "lib/betty/ingestion/country-pack-adapter.ts",
+        "lib/betty/ingestion/country-section-provenance-repository.ts",
+        "lib/betty/ingestion/country-section-provenance.ts",
+        "lib/betty/m3-capability-gap.ts",
+        "lib/betty/orm/client.ts",
+        "lib/betty/orm/schema-core.ts",
+        "lib/betty/orm/schema/dashboard-rollups.ts",
+        "lib/betty/orm/schema/governance.ts",
+        "lib/betty/quadrant-decision.ts",
+        "lib/betty/queries/ddss-demand.ts",
+        "lib/betty/queries/role-family-pyramid-sql.ts",
+        "lib/betty/readiness-pillars.ts",
+        "lib/betty/repositories/dashboard-rollups.ts",
+        "lib/betty/repositories/governance.ts",
+        "lib/betty/sector-query-scope.ts",
+        "lib/betty/skill-market-share-comparison.ts",
+        "src/contracts/country-module.ts",
+        "src/contracts/country.ts"
+      ]
+    },
+    {
+      "key": "world",
+      "endpoint": "/api/dashboard/modules/world",
+      "fn": "fetchWorldModule",
+      "file": "lib/betty/dashboard-modules.ts",
+      "line": 1211,
+      "route": "app/api/dashboard/modules/[module]/route.ts",
+      "tables": [
+        "canonical_role_family_comparison",
+        "dashboard_role_family_comparison_rollup",
+        "job_postings",
+        "market_companies",
+        "market_sources",
+        "market_trends",
+        "role_family_mapping_snapshot",
+        "sector_classifications"
+      ],
+      "uses": [],
+      "via": [
+        "lib/betty/dashboard-builders.ts",
+        "lib/betty/dashboard-queries.ts",
+        "lib/betty/dashboard-response-cache.ts",
+        "lib/betty/dashboard-runtime.ts",
+        "lib/betty/db.ts",
+        "lib/betty/format.ts",
+        "lib/betty/market-attention.ts",
+        "lib/betty/orm/client.ts",
+        "lib/betty/orm/schema-core.ts",
+        "lib/betty/orm/schema/governance.ts",
+        "lib/betty/queries/role-family-pyramid-sql.ts",
+        "lib/betty/repositories/governance.ts",
+        "lib/betty/sector-query-scope.ts",
+        "src/contracts/country.ts"
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "name": "atp_hc_fact",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["atp", "m1"],
+      "writtenBy": [
+        "lib/betty/ingestion/atp-loader.ts",
+        "scripts/ops/coolify-load-atp-facts.mjs",
+        "src/applications/data-intake/contracts/m5-atp.ts"
+      ]
+    },
+    {
+      "name": "canonical_external_role_family_demand",
+      "kind": "view",
+      "derivedFrom": [
+        "external_posting_role_family_mappings",
+        "job_postings",
+        "market_sources",
+        "role_family_aliases",
+        "role_family_taxonomy"
+      ],
+      "readBy": [],
+      "writtenBy": []
+    },
+    {
+      "name": "canonical_internal_role_family_supply",
+      "kind": "view",
+      "derivedFrom": ["people_current", "role_family_aliases", "role_family_taxonomy"],
+      "readBy": [],
+      "writtenBy": []
+    },
+    {
+      "name": "canonical_role_family_comparison",
+      "kind": "view",
+      "derivedFrom": [
+        "canonical_external_role_family_demand",
+        "canonical_internal_role_family_supply"
+      ],
+      "readBy": ["landscape", "skills", "world"],
+      "writtenBy": []
+    },
+    {
+      "name": "classify_capability_text",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["skills"],
+      "writtenBy": []
+    },
+    {
+      "name": "client_cluster",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": [
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/ops/sea-september-workbook-publisher.mjs"
+      ]
+    },
+    {
+      "name": "contingent_assignments",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape"],
+      "writtenBy": ["scripts/ops/sea-september-workbook-publisher.mjs"]
+    },
+    {
+      "name": "country_scope_rules",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": ["../db/migrations/005_sequence_b_workforce_model.sql"]
+    },
+    {
+      "name": "dashboard_headcount_derived_insight_rollup",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape"],
+      "writtenBy": ["lib/betty/dashboard-rollup-refresh.ts"]
+    },
+    {
+      "name": "dashboard_industry_cluster_rollup",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape"],
+      "writtenBy": [
+        "../db/migrations/008_dashboard_analytics_rollups.sql",
+        "../db/migrations/027_dashboard_analytics_scoped_workforce.sql",
+        "db/migrations/035_people_current_snapshot.sql",
+        "db/migrations/061_restore_skill_readiness_rollup.sql",
+        "db/migrations/073_current_roster_scope_rollups.sql",
+        "db/migrations/110_rollup_unique_keys_and_fk_indexes.sql"
+      ]
+    },
+    {
+      "name": "dashboard_person_capability_rollup",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["skills"],
+      "writtenBy": ["db/migrations/091_person_capability_supply_rollup.sql"]
+    },
+    {
+      "name": "dashboard_role_family_comparison_rollup",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "skills", "world"],
+      "writtenBy": [
+        "db/migrations/081_role_family_comparison_rollup.sql",
+        "db/migrations/110_rollup_unique_keys_and_fk_indexes.sql"
+      ]
+    },
+    {
+      "name": "dashboard_skills_readiness_rollup",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": [
+        "../db/migrations/008_dashboard_analytics_rollups.sql",
+        "../db/migrations/009_production_skill_classification.sql",
+        "../db/migrations/010_skill_readiness_data_quality_upgrade.sql",
+        "../db/migrations/027_dashboard_analytics_scoped_workforce.sql",
+        "db/migrations/035_people_current_snapshot.sql",
+        "db/migrations/061_restore_skill_readiness_rollup.sql",
+        "db/migrations/072_uncap_skill_readiness_rollup.sql",
+        "db/migrations/073_current_roster_scope_rollups.sql",
+        "db/migrations/083_skill_readiness_not_measured.sql",
+        "db/migrations/110_rollup_unique_keys_and_fk_indexes.sql",
+        "db/migrations/130_readiness_pillars_and_rules.sql"
+      ]
+    },
+    {
+      "name": "dashboard_skills_readiness_snapshots",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": [
+        "../db/migrations/010_skill_readiness_data_quality_upgrade.sql",
+        "db/migrations/061_restore_skill_readiness_rollup.sql",
+        "db/migrations/072_uncap_skill_readiness_rollup.sql",
+        "db/migrations/083_skill_readiness_not_measured.sql",
+        "db/migrations/130_readiness_pillars_and_rules.sql"
+      ]
+    },
+    {
+      "name": "data_quality_checks",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "market"],
+      "writtenBy": [
+        "../db/migrations/001_betty_workforce_schema.sql",
+        "../db/migrations/005_sequence_b_workforce_model.sql"
+      ]
+    },
+    {
+      "name": "data_quality_findings",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "market"],
+      "writtenBy": []
+    },
+    {
+      "name": "ddss_demand_acceptance_matrix",
+      "kind": "view",
+      "derivedFrom": [
+        "client_cluster",
+        "demand_roles",
+        "mu_demands",
+        "overall_demands",
+        "proactive_demands",
+        "ref_fulfillment_channel",
+        "ref_supply_status",
+        "role_skill"
+      ],
+      "readBy": ["ddss", "landscape", "market", "skills"],
+      "writtenBy": []
+    },
+    {
+      "name": "demand_roles",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["action", "ddss", "landscape", "m7", "market", "skills"],
+      "writtenBy": [
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/ops/sea-september-workbook-publisher.mjs"
+      ]
+    },
+    {
+      "name": "external_posting_role_family_mappings",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": ["scripts/infer-canonical-role-family-mappings.ts"]
+    },
+    {
+      "name": "fy27_business_line_strategy",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["m1", "m7"],
+      "writtenBy": [
+        "scripts/load-fy27-strategy-on-a-page.mjs",
+        "scripts/ops/build-reference-datasets-seed.ts",
+        "db/migrations/071_reference_datasets.sql"
+      ]
+    },
+    {
+      "name": "headcount_workbook_diagnostics",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape"],
+      "writtenBy": ["lib/betty/workbook-diagnostics/headcount-diagnostics.ts"]
+    },
+    {
+      "name": "industry_cluster_mappings",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": ["../db/migrations/005_sequence_b_workforce_model.sql"]
+    },
+    {
+      "name": "job_posting_skills",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market", "skills"],
+      "writtenBy": []
+    },
+    {
+      "name": "job_postings",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "m1", "market", "skills", "world"],
+      "writtenBy": ["../db/migrations/006_market_ingestion_guardrails.sql"]
+    },
+    {
+      "name": "learning_enrolments",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "skills"],
+      "writtenBy": [
+        "scripts/ops/load-normalized-bundle.mjs",
+        "scripts/ops/normalized-bundle-loader-core.mjs"
+      ]
+    },
+    {
+      "name": "m1_attrition_retention_fact",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["atp", "m1"],
+      "writtenBy": [
+        "scripts/load-m1-oaob-attrition-data.ts",
+        "scripts/ops/load-normalized-bundle.mjs",
+        "scripts/ops/normalized-bundle-loader-core.mjs",
+        "scripts/ops/rebuild-m1-attrition-from-raw.mjs",
+        "src/applications/data-intake/contracts/m1-attrition.ts"
+      ]
+    },
+    {
+      "name": "m1_oaob_campus_yield",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["m1"],
+      "writtenBy": ["scripts/load-m1-oaob-attrition-data.ts"]
+    },
+    {
+      "name": "m1_oaob_cost_per_hire",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["m1"],
+      "writtenBy": ["scripts/load-m1-oaob-attrition-data.ts"]
+    },
+    {
+      "name": "m1_oaob_hiring_fact",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["m1"],
+      "writtenBy": [
+        "scripts/load-m1-oaob-attrition-data.ts",
+        "scripts/ops/load-normalized-bundle.mjs",
+        "scripts/ops/normalized-bundle-loader-core.mjs"
+      ]
+    },
+    {
+      "name": "m1_oaob_market_competitive_offer",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["m1"],
+      "writtenBy": ["scripts/load-m1-oaob-attrition-data.ts"]
+    },
+    {
+      "name": "m4_competitor_watch",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": ["scripts/load-m4-market-intelligence.ts"]
+    },
+    {
+      "name": "m4_country_metrics",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": ["scripts/load-m4-market-intelligence.ts"]
+    },
+    {
+      "name": "m4_glassdoor_reviews",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": [
+        "scripts/load-m4-market-intelligence.ts",
+        "scripts/ops/load-m4-glassdoor-apify-bundle.mjs",
+        "scripts/ops/load-m4-glassdoor-bundle.mjs"
+      ]
+    },
+    {
+      "name": "m4_market_ingestion_batches",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": [
+        "scripts/load-m4-market-intelligence.ts",
+        "scripts/ops/load-m4-glassdoor-apify-bundle.mjs",
+        "scripts/ops/load-m4-glassdoor-bundle.mjs"
+      ]
+    },
+    {
+      "name": "m4_ranked_signals",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": ["scripts/load-m4-market-intelligence.ts"]
+    },
+    {
+      "name": "m4_sentiment_signals",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": [
+        "scripts/load-m4-market-intelligence.ts",
+        "db/migrations/051_michaelpage_sacrifice_factors.sql"
+      ]
+    },
+    {
+      "name": "m4_talent_flow",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": ["scripts/load-m4-market-intelligence.ts"]
+    },
+    {
+      "name": "m4_tension_scores",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": []
+    },
+    {
+      "name": "m4_workforce_locations",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": ["scripts/m4-linkedin-sections.ts"]
+    },
+    {
+      "name": "m4_workforce_trend",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["market"],
+      "writtenBy": ["scripts/m4-linkedin-sections.ts"]
+    },
+    {
+      "name": "market_companies",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "m1", "market", "skills", "world"],
+      "writtenBy": []
+    },
+    {
+      "name": "market_sources",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "m1", "market", "skills", "world"],
+      "writtenBy": [
+        "../db/migrations/003_market_intelligence_seed_model.sql",
+        "../db/migrations/006_market_ingestion_guardrails.sql"
+      ]
+    },
+    {
+      "name": "market_trends",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "market", "world"],
+      "writtenBy": []
+    },
+    {
+      "name": "mu_demands",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["ddss", "landscape", "market", "skills"],
+      "writtenBy": [
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/ops/sea-september-workbook-publisher.mjs"
+      ]
+    },
+    {
+      "name": "org_units",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": []
+    },
+    {
+      "name": "overall_demands",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["ddss", "landscape", "market", "skills"],
+      "writtenBy": [
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/ops/sea-september-workbook-publisher.mjs"
+      ]
+    },
+    {
+      "name": "people",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "skills"],
+      "writtenBy": [
+        "scripts/ops/load-normalized-bundle.mjs",
+        "scripts/ops/load-sea-headcount-followup.py",
+        "scripts/ops/normalized-bundle-loader-core.mjs",
+        "db/migrations/040_workforce_membership_rule.sql",
+        "db/migrations/047_country_roster_lifecycle.sql",
+        "db/migrations/056_reassert_country_roster_lifecycle.sql"
+      ]
+    },
+    {
+      "name": "people_current",
+      "kind": "view",
+      "derivedFrom": ["people", "workforce_roster_selection"],
+      "readBy": ["landscape", "m1", "market", "skills"],
+      "writtenBy": []
+    },
+    {
+      "name": "person_skills",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "market", "skills"],
+      "writtenBy": [
+        "scripts/ops/load-normalized-bundle.mjs",
+        "scripts/ops/normalized-bundle-loader-core.mjs"
+      ]
+    },
+    {
+      "name": "proactive_demands",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["ddss", "landscape", "market", "skills"],
+      "writtenBy": [
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/ops/sea-september-workbook-publisher.mjs"
+      ]
+    },
+    {
+      "name": "raw_workbook_rows",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["ddss", "landscape", "m1"],
+      "writtenBy": [
+        "lib/betty/ingestion/atp-loader.ts",
+        "lib/betty/intake/writer.ts",
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/load-m1-oaob-attrition-data.ts",
+        "scripts/ops/load-normalized-bundle.mjs",
+        "scripts/ops/load-sea-headcount-followup.py",
+        "scripts/ops/sea-september-workbook-publisher.mjs",
+        "db/migrations/067_normalize_source_data_gaps.sql"
+      ]
+    },
+    {
+      "name": "readiness_capability_pillar",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["skills"],
+      "writtenBy": ["db/migrations/130_readiness_pillars_and_rules.sql"]
+    },
+    {
+      "name": "readiness_capability_rule_overrides",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["skills"],
+      "writtenBy": ["db/migrations/130_readiness_pillars_and_rules.sql"]
+    },
+    {
+      "name": "readiness_pillars",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["skills"],
+      "writtenBy": ["db/migrations/130_readiness_pillars_and_rules.sql"]
+    },
+    {
+      "name": "readiness_rule_outcomes",
+      "kind": "view",
+      "derivedFrom": [
+        "dashboard_skills_readiness_rollup",
+        "dashboard_skills_readiness_snapshots",
+        "readiness_capability_pillar",
+        "readiness_capability_rule_overrides",
+        "readiness_rule_settings"
+      ],
+      "readBy": ["skills"],
+      "writtenBy": []
+    },
+    {
+      "name": "readiness_rule_settings",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["skills"],
+      "writtenBy": ["db/migrations/130_readiness_pillars_and_rules.sql"]
+    },
+    {
+      "name": "ref_fulfillment_channel",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": [
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/ops/sea-september-workbook-publisher.mjs",
+        "../db/migrations/016_ddss_demand_model.sql"
+      ]
+    },
+    {
+      "name": "ref_supply_status",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": [
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/ops/sea-september-workbook-publisher.mjs",
+        "../db/migrations/016_ddss_demand_model.sql"
+      ]
+    },
+    {
+      "name": "reference_datasets",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["action", "atp", "m1", "m7", "market"],
+      "writtenBy": [
+        "lib/betty/repositories/user-datasets.ts",
+        "scripts/ops/build-findings-evidence-migration.ts",
+        "scripts/ops/build-reference-datasets-seed.ts",
+        "scripts/ops/set-executive-headlines.ts",
+        "db/migrations/071_reference_datasets.sql",
+        "db/migrations/093_m1_strategic_findings_v2.sql"
+      ]
+    },
+    {
+      "name": "role_family_aliases",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": [
+        "scripts/infer-canonical-role-family-mappings.ts",
+        "../db/migrations/015_canonical_role_family_taxonomy.sql",
+        "db/migrations/076_internal_role_family_aliases.sql"
+      ]
+    },
+    {
+      "name": "role_family_mapping_snapshot",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "skills", "world"],
+      "writtenBy": [
+        "db/migrations/064_role_family_mapping_snapshot.sql",
+        "db/migrations/070_re_exclude_my_data_requests.sql"
+      ]
+    },
+    {
+      "name": "role_family_taxonomy",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": ["../db/migrations/015_canonical_role_family_taxonomy.sql"]
+    },
+    {
+      "name": "role_skill",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["ddss", "landscape", "market", "skills"],
+      "writtenBy": [
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/ops/sea-september-workbook-publisher.mjs"
+      ]
+    },
+    {
+      "name": "scoped_workforce_people",
+      "kind": "view",
+      "derivedFrom": ["country_scope_rules", "org_units", "people"],
+      "readBy": [],
+      "writtenBy": []
+    },
+    {
+      "name": "sector_classifications",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "m1", "market", "skills", "world"],
+      "writtenBy": []
+    },
+    {
+      "name": "skill_evidence_signals",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["skills"],
+      "writtenBy": [
+        "scripts/ops/normalized-bundle-loader-core.mjs",
+        "../db/migrations/010_skill_readiness_data_quality_upgrade.sql"
+      ]
+    },
+    {
+      "name": "skills",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["landscape", "market", "skills"],
+      "writtenBy": ["scripts/ops/load-normalized-bundle.mjs"]
+    },
+    {
+      "name": "source_files",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["atp", "ddss", "landscape", "m1", "market"],
+      "writtenBy": [
+        "lib/betty/ingestion/atp-loader.ts",
+        "lib/betty/intake/writer.ts",
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/load-m1-oaob-attrition-data.ts",
+        "scripts/ops/coolify-load-atp-facts.mjs",
+        "scripts/ops/load-normalized-bundle.mjs",
+        "scripts/ops/load-sea-headcount-followup.py",
+        "scripts/ops/sea-september-workbook-publisher.mjs",
+        "src/applications/data-intake/contracts/source-file.ts",
+        "db/migrations/038_backfill_atp_source_identity.sql"
+      ]
+    },
+    {
+      "name": "supply_pipeline",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": ["action", "ddss", "landscape", "m7", "market", "skills"],
+      "writtenBy": [
+        "scripts/load-ddss-demand-data.ts",
+        "scripts/ops/sea-september-workbook-publisher.mjs"
+      ]
+    },
+    {
+      "name": "workforce_industry_clusters",
+      "kind": "view",
+      "derivedFrom": ["industry_cluster_mappings", "scoped_workforce_people"],
+      "readBy": ["landscape", "m1", "market", "skills"],
+      "writtenBy": []
+    },
+    {
+      "name": "workforce_roster_coverage",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": [
+        "scripts/ops/load-sea-headcount-followup.py",
+        "db/migrations/047_country_roster_lifecycle.sql"
+      ]
+    },
+    {
+      "name": "workforce_roster_families",
+      "kind": "table",
+      "derivedFrom": [],
+      "readBy": [],
+      "writtenBy": []
+    },
+    {
+      "name": "workforce_roster_selection",
+      "kind": "view",
+      "derivedFrom": ["source_files", "workforce_roster_coverage", "workforce_roster_families"],
+      "readBy": [],
+      "writtenBy": []
+    }
+  ],
+  "writers": [
+    {
+      "file": "lib/betty/dashboard-rollup-refresh.ts",
+      "category": "app-write",
+      "label": "dashboard-rollup-refresh",
+      "tables": ["dashboard_headcount_derived_insight_rollup"]
+    },
+    {
+      "file": "lib/betty/ingestion/atp-loader.ts",
+      "category": "batch-loader",
+      "label": "atp-loader",
+      "tables": ["atp_hc_fact", "raw_workbook_rows", "source_files"]
+    },
+    {
+      "file": "lib/betty/intake/writer.ts",
+      "category": "app-write",
+      "label": "writer",
+      "tables": ["raw_workbook_rows", "source_files"]
+    },
+    {
+      "file": "lib/betty/repositories/user-datasets.ts",
+      "category": "app-write",
+      "label": "user-datasets",
+      "tables": ["reference_datasets"]
+    },
+    {
+      "file": "lib/betty/workbook-diagnostics/headcount-diagnostics.ts",
+      "category": "app-write",
+      "label": "headcount-diagnostics",
+      "tables": ["headcount_workbook_diagnostics"]
+    },
+    {
+      "file": "scripts/infer-canonical-role-family-mappings.ts",
+      "category": "batch-loader",
+      "label": "infer-canonical-role-family-mappings",
+      "tables": ["external_posting_role_family_mappings", "role_family_aliases"]
+    },
+    {
+      "file": "scripts/load-ddss-demand-data.ts",
+      "category": "batch-loader",
+      "label": "load-ddss-demand-data",
+      "tables": [
+        "client_cluster",
+        "demand_roles",
+        "mu_demands",
+        "overall_demands",
+        "proactive_demands",
+        "raw_workbook_rows",
+        "ref_fulfillment_channel",
+        "ref_supply_status",
+        "role_skill",
+        "source_files",
+        "supply_pipeline"
+      ]
+    },
+    {
+      "file": "scripts/load-fy27-strategy-on-a-page.mjs",
+      "category": "batch-loader",
+      "label": "load-fy27-strategy-on-a-page",
+      "tables": ["fy27_business_line_strategy"]
+    },
+    {
+      "file": "scripts/load-m1-oaob-attrition-data.ts",
+      "category": "batch-loader",
+      "label": "load-m1-oaob-attrition-data",
+      "tables": [
+        "m1_attrition_retention_fact",
+        "m1_oaob_campus_yield",
+        "m1_oaob_cost_per_hire",
+        "m1_oaob_hiring_fact",
+        "m1_oaob_market_competitive_offer",
+        "raw_workbook_rows",
+        "source_files"
+      ]
+    },
+    {
+      "file": "scripts/load-m4-market-intelligence.ts",
+      "category": "sync-job",
+      "label": "load-m4-market-intelligence",
+      "tables": [
+        "m4_competitor_watch",
+        "m4_country_metrics",
+        "m4_glassdoor_reviews",
+        "m4_market_ingestion_batches",
+        "m4_ranked_signals",
+        "m4_sentiment_signals",
+        "m4_talent_flow"
+      ]
+    },
+    {
+      "file": "scripts/m4-linkedin-sections.ts",
+      "category": "batch-loader",
+      "label": "m4-linkedin-sections",
+      "tables": ["m4_workforce_locations", "m4_workforce_trend"]
+    },
+    {
+      "file": "scripts/ops/build-findings-evidence-migration.ts",
+      "category": "batch-loader",
+      "label": "build-findings-evidence-migration",
+      "tables": ["reference_datasets"]
+    },
+    {
+      "file": "scripts/ops/build-reference-datasets-seed.ts",
+      "category": "batch-loader",
+      "label": "build-reference-datasets-seed",
+      "tables": ["fy27_business_line_strategy", "reference_datasets"]
+    },
+    {
+      "file": "scripts/ops/coolify-load-atp-facts.mjs",
+      "category": "batch-loader",
+      "label": "coolify-load-atp-facts",
+      "tables": ["atp_hc_fact", "source_files"]
+    },
+    {
+      "file": "scripts/ops/load-m4-glassdoor-apify-bundle.mjs",
+      "category": "batch-loader",
+      "label": "load-m4-glassdoor-apify-bundle",
+      "tables": ["m4_glassdoor_reviews", "m4_market_ingestion_batches"]
+    },
+    {
+      "file": "scripts/ops/load-m4-glassdoor-bundle.mjs",
+      "category": "batch-loader",
+      "label": "load-m4-glassdoor-bundle",
+      "tables": ["m4_glassdoor_reviews", "m4_market_ingestion_batches"]
+    },
+    {
+      "file": "scripts/ops/load-normalized-bundle.mjs",
+      "category": "batch-loader",
+      "label": "load-normalized-bundle",
+      "tables": [
+        "learning_enrolments",
+        "m1_attrition_retention_fact",
+        "m1_oaob_hiring_fact",
+        "people",
+        "person_skills",
+        "raw_workbook_rows",
+        "skills",
+        "source_files"
+      ]
+    },
+    {
+      "file": "scripts/ops/load-sea-headcount-followup.py",
+      "category": "batch-loader",
+      "label": "load-sea-headcount-followup",
+      "tables": ["people", "raw_workbook_rows", "source_files", "workforce_roster_coverage"]
+    },
+    {
+      "file": "scripts/ops/normalized-bundle-loader-core.mjs",
+      "category": "batch-loader",
+      "label": "normalized-bundle-loader-core",
+      "tables": [
+        "learning_enrolments",
+        "m1_attrition_retention_fact",
+        "m1_oaob_hiring_fact",
+        "people",
+        "person_skills",
+        "skill_evidence_signals"
+      ]
+    },
+    {
+      "file": "scripts/ops/rebuild-m1-attrition-from-raw.mjs",
+      "category": "batch-loader",
+      "label": "rebuild-m1-attrition-from-raw",
+      "tables": ["m1_attrition_retention_fact"]
+    },
+    {
+      "file": "scripts/ops/sea-september-workbook-publisher.mjs",
+      "category": "batch-loader",
+      "label": "sea-september-workbook-publisher",
+      "tables": [
+        "client_cluster",
+        "contingent_assignments",
+        "demand_roles",
+        "mu_demands",
+        "overall_demands",
+        "proactive_demands",
+        "raw_workbook_rows",
+        "ref_fulfillment_channel",
+        "ref_supply_status",
+        "role_skill",
+        "source_files",
+        "supply_pipeline"
+      ]
+    },
+    {
+      "file": "scripts/ops/set-executive-headlines.ts",
+      "category": "batch-loader",
+      "label": "set-executive-headlines",
+      "tables": ["reference_datasets"]
+    },
+    {
+      "file": "src/applications/data-intake/contracts/m1-attrition.ts",
+      "category": "intake-agent",
+      "label": "m1-attrition",
+      "tables": ["m1_attrition_retention_fact"]
+    },
+    {
+      "file": "src/applications/data-intake/contracts/m5-atp.ts",
+      "category": "intake-agent",
+      "label": "m5-atp",
+      "tables": ["atp_hc_fact"]
+    },
+    {
+      "file": "src/applications/data-intake/contracts/source-file.ts",
+      "category": "intake-agent",
+      "label": "source-file",
+      "tables": ["source_files"]
+    },
+    {
+      "file": "../db/migrations/001_betty_workforce_schema.sql",
+      "category": "migration",
+      "label": "001_betty_workforce_schema",
+      "tables": ["data_quality_checks"]
+    },
+    {
+      "file": "../db/migrations/003_market_intelligence_seed_model.sql",
+      "category": "migration",
+      "label": "003_market_intelligence_seed_model",
+      "tables": ["market_sources"]
+    },
+    {
+      "file": "../db/migrations/005_sequence_b_workforce_model.sql",
+      "category": "migration",
+      "label": "005_sequence_b_workforce_model",
+      "tables": ["country_scope_rules", "data_quality_checks", "industry_cluster_mappings"]
+    },
+    {
+      "file": "../db/migrations/006_market_ingestion_guardrails.sql",
+      "category": "migration",
+      "label": "006_market_ingestion_guardrails",
+      "tables": ["job_postings", "market_sources"]
+    },
+    {
+      "file": "../db/migrations/008_dashboard_analytics_rollups.sql",
+      "category": "migration",
+      "label": "008_dashboard_analytics_rollups",
+      "tables": ["dashboard_industry_cluster_rollup", "dashboard_skills_readiness_rollup"]
+    },
+    {
+      "file": "../db/migrations/009_production_skill_classification.sql",
+      "category": "migration",
+      "label": "009_production_skill_classification",
+      "tables": ["dashboard_skills_readiness_rollup"]
+    },
+    {
+      "file": "../db/migrations/010_skill_readiness_data_quality_upgrade.sql",
+      "category": "migration",
+      "label": "010_skill_readiness_data_quality_upgrade",
+      "tables": [
+        "dashboard_skills_readiness_rollup",
+        "dashboard_skills_readiness_snapshots",
+        "skill_evidence_signals"
+      ]
+    },
+    {
+      "file": "../db/migrations/015_canonical_role_family_taxonomy.sql",
+      "category": "migration",
+      "label": "015_canonical_role_family_taxonomy",
+      "tables": ["role_family_aliases", "role_family_taxonomy"]
+    },
+    {
+      "file": "../db/migrations/016_ddss_demand_model.sql",
+      "category": "migration",
+      "label": "016_ddss_demand_model",
+      "tables": ["ref_fulfillment_channel", "ref_supply_status"]
+    },
+    {
+      "file": "../db/migrations/027_dashboard_analytics_scoped_workforce.sql",
+      "category": "migration",
+      "label": "027_dashboard_analytics_scoped_workforce",
+      "tables": ["dashboard_industry_cluster_rollup", "dashboard_skills_readiness_rollup"]
+    },
+    {
+      "file": "db/migrations/035_people_current_snapshot.sql",
+      "category": "migration",
+      "label": "035_people_current_snapshot",
+      "tables": ["dashboard_industry_cluster_rollup", "dashboard_skills_readiness_rollup"]
+    },
+    {
+      "file": "db/migrations/038_backfill_atp_source_identity.sql",
+      "category": "migration",
+      "label": "038_backfill_atp_source_identity",
+      "tables": ["source_files"]
+    },
+    {
+      "file": "db/migrations/040_workforce_membership_rule.sql",
+      "category": "migration",
+      "label": "040_workforce_membership_rule",
+      "tables": ["people"]
+    },
+    {
+      "file": "db/migrations/047_country_roster_lifecycle.sql",
+      "category": "migration",
+      "label": "047_country_roster_lifecycle",
+      "tables": ["people", "workforce_roster_coverage"]
+    },
+    {
+      "file": "db/migrations/051_michaelpage_sacrifice_factors.sql",
+      "category": "migration",
+      "label": "051_michaelpage_sacrifice_factors",
+      "tables": ["m4_sentiment_signals"]
+    },
+    {
+      "file": "db/migrations/056_reassert_country_roster_lifecycle.sql",
+      "category": "migration",
+      "label": "056_reassert_country_roster_lifecycle",
+      "tables": ["people"]
+    },
+    {
+      "file": "db/migrations/061_restore_skill_readiness_rollup.sql",
+      "category": "migration",
+      "label": "061_restore_skill_readiness_rollup",
+      "tables": [
+        "dashboard_industry_cluster_rollup",
+        "dashboard_skills_readiness_rollup",
+        "dashboard_skills_readiness_snapshots"
+      ]
+    },
+    {
+      "file": "db/migrations/064_role_family_mapping_snapshot.sql",
+      "category": "migration",
+      "label": "064_role_family_mapping_snapshot",
+      "tables": ["role_family_mapping_snapshot"]
+    },
+    {
+      "file": "db/migrations/067_normalize_source_data_gaps.sql",
+      "category": "migration",
+      "label": "067_normalize_source_data_gaps",
+      "tables": ["raw_workbook_rows"]
+    },
+    {
+      "file": "db/migrations/070_re_exclude_my_data_requests.sql",
+      "category": "migration",
+      "label": "070_re_exclude_my_data_requests",
+      "tables": ["role_family_mapping_snapshot"]
+    },
+    {
+      "file": "db/migrations/071_reference_datasets.sql",
+      "category": "migration",
+      "label": "071_reference_datasets",
+      "tables": ["fy27_business_line_strategy", "reference_datasets"]
+    },
+    {
+      "file": "db/migrations/072_uncap_skill_readiness_rollup.sql",
+      "category": "migration",
+      "label": "072_uncap_skill_readiness_rollup",
+      "tables": ["dashboard_skills_readiness_rollup", "dashboard_skills_readiness_snapshots"]
+    },
+    {
+      "file": "db/migrations/073_current_roster_scope_rollups.sql",
+      "category": "migration",
+      "label": "073_current_roster_scope_rollups",
+      "tables": ["dashboard_industry_cluster_rollup", "dashboard_skills_readiness_rollup"]
+    },
+    {
+      "file": "db/migrations/076_internal_role_family_aliases.sql",
+      "category": "migration",
+      "label": "076_internal_role_family_aliases",
+      "tables": ["role_family_aliases"]
+    },
+    {
+      "file": "db/migrations/081_role_family_comparison_rollup.sql",
+      "category": "migration",
+      "label": "081_role_family_comparison_rollup",
+      "tables": ["dashboard_role_family_comparison_rollup"]
+    },
+    {
+      "file": "db/migrations/083_skill_readiness_not_measured.sql",
+      "category": "migration",
+      "label": "083_skill_readiness_not_measured",
+      "tables": ["dashboard_skills_readiness_rollup", "dashboard_skills_readiness_snapshots"]
+    },
+    {
+      "file": "db/migrations/091_person_capability_supply_rollup.sql",
+      "category": "migration",
+      "label": "091_person_capability_supply_rollup",
+      "tables": ["dashboard_person_capability_rollup"]
+    },
+    {
+      "file": "db/migrations/093_m1_strategic_findings_v2.sql",
+      "category": "migration",
+      "label": "093_m1_strategic_findings_v2",
+      "tables": ["reference_datasets"]
+    },
+    {
+      "file": "db/migrations/110_rollup_unique_keys_and_fk_indexes.sql",
+      "category": "migration",
+      "label": "110_rollup_unique_keys_and_fk_indexes",
+      "tables": [
+        "dashboard_industry_cluster_rollup",
+        "dashboard_role_family_comparison_rollup",
+        "dashboard_skills_readiness_rollup"
+      ]
+    },
+    {
+      "file": "db/migrations/130_readiness_pillars_and_rules.sql",
+      "category": "migration",
+      "label": "130_readiness_pillars_and_rules",
+      "tables": [
+        "dashboard_skills_readiness_rollup",
+        "dashboard_skills_readiness_snapshots",
+        "readiness_capability_pillar",
+        "readiness_capability_rule_overrides",
+        "readiness_pillars",
+        "readiness_rule_settings"
+      ]
+    }
+  ],
+  "architecture": {
+    "models": {
+      "agent-default": "global.anthropic.claude-opus-5-5",
+      "synthesis": "global.anthropic.claude-opus-5-5",
+      "classify": "global.anthropic.claude-sonnet-5-5",
+      "embed": "global.cohere.embed-v4:0"
+    },
+    "dbPoolDefault": 8,
+    "dbReadSlots": 6,
+    "responseCacheTtlMinutes": 360,
+    "askBettyTurnsPerWindow": 30,
+    "askBettyWindowMinutes": 5,
+    "kbChunkTarget": 1800,
+    "kbChunkOverlap": 200,
+    "kbTopK": 6,
+    "kbRrfK": 60,
+    "monthlyModelBudgetSgd": 1400
+  }
+}

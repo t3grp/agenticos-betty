@@ -196,6 +196,11 @@ class RecordWrite:
 _UNKNOWN_KEYS_NAMED = 20
 
 
+def _column_names(columns: Sequence[ColumnDef]) -> dict[str, str]:
+    """Each value's field path, as a refusal names it, to its column's label."""
+    return {f"values.{column.id}": column.label for column in columns}
+
+
 def _merge(
     columns: list[ColumnDef], submitted: dict[str, CellValue], stored: dict[str, CellValue] | None
 ) -> dict[str, CellValue]:
@@ -247,7 +252,7 @@ def _merge(
             ("values", f"{unknown - _UNKNOWN_KEYS_NAMED} more keys name no column of this table")
         )
     if problems:
-        raise InvalidRecordError(problems)
+        raise InvalidRecordError(problems, names=_column_names(columns))
     return merged
 
 
@@ -759,19 +764,31 @@ class RecordOperations(Operations):
         return authorized
 
     async def list_records(
-        self, ctx: AuthContext, table_id: UUID, query: RecordQuery | None = None
+        self,
+        ctx: AuthContext,
+        table_id: UUID,
+        query: RecordQuery | None = None,
+        *,
+        after_cursor: tuple[datetime, UUID] | None = None,
     ) -> RecordList:
         """A page of records in a total, repeatable order.
 
         The order is the requested sort and then the record id, so two callers
         paging the same table see the same sequence, and a record never appears
-        on two pages of an unchanged table.
+        on two pages of an unchanged table. `after_cursor` continues the default
+        ascending creation-time order without an offset.
 
         Raises:
             InvalidQueryError: A filter or the sort names something the table or the
                 column type does not support.
         """
         query = query or RecordQuery()
+        if after_cursor is not None and (
+            query.skip or query.sort.by != "created_at" or query.sort.direction != "asc"
+        ):
+            raise InvalidQueryError(
+                "after_cursor", "Continue an ascending created-at listing without an offset"
+            )
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
         columns = await self._columns(table)
         filters, sort = _clauses(columns, query)
@@ -791,6 +808,7 @@ class RecordOperations(Operations):
             skip=query.skip,
             limit=query.limit + 1,
             extra=await view_expression(self.db, ctx, table, columns),
+            after_cursor=after_cursor,
         )
         items = await read_through(
             self.db,
@@ -1849,7 +1867,7 @@ class RecordOperations(Operations):
                     )
                 )
         if problems:
-            raise InvalidRecordError(problems)
+            raise InvalidRecordError(problems, names=_column_names(columns))
 
     @staticmethod
     def _already_exists(external_id: str | None) -> AlreadyExistsError:
@@ -1920,7 +1938,10 @@ class RecordOperations(Operations):
             },
         )
         if problems:
-            raise InvalidRecordError([(f"values.{key}", message) for key, message in problems])
+            raise InvalidRecordError(
+                [(f"values.{key}", message) for key, message in problems],
+                names=_column_names(columns),
+            )
         await self._check_links(ctx, columns, values)
         await quotas.enforce_record_size(ctx, table, merged)
         await quotas.enforce_record_count(self.db, ctx, table)
@@ -2060,7 +2081,10 @@ class RecordOperations(Operations):
             },
         )
         if problems:
-            raise InvalidRecordError([(f"values.{key}", message) for key, message in problems])
+            raise InvalidRecordError(
+                [(f"values.{key}", message) for key, message in problems],
+                names=_column_names(columns),
+            )
         if not await can_write_record(self.db, ctx, table, record.id, columns, merged):
             raise NotFoundError(message="Record not found", details={"record_id": record.id})
         await quotas.enforce_record_size(ctx, table, merged)

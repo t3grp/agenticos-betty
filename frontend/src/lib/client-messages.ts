@@ -33,6 +33,7 @@ export const ROOT_NAMESPACES = [
   "organizations",
   "pages",
   "start",
+  "stepUp",
 ] as const;
 
 /** What a public page outside the sign-in group reads beyond `ROOT_NAMESPACES`, by route directory. */

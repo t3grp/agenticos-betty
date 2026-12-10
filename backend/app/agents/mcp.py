@@ -615,7 +615,13 @@ def _make_toolset(spec: McpServerSpec) -> Any:
     if apps_served(spec):
         # A client of our own: one that says it shows pages, and reads a page whole.
         server: Any = MCPToolset(
-            app_client(spec.url, spec.headers, init_timeout=CONNECT_TIMEOUT_SECS),
+            app_client(
+                spec.url,
+                spec.headers,
+                init_timeout=CONNECT_TIMEOUT_SECS,
+                credential_origin=spec.credential_origin,
+                require_credential_origin=spec.managed_app_name is not None,
+            ),
             id=f"mcp-{prefix}",
             tool_error_behavior="failed",
             include_instructions=spec.include_instructions,
@@ -1174,6 +1180,14 @@ async def probe_toolsets(specs: list[McpServerSpec]) -> list[tuple[McpServerSpec
     """
 
     async def _try(spec: McpServerSpec) -> Any | None:
+        # Refuse before a reachability probe or cached toolset can make a
+        # request with managed credentials outside their declared origin.
+        if apps_served(spec) and spec.managed_app_name is not None and not spec.credential_origin:
+            logger.warning(
+                "Skipping managed MCP Apps server %r without a credential-origin fence",
+                spec.name,
+            )
+            return None
         key = _answer_key(spec)
         if spec.in_process:
             return ResilientMcpToolset(_make_toolset(spec), name=spec.name, key=key)

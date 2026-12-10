@@ -18,6 +18,7 @@ The page and the calls it makes back go through `app.services.mcp_app`.
 import dataclasses
 import json
 from collections.abc import AsyncIterator, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, TypedDict
 from uuid import UUID
 
@@ -31,6 +32,7 @@ from pydantic_ai.mcp import MCPAppToolResult
 from pydantic_ai.messages import ToolReturn
 from pydantic_ai.toolsets import ToolsetTool, WrapperToolset
 
+from app.agents.mcp_http import McpHttpClientFactory
 from app.agents.spec import (
     ApprovalMode,
     McpApproval,
@@ -38,6 +40,7 @@ from app.agents.spec import (
     OrgMcpServerRef,
     PersonalMcpServerRef,
 )
+from app.core.pinned_http import PinnedAsyncClient
 
 if TYPE_CHECKING:
     from app.agents.mcp import McpSourceIdentity
@@ -222,29 +225,54 @@ def _app_http_client(
     timeout: httpx2.Timeout | None = None,
     auth: httpx2.Auth | None = None,
     follow_redirects: bool = True,
-) -> httpx2.AsyncClient:
+    *,
+    url: str,
+    credential_origin: str | None,
+) -> PinnedAsyncClient:
+    selected_timeout = timeout if timeout is not None else httpx2.Timeout(30.0, read=300.0)
     request_headers = httpx2.Headers(headers)
     request_headers["Accept-Encoding"] = "identity"
-    return httpx2.AsyncClient(
-        headers=request_headers,
-        timeout=timeout if timeout is not None else httpx2.Timeout(30.0, read=300.0),
+    client = McpHttpClientFactory(
+        url=url,
+        connect_timeout=(
+            selected_timeout.connect if selected_timeout.connect is not None else 30.0
+        ),
+        credential_origin=credential_origin,
+        default_timeout=selected_timeout,
+    )(
+        headers=dict(request_headers),
+        timeout=selected_timeout,
         auth=auth,
         follow_redirects=follow_redirects,
-        event_hooks={"response": [_bound_app_response]},
     )
+    client.event_hooks["response"].append(_bound_app_response)
+    return client
 
 
-def app_client(url: str, headers: dict[str, str], *, init_timeout: float) -> Client[Any]:
+def app_client(
+    url: str,
+    headers: dict[str, str],
+    *,
+    init_timeout: float,
+    credential_origin: str | None = None,
+    require_credential_origin: bool = False,
+) -> Client[Any]:
     """A client for a server with pages on: it says it shows them, and reads a whole page.
 
     Streamable HTTP only, which is what MCP Apps servers speak; `MCPToolset` takes
     the client as it is, so the headers go on the transport here.
     """
+    if require_credential_origin and not credential_origin:
+        raise ValueError("Managed MCP Apps requests require a credential-origin fence")
     transport = StreamableHttpTransport(
         url,
         headers=headers,
         max_sse_event_size=MAX_PAGE_EVENT_BYTES,
-        httpx_client_factory=_app_http_client,
+        httpx_client_factory=partial(
+            _app_http_client,
+            url=url,
+            credential_origin=credential_origin,
+        ),
     )
     return Client(
         transport,

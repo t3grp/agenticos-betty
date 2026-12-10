@@ -327,6 +327,7 @@ class TestRefusalsSpendNothing:
                 requires_key=True,
                 organization_id=_ORG,
                 id=uuid.uuid4(),
+                price_per_million_tokens=None,
             )
         )
         run_probe_call = AsyncMock(wraps=probe.run_probe_call)
@@ -563,8 +564,26 @@ class TestAProbeOfAConnection:
             "secret_id": None,
             "requires_key": False,
             "organization_id": _ORG,
+            "price_per_million_tokens": None,
         }
         return SimpleNamespace(**(fields | overrides))
+
+    @pytest.mark.security
+    async def test_a_builder_cannot_test_a_new_address_at_an_existing_rate(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        row = self._connection(requires_key=True, price_per_million_tokens=Decimal("0"))
+        service = _service(_store())
+        builder = AuthContext(user_id=uuid.uuid4(), organization_id=_ORG, role="builder")
+        monkeypatch.setattr(service.connections, "_editable", AsyncMock(return_value=row))
+        with (
+            patch(_EMBED, new=AsyncMock()) as embed,
+            pytest.raises(AuthorizationError, match="budgets:manage"),
+        ):
+            await service.probe_connection_change(
+                builder, row.id, ConnectionProbeRequest(base_url="https://replacement.example/v1")
+            )
+        embed.assert_not_awaited()
 
     async def test_a_deployment_connection_refuses_when_any_source_is_out_of_scope(
         self, identity: TargetIdentity, monkeypatch: pytest.MonkeyPatch
@@ -1124,9 +1143,7 @@ async def test_connection_probe_refreshes_management_and_binding(identity, monke
     monkeypatch.setattr(
         probe, "ServiceConnectionService", MagicMock(return_value=service.connections)
     )
-    monkeypatch.setattr(
-        probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb])
-    )
+    monkeypatch.setattr(probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb]))
     monkeypatch.setattr(
         probe.knowledge_base_repo, "get_by_ids", AsyncMock(return_value={kb.id: kb})
     )
@@ -1134,9 +1151,7 @@ async def test_connection_probe_refreshes_management_and_binding(identity, monke
         probe,
         "readable_kb",
         AsyncMock(
-            side_effect=[True, False]
-            if scenario == "source_access_removed"
-            else None,
+            side_effect=[True, False] if scenario == "source_access_removed" else None,
             return_value=True,
         ),
     )
@@ -1186,9 +1201,7 @@ async def test_connection_probe_stops_before_the_next_chunk_after_source_access_
     monkeypatch.setattr(
         probe, "ServiceConnectionService", MagicMock(return_value=service.connections)
     )
-    monkeypatch.setattr(
-        probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb])
-    )
+    monkeypatch.setattr(probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb]))
     monkeypatch.setattr(
         probe.knowledge_base_repo, "get_by_ids", AsyncMock(return_value={kb.id: kb})
     )

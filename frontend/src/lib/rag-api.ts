@@ -105,6 +105,36 @@ export async function getParsedKBDocument(kbId: string, docId: string): Promise<
 }
 
 /**
+ * One page of every upload the caller can read, across knowledge bases.
+ *
+ * `GET /rag/documents` answers with the caller's collections, not every
+ * document in the deployment, and pages rather than serializing every row.
+ * The cross-KB Documents tab reads this; per-KB lists still go through
+ * `GET /kb/{kbId}/documents`.
+ */
+export async function listUploadedDocuments({
+  skip,
+  limit,
+}: {
+  skip: number;
+  limit: number;
+}): Promise<KBDocumentList> {
+  return apiClient.get<KBDocumentList>(`/rag/documents?skip=${skip}&limit=${limit}`);
+}
+
+/**
+ * The original file behind an upload, saved to the caller's downloads.
+ *
+ * `raw` rather than `fetch`, as in `kbDocumentAccess`: this is an org-scoped
+ * endpoint, and without the organization header the backend answers from the
+ * caller's personal one. Offered only when the document retains a stored file.
+ */
+export async function downloadUploadedDocument(doc: KBDocument): Promise<void> {
+  const response = await apiClient.raw(`/rag/documents/${doc.id}/download`);
+  await saveBlob(await response.blob(), doc.filename);
+}
+
+/**
  * Parse a failed document again, with its collection's settings as they are now
  * and `override` - the departures pending for the next uploads - in place of the
  * ones the file was uploaded with. Empty means the collection's settings alone,
