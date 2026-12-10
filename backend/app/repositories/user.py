@@ -83,6 +83,21 @@ async def get_by_id_for_update(
     return result.scalar_one_or_none()
 
 
+async def get_by_id_for_share(db: AsyncSession, user_id: UUID) -> User | None:
+    """Read a user's current security state while serializing with its updates.
+
+    Table-trigger admission holds this lock through the decision. A first-proof
+    update therefore either commits its cutoff first or waits for that decision.
+    """
+    result = await db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_by_id_for_no_key_update(
     db: AsyncSession, user_id: UUID, *, nowait: bool = False
 ) -> User | None:
