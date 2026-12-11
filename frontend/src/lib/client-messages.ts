@@ -18,6 +18,7 @@ import { requireBetty } from "@/lib/betty-access";
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from "@/lib/session-cookie";
 import { backendFetch } from "@/lib/server-api";
 import {
+  GATED_NAMESPACES,
   ROOT_NAMESPACES,
   SIGNED_OUT_CONSOLE_NAMESPACES,
   type ConsoleLayout,
@@ -27,13 +28,11 @@ export {
   ROOT_NAMESPACES,
   SIGNED_OUT_CONSOLE_NAMESPACES,
   SIGN_IN_NAMESPACES,
+  GATED_NAMESPACES,
 } from "@/lib/message-namespaces";
 export type { ConsoleLayout } from "@/lib/message-namespaces";
 
 export type Messages = Record<string, unknown>;
-
-/** Never in the shared payload: a layout adds one only after a server-side check. */
-export const GATED_NAMESPACES = ["betty"] as const;
 
 /** What a public page outside the sign-in group reads beyond `ROOT_NAMESPACES`, by route directory. */
 export const PUBLIC_ROUTE_NAMESPACES = {

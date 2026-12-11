@@ -22,6 +22,9 @@ export const ROOT_NAMESPACES = [
 /** Top-level namespaces read by the auth form, metadata and side panel. */
 export const SIGN_IN_NAMESPACES = ["auth", "errors", "mobile", "pages"] as const;
 
+/** Namespaces withheld until the server confirms the caller may receive them. */
+export const GATED_NAMESPACES = ["betty"] as const;
+
 /** The dashboard, viewer and onboarding layouts render this AuthGuard while signed out. */
 const AUTH_GUARD_NAMESPACES = ["auth", "invitations", "layout", "ui"] as const;
 

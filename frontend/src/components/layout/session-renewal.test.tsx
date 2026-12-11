@@ -106,6 +106,35 @@ describe("SessionRenewal", () => {
     expect(router.refresh).not.toHaveBeenCalled();
   });
 
+  it("refreshes the desktop route after a 401 clears the session cookies", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 401 });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SessionRenewal desktop />);
+
+    await waitFor(() => expect(router.refresh).toHaveBeenCalledTimes(1));
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("leaves desktop blank on other refresh failures", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 503 });
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render(<SessionRenewal desktop />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(view.container.firstChild).toBeNull());
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("does not send a desktop refresh refusal to sign-in or a 404", () => {
+    sessionStorage.setItem("session-renewal-tried-at", String(Date.now()));
+    const view = render(<SessionRenewal desktop />);
+
+    expect(view.container.firstChild).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
   it("signs in at the unprefixed address in English, and treats a network error as over", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
     render(<SessionRenewal />);

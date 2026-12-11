@@ -22,6 +22,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  GATED_NAMESPACES,
   ROOT_NAMESPACES,
   SIGNED_OUT_CONSOLE_NAMESPACES,
 } from "../src/lib/message-namespaces";
@@ -83,12 +84,19 @@ export function allowedNamespacesFor(path: string): readonly string[] {
   return [...ROOT_NAMESPACES, ...SIGNED_OUT_CONSOLE_NAMESPACES[layout]];
 }
 
-/** Match exact serialized namespace keys; shared display strings are not catalog transfers. */
-export function needlesForPath(path: string, namespaceNames: readonly string[]): Needles {
+/** Refused-payload needles: gated text and exact namespace-key markers. */
+export function needlesForPath(
+  path: string,
+  namespaceNames: readonly string[],
+  catalog: Parameters<typeof needlesFor>[0],
+): Needles {
   const allowed = new Set(allowedNamespacesFor(path));
-  // `needlesFor` supplies the quoted namespace-key markers. Leave its text needles empty so
-  // common labels shared across catalog namespaces cannot masquerade as a leaked catalog.
-  return needlesFor({}, namespaceNames.filter((name) => !allowed.has(name)));
+  // Gated Betty sentences can leak without their namespace key. For other refused
+  // namespaces, exact serialized keys catch the transfer without matching shared labels.
+  const gated = new Set<string>(GATED_NAMESPACES);
+  const texts = needlesFor(catalog, namespaceNames.filter((name) => gated.has(name))).texts;
+  const markers = needlesFor({}, namespaceNames.filter((name) => !allowed.has(name))).markers;
+  return { texts, markers };
 }
 
 export type Fetch = (
@@ -231,7 +239,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   const namespaceNames = Object.keys(catalog);
   const report = await scanResponses(
     baseUrl,
-    (page) => needlesForPath(page, namespaceNames),
+    (page) => needlesForPath(page, namespaceNames, catalog),
     fetch as unknown as Fetch,
   );
   console.log(JSON.stringify({ read: report.read, asked: report.asked }));

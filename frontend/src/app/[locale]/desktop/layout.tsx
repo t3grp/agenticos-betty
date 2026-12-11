@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default async function DesktopLayout({ children }: { children: React.ReactNode }) {
   const messages = await getConsoleMessages("desktop");
-  if (!messages) return <SessionRenewal />;
+  if (!messages) return <SessionRenewal desktop />;
   return (
     <NextIntlClientProvider messages={messages}>
       <AccountLocale />

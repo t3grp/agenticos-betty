@@ -105,9 +105,14 @@ describe("asking a build as a signed-out visitor", () => {
   });
 
   it("uses the matching namespace set for each requested route", async () => {
+    const catalog = {
+      auth: { signIn: "Sign in" },
+      betty: { sentence: SENTENCE },
+      privateConsole: { sentence: "A private message." },
+    };
     const report = await scanResponses(
       "http://x",
-      (page) => needlesForPath(page, ["auth", "privateConsole"]),
+      (page) => needlesForPath(page, Object.keys(catalog), catalog),
       server((url) => ({
         body: new URL(url).pathname.endsWith("/login")
           ? '{"messages":{"auth":{}}}'
@@ -117,6 +122,21 @@ describe("asking a build as a signed-out visitor", () => {
     );
     expect(report.leaks.some((line) => line.includes("/dashboard"))).toBe(true);
     expect(report.leaks.some((line) => line.includes("/login"))).toBe(false);
+  });
+
+  it("keeps gated text needles and exact-key markers for other refused namespaces", () => {
+    const catalog = {
+      auth: { signIn: "Sign in" },
+      betty: { sentence: SENTENCE },
+      privateConsole: { sentence: "A private message." },
+    };
+    const needles = needlesForPath("/dashboard", Object.keys(catalog), catalog);
+
+    expect(needles.texts).toContain(SENTENCE);
+    expect(needles.texts).not.toContain("A private message.");
+    expect(needles.markers.some((marker) => marker.test('{"betty":{'))).toBe(true);
+    expect(needles.markers.some((marker) => marker.test('{"privateConsole":{'))).toBe(true);
+    expect(needles.markers.some((marker) => marker.test('{"auth":{'))).toBe(false);
   });
 
   it("sends the layouts' state with a segment request, so only the page is answered", () => {
