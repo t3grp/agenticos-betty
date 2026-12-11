@@ -432,15 +432,29 @@ describe("a finished build holds no gated text", () => {
     expect(scanBuild(leaky, labelled).leaks).toHaveLength(1);
   });
 
-  it("checks short readiness source copy only in the public-catalog scan", () => {
-    const catalog = { betty: { sourceCopy: { readiness: { defend: "Defend" } } } };
+  it("checks short readiness copy as a quoted literal and keeps plain labels", () => {
+    const catalog = {
+      betty: {
+        sourceCopy: {
+          readiness: {
+            defend: "Defend",
+            unassigned: "Unassigned",
+            coverage: "Capability coverage",
+          },
+        },
+      },
+    };
     const ordinary = needlesFor(catalog, ["betty"]);
     const sourceCopy = needlesFor(catalog, ["betty"], {
       includeReadinessSourceCopy: true,
     });
-    const chunk = 'const decision="Defend";';
-    expect(leakIn(chunk, ordinary)).toEqual([]);
-    expect(leakIn(chunk, sourceCopy)).toEqual(["text of 6 characters"]);
+    expect(leakIn('const decision="Defend";', ordinary)).toEqual([]);
+    expect(leakIn('const decision="Defend";', sourceCopy)).toEqual(["text of 6 characters"]);
+    expect(sourceCopy.quotedTexts).toContain("Unassigned");
+    expect(sourceCopy.texts).toContain("Capability coverage");
+    expect(leakIn("const event=startingMonitor; const read=listMonitors;", sourceCopy)).toEqual([]);
+    expect(leakIn('const status="Unassigned";', sourceCopy)).toEqual(["text of 10 characters"]);
+    expect(leakIn('const label="Capability coverage";', sourceCopy)).toContain("text of 19 characters");
   });
 
   it("names the file, so a reader knows where to look", () => {
