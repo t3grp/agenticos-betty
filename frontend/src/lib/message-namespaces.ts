@@ -35,8 +35,6 @@ const DESKTOP_SIGNED_OUT_NAMESPACES = [
   "chat",
   "errors",
   "notifications",
-  "triggers",
-  "improvement",
 ] as const;
 
 export const SIGNED_OUT_CONSOLE_NAMESPACES = {
