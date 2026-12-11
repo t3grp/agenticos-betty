@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   PAGES,
   allowedNamespacesFor,
+  needlesForPath,
   requestsFor,
   scanResponses,
   stateTree,
@@ -104,18 +105,13 @@ describe("asking a build as a signed-out visitor", () => {
   });
 
   it("uses the matching namespace set for each requested route", async () => {
-    const privateNeedles = needlesFor(
-      { privateConsole: { sentence: "A private console message namespace." } },
-      ["privateConsole"],
-    );
-    const noNeedles = needlesFor({ privateConsole: { sentence: "A private console message namespace." } }, []);
     const report = await scanResponses(
       "http://x",
-      (page) => (page === "/login" ? noNeedles : privateNeedles),
+      (page) => needlesForPath(page, ["auth", "privateConsole"]),
       server((url) => ({
         body: new URL(url).pathname.endsWith("/login")
-          ? "<p>sign in</p>"
-          : '<p>A private console message namespace.</p>',
+          ? '{"messages":{"auth":{}}}'
+          : '{"messages":{"privateConsole":{"sentence":"A private message."}}}',
       })),
       { locales: ["en"] },
     );

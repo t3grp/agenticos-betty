@@ -83,6 +83,14 @@ export function allowedNamespacesFor(path: string): readonly string[] {
   return [...ROOT_NAMESPACES, ...SIGNED_OUT_CONSOLE_NAMESPACES[layout]];
 }
 
+/** Match exact serialized namespace keys; shared display strings are not catalog transfers. */
+export function needlesForPath(path: string, namespaceNames: readonly string[]): Needles {
+  const allowed = new Set(allowedNamespacesFor(path));
+  // `needlesFor` supplies the quoted namespace-key markers. Leave its text needles empty so
+  // common labels shared across catalog namespaces cannot masquerade as a leaked catalog.
+  return needlesFor({}, namespaceNames.filter((name) => !allowed.has(name)));
+}
+
 export type Fetch = (
   url: string,
   init: { headers: Record<string, string>; redirect: "follow" | "manual" },
@@ -223,10 +231,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   const namespaceNames = Object.keys(catalog);
   const report = await scanResponses(
     baseUrl,
-    (page) => {
-      const allowed = new Set(allowedNamespacesFor(page));
-      return needlesFor(catalog, namespaceNames.filter((name) => !allowed.has(name)));
-    },
+    (page) => needlesForPath(page, namespaceNames),
     fetch as unknown as Fetch,
   );
   console.log(JSON.stringify({ read: report.read, asked: report.asked }));
