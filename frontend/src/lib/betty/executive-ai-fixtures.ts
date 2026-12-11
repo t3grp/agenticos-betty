@@ -1,6 +1,10 @@
 // i18n-exempt: synthetic aggregate rows for tests, not product copy.
 import type { BettyRow } from "./tables-source";
-import { buildExecutiveAiData, type ExecutiveAiData } from "./executive-ai";
+import {
+  buildExecutiveAiData,
+  type ExecutiveAiData,
+  type MaturityDimensionNames,
+} from "./executive-ai";
 
 function row(values: Record<string, unknown>): BettyRow {
   return {
@@ -130,6 +134,8 @@ export function executiveAiFixtureRows(): BettyRow[] {
   ];
 }
 
-export function executiveAiFixtureData(): ExecutiveAiData {
-  return buildExecutiveAiData(executiveAiFixtureRows());
+export function executiveAiFixtureData(
+  names?: MaturityDimensionNames,
+): ExecutiveAiData {
+  return buildExecutiveAiData(executiveAiFixtureRows(), names);
 }

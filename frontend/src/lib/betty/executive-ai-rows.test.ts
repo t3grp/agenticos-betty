@@ -93,9 +93,7 @@ describe("buildMaturityPosture", () => {
   it("clamps the overall level into the rubric range", () => {
     const base = {
       key: "literacy",
-      name: "AI literacy",
-      sub: "Awareness",
-      levelTag: "",
+      levelTag: "nascent",
       trend: null,
       confidence: null,
       priorityGap: false,

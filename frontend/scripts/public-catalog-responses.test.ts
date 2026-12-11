@@ -133,8 +133,12 @@ describe("asking a build as a signed-out visitor", () => {
     const needles = needlesForPath("/dashboard", Object.keys(catalog), catalog);
 
     expect(needles.texts).toContain(SENTENCE);
+    expect(needles.texts).toContain("No approved signal is available.");
+    expect(needles.texts).toContain("Synthetic evidence line for layout testing.");
     expect(needles.texts).not.toContain("A private message.");
+    expect(needles.quotedTexts).toContain("AI First");
     expect(needles.quotedTexts).toContain("fixture-actor");
+    expect(needles.templateFragments).toContain("Draft ");
     expect(needles.templateFragments).toContain("Fixture: ");
     expect(needles.markers.some((marker) => marker.test('{"betty":{'))).toBe(true);
     expect(needles.markers.some((marker) => marker.test('{"privateConsole":{'))).toBe(true);

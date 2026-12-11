@@ -59,6 +59,7 @@ export function BettySkillsGapQuadrant({
   withheld: number;
 }) {
   const t = useTranslations("betty.readiness");
+  const tSourceCopy = useTranslations("betty.sourceCopy");
   if (!points.length) return null;
   return (
     <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
@@ -118,7 +119,9 @@ export function BettySkillsGapQuadrant({
               <td className="py-3 text-right tabular-nums">
                 {`${counts.format(point.demand)} (${point.demandIndex})`}
               </td>
-              <td className="py-3 text-right">{point.decision}</td>
+              <td className="py-3 text-right">
+                {tSourceCopy(`readiness.decisions.${point.decision}`)}
+              </td>
             </tr>
           ))}
         </tbody>

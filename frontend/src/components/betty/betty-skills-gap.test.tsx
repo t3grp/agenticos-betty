@@ -96,10 +96,14 @@ describe("BettySkillsGap", () => {
     expect(screen.getByRole("img", { name: "panels.decision" })).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "panels.decision" });
     expect(within(table).getByRole("row", { name: /Synthetic security/ })).toHaveTextContent(
-      "Hire urgently",
+      "readiness.decisions.hireUrgently",
     );
-    expect(within(table).getByRole("row", { name: /Synthetic cloud/ })).toHaveTextContent("Defend");
-    expect(within(table).getByRole("row", { name: /Synthetic data/ })).toHaveTextContent("Monitor");
+    expect(within(table).getByRole("row", { name: /Synthetic cloud/ })).toHaveTextContent(
+      "readiness.decisions.defend",
+    );
+    expect(within(table).getByRole("row", { name: /Synthetic data/ })).toHaveTextContent(
+      "readiness.decisions.monitor",
+    );
     expect(within(table).getByText("30 (25)")).toBeInTheDocument();
     expect(screen.getByText("skillsGap.quadrantNote")).toBeInTheDocument();
   });
@@ -134,7 +138,7 @@ describe("BettySkillsGap", () => {
     const table = screen.getByRole("table", { name: "panels.decision" });
     expect(within(table).queryByRole("row", { name: /Synthetic security/ })).toBeNull();
     expect(within(table).queryByText("hidden")).toBeNull();
-    expect(screen.queryByText("Hire urgently")).toBeNull();
+    expect(screen.queryByText("readiness.decisions.hireUrgently")).toBeNull();
     // Two plotted dots remain, and the withheld capability is counted, not named.
     expect(container.querySelectorAll("svg circle")).toHaveLength(2);
     expect(screen.getByText("skillsGap.withheld: 1")).toBeInTheDocument();

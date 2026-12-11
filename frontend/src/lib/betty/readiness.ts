@@ -168,14 +168,18 @@ export function isWithheldOperandRow(demand: number | null, supply: number | nul
   return isWithheldCount(demand) || isWithheldCount(supply);
 }
 
-export function decisionForQuadrant(demandIndex: unknown, supplyIndex: unknown): string {
+export type ReadinessDecisionKey = "hireUrgently" | "defend" | "monitor" | "deprioritize";
+
+export function decisionForQuadrant(
+  demandIndex: unknown,
+  supplyIndex: unknown,
+): ReadinessDecisionKey {
   const demand = Number(demandIndex || 0);
   const supply = Number(supplyIndex || 0);
-  // i18n-exempt: source-defined decision labels, stored as data like other imported labels.
-  if (demand >= 60 && supply < 45) return "Hire urgently";
-  if (demand >= 60 && supply >= 45) return "Defend";
-  if (demand < 60 && supply >= 45) return "Monitor";
-  return "Deprioritize";
+  if (demand >= 60 && supply < 45) return "hireUrgently";
+  if (demand >= 60 && supply >= 45) return "defend";
+  if (demand < 60 && supply >= 45) return "monitor";
+  return "deprioritize";
 }
 
 export type SkillsGapQuadrantPoint = {
@@ -184,7 +188,7 @@ export type SkillsGapQuadrantPoint = {
   demand: number;
   supplyIndex: number;
   demandIndex: number;
-  decision: string;
+  decision: ReadinessDecisionKey;
 };
 
 /**
@@ -262,9 +266,9 @@ export const READINESS_RULE_ACTIONS = [
   "Train",
   "Hire",
   "Borrow/Rent",
-  "At risk", // i18n-exempt: source-defined rule-action labels, stored as data like the quadrant decisions.
-  "On track", // i18n-exempt: source-defined rule-action labels, stored as data like the quadrant decisions.
-  "Not assessed", // i18n-exempt: source-defined rule-action labels, stored as data like the quadrant decisions.
+  "At risk",
+  "On track",
+  "Not assessed",
 ] as const;
 export type ReadinessRuleAction = (typeof READINESS_RULE_ACTIONS)[number];
 
@@ -288,6 +292,7 @@ export type ReadinessPillar = {
   key: string;
   label: string;
   description: string;
+  displayCopy?: "unassigned";
   capabilities: ReadinessPillarCapability[];
   averageReadiness: number | null;
   measuredCount: number;
@@ -304,14 +309,14 @@ export type ReadinessPillars = {
 };
 
 function emptyActionCounts(): Record<ReadinessRuleAction, number> {
-  // i18n-exempt: source-defined rule-action labels, stored as data like the quadrant decisions.
+  // Source action identifiers are looked up through catalog labels in the readiness view.
   return { Train: 0, Hire: 0, "Borrow/Rent": 0, "At risk": 0, "On track": 0, "Not assessed": 0 };
 }
 
 function toRuleAction(value: unknown): ReadinessRuleAction {
   return (READINESS_RULE_ACTIONS as readonly string[]).includes(String(value))
     ? (value as ReadinessRuleAction)
-    : "Not assessed"; // i18n-exempt: source-defined rule-action label, stored as data like the quadrant decisions.
+    : "Not assessed"; // A source action identifier, translated by the readiness view.
 }
 
 function nullablePillarNumber(value: unknown): number | null {
@@ -378,22 +383,29 @@ export function buildReadinessPillars(inputs: {
       label: String(row.label),
       description: String(row.description ?? ""),
       sort: Number(row.sort_order ?? 0),
+      displayCopy: undefined as "unassigned" | undefined,
     }))
     .sort((a, b) => a.sort - b.sort);
   const slots = [...defined];
   if (byPillar.has("unassigned")) {
     slots.push({
       key: "unassigned",
-      label: "Unassigned",
-      // i18n-exempt: fallback description for an unassigned-pillar slot; pillar descriptions are imported data labels.
-      description: "Capabilities with no pillar in the mapping yet. Shown here so none is dropped.",
+      label: "",
+      description: "",
+      displayCopy: "unassigned",
       sort: Number.MAX_SAFE_INTEGER,
     });
   }
   // A capability pointing at a pillar key that is not defined is never dropped.
   for (const key of byPillar.keys()) {
     if (!slots.some((slot) => slot.key === key)) {
-      slots.push({ key, label: key, description: "", sort: Number.MAX_SAFE_INTEGER });
+      slots.push({
+        key,
+        label: key,
+        description: "",
+        displayCopy: undefined,
+        sort: Number.MAX_SAFE_INTEGER,
+      });
     }
   }
 
@@ -419,6 +431,7 @@ export function buildReadinessPillars(inputs: {
       key: slot.key,
       label: slot.label,
       description: slot.description,
+      ...(slot.displayCopy ? { displayCopy: slot.displayCopy } : {}),
       capabilities,
       averageReadiness: mean,
       measuredCount: measured,
@@ -539,10 +552,11 @@ export async function fetchBettyReadinessPillars(
 
 // Exploration gallery (source: M3WorkbookExploration + m3-readiness-helpers)
 
-export type ExplorationChartRow = { label: string; value: number };
+export type ExplorationChartRow = { label: string; value: number; fallbackIndex?: number };
 export type ExplorationChart = {
   id: string;
   title: string;
+  fallbackTitleIndex?: number;
   description: string;
   percentOnly: boolean;
   rows: ExplorationChartRow[];
@@ -587,8 +601,7 @@ export function diagnosticChartRows(chart: { rows?: unknown }): ExplorationChart
       ]);
       const label =
         (typeof labelValue === "string" && labelValue.trim()) ||
-        [row.x, row.y].filter(Boolean).join(" / ") ||
-        `Diagnostic ${index + 1}`; // i18n-exempt: generated fallback label for an untitled diagnostic row; the data carries no title.
+        [row.x, row.y].filter(Boolean).join(" / ");
       const value = Number(
         diagnosticCell(row, [
           "value",
@@ -605,7 +618,7 @@ export function diagnosticChartRows(chart: { rows?: unknown }): ExplorationChart
           "fte",
         ]) ?? 0,
       );
-      return { label, value };
+      return { label, value, ...(label ? {} : { fallbackIndex: index + 1 }) };
     })
     .filter((row) => Number.isFinite(row.value) && row.value > 0);
 }
@@ -640,14 +653,16 @@ export function buildReadinessExploration(payload: unknown): ExplorationGroup[] 
     const charts = Array.isArray(group.charts) ? group.charts : [];
     const visible: ExplorationChart[] = charts.flatMap((chart, chartIndex) => {
       const item = chart as Record<string, unknown>;
-      const title = String(item.title ?? item.id ?? `Exploration ${chartIndex + 1}`); // i18n-exempt: generated fallback title for an untitled exploration chart; the data carries no title.
+      const titleValue = item.title ?? item.id;
+      const title = titleValue == null ? "" : String(titleValue);
       if (EXPLORATION_REMOVED_TITLES.has(title.trim().toLowerCase())) return [];
       const rows = diagnosticChartRows({ rows: item.rows });
       if (!rows.length) return [];
       return [
         {
-          id: String(item.id ?? title),
+          id: String(item.id ?? titleValue ?? `chart-${chartIndex + 1}`),
           title,
+          ...(titleValue == null ? { fallbackTitleIndex: chartIndex + 1 } : {}),
           description: String(item.description ?? ""),
           percentOnly: chartIsPercentOnly(
             (Array.isArray(item.rows) ? item.rows : []) as Record<string, unknown>[],

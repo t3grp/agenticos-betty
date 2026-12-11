@@ -91,7 +91,7 @@ export function needlesForPath(
   catalog: Parameters<typeof needlesFor>[0],
 ): Needles {
   const allowed = new Set(allowedNamespacesFor(path));
-  // Gated Betty sentences can leak without their namespace key. For other refused
+  // Gated Betty copy can leak without its namespace key. For other refused
   // namespaces, exact serialized keys catch the transfer without matching shared labels.
   const gated = new Set<string>(GATED_NAMESPACES);
   const gatedNeedles = needlesFor(catalog, namespaceNames.filter((name) => gated.has(name)));

@@ -285,6 +285,7 @@ export function LandscapePyramidOverlay({
   snapshotsError?: boolean;
 }) {
   const t = useTranslations("betty.landscape");
+  const tSourceCopy = useTranslations("betty.sourceCopy");
   if (!overlay.rows.length) return null;
   const maximum = Math.max(1, ...overlay.rows.flatMap((row) => [row.supply ?? 0, row.demand ?? 0]));
   return (
@@ -367,7 +368,12 @@ export function LandscapePyramidOverlay({
               {snapshotsError ? (
                 <span role="alert">{t("loadError")}</span>
               ) : mapped.change ? (
-                t("pyramid.mappedChange", { change: mapped.change })
+                t("pyramid.mappedChange", {
+                  change: tSourceCopy("landscape.mappedChange", {
+                    amount: mapped.change.amount,
+                    date: mapped.change.date,
+                  }),
+                })
               ) : (
                 t("pyramid.mappedChangePending")
               )}

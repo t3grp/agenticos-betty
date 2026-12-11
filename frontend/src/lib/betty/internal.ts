@@ -60,8 +60,14 @@ export function isInternalTableId(id: string): id is InternalTableId {
   return (INTERNAL_TABLE_IDS as readonly string[]).includes(id);
 }
 
-/** One of the source's four agent questions (`dashboard-builders.ts` `buildAgentQuestions`). */
-export type InternalAgentQuestion = { question: string; answer: string; source: string };
+/** Stable IDs for the source's four agent questions (`dashboard-builders.ts` `buildAgentQuestions`). */
+export type InternalAgentQuestionId =
+  | "strongestSignal"
+  | "firstAction"
+  | "emergingCapability"
+  | "traceability";
+
+export type InternalAgentQuestion = { id: InternalAgentQuestionId; answer: string | null };
 
 /**
  * The provenance summary behind the freshness table: how many source families
@@ -139,38 +145,30 @@ function freshnessTable(rows: readonly AggregateRow[]): AggregateTable {
 }
 
 /**
- * The source's four agent questions, from the top insight card of the stream.
- * The third question names an emerging skill in the source; the aggregate's
- * requirements slice carries priority and horizon counts only, no skill names,
- * so it always carries the source's own fallback.
+ * Stable question IDs and imported answers from the top insight card of the stream.
+ * The third question has no imported answer: the aggregate has priority and
+ * horizon counts but no skill names, so the client renders its catalog fallback.
  */
-// i18n-exempt: the source's own question, answer and source labels from dashboard-builders.ts buildAgentQuestions.
 export function buildInternalAgentQuestions(
   insights: readonly BettyInsight[],
 ): InternalAgentQuestion[] {
   const lead = insights[0];
-  // i18n-exempt: the source's own question, answer and source labels from dashboard-builders.ts buildAgentQuestions.
   return [
     {
-      question: "What is the strongest workforce planning signal right now?",
-      answer: lead?.headline ?? "No approved signal is available.",
-      source: "Approved insight stream",
+      id: "strongestSignal",
+      answer: lead?.headline ?? null,
     },
     {
-      question: "What action should leadership discuss first?",
-      answer: lead?.recommendation ?? "Use the highest impact workforce signal.",
-      source: "Recommendation stream",
+      id: "firstAction",
+      answer: lead?.recommendation ?? null,
     },
     {
-      question: "Which emerging capability needs action?",
-      // gated-text-exempt: the source's own generic fallback answer, no client data
-      answer: "Emerging requirements are being tracked.",
-      source: "World Tomorrow requirements",
+      id: "emergingCapability",
+      answer: null,
     },
     {
-      question: "Can this answer be traced?",
-      answer: lead?.provenance ?? "No provenance path is available.",
-      source: "Why path",
+      id: "traceability",
+      answer: lead?.provenance ?? null,
     },
   ];
 }

@@ -17,6 +17,7 @@ import { AggregatePanel, AggregateTableView, CellText, GatedNotice } from "./bet
 
 function InternalPanelView({ panel, data }: { panel: InternalPanel; data: InternalData }) {
   const t = useTranslations("betty.internal");
+  const tCopy = useTranslations("betty.internalSourceCopy");
   const title = t(`panels.${panel.id}`);
   if (panel.status === "gated") {
     return (
@@ -31,12 +32,18 @@ function InternalPanelView({ panel, data }: { panel: InternalPanel; data: Intern
         <dl className="grid gap-3">
           {data.questions.map((item) => (
             <div
-              key={item.question}
+              key={item.id}
               className="grid gap-1 border-t border-[var(--betty-border)] pt-3 first:border-t-0 first:pt-0"
             >
-              <dt className="text-sm font-medium text-[var(--betty-text)]">{item.question}</dt>
-              <dd className="text-sm text-[var(--betty-text)]">{item.answer}</dd>
-              <dd className="text-xs text-[var(--betty-text-muted)]">{item.source}</dd>
+              <dt className="text-sm font-medium text-[var(--betty-text)]">
+                {tCopy(`questions.${item.id}.prompt`)}
+              </dt>
+              <dd className="text-sm text-[var(--betty-text)]">
+                {item.answer ?? tCopy(`questions.${item.id}.fallback`)}
+              </dd>
+              <dd className="text-xs text-[var(--betty-text-muted)]">
+                {tCopy(`questions.${item.id}.source`)}
+              </dd>
             </div>
           ))}
         </dl>
