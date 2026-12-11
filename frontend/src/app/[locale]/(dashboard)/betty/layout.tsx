@@ -18,10 +18,11 @@ export default async function BettyLayout({ children }: { children: ReactNode })
   const renew = await enforceBetty();
   if (renew) return renew;
   const messages = await getGatedMessages();
+  const researchEnabled = process.env.BETTY_RESEARCH_WORKFLOWS_ENABLED === "1";
   return (
     <NextIntlClientProvider messages={messages}>
       <BettyAccessGate>
-        <BettyShell>{children}</BettyShell>
+        <BettyShell researchEnabled={researchEnabled}>{children}</BettyShell>
       </BettyAccessGate>
     </NextIntlClientProvider>
   );

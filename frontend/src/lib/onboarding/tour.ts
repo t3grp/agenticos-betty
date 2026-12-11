@@ -463,6 +463,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
     optional: true,
   },
   {
+    id: "betty-jobs-research",
+    gated: true,
+    page: "/betty/jobs-research",
+    target: "betty-jobs-research",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
     id: "betty-monthly-perspective",
     gated: true,
     page: "/betty/monthly-perspective",

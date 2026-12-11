@@ -13,9 +13,9 @@ import {
 } from "./modules";
 
 describe("betty modules", () => {
-  it("lists all twenty-three module ids", () => {
-    expect(BETTY_MODULE_IDS).toHaveLength(23);
-    expect(new Set(BETTY_MODULE_IDS).size).toBe(23);
+  it("lists all twenty-four module ids", () => {
+    expect(BETTY_MODULE_IDS).toHaveLength(24);
+    expect(new Set(BETTY_MODULE_IDS).size).toBe(24);
   });
 
   it("serves the data-flow module at its static /betty/data-flow page", () => {
@@ -31,6 +31,11 @@ describe("betty modules", () => {
 
   it("serves Jobs to be Done at its native Betty route", () => {
     expect(bettyModulePath("jtbd")).toBe("/betty/jtbd");
+  });
+
+  it("serves Jobs Research at its native Betty route", () => {
+    expect(BETTY_BUILT_MODULES.has("jobs-research")).toBe(true);
+    expect(bettyModulePath("jobs-research")).toBe("/betty/jobs-research");
   });
 
   it("adds the dashboard modules as ids served under /betty/<id>", () => {
@@ -54,7 +59,7 @@ describe("betty modules", () => {
     expect(BETTY_HIDDEN_MODULES.has("settings")).toBe(false);
   });
 
-  it("marks the twenty implemented modules as built", () => {
+  it("marks the twenty-one implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
       "exec",
       "landscape",
@@ -76,6 +81,7 @@ describe("betty modules", () => {
       "internal",
       "architecture",
       "data-flow",
+      "jobs-research",
     ]);
   });
 
@@ -87,6 +93,7 @@ describe("betty modules", () => {
     "jtbd",
     "synthesis",
     "internal",
+    "jobs-research",
   ] as const)("registers scoped help for %s", (id) => {
     const path = `/betty/${id}`;
     expect(pageHasSteps(path)).toBe(true);

@@ -51,6 +51,7 @@ const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
       { key: "landscape", icon: BarChart3, module: "landscape" },
       { key: "readiness", icon: ListFilter, module: "readiness" },
       { key: "market", icon: TrendingUp, module: "market" },
+      { key: "jobsResearch", icon: Newspaper, module: "jobs-research" },
     ],
   },
   {
@@ -69,7 +70,7 @@ const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
   },
 ];
 
-export function BettyModuleNav() {
+export function BettyModuleNav({ researchEnabled = false }: { researchEnabled?: boolean }) {
   const t = useTranslations("betty");
   const pathname = usePathname();
   const current = BETTY_MODULE_IDS.find((id) => bettyModulePath(id) === pathname);
@@ -79,6 +80,12 @@ export function BettyModuleNav() {
   const panelId = useId();
   function entry({ key, icon: Icon, module }: NavEntry) {
     const label = t(`shell.nav.${key}`);
+    const href =
+      module === undefined
+        ? ""
+        : module === "jobs-research"
+          ? bettyModulePath(module)
+          : `${bettyModulePath(module)}?${query}`;
     const content = (
       <>
         <Icon aria-hidden="true" />
@@ -88,7 +95,7 @@ export function BettyModuleNav() {
     return module && BETTY_BUILT_MODULES.has(module) ? (
       <Link
         key={key}
-        href={`${bettyModulePath(module)}?${query}`}
+        href={href}
         className="betty-nav-entry"
         aria-current={activeModule === module ? "page" : undefined}
       >
@@ -162,7 +169,9 @@ export function BettyModuleNav() {
               {section.heading && (
                 <p className="betty-nav-heading">{t(`shell.groups.${section.heading}`)}</p>
               )}
-              {section.entries.map(entry)}
+              {section.entries
+                .filter(({ module }) => module !== "jobs-research" || researchEnabled)
+                .map(entry)}
             </div>
           ))
         ) : (

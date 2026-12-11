@@ -3618,6 +3618,10 @@
       "data-flow": {
         "title": "Data flow",
         "description": "Where Betty's data comes from, how it flows to each module, and the solution architecture."
+      },
+      "jobs-research": {
+        "title": "Jobs Research",
+        "description": "Verified employment and skills findings that passed privacy review."
       }
     },
     "executive": {
@@ -4150,7 +4154,8 @@
         "jobs": "Jobs to be Done",
         "future": "Into The Future",
         "demand": "Demand (DDSS)",
-        "dataFlow": "Data flow"
+        "dataFlow": "Data flow",
+        "jobsResearch": "Jobs Research"
       },
       "header": {
         "viewControls": "View controls",
@@ -6682,6 +6687,10 @@
           "title": "Source Controls",
           "body": "Review aggregate source quality, freshness and evidence coverage. Small counts stay withheld."
         },
+        "betty-jobs-research": {
+          "title": "Jobs Research",
+          "body": "Read today's brief and verified employment findings. Figures withheld by privacy review stay hidden."
+        },
         "betty-automation": {
           "title": "Talent Planning",
           "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
@@ -6723,6 +6732,37 @@
           "body": "Read what has changed in Betty, newest first."
         }
       }
+    },
+    "jobsResearch": {
+      "title": "Jobs Research",
+      "description": "Employment and skills research, limited to findings that passed verification and privacy review.",
+      "todayBrief": "Today's brief",
+      "noBrief": "No published brief for today.",
+      "findings": "Verified findings",
+      "noVerifiedFindings": "No verified findings today.",
+      "loadError": "Research data could not be loaded.",
+      "withheldClaim": "Finding details are withheld with this figure.",
+      "notRecorded": "Not recorded",
+      "columns": {
+        "finding": "Finding",
+        "period": "Period",
+        "figure": "Figure",
+        "evidence": "Evidence"
+      },
+      "withheldReasons": {
+        "small_count": "Withheld because the sample is too small.",
+        "missing_count": "Withheld because the sample size is missing.",
+        "other": "Withheld by the privacy review."
+      },
+      "figureValue": "{figure} {unit}",
+      "units": {
+        "count": "count",
+        "percent": "percent",
+        "ratio": "ratio",
+        "currency": "currency"
+      },
+      "openEvidence": "Open source",
+      "noEvidence": "No source link"
     }
   },
   "billing": {
