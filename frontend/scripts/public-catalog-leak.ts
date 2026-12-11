@@ -41,8 +41,8 @@ export const NEEDLE_EXEMPTIONS: Readonly<Record<string, string>> = {
     "This duration format is shared by Betty architecture and workflows.nodeSummaryUnit.hours.",
 };
 
-/** Distinct shorter copy moved from the gated executive client files in #216 PR1. */
-const BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES: readonly string[] = [
+/** Fixed English copy moved from the gated Betty client files in #216 PR1–3. */
+const BETTY_SOURCE_COPY_NEEDLES: readonly string[] = [
   "AI First",
   "AI Maturity",
   "AI maturity",
@@ -60,10 +60,6 @@ const BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES: readonly string[] = [
   "↑ Improving",
   "↓ Declining",
   "→ Steady",
-];
-
-/** Short display copy moved from the gated readiness, landscape and synthesis source files in #216 PR2. */
-const BETTY_READINESS_SOURCE_COPY_NEEDLES: readonly string[] = [
   "Hire urgently",
   "Defend",
   "Monitor",
@@ -82,7 +78,23 @@ const BETTY_READINESS_SOURCE_COPY_NEEDLES: readonly string[] = [
   "Action mix",
   "Source status",
   "Report chapters",
+  "What is the strongest workforce planning signal right now?",
+  "No approved signal is available.",
+  "Approved insight stream",
+  "What action should leadership discuss first?",
+  "Use the highest impact workforce signal.",
+  "Recommendation stream",
+  "Which emerging capability needs action?",
+  "Emerging requirements are being tracked.",
+  "World Tomorrow requirements",
+  "Can this answer be traced?",
+  "No provenance path is available.",
+  "Why path",
+  "Draft ",
 ];
+
+/** The old browser template emitted this literal segment before interpolating its number. */
+const BETTY_INTERNAL_SOURCE_COPY_TEMPLATE_FRAGMENTS: readonly string[] = ["Draft "];
 
 export interface Needles {
   /** Texts only a gated namespace holds, which a bundle or payload must not contain. */
@@ -102,10 +114,6 @@ export interface Needles {
 export function needlesFor(
   catalog: Record<string, Json>,
   gated: readonly string[],
-  options: {
-    includeExecutiveSourceCopy?: boolean;
-    includeReadinessSourceCopy?: boolean;
-  } = {},
 ): Needles {
   const texts = new Set<string>();
   const quotedTexts = new Set<string>();
@@ -115,21 +123,15 @@ export function needlesFor(
       if (text.length >= MIN_NEEDLE && !NEEDLE_EXEMPTIONS[text]) texts.add(text);
     }
   }
-  const { includeExecutiveSourceCopy = false, includeReadinessSourceCopy = false } = options;
-  if (includeExecutiveSourceCopy && gated.includes("betty")) {
-    for (const text of BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES) {
+  if (gated.includes("betty")) {
+    for (const text of BETTY_SOURCE_COPY_NEEDLES) {
       if (!NEEDLE_EXEMPTIONS[text]) {
         if (text.length < MIN_NEEDLE) quotedTexts.add(text);
         else texts.add(text);
       }
     }
-  }
-  if (includeReadinessSourceCopy && gated.includes("betty")) {
-    for (const text of BETTY_READINESS_SOURCE_COPY_NEEDLES) {
-      if (!NEEDLE_EXEMPTIONS[text]) {
-        if (text.length < MIN_NEEDLE) quotedTexts.add(text);
-        else texts.add(text);
-      }
+    for (const text of BETTY_INTERNAL_SOURCE_COPY_TEMPLATE_FRAGMENTS) {
+      if (!NEEDLE_EXEMPTIONS[text]) templateFragments.add(text);
     }
   }
   return {
@@ -274,10 +276,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   const requirePages = process.argv.includes("--require-pages");
   const report = scanBuild(
     nextDir,
-    needlesFor(catalog, gated, {
-      includeExecutiveSourceCopy: true,
-      includeReadinessSourceCopy: true,
-    }),
+    needlesFor(catalog, gated),
     { requirePages },
   );
   console.log(JSON.stringify(report.scanned));

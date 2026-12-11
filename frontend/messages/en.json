@@ -4720,6 +4720,33 @@
         }
       }
     },
+    "internalSourceCopy": {
+      "questions": {
+        "strongestSignal": {
+          "prompt": "What is the strongest workforce planning signal right now?",
+          "fallback": "No approved signal is available.",
+          "source": "Approved insight stream"
+        },
+        "firstAction": {
+          "prompt": "What action should leadership discuss first?",
+          "fallback": "Use the highest impact workforce signal.",
+          "source": "Recommendation stream"
+        },
+        "emergingCapability": {
+          "prompt": "Which emerging capability needs action?",
+          "fallback": "Emerging requirements are being tracked.",
+          "source": "World Tomorrow requirements"
+        },
+        "traceability": {
+          "prompt": "Can this answer be traced?",
+          "fallback": "No provenance path is available.",
+          "source": "Why path"
+        }
+      },
+      "scenario": {
+        "draftName": "Draft {number}"
+      }
+    },
     "chat": {
       "pageContextTitle": "Ask Betty",
       "groundingNote": "Betty answers only from approved workforce evidence for the current country and sector scope, and says where evidence is missing.",

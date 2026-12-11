@@ -270,10 +270,9 @@ const BETTY = {
   note: "Everything the operator wrote about the migration plan",
   unicode: "Zażółć gęślą jaźń: raport miesięczny dla zespołu",
   short: "Save",
-  // Said again by another namespace, so it says nothing about who may read it.
-  sharedWithCommon: "Skip to the main content of the page",
 };
 const CATALOG = {
+  // This shared app copy is only a scanner test fixture, not part of messages/en.json.
   common: { save: "Save", skip: "Skip to the main content of the page" },
   betty: BETTY,
 };
@@ -429,7 +428,7 @@ describe("a finished build holds no gated text", () => {
   });
 
   it("exempts only documented shared labels and still finds a sentence beside them", () => {
-    expect(NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toContain("common.skip");
+    expect(NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toBeUndefined();
     const labelled = needlesFor(
       { betty: { tab: "Executive Summary", note: "A sentence only this namespace holds" } },
       ["betty"],
@@ -448,7 +447,7 @@ describe("a finished build holds no gated text", () => {
   });
 
   it("adds short executive source-copy needles to the public asset scan", () => {
-    const catalogNeedles = needlesFor(CATALOG, ["betty"], { includeExecutiveSourceCopy: true });
+    const catalogNeedles = needlesFor(CATALOG, ["betty"]);
     expect(catalogNeedles.quotedTexts).toContain("AI First");
     expect(catalogNeedles.quotedTexts).toContain("Mean confidence");
     expect(needles.texts).not.toContain("Mean confidence");
@@ -469,10 +468,8 @@ describe("a finished build holds no gated text", () => {
       },
       chat: { roomRouting: { unassigned: "Unassigned" } },
     };
-    const ordinary = needlesFor(catalog, ["betty"]);
-    const sourceCopy = needlesFor(catalog, ["betty"], {
-      includeReadinessSourceCopy: true,
-    });
+    const ordinary = needlesFor(catalog, []);
+    const sourceCopy = needlesFor(catalog, ["betty"]);
     expect(leakIn('const decision="Defend";', ordinary)).toEqual([]);
     expect(leakIn('const decision="Defend";', sourceCopy)).toEqual(["text of 6 characters"]);
     expect(NEEDLE_EXEMPTIONS.Unassigned).toContain("chat.roomRouting.unassigned");
@@ -481,6 +478,21 @@ describe("a finished build holds no gated text", () => {
     expect(leakIn("const event=startingMonitor; const read=listMonitors;", sourceCopy)).toEqual([]);
     expect(leakIn('const status="Unassigned";', sourceCopy)).toEqual([]);
     expect(leakIn('const label="Capability coverage";', sourceCopy)).toContain("text of 19 characters");
+  });
+
+  it("adds short internal source-copy needles to the public asset scan", () => {
+    const catalog = { betty: { internalSourceCopy: { scenario: { draftName: "Draft {number}" } } } };
+    const ordinary = needlesFor(catalog, []);
+    const sourceCopy = needlesFor(catalog, ["betty"]);
+    expect(leakIn('const name="Draft {number}"', ordinary)).toEqual([]);
+    expect(leakIn('const name="Draft {number}"', sourceCopy)).toEqual([]);
+    expect(sourceCopy.quotedTexts).toContain("Draft ");
+    expect(sourceCopy.templateFragments).toContain("Draft ");
+    expect(leakIn("const name=`Draft ${number}`", sourceCopy)).toEqual(["text of 6 characters"]);
+    expect(leakIn('const name="Draft "+number', sourceCopy)).toEqual(["text of 6 characters"]);
+    expect(sourceCopy.quotedTexts).toContain("Why path");
+    expect(leakIn('const label="Source: Why path";', sourceCopy)).toEqual([]);
+    expect(leakIn('const label="Why path";', sourceCopy)).toContain("text of 9 characters");
   });
 
   it("names the file, so a reader knows where to look", () => {
