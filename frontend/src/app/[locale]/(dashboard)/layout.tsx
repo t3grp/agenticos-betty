@@ -1,4 +1,5 @@
 import { DiagnosticsPresence } from "@/components/layout/diagnostics-presence";
+import { SessionRenewal } from "@/components/layout/session-renewal";
 import { ReleaseNotes } from "@/components/layout/release-notes";
 import { AppUpdateBanner } from "@/components/layout/app-update-banner";
 import { Suspense } from "react";
@@ -35,11 +36,11 @@ import { UnsavedChangesGuard } from "@/components/layout/unsaved-changes-guard";
 import { OnboardingFlows } from "@/components/onboarding/onboarding-flows";
 import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
 import { CurrencyProvider } from "@/components/providers/currency-provider";
-import { requireBetty } from "@/lib/betty-access";
-import { getAppMessages } from "@/lib/client-messages";
+import { getConsoleMessages } from "@/lib/client-messages";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const messages = await getAppMessages({ withBettyTour: (await requireBetty()) === "granted" });
+  const messages = await getConsoleMessages("dashboard", { withBettyTour: true });
+  if (!messages) return <SessionRenewal />;
   return (
     <NextIntlClientProvider messages={messages}>
       <AuthGuard>
