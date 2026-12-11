@@ -1,5 +1,5 @@
 {
-  "note": "Seven approved aggregate bindings. The three views use six; ddss_totals remains allowlisted but is not rendered.",
+  "note": "Six approved aggregate bindings, all used by the three views.",
   "bindings": {
     "scope_rollup": {
       "table": "Betty · dashboard_workforce_scope_rollup",
@@ -48,28 +48,8 @@
         "country_rows": "country_rows",
         "service_rows": "service_rows",
         "worker_type_rows": "worker_type_rows",
-        "industry_cluster_rows": "industry_cluster_rows",
         "role_family_rows": "role_family_rows",
         "job_family_group_rows": "job_family_group_rows"
-      },
-      "limit": 1000
-    },
-    "ddss_totals": {
-      "table": "Betty · agg_ddss_demand_country",
-      "fields": {
-        "country_code": "country_code",
-        "demand_roles": "demand_roles",
-        "overall_demands": "overall_demands",
-        "mu_demands": "mu_demands",
-        "proactive_demands": "proactive_demands",
-        "mean_aging_days": "mean_aging_days",
-        "overdue_roles": "overdue_roles",
-        "critical_roles": "critical_roles",
-        "high_roles": "high_roles"
-      },
-      "sort": {
-        "by": "country_code",
-        "direction": "asc"
       },
       "limit": 1000
     },
@@ -110,7 +90,6 @@
       "metrics",
       "job_family",
       "composition",
-      "ddss_totals",
       "data_quality_by_source",
       "source_freshness"
     ]

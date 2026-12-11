@@ -34,13 +34,6 @@
   #dashboard-message[hidden] { display: none; }
   #dashboard-view-host { min-width: 0; margin-top: 16px; }
   .dashboard-mounted-view { min-width: 0; }
-  .dashboard-placeholder { max-width: 68rem; padding: 20px; background: var(--ao-card, #fff); border: 1px solid var(--ao-border, #e5e7eb); border-radius: 8px; overflow-wrap: anywhere; }
-  .dashboard-placeholder h2 { margin: 0 0 10px; font-size: 20px; }
-  .dashboard-placeholder h3 { margin: 20px 0 8px; font-size: 14px; }
-  .dashboard-placeholder ul { margin: 0; padding-left: 22px; columns: 2; column-gap: 32px; }
-  .dashboard-placeholder li { break-inside: avoid; margin-bottom: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-  .placeholder-status { margin: 0; font-weight: 650; }
-  .placeholder-note { margin: 14px 0 0; color: var(--ao-muted-fg, #64748b); }
   @media (max-width: 819px) {
     .dashboard-layout { display: block; }
     .dashboard-sidebar { padding: 12px 14px; border-right: 0; border-bottom: 1px solid var(--ao-border, #e5e7eb); }
@@ -55,8 +48,6 @@
     .dashboard-page-head h2 { font-size: 21px; }
     .dashboard-scope { display: grid; grid-template-columns: 1fr; gap: 8px; }
     .dashboard-scope label { min-width: 0; }
-    .dashboard-placeholder { padding: 16px; }
-    .dashboard-placeholder ul { columns: 1; }
   }
 </style>
 </head>
@@ -142,9 +133,6 @@
 <style>
   [hidden] { display: none !important; }
   :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-  .landscape-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 24px; }
-  .landscape-controls label { display: grid; gap: 4px; min-width: 150px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
-  .landscape-controls select { width: 100%; max-width: 100%; min-height: 40px; padding: 6px 30px 6px 10px; color: var(--ao-fg, #111); background: var(--ao-card, #fff); border: 1px solid var(--ao-border, #d1d5db); border-radius: 6px; font: inherit; }
   .landscape-scope { margin: -12px 0 24px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
   .landscape-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 12px 0 24px; background: var(--ao-border, #e8e8e8); border: 1px solid var(--ao-border, #e8e8e8); }
   .landscape-metric { min-width: 0; padding: 12px; background: var(--ao-card, #fff); }
@@ -165,8 +153,6 @@
   .landscape-composition-section h3 { margin: 0 0 8px; font-size: 14px; }
   .landscape-composition-section .landscape-table { min-width: 520px; }
   .landscape-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-  .landscape-trace { max-width: 28rem; }
-  .landscape-trace pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
   @media (min-width: 760px) {
     .landscape-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .landscape-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -174,8 +160,6 @@
   }
   @media (max-width: 420px) {
     .landscape-page-title { font-size: clamp(18px, 5.2vw, 22px); line-height: 1.2; }
-    .landscape-controls { gap: 8px; }
-    .landscape-controls label { flex: 1 1 100%; }
     .landscape-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #landscape-content .ao-section-header { flex-wrap: wrap; }
     #family-total { flex-basis: 100%; }
@@ -183,7 +167,7 @@
     .landscape-metric dd { font-size: 18px; }
   }
 
-.landscape-controls,.ready-controls,.view-controls,.internal-controls{display:none!important}</style>
+</style>
 <main class="ao-page" data-name="workforce-landscape">
   <header class="ao-header" data-name="header">
     <div>
@@ -191,25 +175,6 @@
       <p class="ao-subtitle" id="landscape-subtitle">Country workforce and job-family structure</p>
     </div>
   </header>
-
-  <div class="landscape-controls" data-name="scope-filters">
-    <label for="country-filter">Country
-      <select id="country-filter" aria-label="Country">
-        <option value="SG">Singapore</option>
-        <option value="TH">Thailand</option>
-        <option value="MY">Malaysia</option>
-        <option value="ID">Indonesia</option>
-      </select>
-    </label>
-    <label for="sector-filter">Sector
-      <select id="sector-filter" aria-label="Sector">
-        <option value="all">All clusters</option>
-        <option value="hps">H&amp;PS</option>
-        <option value="mnc">MNC Clients</option>
-        <option value="big">Banking-Insurance-GLC</option>
-      </select>
-    </label>
-  </div>
 
   <p id="landscape-status" class="ao-loading" role="status">Waiting for Betty workforce data…</p>
   <section id="landscape-content" hidden aria-label="Workforce landscape data" data-name="landscape-data">
@@ -324,6 +289,7 @@ function countLabel(value, label) {
   if (value === null) return "Withheld (<5)";
   var count = Number(value);
   if (!Number.isFinite(count) || count < 0) throw new Error(label + " is not a non-negative number");
+  if (count >= 1 && count < 5) return "Withheld (<5)";
   return number.format(count);
 }
 
@@ -344,11 +310,23 @@ function computeView(data, scope) {
   });
   if (rows.length !== 1) return { error: "Expected one " + countryCode + " row in the scope table, found " + rows.length + "." };
   var row = rows[0];
+  var countLabels = ["Source headcount", "In-scope headcount", "Excluded headcount"];
+  var counts = [row.source_headcount, row.scoped_headcount, row.excluded_headcount].map(function (value, index) {
+    if (value === null) return null;
+    var count = Number(value);
+    if (!Number.isFinite(count) || count < 0) throw new Error(countLabels[index] + " is not a non-negative number");
+    return count;
+  });
+  if (counts.some(function (value) {
+    if (value === null) return true;
+    var count = Number(value);
+    return Number.isFinite(count) && count >= 1 && count < 5;
+  })) counts = [null, null, null];
   return {
     country: String(row.country || COUNTRIES[countryCode]),
-    source: row.source_headcount,
-    scoped: row.scoped_headcount,
-    excluded: row.excluded_headcount,
+    source: counts[0],
+    scoped: counts[1],
+    excluded: counts[2],
     refreshedAt: row.refreshed_at
   };
 }
@@ -398,7 +376,7 @@ window.__bettyDashboardViewFactories["landscape"] = function(document, window, a
 var BINDINGS = {
   metrics: ["country_code", "sector", "table_name", "count"],
   job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"],
-  composition: ["country_code", "sector", "country_rows", "service_rows", "worker_type_rows", "industry_cluster_rows", "role_family_rows", "job_family_group_rows"]
+  composition: ["country_code", "sector", "country_rows", "service_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"]
 };
 var COUNTRIES = { SG: "Singapore", TH: "Thailand", MY: "Malaysia", ID: "Indonesia" };
 var SECTORS = { all: "All clusters", hps: "H&PS", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
@@ -407,7 +385,6 @@ var COMPOSITION_SECTIONS = [
   { key: "country_rows", title: "Country snapshot", note: "Source snapshot; its stored headcount is independent of the metric rollup.", columns: [{ key: "country_code", label: "Country code" }, { key: "country", label: "Country" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Share (%)", format: "share" }, { key: "status", label: "Status" }] },
   { key: "service_rows", title: "Service lines (top five)", note: "Source shares use the full denominator before the top-five limit and may sum below 100%.", columns: [{ key: "service_line", label: "Service line" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
   { key: "worker_type_rows", title: "Worker types", columns: [{ key: "worker_type", label: "Worker type" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "rent_signal_count", label: "Rent signal count", format: "count" }] },
-  { key: "industry_cluster_rows", title: "Industry clusters (top ten)", note: "This source returns at most ten clusters, not the full population.", columns: [{ key: "leadership_cluster", label: "Leadership cluster" }, { key: "raw_industry_level_1", label: "Raw industry level 1" }, { key: "raw_industry", label: "Raw industry" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "requires_human_review", label: "Requires human review", format: "boolean" }, { key: "source_trace", label: "Source trace", format: "trace" }] },
   { key: "role_family_rows", title: "Role families", note: "Country-name values are excluded by the source query.", columns: [{ key: "role_family", label: "Role family" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
   { key: "job_family_group_rows", title: "Job family groups", note: "Separate source breakdown from the job-family link view above.", columns: [{ key: "label", label: "Job family group" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] }
 ];
@@ -423,8 +400,24 @@ function optionalCount(value, label) {
   return value === null ? null : numeric(value, label);
 }
 
-function countOrZero(value) {
-  return value === null ? 0 : value;
+function sumLinks(rows, predicate) {
+  var sum = 0;
+  var unknown = false;
+  rows.forEach(function (link) {
+    if (!predicate || predicate(link)) {
+      if (link.count === null) unknown = true;
+      else sum += link.count;
+    }
+  });
+  return unknown ? null : sum;
+}
+
+function withholdSuppressedOtherLinks(rows, sourceOther, targetOther) {
+  return rows.map(function (link) {
+    var hiddenSource = link.source.startsWith("Other") && sourceOther === null;
+    var hiddenTarget = link.target.startsWith("Other") && targetOther === null;
+    return hiddenSource || hiddenTarget ? { source: link.source, target: link.target, count: null } : link;
+  });
 }
 
 function links(value, label) {
@@ -438,7 +431,7 @@ function links(value, label) {
     if (typeof item.source !== "string" || typeof item.target !== "string" || !item.source.trim() || !item.target.trim()) {
       throw new Error(label + " row " + index + " has no source or target");
     }
-    return { source: item.source, target: item.target, count: numeric(item.count, label + " row " + index + " count") };
+    return { source: item.source, target: item.target, count: optionalCount(item.count, label + " row " + index + " count") };
   });
 }
 
@@ -457,11 +450,8 @@ function sourceRows(value, label, columns) {
       if (column.format === "boolean" && typeof row[column.key] !== "boolean") {
         throw new Error(label + " row " + index + " requires_human_review is not boolean");
       }
-      if (!isCount && column.format !== "trace" && column.format !== "boolean" && row[column.key] !== null && typeof row[column.key] !== "string") {
+      if (!isCount && column.format !== "boolean" && row[column.key] !== null && typeof row[column.key] !== "string") {
         throw new Error(label + " row " + index + " " + column.key + " is not text");
-      }
-      if (column.format === "trace" && row[column.key] !== null && typeof row[column.key] !== "string") {
-        throw new Error(label + " row " + index + " source_trace is not text");
       }
     });
     return row;
@@ -514,32 +504,31 @@ function computeView(data, country, sector) {
   var row = familyRows[0];
   if (typeof row.partial !== "boolean") throw new Error("job-family partial is not a boolean");
   var total = optionalCount(row.total, "job-family total");
-  var totalCount = countOrZero(total);
   var groupLinks = links(row.group_to_family, "group-to-family links");
   var profileLinks = links(row.family_to_profile, "family-to-profile links");
-  var groupSum = groupLinks.reduce(function (sum, link) { return sum + link.count; }, 0);
-  var profileSum = profileLinks.reduce(function (sum, link) { return sum + link.count; }, 0);
-  if (groupSum !== totalCount || profileSum !== totalCount) return { error: "Job-family link totals do not match the slice total." };
   var otherGroup = optionalCount(row.other_group_count, "Other group count");
   var otherFamily = optionalCount(row.other_family_count, "Other family count");
   var otherProfile = optionalCount(row.other_profile_count, "Other profile count");
-  if (countOrZero(otherGroup) > totalCount || countOrZero(otherFamily) > totalCount || countOrZero(otherProfile) > totalCount) return { error: "An Other count exceeds the slice total." };
-  var linkedOtherGroup = groupLinks.reduce(function (sum, link) {
-    return sum + (link.source.startsWith("Other") ? link.count : 0);
-  }, 0);
-  var linkedOtherFamily = groupLinks.reduce(function (sum, link) {
-    return sum + (link.target.startsWith("Other") ? link.count : 0);
-  }, 0);
-  var linkedOtherFamilyProfiles = profileLinks.reduce(function (sum, link) {
-    return sum + (link.source.startsWith("Other") ? link.count : 0);
-  }, 0);
-  var linkedOtherProfile = profileLinks.reduce(function (sum, link) {
-    return sum + (link.target.startsWith("Other") ? link.count : 0);
-  }, 0);
-  if (linkedOtherGroup !== countOrZero(otherGroup) || linkedOtherFamily !== countOrZero(otherFamily) ||
-      linkedOtherFamilyProfiles !== countOrZero(otherFamily) || linkedOtherProfile !== countOrZero(otherProfile)) {
+  var groupSum = sumLinks(groupLinks);
+  var profileSum = sumLinks(profileLinks);
+  if (total !== null && ((groupSum !== null && groupSum !== total) || (profileSum !== null && profileSum !== total))) {
+    return { error: "Job-family link totals do not match the slice total." };
+  }
+  if (total !== null && [otherGroup, otherFamily, otherProfile].some(function (count) { return count !== null && count > total; })) {
+    return { error: "An Other count exceeds the slice total." };
+  }
+  var linkedOtherGroup = sumLinks(groupLinks, function (link) { return link.source.startsWith("Other"); });
+  var linkedOtherFamily = sumLinks(groupLinks, function (link) { return link.target.startsWith("Other"); });
+  var linkedOtherFamilyProfiles = sumLinks(profileLinks, function (link) { return link.source.startsWith("Other"); });
+  var linkedOtherProfile = sumLinks(profileLinks, function (link) { return link.target.startsWith("Other"); });
+  if ((otherGroup !== null && linkedOtherGroup !== null && linkedOtherGroup !== otherGroup) ||
+      (otherFamily !== null && linkedOtherFamily !== null && linkedOtherFamily !== otherFamily) ||
+      (otherFamily !== null && linkedOtherFamilyProfiles !== null && linkedOtherFamilyProfiles !== otherFamily) ||
+      (otherProfile !== null && linkedOtherProfile !== null && linkedOtherProfile !== otherProfile)) {
     return { error: "Job-family Other counters do not match their link buckets." };
   }
+  groupLinks = withholdSuppressedOtherLinks(groupLinks, otherGroup, otherFamily);
+  profileLinks = withholdSuppressedOtherLinks(profileLinks, otherFamily, otherProfile);
 
   return {
     country: country,
@@ -562,8 +551,8 @@ function computeView(data, country, sector) {
 (function () {
   var status = document.getElementById("landscape-status");
   var content = document.getElementById("landscape-content");
-  var country = document.getElementById("country-filter");
-  var sector = document.getElementById("sector-filter");
+  var country = "SG";
+  var sector = "all";
   var data;
   var number = new Intl.NumberFormat("en");
   var metricLabels = { people: "People", skills: "Skills", person_skills: "Person skills", learning_enrolments: "Learning enrolments", job_postings: "Job postings", market_trends: "Market trends" };
@@ -585,16 +574,22 @@ function computeView(data, country, sector) {
   }
 
   function formatCount(value) {
-    if (value === null) return "Withheld (<5)";
-    return number.format(Number(value));
+    var count = Number(value);
+    if (value === null || (count >= 1 && count < 5)) return "Withheld (<5)";
+    return number.format(count);
   }
 
   function formatAggregate(value) {
-    return value === null ? "Withheld (<5)" : number.format(Number(value));
+    return formatCount(value);
   }
 
-  function formatShare(value) {
-    return value === null ? "Withheld (<5)" : number.format(Number(value));
+  function formatShare(value, row) {
+    var share = Number(value);
+    var rowCountHidden = row && ["headcount", "count"].some(function (key) {
+      return Object.hasOwn(row, key) && (row[key] === null || (Number(row[key]) >= 1 && Number(row[key]) < 5));
+    });
+    if (value === null || (share >= 1 && share < 5) || rowCountHidden) return "Withheld (<5)";
+    return number.format(share);
   }
 
   function renderLinks(id, rows) {
@@ -604,7 +599,7 @@ function computeView(data, country, sector) {
       var tr = document.createElement("tr");
       cell(tr, "td", link.source);
       cell(tr, "td", link.target);
-      cell(tr, "td", number.format(link.count), "num");
+      cell(tr, "td", formatCount(link.count), "num");
       body.appendChild(tr);
     });
     if (!rows.length) {
@@ -652,13 +647,7 @@ function computeView(data, country, sector) {
             td.textContent = formatCount(row[column.key]);
           } else if (column.format === "share") {
             td.className = "num";
-            td.textContent = formatShare(row[column.key]);
-          } else if (column.format === "trace") {
-            var details = document.createElement("details");
-            details.className = "landscape-trace";
-            cell(details, "summary", "Source trace");
-            cell(details, "pre", displayValue(row[column.key]));
-            td.appendChild(details);
+            td.textContent = formatShare(row[column.key], row);
           } else {
             td.textContent = displayValue(row[column.key]);
           }
@@ -683,7 +672,7 @@ function computeView(data, country, sector) {
   function render() {
     if (!data) return;
     try {
-      var view = computeView(data, country.value, sector.value);
+      var view = computeView(data, country, sector);
       if (view.error) return fail("Landscape data unavailable: " + view.error);
       status.className = "ao-loading";
       status.setAttribute("role", "status");
@@ -713,12 +702,15 @@ function computeView(data, country, sector) {
     }
   }
 
-  country.addEventListener("change", render);
-  sector.addEventListener("change", render);
   if (typeof agenticos === "undefined" || !agenticos || typeof agenticos.onReady !== "function") {
     fail("This page needs the Betty App data bridge. It is added when the page is served as an App.");
   } else {
-    agenticos.onReady(function (freshData) { data = freshData; render(); });
+    agenticos.onReady(function (freshData, scope) {
+      data = freshData;
+      country = scope.country;
+      sector = scope.sector;
+      render();
+    });
   }
 })();
 
@@ -773,7 +765,7 @@ function recordsFor(data, name, columns) {
 
 function valueFor(column, row) {
   var value = row[column.key];
-  if (column.format === "count") return value === null ? "Withheld (<5)" : number.format(value);
+  if (column.format === "count") return value === null || (value >= 1 && value < 5) ? "Withheld (<5)" : number.format(value);
   if (column.format === "date") {
     if (value === null || value === "") return "Not recorded";
     return value.replace("T", " ").replace("Z", " UTC");
@@ -893,11 +885,6 @@ function createDashboardController(options) {
   function renderActive() {
     var view = DASHBOARD_VIEWS[state.activeId];
     if (!view) return;
-    if (view.kind === "placeholder") {
-      state.instance = null;
-      options.showPlaceholder(state.activeId, view);
-      return;
-    }
     var scoped = scopeForView(state.activeId, state.scope);
     if (!scoped.supported) {
       state.instance = null;
@@ -952,7 +939,6 @@ function createDashboardController(options) {
   var messageHost = document.getElementById("dashboard-message");
   var navLinks = Array.from(document.querySelectorAll("[data-dashboard-view]"));
   var controller;
-  var lastNativeScope = null;
 
   function setActiveLink(viewId) {
     navLinks.forEach(function (link) {
@@ -975,46 +961,6 @@ function createDashboardController(options) {
     messageHost.setAttribute("role", isError ? "alert" : "status");
   }
 
-  function showPlaceholder(viewId, view) {
-    clearHost();
-    showMessage("", false);
-    var section = document.createElement("section");
-    section.className = "dashboard-placeholder";
-    section.setAttribute("aria-labelledby", "placeholder-title");
-    var heading = document.createElement("h2");
-    heading.id = "placeholder-title";
-    heading.textContent = view.title;
-    section.appendChild(heading);
-    var status = document.createElement("p");
-    status.className = "placeholder-status";
-    status.textContent = "Not migrated yet";
-    section.appendChild(status);
-    var title = document.createElement("h3");
-    title.textContent = "Source tables needed";
-    section.appendChild(title);
-    if (view.sourceTables && view.sourceTables.length) {
-      var list = document.createElement("ul");
-      view.sourceTables.forEach(function (name) {
-        var item = document.createElement("li");
-        item.textContent = name;
-        list.appendChild(item);
-      });
-      section.appendChild(list);
-    } else {
-      var none = document.createElement("p");
-      none.textContent = "No row tables. The source view is static.";
-      section.appendChild(none);
-    }
-    if (view.sourceTableNote) {
-      var note = document.createElement("p");
-      note.className = "placeholder-note";
-      note.textContent = view.sourceTableNote;
-      section.appendChild(note);
-    }
-    viewHost.appendChild(section);
-    setActiveLink(viewId);
-  }
-
   function showError(viewId, message, isError) {
     clearHost();
     showMessage(message, isError);
@@ -1027,10 +973,6 @@ function createDashboardController(options) {
       createElement: function (tag) { return document.createElement(tag); },
       createTextNode: function (value) { return document.createTextNode(value); },
     };
-  }
-
-  function equalScope(a, b) {
-    return a && b && a.country === b.country && a.sector === b.sector;
   }
 
   function mount(viewId) {
@@ -1051,29 +993,9 @@ function createDashboardController(options) {
     var factory = factories[view.template];
     if (typeof factory !== "function") throw new Error("This view's renderer did not load.");
     factory(scopedDocument(root), { agenticos: bridge }, bridge);
-    var lastScope = null;
-    var rendered = false;
-    var hasInnerScope = !!root.querySelector('[id="country-filter"]') || !!root.querySelector('[id="sector-filter"]');
     return {
       update: function (data, scope) {
-        var changed = !equalScope(lastScope, scope);
-        if (changed) {
-          var country = root.querySelector('[id="country-filter"]');
-          var sector = root.querySelector('[id="sector-filter"]');
-          if (country && country.value !== scope.country) {
-            country.value = scope.country;
-            country.dispatchEvent(new Event("change", { bubbles: true }));
-          }
-          if (sector && sector.value !== scope.sector) {
-            sector.value = scope.sector;
-            sector.dispatchEvent(new Event("change", { bubbles: true }));
-          }
-          lastScope = { country: scope.country, sector: scope.sector };
-        }
-        if (renderData && (!changed || !rendered || !hasInnerScope)) {
-          renderData(data, scope);
-          rendered = true;
-        }
+        if (renderData) renderData(data, scope);
       },
     };
   }
@@ -1088,7 +1010,7 @@ function createDashboardController(options) {
     controller.open(id);
   }
 
-  controller = createDashboardController({ mount: mount, showPlaceholder: showPlaceholder, showError: showError });
+  controller = createDashboardController({ mount: mount, showError: showError });
   navLinks.forEach(function (link) {
     link.addEventListener("click", function () {
       if (!window.matchMedia("(min-width: 820px)").matches) {
