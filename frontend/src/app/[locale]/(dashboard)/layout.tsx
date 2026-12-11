@@ -37,10 +37,12 @@ import { OnboardingFlows } from "@/components/onboarding/onboarding-flows";
 import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
 import { CurrencyProvider } from "@/components/providers/currency-provider";
 import { getConsoleMessages } from "@/lib/client-messages";
+import { isBettyResearchEnabled } from "@/lib/betty/research-feature";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const messages = await getConsoleMessages("dashboard", { withBettyTour: true });
   if (!messages) return <SessionRenewal />;
+  const bettyResearchEnabled = isBettyResearchEnabled();
   return (
     <NextIntlClientProvider messages={messages}>
       <AuthGuard>
@@ -136,7 +138,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
                 <Sidebar />
                 <CommandPalette />
                 <AddToAgentPrompt />
-                <OnboardingTour />
+                <OnboardingTour bettyResearchEnabled={bettyResearchEnabled} />
                 <OnboardingFlows />
                 {/* The AI Architect, in the corner of every page (#2063). */}
                 <AssistantWidget />

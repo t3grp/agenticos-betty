@@ -97,7 +97,9 @@ const OPEN_STATES = new Set(["active", "open"]);
  * early close does not. While a flow runs the passive overlay stays down so the
  * coach can own the screen. Mounted once in the dashboard layout.
  */
-export function OnboardingTour() {
+export function OnboardingTour({
+  bettyResearchEnabled = false,
+}: { bettyResearchEnabled?: boolean } = {}) {
   const t = useTranslations("onboarding");
   const tGated = useTranslations("betty.tour");
   const router = useRouter();
@@ -117,7 +119,7 @@ export function OnboardingTour() {
     next: stepNext,
     back: stepBack,
     dismiss,
-  } = useOnboardingTour();
+  } = useOnboardingTour({ bettyResearchEnabled });
   const mode = useOnboardingStore((state) => state.mode);
   const openOffer = useOnboardingStore((state) => state.openOffer);
   const systemAgentPage = useOnboardingStore((state) => state.systemAgentPage);

@@ -52,7 +52,9 @@ export interface OnboardingTourState {
  * is surfaced but not retried, and the flag is left unset, because a walkthrough
  * is not worth trapping someone in.
  */
-export function useOnboardingTour(): OnboardingTourState {
+export function useOnboardingTour({
+  bettyResearchEnabled = false,
+}: { bettyResearchEnabled?: boolean } = {}): OnboardingTourState {
   const pathname = usePathname();
   const user = useAuthStore((state) => state.user);
   const setUser = useAuthStore((state) => state.setUser);
@@ -99,8 +101,14 @@ export function useOnboardingTour(): OnboardingTourState {
     if (permissionsLoading) return [];
     const walk =
       mode === "page"
-        ? stepsForPage(anchor ?? path, can, systemAgentPage, { networks }, chatOnlyAgentPage)
-        : visibleTourSteps(can, { networks });
+        ? stepsForPage(
+            anchor ?? path,
+            can,
+            systemAgentPage,
+            { networks, bettyResearch: bettyResearchEnabled },
+            chatOnlyAgentPage,
+          )
+        : visibleTourSteps(can, { networks, bettyResearch: bettyResearchEnabled });
     return hasGatedCopy ? walk : walk.filter((step) => !step.gated);
   }, [
     mode,
@@ -110,6 +118,7 @@ export function useOnboardingTour(): OnboardingTourState {
     permissionsLoading,
     systemAgentPage,
     networks,
+    bettyResearchEnabled,
     chatOnlyAgentPage,
     hasGatedCopy,
   ]);

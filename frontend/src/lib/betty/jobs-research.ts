@@ -198,6 +198,22 @@ function parseFinding(
   };
 }
 
+function parseBrief(
+  table: TableRead,
+  row: Record<string, CellValue>,
+  now: Date,
+): BettyJobsResearchData["brief"] {
+  if (
+    optionLabel(table, "status", row.status) !== "published" ||
+    optionLabel(table, "privacy_status", row.privacy_status) !== "pass"
+  )
+    return null;
+
+  const summary = text(row.summary);
+  if (!summary) return null;
+  return { date: text(row.brief_date) ?? singaporeDate(now), summary };
+}
+
 function periodText(start: CellValue | undefined, end: CellValue | undefined): string | null {
   const from = text(start);
   const to = text(end);
@@ -250,6 +266,7 @@ export async function fetchBettyJobsResearchData(
       headers,
       "period_end",
     ),
+    // research_briefs has no check_status field; betty_research_guard.review_rows(kind="brief") owns the summary's privacy and cited-finding checks.
     queryRows(
       briefsTable,
       BRIEF_COLUMNS,
@@ -264,14 +281,9 @@ export async function fetchBettyJobsResearchData(
   ]);
 
   const briefRow = briefRows[0];
-  const brief = briefRow
-    ? {
-        date: text(briefRow.brief_date) ?? singaporeDate(now),
-        summary: text(briefRow.summary) ?? "",
-      }
-    : null;
+  const brief = briefRow ? parseBrief(briefsTable, briefRow, now) : null;
   return {
-    brief: brief?.summary ? brief : null,
+    brief,
     findings: findingRows
       .map((row) => parseFinding(findingsTable, row))
       .filter((row): row is BettyJobsResearchFinding => row !== null),
