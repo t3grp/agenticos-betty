@@ -456,6 +456,33 @@ describe("a finished build holds no gated text", () => {
     expect(leakIn('var a="AI Firstly";', catalogNeedles)).toEqual([]);
   });
 
+  it("checks short readiness copy as a quoted literal and keeps plain labels", () => {
+    const catalog = {
+      betty: {
+        sourceCopy: {
+          readiness: {
+            defend: "Defend",
+            unassigned: "Unassigned",
+            coverage: "Capability coverage",
+          },
+        },
+      },
+      chat: { roomRouting: { unassigned: "Unassigned" } },
+    };
+    const ordinary = needlesFor(catalog, ["betty"]);
+    const sourceCopy = needlesFor(catalog, ["betty"], {
+      includeReadinessSourceCopy: true,
+    });
+    expect(leakIn('const decision="Defend";', ordinary)).toEqual([]);
+    expect(leakIn('const decision="Defend";', sourceCopy)).toEqual(["text of 6 characters"]);
+    expect(NEEDLE_EXEMPTIONS.Unassigned).toContain("chat.roomRouting.unassigned");
+    expect(sourceCopy.quotedTexts).not.toContain("Unassigned");
+    expect(sourceCopy.texts).toContain("Capability coverage");
+    expect(leakIn("const event=startingMonitor; const read=listMonitors;", sourceCopy)).toEqual([]);
+    expect(leakIn('const status="Unassigned";', sourceCopy)).toEqual([]);
+    expect(leakIn('const label="Capability coverage";', sourceCopy)).toContain("text of 19 characters");
+  });
+
   it("names the file, so a reader knows where to look", () => {
     const report = scanBuild(
       build({ "static/chunks/leak.js": `var a="${BETTY.title}";` }),

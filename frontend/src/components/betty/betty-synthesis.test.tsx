@@ -118,20 +118,18 @@ it("renders the country select, with the current country marked", () => {
 it("renders the chapter nav and the five fundamentals from the aggregate", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: buildSynthesisData(rows, "SG") });
   render(<BettySynthesis />);
-  const nav = screen.getByRole("navigation", { name: "Report chapters" });
+  const nav = screen.getByRole("navigation", { name: "synthesis.reportChapters" });
   expect(nav.querySelectorAll("a")).toHaveLength(9);
   expect(nav.querySelector("a")?.getAttribute("href")).toBe(
     "#betty-synthesis-hero.includedWorkforce",
   );
-  expect(screen.getByText("Headcount mix")).toBeInTheDocument();
+  expect(screen.getByText("synthesis.fundamentals.headcountMix")).toBeInTheDocument();
   expect(screen.getByText("Manager 5")).toBeInTheDocument();
-  // Both pending fundamentals carry the source's own pending label.
-  expect(screen.getAllByText("Coverage review")).toHaveLength(2);
-  expect(
-    screen.getByText("Capability evidence is limited in the current report scope"),
-  ).toBeInTheDocument();
+  // Both pending fundamentals use the gated source-copy key.
+  expect(screen.getAllByText("synthesis.values.coverageReview")).toHaveLength(2);
+  expect(screen.getByText("synthesis.details.capabilityEvidenceLimited")).toBeInTheDocument();
   expect(screen.queryByText(/market update rows/)).not.toBeInTheDocument();
   expect(
-    screen.getByText("External market signals are limited in the current report scope"),
+    screen.getByText("synthesis.details.externalSignalsLimited"),
   ).toBeInTheDocument();
 });

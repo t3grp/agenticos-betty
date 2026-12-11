@@ -35,8 +35,6 @@ export const NEEDLE_EXEMPTIONS: Readonly<Record<string, string>> = {
     "The Betty executive tab intentionally matches the public shell tab label (betty-executive.tsx).",
   Unassigned:
     "The public chat.roomRouting.unassigned label is loaded on every page, so it is not Betty-only copy.",
-  "Skip to the main content of the page":
-    "This shared accessibility sentence is also common.skip and is public navigation copy.",
   "Step {current} of {total}":
     "This progress pattern is shared by Betty, onboarding.progress, and start.administration.stepPosition.",
   "{count, plural, one {# hour} other {# hours}}":
@@ -64,6 +62,28 @@ const BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES: readonly string[] = [
   "→ Steady",
 ];
 
+/** Short display copy moved from the gated readiness, landscape and synthesis source files in #216 PR2. */
+const BETTY_READINESS_SOURCE_COPY_NEEDLES: readonly string[] = [
+  "Hire urgently",
+  "Defend",
+  "Monitor",
+  "Deprioritize",
+  "Unassigned",
+  "On GCP mobility",
+  "Not on GCP mobility",
+  "Programme: {value}",
+  "{amount} vs {date}",
+  "Diagnostic {count}",
+  "Exploration {count}",
+  "Coverage review",
+  "Headcount mix",
+  "Capability coverage",
+  "Demand signals",
+  "Action mix",
+  "Source status",
+  "Report chapters",
+];
+
 export interface Needles {
   /** Texts only a gated namespace holds, which a bundle or payload must not contain. */
   texts: string[];
@@ -82,7 +102,10 @@ export interface Needles {
 export function needlesFor(
   catalog: Record<string, Json>,
   gated: readonly string[],
-  { includeExecutiveSourceCopy = false }: { includeExecutiveSourceCopy?: boolean } = {},
+  options: {
+    includeExecutiveSourceCopy?: boolean;
+    includeReadinessSourceCopy?: boolean;
+  } = {},
 ): Needles {
   const texts = new Set<string>();
   const quotedTexts = new Set<string>();
@@ -92,8 +115,17 @@ export function needlesFor(
       if (text.length >= MIN_NEEDLE && !NEEDLE_EXEMPTIONS[text]) texts.add(text);
     }
   }
+  const { includeExecutiveSourceCopy = false, includeReadinessSourceCopy = false } = options;
   if (includeExecutiveSourceCopy && gated.includes("betty")) {
     for (const text of BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES) {
+      if (!NEEDLE_EXEMPTIONS[text]) {
+        if (text.length < MIN_NEEDLE) quotedTexts.add(text);
+        else texts.add(text);
+      }
+    }
+  }
+  if (includeReadinessSourceCopy && gated.includes("betty")) {
+    for (const text of BETTY_READINESS_SOURCE_COPY_NEEDLES) {
       if (!NEEDLE_EXEMPTIONS[text]) {
         if (text.length < MIN_NEEDLE) quotedTexts.add(text);
         else texts.add(text);
@@ -242,7 +274,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   const requirePages = process.argv.includes("--require-pages");
   const report = scanBuild(
     nextDir,
-    needlesFor(catalog, gated, { includeExecutiveSourceCopy: true }),
+    needlesFor(catalog, gated, {
+      includeExecutiveSourceCopy: true,
+      includeReadinessSourceCopy: true,
+    }),
     { requirePages },
   );
   console.log(JSON.stringify(report.scanned));
