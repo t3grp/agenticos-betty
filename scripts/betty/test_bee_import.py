@@ -727,6 +727,30 @@ class BeeImportTests(unittest.TestCase):
         self.assertEqual(match, {"name": label, "id": "found"})
         self.assertEqual(len(calls), 2)  # page 0 misses, page 1 hits: no further pages
 
+    def test_an_archived_table_with_the_import_name_is_refused_not_recreated(self) -> None:
+        label = "Betty · bee_obs"
+        calls: list[tuple[str, str]] = []
+
+        def fake_call(method: str, path: str, body: Any = None) -> Any:
+            calls.append((method, path))
+            if method == "POST":
+                raise AssertionError("an archived table must not be duplicated")
+            query = urllib.parse.parse_qs(path.partition("?")[2])
+            self.assertEqual(query.get("include_archived"), ["true"])
+            return {
+                "items": [
+                    {"name": label, "id": "archived", "archived_at": "2026-12-01T00:00:00Z"}
+                ]
+            }
+
+        tables = bi.BettyTables("https://bettyos.example", "t")
+        with (
+            mock.patch.object(bi.BettyTables, "_call", side_effect=fake_call),
+            self.assertRaisesRegex(bi.WriteError, "TABLE_ARCHIVED:Betty · bee_obs"),
+        ):
+            tables._find_table(label)
+        self.assertEqual(len(calls), 1)
+
     def test_an_endless_table_listing_stops_instead_of_creating(self) -> None:
         full_page = {"items": [{"name": f"other {i}", "id": str(i)} for i in range(100)]}
         tables = bi.BettyTables("https://bettyos.example", "t")
