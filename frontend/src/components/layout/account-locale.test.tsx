@@ -16,7 +16,7 @@ vi.mock("next-intl", () => ({
   NextIntlClientProvider: ({ children }: { children: ReactNode }) => children,
 }));
 // The desktop layout is an async server component (#205); its messages come from the server.
-vi.mock("@/lib/client-messages", () => ({ getAppMessages: async () => ({}) }));
+vi.mock("@/lib/client-messages", () => ({ getConsoleMessages: async () => ({}) }));
 // The layout also mounts a diagnostics presence this test does not exercise.
 vi.mock("@/components/layout/diagnostics-presence", () => ({ DiagnosticsPresence: () => null }));
 vi.mock("@/components/layout/account-appearance", () => ({ AccountAppearance: () => null }));

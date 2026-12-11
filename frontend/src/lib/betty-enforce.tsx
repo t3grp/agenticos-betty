@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import type { ReactNode } from "react";
 
-import { BettySessionRenewal } from "@/components/betty/betty-session-renewal";
+import { SessionRenewal } from "@/components/layout/session-renewal";
 import { requireBetty } from "@/lib/betty-access";
 import { ROUTES } from "@/lib/constants";
 import { defaultLocale } from "@/lib/locales";
@@ -25,7 +25,7 @@ import { defaultLocale } from "@/lib/locales";
 export async function enforceBetty(): Promise<ReactNode | null> {
   const access = await requireBetty();
   if (access === "granted") return null;
-  if (access === "session-expired") return <BettySessionRenewal />;
+  if (access === "session-expired") return <SessionRenewal />;
   if (access === "signed-out") {
     const locale = await getLocale();
     redirect(locale === defaultLocale ? ROUTES.LOGIN : `/${locale}${ROUTES.LOGIN}`);
