@@ -558,10 +558,12 @@ class BeeImportTests(unittest.TestCase):
 
     def test_fixtures_flag_plans_only_and_never_builds_a_writer(self) -> None:
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = bi.main(
-                now=NOW, argv=["--fixtures", str(self.fixtures()), "--yaml", str(YAML_PATH)]
-            )
+        with (
+            mock.patch.object(bi, "datetime") as frozen_datetime,
+            contextlib.redirect_stdout(out),
+        ):
+            frozen_datetime.now.return_value = NOW
+            code = bi.main(argv=["--fixtures", str(self.fixtures()), "--yaml", str(YAML_PATH)])
         summary = json.loads(out.getvalue())
         self.assertEqual(code, 0)
         self.assertEqual((summary["mode"], summary["status"]), ("dry_run", "planned"))
@@ -1252,9 +1254,13 @@ class HttpTests(unittest.TestCase):
             "NO_PROXY": "127.0.0.1,localhost",
         }
         out = io.StringIO()
-        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(out):
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(bi, "datetime") as frozen_datetime,
+            contextlib.redirect_stdout(out),
+        ):
+            frozen_datetime.now.return_value = NOW
             code = bi.main(
-                now=NOW,
                 argv=[
                     "--live",
                     "--no-dry-run",

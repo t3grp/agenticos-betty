@@ -62,7 +62,16 @@
     ],
     "bindings": [],
     "scopes": [],
-    "notes": "Draft. No live binding. Tables are not written by this definition."
+    "notes": [
+      {
+        "id": "5eae737b-72bb-4a56-b927-3938acde1b21",
+        "text": "Draft. No live binding. Tables are not written by this definition.",
+        "layout": {
+          "x": 0,
+          "y": 160
+        }
+      }
+    ]
   },
   "unresolved": [
     "Table ids for bee_* tables are not resolved: they exist only after a live write run, which is not authorized.",
