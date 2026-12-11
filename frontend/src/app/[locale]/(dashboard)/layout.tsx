@@ -35,11 +35,10 @@ import { UnsavedChangesGuard } from "@/components/layout/unsaved-changes-guard";
 import { OnboardingFlows } from "@/components/onboarding/onboarding-flows";
 import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
 import { CurrencyProvider } from "@/components/providers/currency-provider";
-import { requireBetty } from "@/lib/betty-access";
-import { getAppMessages } from "@/lib/client-messages";
+import { getConsoleMessages } from "@/lib/client-messages";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const messages = await getAppMessages({ withBettyTour: (await requireBetty()) === "granted" });
+  const messages = await getConsoleMessages("dashboard", { withBettyTour: true });
   return (
     <NextIntlClientProvider messages={messages}>
       <AuthGuard>

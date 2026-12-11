@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   PAGES,
+  allowedNamespacesFor,
   requestsFor,
   scanResponses,
   stateTree,
@@ -55,7 +56,9 @@ describe("asking a build as a signed-out visitor", () => {
     );
     expect(report.leaks).toEqual([]);
     expect(report.problems).toEqual([]);
-    expect(report.read).toEqual({ en: 16, pl: 16, de: 16, tr: 16 });
+    expect(report.read).toEqual(
+      Object.fromEntries(["en", "pl", "de", "tr"].map((locale) => [locale, PAGES.length * 4])),
+    );
     expect(report.asked).toEqual(report.read);
   });
 
@@ -64,10 +67,60 @@ describe("asking a build as a signed-out visitor", () => {
     expect(hows).toEqual(["html", "rsc", "rsc-page-segment", "rsc-prefetch-segment"]);
     expect(PAGES).toEqual([
       "/login",
+      "/dashboard",
+      "/agents",
+      "/chat",
+      "/projects",
+      "/settings",
+      "/workflows",
+      "/admin",
+      "/orgs/00000000-0000-0000-0000-000000000000",
+      "/apps",
+      "/apps/00000000-0000-0000-0000-000000000000",
+      "/oauth/consent",
+      "/onboarding",
+      "/desktop/blobby",
+      "/desktop/quick-ask",
+      "/desktop/readiness",
+      "/desktop/welcome",
       "/betty",
       "/betty/monthly-perspective",
       "/betty/account-vision",
     ]);
+  });
+
+  it("allows only the namespaces read by each signed-out console shell", () => {
+    expect(allowedNamespacesFor("/login")).toContain("pages");
+    expect(allowedNamespacesFor("/login")).not.toContain("layout");
+    expect(allowedNamespacesFor("/dashboard")).toContain("layout");
+    expect(allowedNamespacesFor("/dashboard")).toContain("ui");
+    expect(allowedNamespacesFor("/dashboard")).not.toContain("agents");
+    expect(allowedNamespacesFor("/apps")).toContain("ui");
+    expect(allowedNamespacesFor("/apps/00000000-0000-0000-0000-000000000000")).toContain("layout");
+    expect(allowedNamespacesFor("/onboarding")).toContain("invitations");
+    expect(allowedNamespacesFor("/desktop/readiness")).toContain("desktop");
+    expect(allowedNamespacesFor("/desktop/readiness")).toContain("start");
+    expect(allowedNamespacesFor("/desktop/readiness")).not.toContain("agents");
+  });
+
+  it("uses the matching namespace set for each requested route", async () => {
+    const privateNeedles = needlesFor(
+      { privateConsole: { sentence: "A private console message namespace." } },
+      ["privateConsole"],
+    );
+    const noNeedles = needlesFor({ privateConsole: { sentence: "A private console message namespace." } }, []);
+    const report = await scanResponses(
+      "http://x",
+      (page) => (page === "/login" ? noNeedles : privateNeedles),
+      server((url) => ({
+        body: new URL(url).pathname.endsWith("/login")
+          ? "<p>sign in</p>"
+          : '<p>A private console message namespace.</p>',
+      })),
+      { locales: ["en"] },
+    );
+    expect(report.leaks.some((line) => line.includes("/dashboard"))).toBe(true);
+    expect(report.leaks.some((line) => line.includes("/login"))).toBe(false);
   });
 
   it("sends the layouts' state with a segment request, so only the page is answered", () => {
@@ -81,11 +134,25 @@ describe("asking a build as a signed-out visitor", () => {
   it("sends a state header that the server accepts, and that asks for the page to be rendered", () => {
     // The server refuses a header it cannot parse with a 500, before it reaches any page:
     // a scan whose segment requests all fail that way reads nothing and finds nothing.
-    for (const path of ["/betty", "/betty/monthly-perspective", "/login"]) {
+    for (const path of [
+      "/betty",
+      "/betty/monthly-perspective",
+      "/login",
+      "/dashboard",
+      "/apps",
+      "/apps/00000000-0000-0000-0000-000000000000",
+      "/desktop/readiness",
+      "/onboarding",
+    ]) {
       const state = parseAndValidateFlightRouterState(stateTree("en", path));
       expect(state).toBeDefined();
       expect(decodeURIComponent(stateTree("en", path))).toContain('"__PAGE__",{},null,"refetch"');
     }
+    expect(decodeURIComponent(stateTree("en", "/apps/00000000-0000-0000-0000-000000000000"))).toContain(
+      "(viewer)",
+    );
+    expect(decodeURIComponent(stateTree("en", "/apps"))).toContain("(dashboard)");
+    expect(decodeURIComponent(stateTree("en", "/desktop/readiness"))).not.toContain("(dashboard)");
   });
 
   const where: [string, (headers: Record<string, string>) => boolean][] = [

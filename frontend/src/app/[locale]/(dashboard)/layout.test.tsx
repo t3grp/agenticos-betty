@@ -6,11 +6,9 @@ import { AccountNotices } from "@/components/layout/account-notices";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { MainViewport } from "@/components/layout/main-viewport";
 import { StaleReadBanner } from "@/components/layout/stale-read-banner";
-import { getAppMessages } from "@/lib/client-messages";
+import { getConsoleMessages } from "@/lib/client-messages";
 
-const betty = vi.hoisted(() => ({ access: "denied" as string }));
-vi.mock("@/lib/betty-access", () => ({ requireBetty: async () => betty.access }));
-vi.mock("@/lib/client-messages", () => ({ getAppMessages: vi.fn(async () => ({})) }));
+vi.mock("@/lib/client-messages", () => ({ getConsoleMessages: vi.fn(async () => ({})) }));
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
@@ -73,19 +71,8 @@ it("says on every page when part of it stopped updating", async () => {
   ).not.toBeNull();
 });
 
-describe("the walkthrough's Betty stops", () => {
-  const cases: [string, boolean][] = [
-    ["granted", true],
-    ["denied", false],
-    ["signed-out", false],
-    ["session-expired", false],
-  ];
-  for (const [access, expected] of cases) {
-    it("uses server access to gate Betty walkthrough copy", async () => {
-      betty.access = access;
-      vi.mocked(getAppMessages).mockClear();
-      await DashboardLayout({ children: null });
-      expect(getAppMessages).toHaveBeenCalledWith({ withBettyTour: expected });
-    });
-  }
+it("asks for dashboard copy and the server-gated walkthrough namespace", async () => {
+  vi.mocked(getConsoleMessages).mockClear();
+  await DashboardLayout({ children: null });
+  expect(getConsoleMessages).toHaveBeenCalledWith("dashboard", { withBettyTour: true });
 });

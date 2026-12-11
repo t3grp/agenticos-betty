@@ -4,12 +4,13 @@
  * `public-catalog-leak.ts` reads the files a build emitted. Most pages are rendered
  * when asked for, so their HTML and their RSC payload exist only as responses, and a
  * layout that sends the whole catalog does it there. This asks for them: with no
- * cookie, for each locale, the sign-in page and the Betty pages, as a browser loads
- * them (HTML), as a client navigation asks for them (RSC), and for a page segment
- * alone, which skips the layouts above it and so cannot be answered by anything they
- * decided. None of the answers may hold gated text. It also reads the headers, because
- * a signed-out visitor may be sent on to the sign-in page, and the page they were
- * refused must still say it is not to be indexed.
+ * cookie, for each locale, the sign-in page and representative console, desktop and
+ * Betty routes, as a browser loads them (HTML), as a client navigation asks for them
+ * (RSC), and for a page segment alone, which skips the layouts above it and so cannot
+ * be answered by anything they decided. It checks each signed-out layout against the
+ * namespaces it is allowed to send. It also reads the headers, because a signed-out
+ * visitor may be sent on to the sign-in page, and the Betty page must still say it is
+ * not to be indexed.
  *
  * Needs `next start` (or `next dev`) listening: `bun scripts/public-catalog-responses.ts
  * http://127.0.0.1:3000`. Exit 1 on a leak, or when the scan cannot be trusted: fewer
@@ -20,14 +21,67 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  ROOT_NAMESPACES,
+  SIGNED_OUT_CONSOLE_NAMESPACES,
+} from "../src/lib/message-namespaces";
 import { LOCALES, leakIn, needlesFor, type Needles } from "./public-catalog-leak";
 
 export const PAGES = [
   "/login",
+  "/dashboard",
+  "/agents",
+  "/chat",
+  "/projects",
+  "/settings",
+  "/workflows",
+  "/admin",
+  "/orgs/00000000-0000-0000-0000-000000000000",
+  "/apps",
+  "/apps/00000000-0000-0000-0000-000000000000",
+  "/oauth/consent",
+  "/onboarding",
+  "/desktop/blobby",
+  "/desktop/quick-ask",
+  "/desktop/readiness",
+  "/desktop/welcome",
   "/betty",
   "/betty/monthly-perspective",
   "/betty/account-vision",
 ] as const;
+
+const DASHBOARD_ROUTE_ROOTS = new Set([
+  "dashboard",
+  "agents",
+  "chat",
+  "projects",
+  "settings",
+  "workflows",
+  "admin",
+  "orgs",
+  "betty",
+]);
+
+function routeGroup(path: string): "(auth)" | "(dashboard)" | "(viewer)" | null {
+  const parts = path.split("/").filter(Boolean);
+  const first = parts[0];
+  if (first === "login") return "(auth)";
+  if (first === "oauth" || (first === "apps" && parts.length > 1)) return "(viewer)";
+  if (first === "apps") return "(dashboard)";
+  if (first && DASHBOARD_ROUTE_ROOTS.has(first)) return "(dashboard)";
+  return null;
+}
+
+/** Namespaces an anonymous response may carry from its root and active layout. */
+export function allowedNamespacesFor(path: string): readonly string[] {
+  const parts = path.split("/").filter(Boolean);
+  const first = parts[0];
+  if (first === "login") return ROOT_NAMESPACES;
+  if (first === "desktop")
+    return [...ROOT_NAMESPACES, ...SIGNED_OUT_CONSOLE_NAMESPACES.desktop];
+  const layout = first === "oauth" || (first === "apps" && parts.length > 1) ? "viewer" : "dashboard";
+  return [...ROOT_NAMESPACES, ...SIGNED_OUT_CONSOLE_NAMESPACES[layout]];
+}
 
 export type Fetch = (
   url: string,
@@ -56,7 +110,7 @@ const prefix = (locale: string, path: string) => (locale === "en" ? path : `/${l
  */
 export function stateTree(locale: string, path: string): string {
   const parts = path.split("/").filter(Boolean);
-  const group = parts[0] === "login" ? "(auth)" : "(dashboard)";
+  const group = routeGroup(path);
   // "refetch" names the page as the one segment to render again. Without it the server
   // sees a client that already holds the page and answers with an empty stub, which
   // reads clean whatever the page does.
@@ -66,12 +120,13 @@ export function stateTree(locale: string, path: string): string {
     page,
   );
   // `[locale]` is a dynamic segment: its key carries the value and the kind.
+  const route = group ? [group, { children: inner }, null, null] : inner;
   const tree = [
     "",
     {
       children: [
         ["locale", locale, "d", null],
-        { children: [group, { children: inner }, null, null] },
+        { children: route },
         null,
         null,
       ],
@@ -106,7 +161,7 @@ export function requestsFor(locale: string, path: string) {
 
 export async function scanResponses(
   baseUrl: string,
-  needles: Needles,
+  needles: Needles | ((page: string) => Needles),
   doFetch: Fetch,
   { minRead = 1, locales = LOCALES }: { minRead?: number; locales?: readonly string[] } = {},
 ): Promise<ResponseReport> {
@@ -116,7 +171,10 @@ export async function scanResponses(
     report.asked[locale] = 0;
     for (const page of PAGES) {
       const path = prefix(locale, page);
-      for (const { how, headers } of requestsFor(locale, page)) {
+      const requests = requestsFor(locale, page);
+      const pageNeedles = typeof needles === "function" ? needles(page) : needles;
+      let pageRead = 0;
+      for (const { how, headers } of requests) {
         report.asked[locale]++;
         const label = `${how} ${locale} ${path}`;
         let body: string;
@@ -133,9 +191,14 @@ export async function scanResponses(
           continue;
         }
         // A page, not an error: an error page is read too, but it is not what is asked for.
-        if (status === 200 && body.length > 0) report.read[locale]++;
-        for (const hit of leakIn(body, needles)) report.leaks.push(`${label}: ${hit}`);
+        if (status === 200 && body.length > 0) {
+          report.read[locale]++;
+          pageRead++;
+        }
+        for (const hit of leakIn(body, pageNeedles)) report.leaks.push(`${label}: ${hit}`);
       }
+      if (pageRead < requests.length)
+        report.problems.push(`${locale} ${path}: read ${pageRead} responses, need ${requests.length}`);
       // The refusal itself: asked without following, so the first answer is the one read.
       const first = await doFetch(new URL(path, baseUrl).toString(), {
         headers: {},
@@ -157,9 +220,13 @@ export async function scanResponses(
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const baseUrl = process.argv[2] ?? "http://127.0.0.1:3000";
   const catalog = JSON.parse(readFileSync("messages/en.json", "utf8"));
+  const namespaceNames = Object.keys(catalog);
   const report = await scanResponses(
     baseUrl,
-    needlesFor(catalog, ["betty"]),
+    (page) => {
+      const allowed = new Set(allowedNamespacesFor(page));
+      return needlesFor(catalog, namespaceNames.filter((name) => !allowed.has(name)));
+    },
     fetch as unknown as Fetch,
   );
   console.log(JSON.stringify({ read: report.read, asked: report.asked }));

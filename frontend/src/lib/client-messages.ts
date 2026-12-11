@@ -11,30 +11,29 @@
  * starts using a new namespace fails a test instead of showing a key.
  */
 
+import { cookies } from "next/headers";
 import { getMessages } from "next-intl/server";
 
 import { requireBetty } from "@/lib/betty-access";
+import { ACCESS_TOKEN_COOKIE } from "@/lib/session-cookie";
+import { backendFetch } from "@/lib/server-api";
+import {
+  ROOT_NAMESPACES,
+  SIGNED_OUT_CONSOLE_NAMESPACES,
+  type ConsoleLayout,
+} from "@/lib/message-namespaces";
+
+export {
+  ROOT_NAMESPACES,
+  SIGNED_OUT_CONSOLE_NAMESPACES,
+  SIGN_IN_NAMESPACES,
+} from "@/lib/message-namespaces";
+export type { ConsoleLayout } from "@/lib/message-namespaces";
 
 export type Messages = Record<string, unknown>;
 
 /** Never in the shared payload: a layout adds one only after a server-side check. */
 export const GATED_NAMESPACES = ["betty"] as const;
-
-/** What the root layout's own components, the sign-in pages, the legal pages and `error.tsx` read. */
-export const ROOT_NAMESPACES = [
-  "auth",
-  "chat",
-  "common",
-  "desktop",
-  "errors",
-  "invitations",
-  "legal",
-  "mobile",
-  "organizations",
-  "pages",
-  "start",
-  "stepUp",
-] as const;
 
 /** What a public page outside the sign-in group reads beyond `ROOT_NAMESPACES`, by route directory. */
 export const PUBLIC_ROUTE_NAMESPACES = {
@@ -91,21 +90,40 @@ export async function getPublicRouteMessages(route: PublicRoute): Promise<Messag
   ]);
 }
 
+/** Check the access cookie with the backend before sending signed-in console copy. */
+async function hasAuthenticatedSession(): Promise<boolean> {
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) return false;
+
+  try {
+    await backendFetch<unknown>("/api/v1/auth/me", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The signed-in console's messages: every namespace that is not gated.
- *
- * `betty.tour` is the one piece of gated copy the console itself reads: the
- * walkthrough's stops for the Betty pages. `withBettyTour` is true only for a
- * caller the server has found allowed to read Betty (`requireBetty`), and then
- * only that namespace comes along, never the rest of `betty`.
+ * The messages for one console layout. Until `/auth/me` confirms the access
+ * cookie, each layout receives only the namespaces its signed-out shell reads.
+ * Afterward it receives the non-Betty catalog, plus Betty tour copy only when
+ * `requireBetty` grants access.
  */
-export async function getAppMessages({
-  withBettyTour = false,
-}: { withBettyTour?: boolean } = {}): Promise<Messages> {
+export async function getConsoleMessages(
+  layout: ConsoleLayout,
+  { withBettyTour = false }: { withBettyTour?: boolean } = {},
+): Promise<Messages> {
   const all = (await getMessages()) as Messages;
+  if (!(await hasAuthenticatedSession()))
+    return pickNamespaces(all, SIGNED_OUT_CONSOLE_NAMESPACES[layout]);
+
   const messages = omitNamespaces(all, GATED_NAMESPACES);
+  const access = withBettyTour ? await requireBetty() : "denied";
   const tour = (all.betty as Messages | undefined)?.tour;
-  return withBettyTour && tour ? { ...messages, betty: { tour } } : messages;
+  return access === "granted" && tour ? { ...messages, betty: { tour } } : messages;
 }
 
 /**

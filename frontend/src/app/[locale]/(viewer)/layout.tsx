@@ -6,8 +6,7 @@ import { ActiveOrgGuard } from "@/components/layout/active-org-guard";
 import { AuthGuard } from "@/components/layout/auth-guard";
 import { ImpersonationBanner } from "@/components/layout/impersonation-banner";
 import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
-import { requireBetty } from "@/lib/betty-access";
-import { getAppMessages } from "@/lib/client-messages";
+import { getConsoleMessages } from "@/lib/client-messages";
 
 /**
  * A signed-in page that is the whole window, with none of the console around it.
@@ -24,7 +23,7 @@ import { getAppMessages } from "@/lib/client-messages";
 export default async function ViewerLayout({ children }: { children: React.ReactNode }) {
   // The walkthrough's Betty stops are Betty text, so they come only with a yes the
   // server itself found (#205); any other answer is the same as no Betty at all.
-  const messages = await getAppMessages({ withBettyTour: (await requireBetty()) === "granted" });
+  const messages = await getConsoleMessages("viewer", { withBettyTour: true });
   return (
     <NextIntlClientProvider messages={messages}>
       <AuthGuard>
