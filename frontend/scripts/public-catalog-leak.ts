@@ -29,17 +29,19 @@ function leaves(value: Json, out: string[] = []): string[] {
   return out;
 }
 
-/**
- * Plain labels that a gated namespace also holds and a browser file may say. Each is a
- * label of a few words with no client data in it, written in source beside a
- * `gated-text-exempt:` reason (the source guard reads those); this is the same decision
- * for the built files, where the source comment is gone. Add one only with that comment.
- */
-export const PLAIN_LABELS: readonly string[] = [
-  "Executive Summary", // a tab label, the same as the shell nav
-  "Capability coverage", // a row label
-  "Emerging requirements", // a row label
-];
+/** Exact matches that are known to be public elsewhere; keep every exception reasoned. */
+export const NEEDLE_EXEMPTIONS: Readonly<Record<string, string>> = {
+  "Executive Summary":
+    "The Betty executive tab intentionally matches the public shell tab label (betty-executive.tsx).",
+  Unassigned:
+    "The public chat.roomRouting.unassigned label is loaded on every page, so it is not Betty-only copy.",
+  "Skip to the main content of the page":
+    "This shared accessibility sentence is also common.skip and is public navigation copy.",
+  "Step {current} of {total}":
+    "This progress pattern is shared by Betty, onboarding.progress, and start.administration.stepPosition.",
+  "{count, plural, one {# hour} other {# hours}}":
+    "This duration format is shared by Betty architecture and workflows.nodeSummaryUnit.hours.",
+};
 
 /** Distinct shorter copy moved from the gated executive client files in #216 PR1. */
 const BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES: readonly string[] = [
@@ -67,6 +69,8 @@ export interface Needles {
   texts: string[];
   /** Short source-copy needles, matched only as complete quoted string literals. */
   quotedTexts: string[];
+  /** Literal fragments followed by an interpolation inside a template string. */
+  templateFragments: string[];
   /** The namespace key as a payload would write it: `"betty":{`. */
   markers: RegExp[];
 }
@@ -80,21 +84,17 @@ export function needlesFor(
   gated: readonly string[],
   { includeExecutiveSourceCopy = false }: { includeExecutiveSourceCopy?: boolean } = {},
 ): Needles {
-  const elsewhere = new Set<string>();
-  for (const [name, value] of Object.entries(catalog)) {
-    if (!gated.includes(name)) for (const text of leaves(value)) elsewhere.add(text);
-  }
   const texts = new Set<string>();
   const quotedTexts = new Set<string>();
+  const templateFragments = new Set<string>();
   for (const name of gated) {
     for (const text of leaves(catalog[name] ?? {})) {
-      if (text.length >= MIN_NEEDLE && !elsewhere.has(text) && !PLAIN_LABELS.includes(text))
-        texts.add(text);
+      if (text.length >= MIN_NEEDLE && !NEEDLE_EXEMPTIONS[text]) texts.add(text);
     }
   }
   if (includeExecutiveSourceCopy && gated.includes("betty")) {
     for (const text of BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES) {
-      if (!elsewhere.has(text) && !PLAIN_LABELS.includes(text)) {
+      if (!NEEDLE_EXEMPTIONS[text]) {
         if (text.length < MIN_NEEDLE) quotedTexts.add(text);
         else texts.add(text);
       }
@@ -103,6 +103,7 @@ export function needlesFor(
   return {
     texts: [...texts],
     quotedTexts: [...quotedTexts],
+    templateFragments: [...templateFragments],
     // `"betty":{` in a JSON payload, and `\"betty\":{` inside a string of an RSC line.
     markers: gated.map((name) => new RegExp(`\\\\*"${name}\\\\*"\\s*:\\s*\\{`)),
   };
@@ -142,6 +143,14 @@ function quotedSpellings(text: string): string[] {
   ];
 }
 
+function templatePrefixSpellings(text: string): string[] {
+  const escaped = text.replace(/\\/g, "\\\\").replace(/`/g, "\\`");
+  const fragment = "`" + escaped + "${";
+  const once = JSON.stringify(fragment).slice(1, -1);
+  const twice = JSON.stringify(once).slice(1, -1);
+  return [...new Set([fragment, once, twice])];
+}
+
 export function leakIn(content: string, needles: Needles): string[] {
   const found: string[] = [];
   for (const marker of needles.markers)
@@ -152,6 +161,10 @@ export function leakIn(content: string, needles: Needles): string[] {
   }
   for (const text of needles.quotedTexts) {
     if (quotedSpellings(text).some((form) => content.includes(form)))
+      found.push(`text of ${text.length} characters`);
+  }
+  for (const text of needles.templateFragments) {
+    if (templatePrefixSpellings(text).some((form) => content.includes(form)))
       found.push(`text of ${text.length} characters`);
   }
   return found;

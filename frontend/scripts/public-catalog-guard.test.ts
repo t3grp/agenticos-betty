@@ -19,7 +19,14 @@ import {
   wholeCatalogProviders,
   type Rules,
 } from "./public-catalog-guard";
-import { LOCALES, isFinishedBuild, leakIn, needlesFor, scanBuild } from "./public-catalog-leak";
+import {
+  LOCALES,
+  NEEDLE_EXEMPTIONS,
+  isFinishedBuild,
+  leakIn,
+  needlesFor,
+  scanBuild,
+} from "./public-catalog-leak";
 
 /**
  * That a signed-out visitor is not sent the gated catalog (#205).
@@ -421,7 +428,8 @@ describe("a finished build holds no gated text", () => {
     expect(scanBuild(build({ "server/app/en/login.html": line }), quoted).leaks).toHaveLength(1);
   });
 
-  it("lets a plain label through and still finds a sentence beside it", () => {
+  it("exempts only documented shared labels and still finds a sentence beside them", () => {
+    expect(NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toContain("common.skip");
     const labelled = needlesFor(
       { betty: { tab: "Executive Summary", note: "A sentence only this namespace holds" } },
       ["betty"],
@@ -430,6 +438,13 @@ describe("a finished build holds no gated text", () => {
     expect(scanBuild(clean, labelled).leaks).toEqual([]);
     const leaky = build({ "static/chunks/a.js": 'var a="A sentence only this namespace holds";' });
     expect(scanBuild(leaky, labelled).leaks).toHaveLength(1);
+  });
+
+  it("keeps a Betty label unless an exact false positive is documented", () => {
+    const label = needlesFor({ betty: { label: "Capability coverage" } }, ["betty"]);
+    expect(label.texts).toContain("Capability coverage");
+    expect(NEEDLE_EXEMPTIONS["Executive Summary"]).toContain("public shell tab label");
+    expect(NEEDLE_EXEMPTIONS.Unassigned).toContain("chat.roomRouting.unassigned");
   });
 
   it("adds short executive source-copy needles to the public asset scan", () => {
