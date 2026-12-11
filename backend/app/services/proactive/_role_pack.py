@@ -51,6 +51,8 @@ async def install(db: AsyncSession, organization_id: UUID, user_id: UUID, pack_i
                 schedule_kind=cadence.schedule_kind,
                 interval_seconds=cadence.interval_seconds,
                 cron_expression=cadence.cron_expression,
+                runs_as_creator=True,
+                source_mode="follow_agent",
             ),
         )
         made += 1

@@ -159,6 +159,8 @@ describe("PortalTriggerDialog", () => {
         preset_key: "issue_opened",
         connection_id: "o1",
         target: "acme/repo",
+        runs_as_creator: true,
+        source_mode: "follow_agent",
       });
       // The server mints and seals the secret from the preset; the client sends none.
       expect(payload).not.toHaveProperty("event_secret");
@@ -503,7 +505,10 @@ it("does not borrow creator identity during administrator impersonation", async 
     await waitFor(() =>
       expect(apiClient.post).toHaveBeenCalledWith(
         "/agents/a1/triggers",
-        expect.objectContaining({ runs_as_creator: false }),
+        expect.objectContaining({
+          runs_as_creator: false,
+          source_mode: "follow_agent",
+        }),
       ),
     );
   } finally {
