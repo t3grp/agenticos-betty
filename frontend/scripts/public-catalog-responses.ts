@@ -91,12 +91,17 @@ export function needlesForPath(
   catalog: Parameters<typeof needlesFor>[0],
 ): Needles {
   const allowed = new Set(allowedNamespacesFor(path));
-  // Gated Betty sentences can leak without their namespace key. For other refused
+  // Gated Betty copy can leak without its namespace key. For other refused
   // namespaces, exact serialized keys catch the transfer without matching shared labels.
   const gated = new Set<string>(GATED_NAMESPACES);
-  const texts = needlesFor(catalog, namespaceNames.filter((name) => gated.has(name))).texts;
+  const gatedNeedles = needlesFor(catalog, namespaceNames.filter((name) => gated.has(name)));
   const markers = needlesFor({}, namespaceNames.filter((name) => !allowed.has(name))).markers;
-  return { texts, markers };
+  return {
+    texts: gatedNeedles.texts,
+    quotedTexts: gatedNeedles.quotedTexts,
+    templateFragments: gatedNeedles.templateFragments,
+    markers,
+  };
 }
 
 export type Fetch = (
