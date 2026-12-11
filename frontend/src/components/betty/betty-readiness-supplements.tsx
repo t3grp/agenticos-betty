@@ -47,6 +47,7 @@ export function BettyReadinessPillars({
 }) {
   const t = useTranslations("betty.readiness");
   const tAction = useTranslations("betty.readiness.ruleActions");
+  const tSourceCopy = useTranslations("betty.sourceCopy");
   if (isError) {
     return (
       <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
@@ -100,7 +101,9 @@ export function BettyReadinessPillars({
       {pillars.pillars.map((pillar) => (
         <section key={pillar.key} className="mt-6">
           <h3 className="font-semibold">
-            {pillar.label}
+            {pillar.displayCopy === "unassigned"
+              ? tSourceCopy("readiness.unassigned")
+              : pillar.label}
             {pillar.averageReadiness !== null && (
               <span className="ml-2 font-normal text-[var(--betty-text-muted)]">
                 {t("pillars.average", {
@@ -110,13 +113,21 @@ export function BettyReadinessPillars({
               </span>
             )}
           </h3>
-          {pillar.description && (
-            <p className="mt-1 text-sm text-[var(--betty-text-muted)]">{pillar.description}</p>
+          {(pillar.displayCopy === "unassigned" || pillar.description) && (
+            <p className="mt-1 text-sm text-[var(--betty-text-muted)]">
+              {pillar.displayCopy === "unassigned"
+                ? tSourceCopy("readiness.unassignedDescription")
+                : pillar.description}
+            </p>
           )}
           {pillar.capabilities.length ? (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-sm">
-                <caption className="sr-only">{pillar.label}</caption>
+                <caption className="sr-only">
+                  {pillar.displayCopy === "unassigned"
+                    ? tSourceCopy("readiness.unassigned")
+                    : pillar.label}
+                </caption>
                 <thead>
                   <tr>
                     <th scope="col" className="pb-3 text-left">
@@ -205,7 +216,12 @@ export function BettyReadinessPillars({
             </div>
           ) : (
             <p className="mt-2 text-sm text-[var(--betty-text-muted)]">
-              {t("pillars.empty", { pillar: pillar.label })}
+              {t("pillars.empty", {
+                pillar:
+                  pillar.displayCopy === "unassigned"
+                    ? tSourceCopy("readiness.unassigned")
+                    : pillar.label,
+              })}
             </p>
           )}
           <p className="mt-2 text-xs text-[var(--betty-text-muted)]">
@@ -234,6 +250,7 @@ export function BettyReadinessExploration({
   isError?: boolean;
 }) {
   const t = useTranslations("betty.readiness");
+  const tSourceCopy = useTranslations("betty.sourceCopy");
   if (isError) {
     return <p role="alert">{t("loadError")}</p>;
   }
@@ -254,9 +271,21 @@ export function BettyReadinessExploration({
                 key={chart.id}
                 className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
               >
-                <h3 className="mb-4 font-semibold">{chart.title}</h3>
+                <h3 className="mb-4 font-semibold">
+                  {chart.fallbackTitleIndex
+                    ? tSourceCopy("readiness.exploration.chartFallback", {
+                        count: chart.fallbackTitleIndex,
+                      })
+                    : chart.title}
+                </h3>
                 <table className="w-full text-sm">
-                  <caption className="sr-only">{chart.title}</caption>
+                  <caption className="sr-only">
+                    {chart.fallbackTitleIndex
+                      ? tSourceCopy("readiness.exploration.chartFallback", {
+                          count: chart.fallbackTitleIndex,
+                        })
+                      : chart.title}
+                  </caption>
                   <thead>
                     <tr>
                       <th scope="col" className="pb-3 text-left">
@@ -269,9 +298,16 @@ export function BettyReadinessExploration({
                   </thead>
                   <tbody>
                     {chart.rows.map((row) => (
-                      <tr key={row.label} className="border-t border-[var(--betty-border)]">
+                      <tr
+                        key={row.fallbackIndex ?? row.label}
+                        className="border-t border-[var(--betty-border)]"
+                      >
                         <th scope="row" className="py-3 pr-4 text-left font-normal">
-                          {row.label}
+                          {row.fallbackIndex
+                            ? tSourceCopy("readiness.exploration.diagnosticFallback", {
+                                count: row.fallbackIndex,
+                              })
+                            : row.label}
                         </th>
                         <td className="py-3 text-right tabular-nums">
                           {chart.percentOnly

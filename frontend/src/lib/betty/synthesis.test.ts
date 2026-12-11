@@ -108,7 +108,7 @@ describe("buildSynthesisData", () => {
     expect(data.hero.lastUpdated).toEqual({ kind: "value", text: "2026-11-01" });
   });
 
-  it("marks the fundamentals panel partial, with the source's own pending wording", () => {
+  it("marks the fundamentals panel partial while keeping fixed copy keyed for the catalog", () => {
     expect(SYNTHESIS_PANELS.find((panel) => panel.id === "fundamentals.rows")).toEqual({
       id: "fundamentals.rows",
       status: "partial",
@@ -119,24 +119,26 @@ describe("buildSynthesisData", () => {
   it("builds the five fundamentals, live where the aggregate carries them", () => {
     const { fundamentals } = buildSynthesisData(fixture(), "SG");
     expect(fundamentals).toEqual([
-      { label: "Headcount mix", value: { kind: "value", text: "6" }, detail: "Unclassified 9" },
+      { label: "headcountMix", value: { kind: "value", text: "6" }, detail: "Unclassified 9" },
       {
-        label: "Capability coverage",
-        value: { kind: "value", text: "Coverage review" },
-        detail: "Capability evidence is limited in the current report scope",
+        label: "capabilityCoverage",
+        value: { kind: "sourceCopy", key: "coverageReview" },
+        detail: "",
+        detailKey: "capabilityEvidenceLimited",
       },
       {
-        label: "Demand signals",
+        label: "demandSignals",
         value: { kind: "value", text: "11" },
         detail: "Job postings",
       },
       {
-        label: "Action mix",
-        value: { kind: "value", text: "Coverage review" },
-        detail: "Build, buy, borrow, and rent options are limited in the current report scope",
+        label: "actionMix",
+        value: { kind: "sourceCopy", key: "coverageReview" },
+        detail: "",
+        detailKey: "actionOptionsLimited",
       },
       {
-        label: "Source status",
+        label: "sourceStatus",
         value: { kind: "value", text: "2026-11-01" },
         detail: "",
       },

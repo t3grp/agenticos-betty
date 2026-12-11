@@ -3620,6 +3620,47 @@
         "description": "Where Betty's data comes from, how it flows to each module, and the solution architecture."
       }
     },
+    "sourceCopy": {
+      "readiness": {
+        "decisions": {
+          "hireUrgently": "Hire urgently",
+          "defend": "Defend",
+          "monitor": "Monitor",
+          "deprioritize": "Deprioritize"
+        },
+        "unassigned": "Unassigned",
+        "unassignedDescription": "Capabilities with no pillar in the mapping yet. Shown here so none is dropped.",
+        "exploration": {
+          "diagnosticFallback": "Diagnostic {count}",
+          "chartFallback": "Exploration {count}"
+        }
+      },
+      "landscape": {
+        "mobilityOnGcp": "On GCP mobility",
+        "mobilityOffGcp": "Not on GCP mobility",
+        "programme": "Programme: {value}",
+        "mappedChange": "{amount} vs {date}"
+      },
+      "synthesis": {
+        "reportChapters": "Report chapters",
+        "values": {
+          "coverageReview": "Coverage review"
+        },
+        "fundamentals": {
+          "headcountMix": "Headcount mix",
+          "capabilityCoverage": "Capability coverage",
+          "demandSignals": "Demand signals",
+          "actionMix": "Action mix",
+          "sourceStatus": "Source status"
+        },
+        "details": {
+          "workforceSplitUnderReview": "Workforce split is under review",
+          "capabilityEvidenceLimited": "Capability evidence is limited in the current report scope",
+          "externalSignalsLimited": "External market signals are limited in the current report scope",
+          "actionOptionsLimited": "Build, buy, borrow, and rent options are limited in the current report scope"
+        }
+      }
+    },
     "executive": {
       "title": "Executive",
       "subtitle": "{country} · {sector}",

@@ -345,9 +345,9 @@ describe("pyramid and diamond overlays", () => {
 
   it("reports the mapped count and the change against the latest snapshot at least 7 days old", async () => {
     const { buildMappedRoleFamilies, formatMappedChange } = await import("./landscape-supplements");
-    expect(formatMappedChange(2, "2026-10-20")).toBe("+2 vs 20 Oct");
-    expect(formatMappedChange(-3, "2026-10-20")).toBe("−3 vs 20 Oct");
-    expect(formatMappedChange(0, "2026-10-20")).toBe("±0 vs 20 Oct");
+    expect(formatMappedChange(2, "2026-10-20")).toEqual({ amount: "+2", date: "20 Oct" });
+    expect(formatMappedChange(-3, "2026-10-20")).toEqual({ amount: "−3", date: "20 Oct" });
+    expect(formatMappedChange(0, "2026-10-20")).toEqual({ amount: "±0", date: "20 Oct" });
     // The change is withheld while the live count (supply of at least 5) and the snapshot
     // (supply above 0) differ in definition. Expected change: null, whatever the snapshots hold.
     const mapped = buildMappedRoleFamilies(12, LANDSCAPE_SNAPSHOT_FIXTURES);
@@ -516,7 +516,7 @@ describe("landscape supplement edge cases", () => {
     expect(formatMappedChange(Number.NaN, "2026-10-20")).toBeNull();
     expect(formatMappedChange(1, "")).toBeNull();
     expect(formatMappedChange(1, undefined as unknown as string)).toBeNull();
-    expect(formatMappedChange(1, "not-a-date")).toBe("+1 vs not-a-date");
+    expect(formatMappedChange(1, "not-a-date")).toEqual({ amount: "+1", date: "not-a-date" });
   });
 
   it("skips snapshots without a valid date or mapped count and hides the change without a count", async () => {

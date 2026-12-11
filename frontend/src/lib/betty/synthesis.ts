@@ -79,10 +79,27 @@ export function isSynthesisTableId(id: string): id is SynthesisTableId {
 
 /**
  * One row of the source report's fundamentals (`country-report.ts`
- * `fundamentals()`): label, value and the evidence detail behind it. Labels and
- * pending-state details are the source's own words.
+ * `fundamentals()`): stable label key, value and evidence detail. Imported
+ * details stay in the response; fixed display copy is keyed for the gated catalog.
  */
-export type SynthesisFundamental = { label: string; value: AggregateCell; detail: string };
+export type SynthesisFundamentalLabel =
+  | "headcountMix"
+  | "capabilityCoverage"
+  | "demandSignals"
+  | "actionMix"
+  | "sourceStatus";
+export type SynthesisFundamentalDetailKey =
+  | "workforceSplitUnderReview"
+  | "capabilityEvidenceLimited"
+  | "externalSignalsLimited"
+  | "actionOptionsLimited";
+export type SynthesisSourceCopyCell = { kind: "sourceCopy"; key: "coverageReview" };
+export type SynthesisFundamental = {
+  label: SynthesisFundamentalLabel;
+  value: AggregateCell | SynthesisSourceCopyCell;
+  detail: string;
+  detailKey?: SynthesisFundamentalDetailKey;
+};
 
 export type SynthesisData = {
   hero: {
@@ -183,37 +200,35 @@ function fundamentalsTable(
     .sort((a, b) => b.count - a.count);
   const top = mix[0];
   const demand = rowFor(scoped, country, "marketDemand", "postings");
-  // i18n-exempt: source pending label and fallback details from country-report.ts fundamentals().
-  const pending: AggregateCell = { kind: "value", text: "Coverage review" };
-  // i18n-exempt: source fundamental labels and fallback details from country-report.ts fundamentals().
+  const demandLabel = textValue(demand, "label");
+  const pending: SynthesisSourceCopyCell = { kind: "sourceCopy", key: "coverageReview" };
   return [
     {
-      label: "Headcount mix", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      label: "headcountMix",
       value: countCell(rowFor(scoped, country, "headcount", "employees")),
-      detail:
-        top === undefined
-          ? "Workforce split is under review"
-          : `${top.label} ${formatCount(top.count)}`,
+      detail: top === undefined ? "" : `${top.label} ${formatCount(top.count)}`,
+      ...(top === undefined ? { detailKey: "workforceSplitUnderReview" as const } : {}),
     },
     {
-      label: "Capability coverage", // i18n-exempt: source fundamental label; matches the chapter panel title by design. gated-text-exempt: a plain row label, no client data
+      label: "capabilityCoverage",
       value: pending,
-      detail: "Capability evidence is limited in the current report scope",
+      detail: "",
+      detailKey: "capabilityEvidenceLimited",
     },
     {
-      label: "Demand signals", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      label: "demandSignals",
       value: countCell(demand),
-      detail:
-        textValue(demand, "label") ??
-        "External market signals are limited in the current report scope",
+      detail: demandLabel ?? "",
+      ...(demandLabel === null ? { detailKey: "externalSignalsLimited" as const } : {}),
     },
     {
-      label: "Action mix", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      label: "actionMix",
       value: pending,
-      detail: "Build, buy, borrow, and rent options are limited in the current report scope",
+      detail: "",
+      detailKey: "actionOptionsLimited",
     },
     {
-      label: "Source status", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      label: "sourceStatus",
       value: dateCell(
         textValue(rowFor(scoped, country, "freshness", "latest"), "latest_snapshot_date"),
       ),

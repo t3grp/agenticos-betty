@@ -55,20 +55,21 @@ export function buildPyramidOverlay(comparison: LandscapeData["comparison"]): Py
  */
 export const MAPPED_CHANGE_COMPARABLE = false;
 
+export type MappedRoleChange = { amount: string; date: string };
+
 export type MappedRoleFamilies = {
   count: number | null;
-  change: string | null;
+  change: MappedRoleChange | null;
 };
 
-export function formatMappedChange(delta: number, since: string): string | null {
+export function formatMappedChange(delta: number, since: string): MappedRoleChange | null {
   if (!Number.isFinite(delta) || typeof since !== "string" || !since) return null;
   const date = new Date(`${since}T00:00:00Z`);
   const sinceLabel = Number.isNaN(date.getTime())
     ? since
     : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   const sign = delta > 0 ? "+" : delta < 0 ? "−" : "±";
-  // i18n-exempt: formatted delta label; the sign, count and date are data, and the surrounding copy is translated.
-  return `${sign}${Math.abs(delta).toLocaleString()} vs ${sinceLabel}`;
+  return { amount: `${sign}${Math.abs(delta).toLocaleString()}`, date: sinceLabel };
 }
 
 /**
@@ -92,7 +93,10 @@ export function buildMappedRoleFamilies(
  * The change against the latest snapshot at least 7 days older than the newest one, or null.
  * Only called once the definitions match (see MAPPED_CHANGE_COMPARABLE).
  */
-export function weekOnWeekMapped(count: number | null, snapshots: BettyRow[]): string | null {
+export function weekOnWeekMapped(
+  count: number | null,
+  snapshots: BettyRow[],
+): MappedRoleChange | null {
   const dated = snapshots
     .flatMap((row) => {
       const date = String(row.snapshot_date ?? "");
