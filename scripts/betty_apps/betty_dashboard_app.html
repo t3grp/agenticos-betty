@@ -543,14 +543,21 @@ function computeView(data, country, sector) {
     if (!Object.hasOwn(composition, section.key)) throw new Error("Composition " + section.key + " is missing");
     return { key: section.key, title: section.title, note: section.note || "", columns: section.columns, rows: sourceRows(composition[section.key], "Composition " + section.key, section.columns) };
   });
-  var privacyCompositionKeys = ["country_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"];
-  var compositionWithheld = compositionSections.some(function (section) {
-    return privacyCompositionKeys.includes(section.key) && section.rows.some(function (row) {
-      return compositionRowHasWithheldValue(row, section.columns);
+  var privacyCompositionKeys = ["country_rows", "service_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"];
+  var countryCompositionRows = data.composition.records.filter(function (row) {
+    return row && row.country_code === country;
+  });
+  var compositionWithheld = countryCompositionRows.some(function (countryComposition) {
+    return COMPOSITION_SECTIONS.some(function (section) {
+      if (!privacyCompositionKeys.includes(section.key)) return false;
+      if (!Object.hasOwn(countryComposition, section.key)) throw new Error("Composition " + section.key + " is missing");
+      return sourceRows(countryComposition[section.key], "Composition " + section.key, section.columns).some(function (row) {
+        return compositionRowHasWithheldValue(row, section.columns);
+      });
     });
   });
   if (compositionWithheld) {
-    // These tables partition or summarize the same country headcount, so mask across them to prevent cross-table sums.
+    // Mask every sector slice and related table so no withheld value can be recovered by subtraction.
     compositionSections = compositionSections.map(function (section) {
       return privacyCompositionKeys.includes(section.key)
         ? { key: section.key, title: section.title, note: section.note, columns: section.columns, rows: withholdCompositionValues(section.rows, section.columns) }
