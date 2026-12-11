@@ -374,8 +374,9 @@ describe("a finished build holds no gated text", () => {
     expect(report.scanned.rsc).toEqual({ en: 1, pl: 1, de: 1, tr: 1 });
   });
 
-  it("uses only sentences that no other namespace repeats and that are long enough to be distinctive", () => {
-    expect(needles.texts.sort()).toEqual([BETTY.note, BETTY.title, BETTY.unicode].sort());
+  it("keeps distinctive catalog sentences and fixture strings as needles", () => {
+    expect(needles.texts).toEqual(expect.arrayContaining([BETTY.note, BETTY.title, BETTY.unicode]));
+    expect(needles.texts).toContain("Synthetic evidence line for layout testing.");
   });
 
   const leaks: Record<string, Record<string, string>> = {
@@ -419,6 +420,15 @@ describe("a finished build holds no gated text", () => {
     const quoted = needlesFor({ betty: { q: sentence } }, ["betty"]);
     const line = `self.__next_f.push([1,${JSON.stringify(JSON.stringify(sentence))}])`;
     expect(scanBuild(build({ "server/app/en/login.html": line }), quoted).leaks).toHaveLength(1);
+  });
+
+  it("matches short fixture values only as complete literals and template fragments", () => {
+    const fixtureNeedles = needlesFor({}, ["betty"]);
+    expect(fixtureNeedles.quotedTexts).toContain("fixture-actor");
+    expect(fixtureNeedles.templateFragments).toContain("Fixture: ");
+    expect(leakIn('var a="fixture-actor";', fixtureNeedles)).toHaveLength(1);
+    expect(leakIn('var a="fixture-actor-extra";', fixtureNeedles)).toEqual([]);
+    expect(leakIn('var a=`Fixture: ${scoped} of ${source}`;', fixtureNeedles)).toHaveLength(1);
   });
 
   it("lets a plain label through and still finds a sentence beside it", () => {

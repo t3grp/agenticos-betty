@@ -41,9 +41,34 @@ export const PLAIN_LABELS: readonly string[] = [
   "Emerging requirements", // a row label
 ];
 
+/** Distinctive copy and data strings from the opt-in Betty bootstrap fixture. */
+const BETTY_FIXTURE_NEEDLES: readonly string[] = [
+  "Fixture insight A: demand outpaces the scoped pipeline",
+  "Synthetic evidence line for layout testing.",
+  "Synthetic recommended action for layout testing.",
+  "Fixture insight B: one capability cluster is thin",
+  "Fixture insight C: reskilling window opens next quarter",
+  "fixture scope basis",
+  "country default scope is applied before other filters",
+  "industry cluster mapping preserves raw Industry fields",
+  "employee headcount and contingent workforce are split",
+  "Pending review",
+  "fixture-actor",
+  "fixture-a",
+  "fixture-b",
+  "fixture-c",
+];
+
+/** The old bootstrap's interpolated explanation must be absent from tables builds. */
+const BETTY_FIXTURE_TEMPLATE_FRAGMENTS: readonly string[] = ["Fixture: "];
+
 export interface Needles {
   /** Texts only a gated namespace holds, which a bundle or payload must not contain. */
   texts: string[];
+  /** Short fixture strings, matched only as complete quoted literals. */
+  quotedTexts: string[];
+  /** Fixture fragments followed by an interpolation inside a template string. */
+  templateFragments: string[];
   /** The namespace key as a payload would write it: `"betty":{`. */
   markers: RegExp[];
 }
@@ -58,14 +83,25 @@ export function needlesFor(catalog: Record<string, Json>, gated: readonly string
     if (!gated.includes(name)) for (const text of leaves(value)) elsewhere.add(text);
   }
   const texts = new Set<string>();
+  const quotedTexts = new Set<string>();
+  const templateFragments = new Set<string>();
   for (const name of gated) {
     for (const text of leaves(catalog[name] ?? {})) {
       if (text.length >= MIN_NEEDLE && !elsewhere.has(text) && !PLAIN_LABELS.includes(text))
         texts.add(text);
     }
   }
+  if (gated.includes("betty")) {
+    for (const text of BETTY_FIXTURE_NEEDLES) {
+      if (text.length < MIN_NEEDLE) quotedTexts.add(text);
+      else texts.add(text);
+    }
+    for (const text of BETTY_FIXTURE_TEMPLATE_FRAGMENTS) templateFragments.add(text);
+  }
   return {
     texts: [...texts],
+    quotedTexts: [...quotedTexts],
+    templateFragments: [...templateFragments],
     // `"betty":{` in a JSON payload, and `\"betty\":{` inside a string of an RSC line.
     markers: gated.map((name) => new RegExp(`\\\\*"${name}\\\\*"\\s*:\\s*\\{`)),
   };
@@ -84,12 +120,50 @@ function spellings(text: string): string[] {
   return [...new Set([text, json, twice, escape((h) => h), escape((h) => h.toUpperCase())])];
 }
 
+/** A short text as a complete JS literal, including escapes inside an RSC string. */
+function quotedSpellings(text: string): string[] {
+  const singleContent = text
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r");
+  const single = `'${singleContent}'`;
+  const template = `\`${text.replace(/\\/g, "\\\\").replace(/`/g, "\\`")}\``;
+  const literals = [...spellings(text).map((value) => `"${value}"`), single, template];
+  return [
+    ...new Set(
+      literals.flatMap((literal) => {
+        const once = JSON.stringify(literal).slice(1, -1);
+        const twice = JSON.stringify(once).slice(1, -1);
+        return [literal, once, twice];
+      }),
+    ),
+  ];
+}
+
+/** A template prefix immediately followed by an interpolation. */
+function templatePrefixSpellings(text: string): string[] {
+  const escaped = text.replace(/\\/g, "\\\\").replace(/`/g, "\\`");
+  const fragment = "`" + escaped + "${";
+  const once = JSON.stringify(fragment).slice(1, -1);
+  const twice = JSON.stringify(once).slice(1, -1);
+  return [...new Set([fragment, once, twice])];
+}
+
 export function leakIn(content: string, needles: Needles): string[] {
   const found: string[] = [];
   for (const marker of needles.markers)
     if (marker.test(content)) found.push(`namespace key ${marker.source}`);
   for (const text of needles.texts) {
     if (spellings(text).some((form) => content.includes(form)))
+      found.push(`text of ${text.length} characters`);
+  }
+  for (const text of needles.quotedTexts) {
+    if (quotedSpellings(text).some((form) => content.includes(form)))
+      found.push(`text of ${text.length} characters`);
+  }
+  for (const text of needles.templateFragments) {
+    if (templatePrefixSpellings(text).some((form) => content.includes(form)))
       found.push(`text of ${text.length} characters`);
   }
   return found;
