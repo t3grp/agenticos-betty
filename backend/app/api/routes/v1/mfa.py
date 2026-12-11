@@ -116,13 +116,15 @@ async def verify(
     await enforce_auth_limit(
         request, surface="auth_mfa_verify_account", identifier=str(proof.user_id)
     )
-    user = await mfa.finish_sign_in(body.challenge, proof, body.code.get_secret_value())
+    user, factor = await mfa.finish_sign_in(
+        body.challenge, proof, body.code.get_secret_value()
+    )
     tokens = await mfa.tokens(
         user,
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("User-Agent"),
         proved_email=proof.proved_email if proof.proved_email == user.email else None,
-        mfa_method="totp",
+        mfa_method=factor,
         method=proof.sign_in_method,
     )
     response.headers["Cache-Control"] = "no-store"

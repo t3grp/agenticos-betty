@@ -79,7 +79,8 @@ async def test_two_sign_ins_cannot_spend_the_same_recovery_code(engine: AsyncEng
         async with sessions.begin() as db:
             service = _mfa(db, pending)
             proof = await service.read_sign_in(first.challenge)
-            winner = await service.finish_sign_in(first.challenge, proof, _RECOVERY_CODE)
+            winner, factor = await service.finish_sign_in(first.challenge, proof, _RECOVERY_CODE)
+            assert factor == "recovery"
             assert winner.totp_recovery_hashes == []
             first_spent.set()
             await about_to_verify.wait()

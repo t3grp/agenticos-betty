@@ -107,6 +107,15 @@ def _legacy_recovery_hash(code: str) -> str:
     return sha256(normalised.encode("utf-8")).hexdigest()
 
 
+def _factor_for_code(code: str) -> MfaFactor:
+    candidate = code.strip()
+    return (
+        "totp"
+        if len(candidate) == 6 and candidate.isascii() and candidate.isdecimal()
+        else "recovery"
+    )
+
+
 @asynccontextmanager
 async def _attempt_transaction() -> AsyncGenerator[AsyncSession]:
     try:
@@ -227,7 +236,9 @@ class MfaService:
             raise _expired()
         return FirstFactorProof.model_validate_json(raw)
 
-    async def finish_sign_in(self, challenge: str, proof: FirstFactorProof, code: str) -> User:
+    async def finish_sign_in(
+        self, challenge: str, proof: FirstFactorProof, code: str
+    ) -> tuple[User, MfaFactor]:
         user = await user_repo.lock_for_authentication(self.db, proof.user_id)
         if (
             user is None
@@ -236,10 +247,10 @@ class MfaService:
             or user.totp_secret is None
         ):
             raise _expired()
-        await self._consume_factor(user, code)
+        factor = await self._consume_factor(user, code)
         if not await self.redis.delete_if_equal(_key("login", challenge), proof.model_dump_json()):
             raise _expired()
-        return user
+        return user, factor
 
     def status(self, user: User) -> MfaStatus:
         return MfaStatus(
@@ -344,7 +355,7 @@ class MfaService:
             },
         )
 
-    async def _consume_factor(self, user: User, code: str) -> None:
+    async def _consume_factor(self, user: User, code: str) -> MfaFactor:
         """Persist failed attempts independently of a refused request's rollback.
 
         The caller holds the user's NO KEY UPDATE lock through factor consumption.
@@ -357,11 +368,7 @@ class MfaService:
         if secret is None:
             raise _invalid_code()
         candidate = code.strip()
-        factor: MfaFactor = (
-            "totp"
-            if len(candidate) == 6 and candidate.isascii() and candidate.isdecimal()
-            else "recovery"
-        )
+        factor = _factor_for_code(candidate)
         failure: AuthenticationError | None = None
         async with _attempt_transaction() as security_db:
             attempts = await user_repo.lock_mfa_attempts(security_db, user.id)
@@ -411,6 +418,15 @@ class MfaService:
             await security_db.flush()
         if failure is not None:
             raise failure
+        if factor == "recovery":
+            await record_audit(
+                self.db,
+                actor_user_id=user.id,
+                action="user.mfa_recovery_code_redeemed",
+                target_type="user",
+                target_id=str(user.id),
+            )
+        return factor
 
     async def _consume_unlocked_factor(
         self, user: User, candidate: str, factor: MfaFactor, *, secret: str
