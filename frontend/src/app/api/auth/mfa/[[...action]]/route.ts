@@ -79,6 +79,9 @@ export async function POST(request: NextRequest, context: Context) {
     if ("provisioning_uri" in data || action === "totp/recovery-codes/rotate") {
       return bffJson(data);
     }
+    if (!("access_token" in data) || !("refresh_token" in data)) {
+      return bffJson(data);
+    }
     const { refresh_token, ...result } = data;
     const response = bffJson(
       action === "verify"

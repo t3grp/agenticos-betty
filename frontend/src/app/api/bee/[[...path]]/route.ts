@@ -45,7 +45,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   // platformProxy handles the session token and organization header while
   // streaming the bounded body without buffering a second copy.
   const headers = new Headers(request.headers);
-  const streamedRequest: RequestInit & { duplex: "half" } = {
+  const streamedRequest: ConstructorParameters<typeof NextRequest>[1] & { duplex: "half" } = {
     method: "POST",
     headers,
     body,
