@@ -28,6 +28,7 @@ from app.core.vault import VaultScope, seal, unseal
 from app.db.models.user import User
 from app.db.session import get_independent_db_context
 from app.repositories import deployment_settings_repo, organization_repo
+from app.repositories import session as session_repo
 from app.repositories import user as user_repo
 from app.schemas.mfa import MfaFactor, MfaMethod, MfaRequired, MfaStatus, TotpEnrollment
 from app.schemas.token import Token
@@ -389,6 +390,9 @@ class MfaService:
                     _recovery_hash(value.get_secret_value()) for value in codes
                 ]
             },
+        )
+        await session_repo.deactivate_all_user_sessions(
+            self.db, user.id, except_session_id=session_id
         )
         await record_audit(
             self.db,

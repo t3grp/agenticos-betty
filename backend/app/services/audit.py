@@ -140,6 +140,7 @@ ACCOUNT_ACTIONS: tuple[str, ...] = (
     "user.email_changed",
     "user.email_verified",
     "user.credentials_revoked",
+    "user.mfa_recovery_codes_rotated",
     "channel.account_linked",
     "channel.account_unlinked",
     "mcp_connection.created",
