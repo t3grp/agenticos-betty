@@ -15,7 +15,7 @@ export const BETTY_DATA_SOURCE: "fixture" | "tables" =
   process.env.NEXT_PUBLIC_BETTY_DATA_SOURCE === "fixture" ? "fixture" : "tables";
 
 export async function fetchBettyBootstrap(scope: BettyScope): Promise<BettyBootstrapResponse> {
-  if (BETTY_DATA_SOURCE === "fixture") {
+  if (process.env.NEXT_PUBLIC_BETTY_DATA_SOURCE === "fixture") {
     const { fixtureBootstrap } = await import("./fixtures");
     return fixtureBootstrap(scope.country, scope.sector);
   }
