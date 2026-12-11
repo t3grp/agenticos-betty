@@ -42,14 +42,15 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, posix, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 
 const LICENSE_FILE = /^(licen[cs]e|copying)/i;
-const TEXTS = posix.join("licenses", "texts");
+const TEXTS = ["licenses", "texts"] as const;
+const TEXTS_DISPLAY = TEXTS.join("/");
 
 interface Manifest {
   readonly name: string;
@@ -210,10 +211,10 @@ export function collect(root: string, out: string): Collected[] {
     if (!files.length) {
       writeFileSync(join(target, "NOTICE"), noticeFor(dependant));
       for (const id of identifiers(declaredLicense(dependant))) {
-        const text = join(root, TEXTS, `${id}.txt`);
+        const text = join(root, ...TEXTS, `${id}.txt`);
         if (!existsSync(text)) {
           throw new Error(
-            `${dependant.name}@${dependant.version} ships no licence file and ${TEXTS}/${id}.txt does not exist; ` +
+            `${dependant.name}@${dependant.version} ships no licence file and ${TEXTS_DISPLAY}/${id}.txt does not exist; ` +
               "add the text so the image can carry it",
           );
         }
@@ -232,7 +233,7 @@ export function collect(root: string, out: string): Collected[] {
     }
   }
 
-  for (const own of ["NOTICE", posix.join("src", "app", "fonts", "OFL.txt")]) {
+  for (const own of ["NOTICE", join("src", "app", "fonts", "OFL.txt")]) {
     const source = join(root, own);
     if (!existsSync(source))
       throw new Error(`${own} is missing from ${root}; the image would ship without it`);
