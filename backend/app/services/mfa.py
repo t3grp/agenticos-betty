@@ -487,15 +487,16 @@ class MfaService:
         unversioned_digest = digest[len(_RECOVERY_HASH_V2_PREFIX) :]
         legacy_digest = _legacy_recovery_hash(candidate)
         normalized_legacy_candidate = candidate.strip().upper().replace("-", "").replace(" ", "")
-        accept_legacy = (
-            len(normalized_legacy_candidate) < _RECOVERY_CODE_LENGTH
-            and datetime.now(UTC) < _LEGACY_RECOVERY_CODES_SUNSET
-        )
+        short_candidate = len(normalized_legacy_candidate) < _RECOVERY_CODE_LENGTH
+        before_sunset = datetime.now(UTC) < _LEGACY_RECOVERY_CODES_SUNSET
+        accept_unprefixed_current = not short_candidate or before_sunset
+        accept_legacy = short_candidate and before_sunset
         stored = user.totp_recovery_hashes or []
         remaining = []
         for value in stored:
-            matches_current = secrets.compare_digest(value, digest) or secrets.compare_digest(
-                value, unversioned_digest
+            matches_current = secrets.compare_digest(value, digest) or (
+                accept_unprefixed_current
+                and secrets.compare_digest(value, unversioned_digest)
             )
             matches_legacy_digest = secrets.compare_digest(value, legacy_digest)
             matches_legacy = accept_legacy and matches_legacy_digest

@@ -133,3 +133,31 @@ async def test_unprefixed_current_recovery_hash_remains_accepted_after_sunset(
 
     await service._consume_unlocked_factor(user, current_code, "recovery", secret="")
     assert user.totp_recovery_hashes == []
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+async def test_short_unprefixed_recovery_hash_is_rejected_after_sunset(
+    monkeypatch: pytest.MonkeyPatch, mock_db_session: AsyncSession
+) -> None:
+    short_code = "12345678"
+    unprefixed_hash = mfa._recovery_hash(short_code).removeprefix(
+        mfa._RECOVERY_HASH_V2_PREFIX
+    )
+    user = User(id=uuid4(), email="mfa@example.com", hashed_password=None)
+    user.totp_recovery_hashes = [unprefixed_hash]
+    monkeypatch.setattr(
+        mfa, "_LEGACY_RECOVERY_CODES_SUNSET", datetime.now(UTC) - timedelta(seconds=1)
+    )
+
+    async def update_user(_db: AsyncSession, *, db_user: User, update_data: dict[str, Any]) -> User:
+        for field, value in update_data.items():
+            setattr(db_user, field, value)
+        return db_user
+
+    monkeypatch.setattr(user_repo, "update", update_user)
+    service = mfa.MfaService(mock_db_session, RedisClient(), SessionService(mock_db_session))
+
+    with pytest.raises(AuthenticationError):
+        await service._consume_unlocked_factor(user, short_code, "recovery", secret="")
+    assert user.totp_recovery_hashes == [unprefixed_hash]
