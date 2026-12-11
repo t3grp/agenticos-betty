@@ -432,6 +432,15 @@ describe("a finished build holds no gated text", () => {
     expect(scanBuild(leaky, labelled).leaks).toHaveLength(1);
   });
 
+  it("adds short internal source-copy needles to the public asset scan", () => {
+    const catalog = { betty: { internalSourceCopy: { scenario: { draftName: "Draft {number}" } } } };
+    const ordinary = needlesFor(catalog, ["betty"]);
+    const sourceCopy = needlesFor(catalog, ["betty"], { includeInternalSourceCopy: true });
+    const chunk = 'const name="Draft {number}"';
+    expect(leakIn(chunk, ordinary)).toEqual([]);
+    expect(leakIn(chunk, sourceCopy)).toEqual(["text of 14 characters"]);
+  });
+
   it("names the file, so a reader knows where to look", () => {
     const report = scanBuild(
       build({ "static/chunks/leak.js": `var a="${BETTY.title}";` }),

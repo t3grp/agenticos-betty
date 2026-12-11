@@ -372,38 +372,34 @@ describe("buildInternalData", () => {
 });
 
 describe("buildInternalAgentQuestions", () => {
-  it("answers from the top insight, with the source's own fallback for the missing skill name", () => {
+  it("returns stable question ids with answers from the top insight", () => {
     expect(buildInternalAgentQuestions([insight()])).toEqual([
       {
-        question: "What is the strongest workforce planning signal right now?",
+        id: "strongestSignal",
         answer: "Hiring is outpacing training",
-        source: "Approved insight stream",
       },
       {
-        question: "What action should leadership discuss first?",
+        id: "firstAction",
         answer: "Fund the training pipeline",
-        source: "Recommendation stream",
       },
       {
-        question: "Which emerging capability needs action?",
-        answer: "Emerging requirements are being tracked.",
-        source: "World Tomorrow requirements",
+        id: "emergingCapability",
+        answer: null,
       },
       {
-        question: "Can this answer be traced?",
+        id: "traceability",
         answer: "why/atp_hc_fact",
-        source: "Why path",
       },
     ]);
   });
 
-  it("falls back to the source's no-signal answers when the stream is empty", () => {
+  it("returns stable question ids and no imported answers when the stream is empty", () => {
     const questions = buildInternalAgentQuestions([]);
-    expect(questions.map((item) => item.answer)).toEqual([
-      "No approved signal is available.",
-      "Use the highest impact workforce signal.",
-      "Emerging requirements are being tracked.",
-      "No provenance path is available.",
+    expect(questions).toEqual([
+      { id: "strongestSignal", answer: null },
+      { id: "firstAction", answer: null },
+      { id: "emergingCapability", answer: null },
+      { id: "traceability", answer: null },
     ]);
   });
 });
@@ -454,7 +450,7 @@ describe("fetchBettyInternal", () => {
     );
     const data = await fetchBettyInternal();
     expect(data).not.toBeNull();
-    expect(data?.questions[0]?.answer).toBe("No approved signal is available.");
+    expect(data?.questions[0]).toEqual({ id: "strongestSignal", answer: null });
   });
 
   it("keeps a stream read failure as an error", async () => {
