@@ -26,6 +26,7 @@ async function availability(response: Response) {
 
 beforeEach(() => {
   vi.stubEnv("BETTY_ORG_ID", BETTY_ORG_ID);
+  vi.stubEnv("BETTY_PROBE_TABLE_ID", BETTY_TABLE_ID);
   vi.mocked(backendFetch).mockReset();
 });
 
