@@ -434,14 +434,11 @@ describe("a finished build holds no gated text", () => {
 
   it("adds short executive source-copy needles to the public asset scan", () => {
     const catalogNeedles = needlesFor(CATALOG, ["betty"], { includeExecutiveSourceCopy: true });
-    expect(catalogNeedles.texts).toContain("AI First");
-    expect(catalogNeedles.texts).toContain("Mean confidence");
+    expect(catalogNeedles.quotedTexts).toContain("AI First");
+    expect(catalogNeedles.quotedTexts).toContain("Mean confidence");
     expect(needles.texts).not.toContain("Mean confidence");
-    const report = scanBuild(
-      build({ "static/chunks/a.js": 'var a="AI First";' }),
-      catalogNeedles,
-    );
-    expect(report.leaks).toHaveLength(1);
+    expect(leakIn('var a="AI First";', catalogNeedles)).toEqual(["text of 8 characters"]);
+    expect(leakIn('var a="AI Firstly";', catalogNeedles)).toEqual([]);
   });
 
   it("names the file, so a reader knows where to look", () => {

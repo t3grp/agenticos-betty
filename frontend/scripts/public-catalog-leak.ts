@@ -65,6 +65,8 @@ const BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES: readonly string[] = [
 export interface Needles {
   /** Texts only a gated namespace holds, which a bundle or payload must not contain. */
   texts: string[];
+  /** Short source-copy needles, matched only as complete quoted string literals. */
+  quotedTexts: string[];
   /** The namespace key as a payload would write it: `"betty":{`. */
   markers: RegExp[];
 }
@@ -83,6 +85,7 @@ export function needlesFor(
     if (!gated.includes(name)) for (const text of leaves(value)) elsewhere.add(text);
   }
   const texts = new Set<string>();
+  const quotedTexts = new Set<string>();
   for (const name of gated) {
     for (const text of leaves(catalog[name] ?? {})) {
       if (text.length >= MIN_NEEDLE && !elsewhere.has(text) && !PLAIN_LABELS.includes(text))
@@ -91,11 +94,15 @@ export function needlesFor(
   }
   if (includeExecutiveSourceCopy && gated.includes("betty")) {
     for (const text of BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES) {
-      if (!elsewhere.has(text) && !PLAIN_LABELS.includes(text)) texts.add(text);
+      if (!elsewhere.has(text) && !PLAIN_LABELS.includes(text)) {
+        if (text.length < MIN_NEEDLE) quotedTexts.add(text);
+        else texts.add(text);
+      }
     }
   }
   return {
     texts: [...texts],
+    quotedTexts: [...quotedTexts],
     // `"betty":{` in a JSON payload, and `\"betty\":{` inside a string of an RSC line.
     markers: gated.map((name) => new RegExp(`\\\\*"${name}\\\\*"\\s*:\\s*\\{`)),
   };
@@ -114,12 +121,37 @@ function spellings(text: string): string[] {
   return [...new Set([text, json, twice, escape((h) => h), escape((h) => h.toUpperCase())])];
 }
 
+/** The same string as a complete JS literal, or escaped once/twice inside an RSC string. */
+function quotedSpellings(text: string): string[] {
+  const singleContent = text
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r");
+  const single = `'${singleContent}'`;
+  const template = `\`${text.replace(/\\/g, "\\\\").replace(/`/g, "\\`")}\``;
+  const literals = [...spellings(text).map((value) => `"${value}"`), single, template];
+  return [
+    ...new Set(
+      literals.flatMap((literal) => {
+        const once = JSON.stringify(literal).slice(1, -1);
+        const twice = JSON.stringify(once).slice(1, -1);
+        return [literal, once, twice];
+      }),
+    ),
+  ];
+}
+
 export function leakIn(content: string, needles: Needles): string[] {
   const found: string[] = [];
   for (const marker of needles.markers)
     if (marker.test(content)) found.push(`namespace key ${marker.source}`);
   for (const text of needles.texts) {
     if (spellings(text).some((form) => content.includes(form)))
+      found.push(`text of ${text.length} characters`);
+  }
+  for (const text of needles.quotedTexts) {
+    if (quotedSpellings(text).some((form) => content.includes(form)))
       found.push(`text of ${text.length} characters`);
   }
   return found;
