@@ -430,6 +430,12 @@ function withholdSmallLinkCounts(rows) {
   });
 }
 
+function withholdLinkCounts(rows) {
+  return rows.map(function (link) {
+    return { source: link.source, target: link.target, count: null };
+  });
+}
+
 function links(value, label) {
   var parsed = value;
   if (typeof parsed === "string") {
@@ -548,6 +554,8 @@ function computeView(data, country, sector) {
     otherGroup = null;
     otherFamily = null;
     otherProfile = null;
+    groupLinks = withholdLinkCounts(groupLinks);
+    profileLinks = withholdLinkCounts(profileLinks);
   }
 
   return {
