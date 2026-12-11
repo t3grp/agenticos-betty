@@ -60,6 +60,7 @@ beforeEach(() => {
   cookieJar.values.clear();
   fetchBackend.mockReset();
   vi.stubEnv("BETTY_ORG_ID", BETTY_ORG);
+  vi.stubEnv("BETTY_PROBE_TABLE_ID", TABLE_ID);
 });
 
 afterEach(() => {
@@ -92,6 +93,14 @@ describe("who may be sent the Betty text", () => {
     expect(await readBettyAccess()).toBe("denied");
   });
 
+  it("a member cannot replace the pinned probe table by recreating its name", async () => {
+    signIn();
+    backendAnswers([{ id: "recreated-table", name: BETTY_PROBE_TABLE, archived_at: null }]);
+
+    expect(await readBettyAccess()).toBe("denied");
+    expect(fetchBackend).toHaveBeenCalledTimes(1);
+  });
+
   it("a viewer of the default organisation: listing works, opening the table is refused", async () => {
     signIn();
     fetchBackend.mockImplementation(async (endpoint: string) => {
@@ -104,6 +113,7 @@ describe("who may be sent the Betty text", () => {
   it("puts the table id in the path as one segment, whatever the backend sent", async () => {
     signIn();
     const odd = "../x?y=1#z";
+    vi.stubEnv("BETTY_PROBE_TABLE_ID", odd);
     backendAnswers([{ ...bettyTable, id: odd }], { id: odd });
 
     expect(await readBettyAccess()).toBe("granted");
@@ -145,6 +155,15 @@ describe("closing when it cannot be sure", () => {
     vi.stubEnv("BETTY_ORG_ID", "");
     signIn();
     backendAnswers([bettyTable]);
+    expect(await readBettyAccess()).toBe("denied");
+    expect(fetchBackend).not.toHaveBeenCalled();
+  });
+
+  it("no probe table id set on the deployment: nobody is granted, and nothing is asked", async () => {
+    vi.stubEnv("BETTY_PROBE_TABLE_ID", "");
+    signIn();
+    backendAnswers([bettyTable]);
+
     expect(await readBettyAccess()).toBe("denied");
     expect(fetchBackend).not.toHaveBeenCalled();
   });
