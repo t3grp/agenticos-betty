@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { mfaApi } from "@/lib/mfa-api";
+import { mfaApi, type MfaStatus } from "@/lib/mfa-api";
 import { qk } from "@/lib/query-keys";
 import { useAuthStore } from "@/stores";
 
@@ -12,7 +12,7 @@ export function useMfaSettings(userId: string, available: boolean) {
 
   function updateSession(accessToken: string, enabled: boolean) {
     useAuthStore.getState().setAccessToken(accessToken);
-    queryClient.setQueryData(key, { available: true, enabled });
+    queryClient.setQueryData(key, { available: true, enabled, legacy_recovery_codes: false });
     void queryClient.invalidateQueries({ queryKey: qk.sessions.all() });
   }
 
@@ -29,5 +29,13 @@ export function useMfaSettings(userId: string, available: boolean) {
     if (user?.id === userId) setUser({ ...user, mfa_verified: false });
   }
 
-  return { status, enroll: mfaApi.enroll, confirm, disable };
+  async function rotateRecoveryCodes(password: string, code: string, lockWaitDeadline?: AbortSignal) {
+    const result = await mfaApi.rotateRecoveryCodes(password, code, lockWaitDeadline);
+    queryClient.setQueryData<MfaStatus>(key, (current) =>
+      current ? { ...current, legacy_recovery_codes: false } : current,
+    );
+    return result.recovery_codes;
+  }
+
+  return { status, enroll: mfaApi.enroll, confirm, disable, rotateRecoveryCodes };
 }

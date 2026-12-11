@@ -190,6 +190,7 @@ const MFA_MANAGEMENT: ReadonlySet<string> = new Set([
   "/auth/mfa/totp/enroll",
   "/auth/mfa/totp/confirm",
   "/auth/mfa/totp/disable",
+  "/auth/mfa/totp/recovery-codes/rotate",
 ]);
 
 async function rejectedMfaSubmission(endpoint: string, response: Response): Promise<boolean> {

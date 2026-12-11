@@ -37,6 +37,9 @@ _LOGIN_TTL = 300
 _ENROLLMENT_TTL = 600
 _RECOVERY_COUNT = 10
 _RECOVERY_CODE_LENGTH = 32
+# New hashes carry an in-row version marker so status can identify sets that
+# predate it without a schema migration. Existing hashes remain readable.
+_RECOVERY_HASH_V2_PREFIX = "v2:"
 # The 0402 carryover's shorter codes get a six-month grace period.
 _LEGACY_RECOVERY_CODES_SUNSET = datetime(2027, 6, 3, tzinfo=UTC)
 _FACTOR_FAILURE_LIMIT = 100
@@ -101,7 +104,8 @@ def _matching_step(seed: str, code: str, *, after: int | None = None) -> int:
 
 
 def _recovery_hash(code: str) -> str:
-    return sha256(code.strip().lower().replace("-", "").encode()).hexdigest()
+    digest = sha256(code.strip().lower().replace("-", "").encode()).hexdigest()
+    return f"{_RECOVERY_HASH_V2_PREFIX}{digest}"
 
 
 def _legacy_recovery_hash(code: str) -> str:
@@ -260,8 +264,15 @@ class MfaService:
         return user, factor
 
     def status(self, user: User) -> MfaStatus:
+        stored_hashes = user.totp_recovery_hashes or []
         return MfaStatus(
-            available=user.hashed_password is not None, enabled=user.totp_secret is not None
+            available=user.hashed_password is not None,
+            enabled=user.totp_secret is not None,
+            legacy_recovery_codes=(
+                user.totp_secret is not None
+                and datetime.now(UTC) < _LEGACY_RECOVERY_CODES_SUNSET
+                and any(not value.startswith(_RECOVERY_HASH_V2_PREFIX) for value in stored_hashes)
+            ),
         )
 
     async def require_personal_session(self, user: User, session_id: UUID | None) -> UUID:
@@ -473,6 +484,7 @@ class MfaService:
             await user_repo.update(self.db, db_user=user, update_data={"totp_last_step": step})
             return
         digest = _recovery_hash(candidate)
+        unversioned_digest = digest[len(_RECOVERY_HASH_V2_PREFIX) :]
         legacy_digest = _legacy_recovery_hash(candidate)
         normalized_legacy_candidate = candidate.strip().upper().replace("-", "").replace(" ", "")
         accept_legacy = (
@@ -482,7 +494,9 @@ class MfaService:
         stored = user.totp_recovery_hashes or []
         remaining = []
         for value in stored:
-            matches_current = secrets.compare_digest(value, digest)
+            matches_current = secrets.compare_digest(value, digest) or secrets.compare_digest(
+                value, unversioned_digest
+            )
             matches_legacy_digest = secrets.compare_digest(value, legacy_digest)
             matches_legacy = accept_legacy and matches_legacy_digest
             if not (matches_current or matches_legacy):

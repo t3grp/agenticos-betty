@@ -18,6 +18,9 @@ Code = Annotated[SecretStr, Field(min_length=6, max_length=36)]
 class MfaStatus(BaseSchema):
     available: bool
     enabled: bool
+    # Unversioned hashes may include the migrated 8-character format; the
+    # original code length cannot be recovered from a one-way digest.
+    legacy_recovery_codes: bool = False
 
 
 class MfaPassword(BaseSchema):
