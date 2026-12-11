@@ -20,8 +20,10 @@ beforeEach(() => {
 it("says maturity data is not available for a country other than Singapore", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: executiveAiFixtureData() });
   render(<BettyExecutiveMaturity country="TH" />);
-  expect(screen.getByRole("heading", { name: /Not available/ })).toBeInTheDocument();
-  expect(screen.getByText(/Not available for this scope yet/)).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: "executive.ai.maturity.countryUnavailableTitle" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("executive.ai.maturity.countryUnavailableBody")).toBeInTheDocument();
 });
 
 it("shows the loading state while the reference data is pending", () => {
@@ -39,7 +41,9 @@ it("shows an alert when the reference data cannot be read", () => {
 it("shows the unavailable state, not an alert, when the aggregate is not imported", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: null });
   render(<BettyExecutiveMaturity country="SG" />);
-  expect(screen.getByRole("heading", { name: /Not available/ })).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: "executive.ai.maturity.unavailableTitle" }),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -47,17 +51,18 @@ it("renders the posture cards and the dimension table from the aggregate", () =>
   hook.mockReturnValue({ isPending: false, isError: false, data: executiveAiFixtureData() });
   render(<BettyExecutiveMaturity country="SG" />);
   expect(
-    screen.getByRole("heading", { name: /AI maturity: talent and culture/ }),
+    screen.getByRole("heading", { name: "executive.ai.maturity.title" }),
   ).toBeInTheDocument();
-  expect(screen.getByText("Level 3")).toBeInTheDocument();
-  expect(screen.getByText("1 at L4")).toBeInTheDocument();
-  expect(screen.getByText("1 at L2")).toBeInTheDocument();
+  expect(screen.getByText("executive.ai.maturity.level")).toBeInTheDocument();
+  expect(screen.getAllByText("executive.ai.maturity.atLevel")).toHaveLength(2);
   const table = screen.getByRole("table");
-  expect(within(table).getByRole("rowheader", { name: /AI literacy/ })).toBeInTheDocument();
-  expect(within(table).getByText("L4 · Advanced")).toBeInTheDocument();
-  expect(within(table).getByText("↑ Improving")).toBeInTheDocument();
+  expect(
+    within(table).getByRole("rowheader", { name: /executive.ai.rubric.literacy.name/ }),
+  ).toBeInTheDocument();
+  expect(within(table).getByText(/L4 · executive.ai.levels.advanced/)).toBeInTheDocument();
+  expect(within(table).getByText("executive.ai.trends.up")).toBeInTheDocument();
   // The column heading and the one flagged dimension share the label.
-  expect(within(table).getAllByText("Priority gap")).toHaveLength(2);
+  expect(within(table).getAllByText("executive.ai.maturity.priorityGap")).toHaveLength(2);
 });
 
 it("renders the AI-insights columns, headlines and dumbbell steps as lists", () => {
@@ -69,7 +74,7 @@ it("renders the AI-insights columns, headlines and dumbbell steps as lists", () 
   expect(screen.getByText("Training reach is wide")).toBeInTheDocument();
   expect(screen.getByText("Depth is thin at the top")).toBeInTheDocument();
   expect(screen.getByText(/Beginner — Beginner share/)).toBeInTheDocument();
-  expect(screen.getByText(/Literacy: AI basics/)).toBeInTheDocument();
+  expect(screen.getByText("executive.ai.maturity.literacy")).toBeInTheDocument();
 });
 
 it("shows a dimension with no recorded trend as unknown, not as steady", () => {

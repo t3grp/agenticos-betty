@@ -432,6 +432,18 @@ describe("a finished build holds no gated text", () => {
     expect(scanBuild(leaky, labelled).leaks).toHaveLength(1);
   });
 
+  it("adds short executive source-copy needles to the public asset scan", () => {
+    const catalogNeedles = needlesFor(CATALOG, ["betty"], { includeExecutiveSourceCopy: true });
+    expect(catalogNeedles.texts).toContain("AI First");
+    expect(catalogNeedles.texts).toContain("Mean confidence");
+    expect(needles.texts).not.toContain("Mean confidence");
+    const report = scanBuild(
+      build({ "static/chunks/a.js": 'var a="AI First";' }),
+      catalogNeedles,
+    );
+    expect(report.leaks).toHaveLength(1);
+  });
+
   it("names the file, so a reader knows where to look", () => {
     const report = scanBuild(
       build({ "static/chunks/leak.js": `var a="${BETTY.title}";` }),

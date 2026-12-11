@@ -18,71 +18,40 @@ import { isMissingBettyTable } from "./native-aggregate";
 
 // The rubric framework (names, level descriptors) stays in code in betty-next
 // (`components/betty/modules/data/ai-maturity-rubric.ts`, RUB-2, 9 dimensions x
-// 5 levels). Only the names and level tags are needed here; the 180 level
-// indicators are not ported.
-// i18n-exempt: rubric dimension names, transcribed from the source rubric.
-export const AI_MATURITY_RUBRIC: readonly { key: string; name: string; sub: string }[] = [
-  { key: "literacy", name: "AI literacy", sub: "Awareness · understanding · language" },
-  {
-    key: "fluency",
-    name: "AI fluency depth",
-    sub: "Prompt design · critical evaluation · workflow redesign",
-  },
-  {
-    key: "adoption",
-    name: "AI adoption",
-    sub: "Tool usage · workflow integration · productivity realisation",
-  },
-  {
-    key: "trust",
-    name: "Employee trust in AI transformation",
-    sub: "Psychological safety · employer intent · transformation confidence",
-  },
-  {
-    key: "teaming",
-    name: "Human + AI teaming",
-    sub: "Role design · orchestration · accountability architecture",
-  },
-  {
-    key: "learning",
-    name: "Learning velocity",
-    sub: "Work-learn fusion · upskilling speed · continuous renewal",
-  },
-  {
-    key: "reinvention",
-    name: "Workforce reinvention",
-    sub: "Talent rotation · role redesign · structural change at pace",
-  },
-  {
-    key: "evp",
-    name: "EVP and talent attraction",
-    sub: "Employer brand · AI career narrative · retention",
-  },
-  {
-    key: "culture",
-    name: "Culture and leadership behaviours",
-    sub: "CEO ownership · experimentation · accountability architecture",
-  },
+// 5 levels). Only stable keys and level tags are needed here; the 180 level
+// indicators are not ported. Display names live in the gated `betty` catalog.
+export const AI_MATURITY_RUBRIC = [
+  { key: "literacy" },
+  { key: "fluency" },
+  { key: "adoption" },
+  { key: "trust" },
+  { key: "teaming" },
+  { key: "learning" },
+  { key: "reinvention" },
+  { key: "evp" },
+  { key: "culture" },
 ] as const;
 
-// i18n-exempt: rubric level tags, transcribed from the source rubric.
-export const MATURITY_LEVEL_ORDER: readonly string[] = [
-  "Nascent",
-  "Developing",
-  "Scaling",
-  "Advanced",
-  "Leader",
-];
+export type MaturityDimensionKey = (typeof AI_MATURITY_RUBRIC)[number]["key"];
+
+// Stable keys resolve to display names in the gated `betty` catalog.
+export const MATURITY_LEVEL_ORDER = [
+  "nascent",
+  "developing",
+  "scaling",
+  "advanced",
+  "leader",
+] as const;
+
+export type MaturityLevelKey = (typeof MATURITY_LEVEL_ORDER)[number];
 
 export type MaturityTrend = "up" | "flat" | "down";
 export type MaturityConfidence = "Low" | "Medium" | "High";
 
 export type AiMaturityDimension = {
-  key: string;
-  name: string;
-  sub: string;
+  key: MaturityDimensionKey;
   level: number;
-  levelTag: string;
+  levelTag: MaturityLevelKey;
   trend: MaturityTrend | null;
   confidence: MaturityConfidence | null;
   priorityGap: boolean;
@@ -90,8 +59,10 @@ export type AiMaturityDimension = {
 
 export type MaturityPosture = {
   overall: number;
-  overallTag: string;
-  detail: string;
+  overallTag: MaturityLevelKey;
+  bottom: number;
+  top: number;
+  uneven: boolean;
   strengths: AiMaturityDimension[];
   watch: AiMaturityDimension[];
 };
@@ -102,6 +73,7 @@ export type AiFirstStatement = {
   /** Betty AI score key (e.g. `ai_literacy_score`), not display text; the source UI does not render it. */
   betty: string;
   dimension: string;
+  dimensionKey: MaturityDimensionKey | null;
   confidence: number | null;
   gap: boolean;
   sources: "int" | "ext" | "both" | null;
@@ -196,29 +168,21 @@ export function buildMaturityPosture(dimensions: AiMaturityDimension[]): Maturit
     5,
     Math.max(1, Math.round(levels.reduce((a, b) => a + b, 0) / levels.length)),
   );
-  const spread = top - bottom >= 2 ? "uneven, " : "";
-  // i18n-exempt: source posture detail from executive-ai-maturity.tsx; the level range is data.
-  const detail =
-    top > bottom
-      ? `${MATURITY_LEVEL_ORDER[overall - 1]} · ${spread}L${bottom} to L${top} across dimensions`
-      : (MATURITY_LEVEL_ORDER[overall - 1] ?? "");
   return {
     overall,
-    overallTag: MATURITY_LEVEL_ORDER[overall - 1] ?? "",
-    detail,
+    overallTag: MATURITY_LEVEL_ORDER[overall - 1] ?? "nascent",
+    bottom,
+    top,
+    uneven: top - bottom >= 2,
     strengths: top === bottom ? [] : dimensions.filter((row) => row.level === top),
     watch: top === bottom ? [] : dimensions.filter((row) => row.level === bottom),
   };
 }
 
-/** The rubric's name for a question's dimension, as betty-next's `dimensionName`. */
-export function maturityDimensionName(dim: string): string {
-  const key = dim.trim().toLowerCase();
-  const match = AI_MATURITY_RUBRIC.find((dimension) => {
-    const name = dimension.name.toLowerCase();
-    return name === key || name.startsWith(`${key} `);
-  });
-  return match?.name ?? dim;
+/** Resolve a source dimension label to its stable key; unknown labels remain data. */
+export function maturityDimensionKey(dim: string): MaturityDimensionKey | null {
+  const tokens = dim.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return AI_MATURITY_RUBRIC.find((dimension) => tokens.includes(dimension.key))?.key ?? null;
 }
 
 function buildMaturity(rows: BettyRow[]): ExecutiveAiData["maturity"] {
@@ -232,10 +196,8 @@ function buildMaturity(rows: BettyRow[]): ExecutiveAiData["maturity"] {
     if (!rubric || level === null || !Number.isInteger(level) || level < 1 || level > 5) continue;
     dimensions.push({
       key: rubric.key,
-      name: rubric.name,
-      sub: rubric.sub,
       level,
-      levelTag: MATURITY_LEVEL_ORDER[level - 1] ?? "",
+      levelTag: MATURITY_LEVEL_ORDER[level - 1] ?? "nascent",
       trend: trend(row.code),
       confidence: confidence(row.text_value),
       priorityGap: flag(row.flag_value),
@@ -261,11 +223,13 @@ function buildAiFirst(rows: BettyRow[]): ExecutiveAiData["aiFirst"] {
     if (row.dataset_key !== "m1.ai-first-questions" || row.row_kind !== "statement") continue;
     if (text(row.label) === "") continue;
     scope = text(row.country_code) || scope;
+    const dimension = text(row.text_value);
     statements.push({
       num: text(row.row_key),
       question: text(row.label),
       betty: text(row.code),
-      dimension: maturityDimensionName(text(row.text_value)),
+      dimension,
+      dimensionKey: maturityDimensionKey(dimension),
       confidence: num(row.number_value),
       gap: flag(row.flag_value),
       sources: sources(row.note),

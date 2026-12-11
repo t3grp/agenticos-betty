@@ -5,7 +5,7 @@ import {
   buildExecutiveAiData,
   buildMaturityPosture,
   fetchBettyExecutiveAi,
-  maturityDimensionName,
+  maturityDimensionKey,
   type AiMaturityDimension,
 } from "./executive-ai";
 import { executiveAiFixtureData, executiveAiFixtureRows } from "./executive-ai-fixtures";
@@ -18,10 +18,8 @@ vi.mock("./tables-source", () => ({
 function dimension(overrides: Partial<AiMaturityDimension>): AiMaturityDimension {
   return {
     key: "literacy",
-    name: "AI literacy",
-    sub: "Awareness",
     level: 3,
-    levelTag: "Scaling",
+    levelTag: "scaling",
     trend: "flat",
     confidence: "Medium",
     priorityGap: false,
@@ -33,12 +31,12 @@ describe("buildMaturityPosture", () => {
   it("rounds the mean level and names strengths at the top and watch at the bottom", () => {
     const posture = buildMaturityPosture([
       dimension({ key: "literacy", level: 4 }),
-      dimension({ key: "fluency", name: "AI fluency depth", level: 2 }),
-      dimension({ key: "adoption", name: "AI adoption", level: 3 }),
+      dimension({ key: "fluency", level: 2 }),
+      dimension({ key: "adoption", level: 3 }),
     ]);
     expect(posture.overall).toBe(3);
-    expect(posture.overallTag).toBe("Scaling");
-    expect(posture.detail).toBe("Scaling · uneven, L2 to L4 across dimensions");
+    expect(posture.overallTag).toBe("scaling");
+    expect(posture).toMatchObject({ bottom: 2, top: 4, uneven: true });
     expect(posture.strengths.map((row) => row.key)).toEqual(["literacy"]);
     expect(posture.watch.map((row) => row.key)).toEqual(["fluency"]);
   });
@@ -46,19 +44,19 @@ describe("buildMaturityPosture", () => {
   it("names no strengths or watch when every dimension sits at one level", () => {
     const posture = buildMaturityPosture([
       dimension({ key: "literacy", level: 3 }),
-      dimension({ key: "fluency", name: "AI fluency depth", level: 3 }),
+      dimension({ key: "fluency", level: 3 }),
     ]);
-    expect(posture.detail).toBe("Scaling");
+    expect(posture).toMatchObject({ bottom: 3, top: 3, uneven: false });
     expect(posture.strengths).toEqual([]);
     expect(posture.watch).toEqual([]);
   });
 });
 
-describe("maturityDimensionName", () => {
-  it("maps a question dimension to the rubric name, and keeps unknown names", () => {
-    expect(maturityDimensionName("AI Literacy")).toBe("AI literacy");
-    expect(maturityDimensionName("Employee Trust")).toBe("Employee trust in AI transformation");
-    expect(maturityDimensionName("Something Else")).toBe("Something Else");
+describe("maturityDimensionKey", () => {
+  it("maps a source dimension label to its stable key and leaves unknown labels unresolved", () => {
+    expect(maturityDimensionKey("AI Literacy")).toBe("literacy");
+    expect(maturityDimensionKey("Employee Trust")).toBe("trust");
+    expect(maturityDimensionKey("Something Else")).toBeNull();
   });
 });
 
@@ -74,9 +72,8 @@ describe("buildExecutiveAiData", () => {
       "adoption",
     ]);
     expect(data.maturity?.dimensions[0]).toMatchObject({
-      name: "AI literacy",
       level: 4,
-      levelTag: "Advanced",
+      levelTag: "advanced",
       trend: "up",
       confidence: "High",
       priorityGap: false,
@@ -88,7 +85,8 @@ describe("buildExecutiveAiData", () => {
         num: "01",
         question: "Do people understand AI, or just use it?",
         betty: "ai_literacy_score",
-        dimension: "AI literacy",
+        dimension: "AI Literacy",
+        dimensionKey: "literacy",
         confidence: 72,
         gap: false,
         sources: "both",
@@ -97,7 +95,8 @@ describe("buildExecutiveAiData", () => {
         num: "02",
         question: "Can people do the hard AI work?",
         betty: "workforce_capability_score",
-        dimension: "AI fluency depth",
+        dimension: "AI Fluency Depth",
+        dimensionKey: "fluency",
         confidence: 48,
         gap: true,
         sources: "both",

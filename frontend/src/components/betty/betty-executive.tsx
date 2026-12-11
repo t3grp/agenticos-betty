@@ -53,11 +53,10 @@ function countByConfidence(insights: BettyInsight[]) {
 /** The Executive views, as betty-next's `ExecutiveView`: the route picks the default, `?tab=` overrides it. */
 export type ExecTab = "summary" | "maturity" | "ai-first";
 
-// i18n-exempt: source tab labels from executive-summary-preboardui.tsx.
-const EXEC_TABS: readonly { id: ExecTab; label: string }[] = [
-  { id: "summary", label: "Executive Summary" }, // i18n-exempt: source tab label; matches the shell nav key by design. gated-text-exempt: a plain tab label, no client data
-  { id: "maturity", label: "AI Maturity" },
-  { id: "ai-first", label: "AI First" },
+const EXEC_TABS: readonly { id: ExecTab }[] = [
+  { id: "summary" },
+  { id: "maturity" },
+  { id: "ai-first" },
 ];
 
 function execTabFromSearch(value: string | null, initialTab: ExecTab): ExecTab {
@@ -66,9 +65,9 @@ function execTabFromSearch(value: string | null, initialTab: ExecTab): ExecTab {
 }
 
 function ExecTabs({ tab, scope }: { tab: ExecTab; scope: BettyScope }) {
-  /* i18n-exempt: source tab-list label from executive-summary-preboardui.tsx. */
+  const t = useTranslations("betty");
   return (
-    <nav aria-label="Executive summary views" className="flex flex-wrap gap-2">
+    <nav aria-label={t("executive.tabs.ariaLabel")} className="flex flex-wrap gap-2">
       {EXEC_TABS.map((entry) => (
         <a
           key={entry.id}
@@ -80,8 +79,11 @@ function ExecTabs({ tab, scope }: { tab: ExecTab; scope: BettyScope }) {
               : "rounded-full border border-[var(--betty-border)] px-3 py-1 text-xs font-medium text-[var(--betty-text)]"
           }
         >
-          {/* i18n-exempt: source tab labels from executive-summary-preboardui.tsx. */}
-          {entry.label}
+          {entry.id === "summary"
+            ? t("shell.nav.exec")
+            : entry.id === "maturity"
+              ? t("executive.tabs.maturity")
+              : t("executive.tabs.aiFirst")}
         </a>
       ))}
     </nav>

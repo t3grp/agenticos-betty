@@ -142,12 +142,12 @@ describe("BettyExecutive", () => {
   it("renders the three Executive tabs, with Summary active by default", async () => {
     renderWithCache(fixtureProfile());
     expect(await screen.findByText(/Fixture insight A/)).toBeInTheDocument();
-    const tabs = screen.getByRole("navigation", { name: "Executive summary views" });
+    const tabs = screen.getByRole("navigation", { name: "executive.tabs.ariaLabel" });
     const links = tabs.querySelectorAll("a");
     expect([...links].map((link) => link.textContent)).toEqual([
-      "Executive Summary",
-      "AI Maturity",
-      "AI First",
+      "shell.nav.exec",
+      "executive.tabs.maturity",
+      "executive.tabs.aiFirst",
     ]);
     expect(links[0]?.getAttribute("aria-current")).toBe("page");
     expect(links[1]?.getAttribute("href")).toBe("?country=SG&sector=all&tab=maturity");
@@ -157,7 +157,7 @@ describe("BettyExecutive", () => {
     search.query = "country=SG&sector=all&tab=maturity";
     renderWithCache(fixtureProfile());
     expect(
-      await screen.findByRole("heading", { name: /AI maturity: talent and culture/ }),
+      await screen.findByRole("heading", { name: "executive.ai.maturity.title" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Fixture insight A/)).not.toBeInTheDocument();
   });
@@ -166,7 +166,7 @@ describe("BettyExecutive", () => {
     search.query = "country=SG&sector=all&tab=ai-first";
     renderWithCache(fixtureProfile());
     expect(
-      await screen.findByRole("heading", { name: /AI-first workforce questions/ }),
+      await screen.findByRole("heading", { name: "executive.ai.first.title" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Fixture insight A/)).not.toBeInTheDocument();
   });
@@ -180,7 +180,7 @@ describe("BettyExecutive", () => {
   it("takes the maturity view from the route default when no ?tab= is set", async () => {
     renderWithCache(fixtureProfile(), { initialTab: "maturity" });
     expect(
-      await screen.findByRole("heading", { name: /AI maturity: talent and culture/ }),
+      await screen.findByRole("heading", { name: "executive.ai.maturity.title" }),
     ).toBeInTheDocument();
   });
 
@@ -188,7 +188,7 @@ describe("BettyExecutive", () => {
     search.query = "country=SG&sector=all&tab=ai-first";
     renderWithCache(fixtureProfile(), { initialTab: "maturity" });
     expect(
-      await screen.findByRole("heading", { name: /AI-first workforce questions/ }),
+      await screen.findByRole("heading", { name: "executive.ai.first.title" }),
     ).toBeInTheDocument();
   });
 
@@ -196,7 +196,7 @@ describe("BettyExecutive", () => {
     search.query = "country=SG&sector=hps&tab=maturity";
     renderWithCache(fixtureProfile());
     expect(await screen.findByRole("status")).toHaveTextContent("executive.scopeUnavailable");
-    expect(screen.queryByRole("heading", { name: /AI maturity: talent and culture/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "executive.ai.maturity.title" })).toBeNull();
     expect(executiveAi).not.toHaveBeenCalled();
   });
 
@@ -204,7 +204,7 @@ describe("BettyExecutive", () => {
     search.query = "country=SG&sector=hps&tab=ai-first";
     renderWithCache(fixtureProfile());
     expect(await screen.findByRole("status")).toHaveTextContent("executive.scopeUnavailable");
-    expect(screen.queryByRole("heading", { name: /AI-first workforce questions/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "executive.ai.first.title" })).toBeNull();
     expect(executiveAi).not.toHaveBeenCalled();
   });
 });

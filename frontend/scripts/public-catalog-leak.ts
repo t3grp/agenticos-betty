@@ -41,6 +41,27 @@ export const PLAIN_LABELS: readonly string[] = [
   "Emerging requirements", // a row label
 ];
 
+/** Distinct shorter copy moved from the gated executive client files in #216 PR1. */
+const BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES: readonly string[] = [
+  "AI First",
+  "AI Maturity",
+  "AI maturity",
+  "AI literacy",
+  "AI adoption",
+  "Internal + external data",
+  "Internal data",
+  "External data",
+  "Data gaps",
+  "Mean confidence",
+  "Overall posture",
+  "Strengths",
+  "Priority gap",
+  "What's working",
+  "↑ Improving",
+  "↓ Declining",
+  "→ Steady",
+];
+
 export interface Needles {
   /** Texts only a gated namespace holds, which a bundle or payload must not contain. */
   texts: string[];
@@ -52,7 +73,11 @@ export interface Needles {
  * What to look for: each gated namespace's own sentences (those no other namespace
  * repeats and that are long enough to be distinctive) and the namespace key itself.
  */
-export function needlesFor(catalog: Record<string, Json>, gated: readonly string[]): Needles {
+export function needlesFor(
+  catalog: Record<string, Json>,
+  gated: readonly string[],
+  { includeExecutiveSourceCopy = false }: { includeExecutiveSourceCopy?: boolean } = {},
+): Needles {
   const elsewhere = new Set<string>();
   for (const [name, value] of Object.entries(catalog)) {
     if (!gated.includes(name)) for (const text of leaves(value)) elsewhere.add(text);
@@ -62,6 +87,11 @@ export function needlesFor(catalog: Record<string, Json>, gated: readonly string
     for (const text of leaves(catalog[name] ?? {})) {
       if (text.length >= MIN_NEEDLE && !elsewhere.has(text) && !PLAIN_LABELS.includes(text))
         texts.add(text);
+    }
+  }
+  if (includeExecutiveSourceCopy && gated.includes("betty")) {
+    for (const text of BETTY_EXECUTIVE_SOURCE_COPY_NEEDLES) {
+      if (!elsewhere.has(text) && !PLAIN_LABELS.includes(text)) texts.add(text);
     }
   }
   return {
@@ -165,7 +195,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   const catalog = JSON.parse(readFileSync("messages/en.json", "utf8")) as Record<string, Json>;
   const gated = (args[1] ?? "betty").split(",");
   const requirePages = process.argv.includes("--require-pages");
-  const report = scanBuild(nextDir, needlesFor(catalog, gated), { requirePages });
+  const report = scanBuild(
+    nextDir,
+    needlesFor(catalog, gated, { includeExecutiveSourceCopy: true }),
+    { requirePages },
+  );
   console.log(JSON.stringify(report.scanned));
   for (const line of [...report.problems, ...report.leaks]) console.error(line);
   process.exit(report.problems.length + report.leaks.length === 0 ? 0 : 1);

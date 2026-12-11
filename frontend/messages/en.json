@@ -3622,6 +3622,11 @@
     },
     "executive": {
       "title": "Executive",
+      "tabs": {
+        "maturity": "AI Maturity",
+        "aiFirst": "AI First",
+        "ariaLabel": "Executive summary views"
+      },
       "subtitle": "{country} · {sector}",
       "kpi": {
         "source": "Source headcount",
@@ -3655,7 +3660,79 @@
         "estimateNote": "Some figures on this view are estimates.",
         "sourceUnknown": "Source unknown",
         "trendUnknown": "Trend unknown",
-        "valueUnavailable": "Not available"
+        "valueUnavailable": "Not available",
+        "aggregateUnavailable": "The AI reference aggregate is not imported yet.",
+        "refreshed": "Refreshed {time} SGT.",
+        "first": {
+          "ariaLabel": "AI First",
+          "unavailableTitle": "AI-first questions: Not available",
+          "title": "AI-first workforce questions",
+          "summary": "{count, plural, =1 {# executive question connects internal evidence with external market intelligence and makes remaining data gaps explicit.} other {# executive questions connect internal evidence with external market intelligence and make remaining data gaps explicit.}}",
+          "scope": "Regional ({scope})",
+          "priorityQuestions": "Priority questions",
+          "dataGaps": "Data gaps",
+          "dataGapsDetail": "Questions with a Betty AI data gap.",
+          "meanConfidence": "Mean confidence",
+          "meanConfidenceDetail": "Mean of the published confidence values.",
+          "questions": "Questions",
+          "filterQuestions": "Filter questions",
+          "filterAll": "All {count}",
+          "confidence": "Confidence {value}%",
+          "dataGap": "Betty AI data gap",
+          "noQuestionsMatch": "No questions match this filter.",
+          "sourceBoth": "Internal + external data",
+          "sourceInternal": "Internal data",
+          "sourceExternal": "External data"
+        },
+        "maturity": {
+          "ariaLabel": "AI maturity",
+          "countryUnavailableTitle": "{country} data: Not available",
+          "countryUnavailableBody": "{country} AI tool adoption, learning completions, and fluency data: Not available for this scope yet.",
+          "unavailableTitle": "AI maturity data: Not available",
+          "title": "AI maturity: talent and culture",
+          "summary": "Current placement in Singapore across 9 dimensions and 5 market-grounded maturity levels.",
+          "overallPosture": "Overall posture",
+          "level": "Level {level}",
+          "range": "{levelTag} · L{bottom} to L{top} across dimensions",
+          "unevenRange": "{levelTag} · uneven, L{bottom} to L{top} across dimensions",
+          "atLevel": "{count} at L{level}",
+          "strengths": "Strengths",
+          "watch": "Watch",
+          "dimensions": "Dimensions",
+          "dimension": "Dimension",
+          "levelHeading": "Level",
+          "trend": "Trend",
+          "confidence": "Confidence",
+          "priorityGap": "Priority gap",
+          "working": "What's working",
+          "fixing": "What needs fixing",
+          "programmes": "Adoption steps and programmes",
+          "literacy": "Literacy: {label}",
+          "fluency": "Fluency: {label}"
+        },
+        "rubric": {
+          "literacy": { "name": "AI literacy", "sub": "Awareness · understanding · language" },
+          "fluency": { "name": "AI fluency depth", "sub": "Prompt design · critical evaluation · workflow redesign" },
+          "adoption": { "name": "AI adoption", "sub": "Tool usage · workflow integration · productivity realisation" },
+          "trust": { "name": "Employee trust in AI transformation", "sub": "Psychological safety · employer intent · transformation confidence" },
+          "teaming": { "name": "Human + AI teaming", "sub": "Role design · orchestration · accountability architecture" },
+          "learning": { "name": "Learning velocity", "sub": "Work-learn fusion · upskilling speed · continuous renewal" },
+          "reinvention": { "name": "Workforce reinvention", "sub": "Talent rotation · role redesign · structural change at pace" },
+          "evp": { "name": "EVP and talent attraction", "sub": "Employer brand · AI career narrative · retention" },
+          "culture": { "name": "Culture and leadership behaviours", "sub": "CEO ownership · experimentation · accountability architecture" }
+        },
+        "levels": {
+          "nascent": "Nascent",
+          "developing": "Developing",
+          "scaling": "Scaling",
+          "advanced": "Advanced",
+          "leader": "Leader"
+        },
+        "trends": {
+          "up": "↑ Improving",
+          "down": "↓ Declining",
+          "flat": "→ Steady"
+        }
       }
     },
     "landscape": {
