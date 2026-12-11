@@ -83,7 +83,8 @@ def member(client: AsyncClient, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(session_repo, "create", created)
     revoked = AsyncMock(return_value=2)
     monkeypatch.setattr(session_repo, "deactivate_all_user_sessions", revoked)
-    monkeypatch.setattr("app.services.mfa.record_audit", AsyncMock())
+    audit = AsyncMock()
+    monkeypatch.setattr("app.services.mfa.record_audit", audit)
     attempts = UserMfaAttempts(user_id=user.id, totp_failures=0, recovery_failures=0)
 
     @asynccontextmanager
@@ -101,6 +102,7 @@ def member(client: AsyncClient, monkeypatch: pytest.MonkeyPatch):
         store=store,
         created=created,
         revoked=revoked,
+        audit=audit,
         session=session,
         attempts=attempts,
     )
@@ -170,6 +172,7 @@ async def test_password_and_email_link_require_the_second_factor_and_spend_recov
 ):
     enrollment = await _enroll(client)
     recovery = await _enable(client, enrollment)
+    member.audit.reset_mock()
     member.created.reset_mock()
     challenge = await _password_step(client)
     token = security.create_magic_link_token(str(member.user.id), email=member.user.email)
@@ -187,12 +190,25 @@ async def test_password_and_email_link_require_the_second_factor_and_spend_recov
     member.created.assert_not_awaited()
     accepted = await verify(challenge, recovery[0])
     assert accepted.status_code == 200, accepted.text
+    assert member.created.await_args.kwargs["mfa_method"] == "recovery"
+    assert [call.kwargs["action"] for call in member.audit.await_args_list] == [
+        "user.mfa_recovery_code_redeemed"
+    ]
+    assert member.audit.await_args.kwargs["actor_user_id"] == member.user.id
+    assert member.audit.await_args.kwargs["target_id"] == str(member.user.id)
+    assert "details" not in member.audit.await_args.kwargs
+    assert recovery[0] not in str(member.audit.await_args)
     assert _opened_with(member.created) == "password"
     assert security.verify_token(accepted.json()["access_token"])["type"] == "access"
     assert (await verify(challenge, recovery[1])).status_code == 401
     assert (await verify(magic.json()["challenge"], recovery[0])).status_code == 401
     accepted = await verify(magic.json()["challenge"], recovery[1])
     assert accepted.status_code == 200
+    assert member.created.await_args.kwargs["mfa_method"] == "recovery"
+    assert [call.kwargs["action"] for call in member.audit.await_args_list] == [
+        "user.mfa_recovery_code_redeemed",
+        "user.mfa_recovery_code_redeemed",
+    ]
     assert accepted.json()["return_to"] == "/chat"
     assert member.created.await_args.kwargs["proved_email"] == member.user.email
     assert _opened_with(member.created) == "sign_in_link"
@@ -254,6 +270,7 @@ async def test_a_fresh_totp_step_is_accepted_only_once(
 ):
     enrollment = await _enroll(client)
     await _enable(client, enrollment)
+    member.audit.reset_mock()
     next_step = member.user.totp_last_step + 1
     fake_now = MagicMock(now=MagicMock(return_value=datetime.fromtimestamp(next_step * 30, UTC)))
     monkeypatch.setattr("app.services.mfa.datetime", fake_now)
@@ -261,6 +278,8 @@ async def test_a_fresh_totp_step_is_accepted_only_once(
     challenge = await _password_step(client)
     body = {"challenge": challenge, "code": code}
     assert (await client.post(f"{_AUTH}/mfa/verify", json=body)).status_code == 200
+    assert member.created.await_args.kwargs["mfa_method"] == "totp"
+    member.audit.assert_not_awaited()
     body["challenge"] = await _password_step(client)
     assert (await client.post(f"{_AUTH}/mfa/verify", json=body)).status_code == 401
 
