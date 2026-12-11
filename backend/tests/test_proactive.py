@@ -1577,6 +1577,8 @@ class TestRolePacks:
         assert ctx.user_id == USER
         assert data.trigger_type == "schedule"
         assert data.prompt != already
+        assert data.runs_as_creator is True
+        assert data.source_mode == "follow_agent"
 
     @pytest.mark.parametrize("missing", ["pack", "member", "agent"])
     async def test_nothing_is_installed_for_an_unknown_pack_a_leaver_or_no_starter(self, missing):

@@ -469,8 +469,8 @@ class TriggerCreate(MonetaryInputSchema):
         default=True, description="Create paused while configuring device consent."
     )
     source_mode: RoutineSourceMode = Field(
-        default="follow_agent",
-        description="Use the initial approved agent ceiling with current creator permissions; later source or behavior expansions require owner review. Restricted mode freezes all reviewed sources.",
+        default="restricted",
+        description="Freeze the reviewed sources. Follow-agent mode uses current creator permissions and requires owner review for later source or behavior expansions.",
     )
     review_before_activation: bool = Field(
         default=False,
@@ -534,9 +534,10 @@ class TriggerCreate(MonetaryInputSchema):
         description="A schedule stops by itself at this instant; null runs until stopped (#2575)",
     )
     runs_as_creator: bool = Field(
-        default=True,
+        default=False,
         description=(
-            "Fire as the person who made the trigger: their memory and their own "
+            "By default, fire as the agent. When explicitly enabled, fire as the "
+            "person who made the trigger: their memory and their own "
             "MCP connections, as in their own chat. Only that person may turn it "
             "on, for themselves; an event trigger reads memory but never writes it, "
             "and conversation search stays closed either way (#2027)"

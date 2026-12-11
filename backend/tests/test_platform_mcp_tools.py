@@ -236,6 +236,7 @@ CALLS: list[tuple[str, dict[str, Any], tuple[Any, ...]]] = [
                 "json": {
                     "prompt": "Report",
                     "runs_as_creator": True,
+                    "source_mode": "follow_agent",
                     "interval_seconds": 3600,
                     "notification_channels": [],
                 }
@@ -526,6 +527,7 @@ CALLS: list[tuple[str, dict[str, Any], tuple[Any, ...]]] = [
                 "json": {
                     "prompt": "Summarise the week's AI news in English.",
                     "runs_as_creator": True,
+                    "source_mode": "follow_agent",
                     "name": "Weekly AI news",
                     "schedule_kind": "cron",
                     "cron_expression": "0 7 * * 1",
@@ -549,6 +551,7 @@ CALLS: list[tuple[str, dict[str, Any], tuple[Any, ...]]] = [
                 "json": {
                     "prompt": "Check the site.",
                     "runs_as_creator": False,
+                    "source_mode": "follow_agent",
                     "interval_seconds": 3600,
                 }
             },
@@ -762,6 +765,7 @@ CALLS.extend(
                     "json": {
                         "prompt": "Watch deployments",
                         "runs_as_creator": True,
+                        "source_mode": "follow_agent",
                         "interval_seconds": 600,
                         "ends_at": "2026-11-03T09:00:00+01:00",
                         "monthly_budget_usd": "3.50",
@@ -2016,7 +2020,13 @@ async def test_routine_creation_can_pin_a_published_version(
             "pinned_version_id": str(KB),
         },
     )
-    assert api.request.await_args.kwargs["json"]["pinned_version_id"] == str(KB)
+    assert api.request.await_args.kwargs["json"] == {
+        "prompt": "Report",
+        "runs_as_creator": True,
+        "source_mode": "follow_agent",
+        "interval_seconds": 3600,
+        "pinned_version_id": str(KB),
+    }
 
 
 @pytest.mark.parametrize(
@@ -2086,7 +2096,13 @@ async def test_mcp_routine_result_policy_is_preserved_on_create_and_update(api):
     await tools["create_routine"](
         agent_id=AGENT, prompt="Check mail and draft replies", every_minutes=60, result_mode="inbox"
     )
-    assert api.request.await_args.kwargs["json"]["result_mode"] == "inbox"
+    assert api.request.await_args.kwargs["json"] == {
+        "prompt": "Check mail and draft replies",
+        "runs_as_creator": True,
+        "source_mode": "follow_agent",
+        "interval_seconds": 3600,
+        "result_mode": "inbox",
+    }
     await tools["update_routine"](agent_id=AGENT, routine_id=RUN, result_mode="report")
     assert api.request.await_args.kwargs["json"] == {"result_mode": "report"}
 
@@ -2119,7 +2135,12 @@ async def test_task_receipts_and_unfiltered_context_use_the_current_api(server, 
     await server.call_tool(
         "create_routine", {"agent_id": str(AGENT), "prompt": "Check", "answer_to": "primary"}
     )
-    assert api.request.await_args.kwargs["json"]["answer_to"] == "primary"
+    assert api.request.await_args.kwargs["json"] == {
+        "prompt": "Check",
+        "runs_as_creator": True,
+        "source_mode": "follow_agent",
+        "answer_to": "primary",
+    }
 
 
 @pytest.mark.security
@@ -2576,7 +2597,12 @@ async def test_create_routine_without_an_agent_schedules_the_agent_whose_run_thi
     assert api.request.await_args_list[-1] == call(
         "POST",
         f"/agents/{OWN}/triggers",
-        json={"prompt": "Report", "runs_as_creator": True, "interval_seconds": 3600},
+        json={
+            "prompt": "Report",
+            "runs_as_creator": True,
+            "source_mode": "follow_agent",
+            "interval_seconds": 3600,
+        },
     )
 
 

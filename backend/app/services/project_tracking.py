@@ -218,6 +218,7 @@ class ProjectTrackingService:
                 project_id=project.id,
                 pinned_version_id=version.id,
                 runs_as_creator=True,
+                source_mode="restricted",
                 interval_seconds=data.interval_seconds,
                 answer_to="run_log",
                 prompt=(

@@ -236,6 +236,7 @@ class TaskExecution:
                     interval_seconds=3600,
                     pinned_version_id=resolved[2],
                     runs_as_creator=True,
+                    source_mode="restricted",
                     project_id=board.scope_id if board.scope_kind == "project" else None,
                     answer_to="conversation",
                     delivery_conversation_id=link.conversation_id,
