@@ -28,6 +28,7 @@ from app.core.vault import VaultScope, seal, unseal
 from app.db.models.user import User
 from app.db.session import get_independent_db_context
 from app.repositories import deployment_settings_repo, organization_repo
+from app.repositories import session as session_repo
 from app.repositories import user as user_repo
 from app.schemas.mfa import MfaFactor, MfaMethod, MfaRequired, MfaStatus, TotpEnrollment
 from app.schemas.token import Token
@@ -36,6 +37,12 @@ from app.services.session import SessionService, SignInMethod
 _LOGIN_TTL = 300
 _ENROLLMENT_TTL = 600
 _RECOVERY_COUNT = 10
+_RECOVERY_CODE_LENGTH = 32
+# New hashes carry an in-row version marker so status can identify sets that
+# predate it without a schema migration. Existing hashes remain readable.
+_RECOVERY_HASH_V2_PREFIX = "v2:"
+# The 0402 carryover's shorter codes get a six-month grace period.
+_LEGACY_RECOVERY_CODES_SUNSET = datetime(2027, 6, 3, tzinfo=UTC)
 _FACTOR_FAILURE_LIMIT = 100
 _ATTEMPT_WRITE_SECONDS = 5
 
@@ -98,13 +105,18 @@ def _matching_step(seed: str, code: str, *, after: int | None = None) -> int:
 
 
 def _recovery_hash(code: str) -> str:
-    return sha256(code.strip().lower().replace("-", "").encode()).hexdigest()
+    digest = sha256(code.strip().lower().replace("-", "").encode()).hexdigest()
+    return f"{_RECOVERY_HASH_V2_PREFIX}{digest}"
 
 
 def _legacy_recovery_hash(code: str) -> str:
     """Hash codes stored by the pre-migration TOTP flow."""
     normalised = code.strip().upper().replace("-", "").replace(" ", "")
     return sha256(normalised.encode("utf-8")).hexdigest()
+
+
+def _new_recovery_codes() -> list[SecretStr]:
+    return [SecretStr(secrets.token_hex(_RECOVERY_CODE_LENGTH // 2)) for _ in range(_RECOVERY_COUNT)]
 
 
 def _factor_for_code(code: str) -> MfaFactor:
@@ -253,8 +265,15 @@ class MfaService:
         return user, factor
 
     def status(self, user: User) -> MfaStatus:
+        stored_hashes = user.totp_recovery_hashes or []
         return MfaStatus(
-            available=user.hashed_password is not None, enabled=user.totp_secret is not None
+            available=user.hashed_password is not None,
+            enabled=user.totp_secret is not None,
+            legacy_recovery_codes=(
+                user.totp_secret is not None
+                and datetime.now(UTC) < _LEGACY_RECOVERY_CODES_SUNSET
+                and any(not value.startswith(_RECOVERY_HASH_V2_PREFIX) for value in stored_hashes)
+            ),
         )
 
     async def require_personal_session(self, user: User, session_id: UUID | None) -> UUID:
@@ -322,7 +341,7 @@ class MfaService:
         sealed = seal(seed, scope=VaultScope.user(user.id))
         if not await self.redis.delete_if_equal(_key("enroll", handle), raw):
             raise _expired()
-        codes = [SecretStr(secrets.token_hex(16)) for _ in range(_RECOVERY_COUNT)]
+        codes = _new_recovery_codes()
         updated = await self._replace_factor(
             user,
             enabled=True,
@@ -354,6 +373,35 @@ class MfaService:
                 "totp_recovery_hashes": None,
             },
         )
+
+    async def rotate_recovery_codes(
+        self, user: User, session_id: UUID | None, password: str, code: str
+    ) -> list[SecretStr]:
+        user = await self.lock_sign_in(user)
+        await self.require_personal_session(user, session_id)
+        await self._verify_password(user, password)
+        await self._consume_factor(user, code)
+        codes = _new_recovery_codes()
+        await user_repo.update(
+            self.db,
+            db_user=user,
+            update_data={
+                "totp_recovery_hashes": [
+                    _recovery_hash(value.get_secret_value()) for value in codes
+                ]
+            },
+        )
+        await session_repo.deactivate_all_user_sessions(
+            self.db, user.id, except_session_id=session_id
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=user.id,
+            action="user.mfa_recovery_codes_rotated",
+            target_type="user",
+            target_id=str(user.id),
+        )
+        return codes
 
     async def _consume_factor(self, user: User, code: str) -> MfaFactor:
         """Persist failed attempts independently of a refused request's rollback.
@@ -439,12 +487,23 @@ class MfaService:
             step = _matching_step(seed, candidate, after=user.totp_last_step)
             await user_repo.update(self.db, db_user=user, update_data={"totp_last_step": step})
             return
-        digests = (_recovery_hash(candidate), _legacy_recovery_hash(candidate))
+        digest = _recovery_hash(candidate)
+        unversioned_digest = digest[len(_RECOVERY_HASH_V2_PREFIX) :]
+        legacy_digest = _legacy_recovery_hash(candidate)
+        normalized_legacy_candidate = candidate.strip().upper().replace("-", "").replace(" ", "")
+        short_candidate = len(normalized_legacy_candidate) < _RECOVERY_CODE_LENGTH
+        before_sunset = datetime.now(UTC) < _LEGACY_RECOVERY_CODES_SUNSET
+        accept_unprefixed_current = not short_candidate or before_sunset
+        accept_legacy = short_candidate and before_sunset
         stored = user.totp_recovery_hashes or []
         remaining = []
         for value in stored:
-            matches_current = secrets.compare_digest(value, digests[0])
-            matches_legacy = secrets.compare_digest(value, digests[1])
+            matches_current = secrets.compare_digest(value, digest) or (
+                accept_unprefixed_current
+                and secrets.compare_digest(value, unversioned_digest)
+            )
+            matches_legacy_digest = secrets.compare_digest(value, legacy_digest)
+            matches_legacy = accept_legacy and matches_legacy_digest
             if not (matches_current or matches_legacy):
                 remaining.append(value)
         if len(remaining) == len(stored):

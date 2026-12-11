@@ -1,5 +1,5 @@
 ---
-source_sha: "42fcf3d558da"
+source_sha: "8846242bb347"
 ---
 
 ---
@@ -187,6 +187,15 @@ mostrados una vez - el camino de vuelta si se pierde la app autenticadora.
 Desactivarlo, o sustituir los códigos de recuperación, exige un código de la
 cuenta, así que una sesión dejada abierta en una pantalla compartida no puede
 quitar la protección del próximo inicio de sesión.
+
+Puedes sustituirlos en `POST /api/v1/auth/mfa/totp/recovery-codes/rotate` con
+tu contraseña actual y un código TOTP nuevo o un código de recuperación sin
+usar. Cada respuesta devuelve diez códigos nuevos una sola vez con
+`Cache-Control: no-store`; todos los anteriores dejan de funcionar. Los códigos
+más cortos trasladados por la migración `0402_mfa_totp_carryover` son válidos
+hasta el 2 de junio de 2027 UTC. Desde el 3 de junio de 2027 a las 00:00 UTC
+solo se acepta el formato de 32 caracteres; sustituye antes los códigos
+migrados.
 
 Un inicio de sesión con contraseña, de directorio o con enlace mágico para
 una cuenta que lo tiene activado se detiene en un desafío en lugar de una

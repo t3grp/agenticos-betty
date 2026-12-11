@@ -1,5 +1,5 @@
 ---
-source_sha: "42fcf3d558da"
+source_sha: "8846242bb347"
 ---
 
 ---
@@ -193,6 +193,15 @@ die Authenticator-App verloren geht. Das Deaktivieren oder das Ersetzen der
 Wiederherstellungscodes braucht einen Code des Kontos, sodass eine Sitzung,
 die auf einem gemeinsamen Bildschirm offen gelassen wurde, den Schutz der
 nächsten Anmeldung nicht entfernen kann.
+
+Ersetzen Sie sie über `POST /api/v1/auth/mfa/totp/recovery-codes/rotate` mit
+Ihrem aktuellen Passwort und einem frischen TOTP-Code oder einem noch nicht
+verwendeten Wiederherstellungscode. Jede Antwort enthält zehn neue Codes genau
+einmal mit `Cache-Control: no-store`; alle bisherigen Codes werden ungültig.
+Die kürzeren, von der Migration `0402_mfa_totp_carryover` übernommenen Codes
+funktionieren bis einschließlich 2. Juni 2027 UTC. Ab dem 3. Juni 2027 um
+00:00 UTC wird nur noch das 32-stellige Format akzeptiert; ersetzen Sie die
+migrierten Codes vorher.
 
 Eine Passwort-, Verzeichnis- oder Magic-Link-Anmeldung für ein Konto, bei dem
 sie aktiviert ist, hält stattdessen an einer Herausforderung an: Die Antwort

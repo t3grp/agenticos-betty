@@ -2284,6 +2284,11 @@
       "back": "Back to sign-in",
       "recoveryHeading": "Save your recovery codes",
       "recoveryHint": "Store these codes somewhere safe. Each code works once, and you’ll only see them here.",
+      "replacementRecoveryHeading": "Your replacement recovery codes",
+      "replacementRecoveryHint": "Your previous recovery codes no longer work. Store these new codes somewhere safe. Each works once, and you’ll only see them here.",
+      "replaceRecoveryCodes": "Replace recovery codes",
+      "replaceRecoveryWarning": "Replacing recovery codes invalidates every existing recovery code. Have your authenticator app or an unused recovery code ready. The new codes will be shown once.",
+      "legacyRecoveryNotice": "Your recovery-code set may include older codes that stop working on June 3, 2027. Replace the set before then.",
       "recoveryDownload": "Download .txt",
       "recoveryCopyAll": "Copy all codes",
       "recoveryDownloadFailed": "The codes could not be downloaded. Copy them or try again.",
@@ -30137,7 +30142,8 @@
         "email_change_cancelled": "Cancelled an email address change",
         "email_changed": "Changed the email address",
         "email_verified": "Confirmed the email address",
-        "credentials_revoked": "Revoked the keys, applications and chat accounts acting as them"
+        "credentials_revoked": "Revoked the keys, applications and chat accounts acting as them",
+        "mfa_recovery_codes_rotated": "Replaced two-step recovery codes"
       },
       "channel": {
         "account_linked": "Linked a chat account",

@@ -20,7 +20,8 @@ export const MFA_STEP_DEADLINE_MS = 30_000;
 type Step =
   | { kind: "password" }
   | { kind: "confirm"; handle: string; uri: string; key: string }
-  | { kind: "recovery"; codes: string[] }
+  | { kind: "recovery"; codes: string[]; rotated?: boolean }
+  | { kind: "rotate" }
   | { kind: "disable" };
 
 export function TotpSettings({
@@ -35,7 +36,10 @@ export function TotpSettings({
   onDone?: () => void;
 }) {
   const { passwordSignInEnabled } = useBranding();
-  const { status, enroll, confirm, disable } = useMfaSettings(userId, passwordSignInEnabled);
+  const { status, enroll, confirm, disable, rotateRecoveryCodes } = useMfaSettings(
+    userId,
+    passwordSignInEnabled,
+  );
   const t = useTranslations("auth.mfa");
   const tErrors = useTranslations("errors");
   const [step, setStep] = useState<Step | null>(null);
@@ -97,13 +101,20 @@ export function TotpSettings({
       } else if (step.kind === "disable") {
         await disable(password, code, deadline);
         setStep(null);
+      } else if (step.kind === "rotate") {
+        setStep({
+          kind: "recovery",
+          codes: await rotateRecoveryCodes(password, code, deadline),
+          rotated: true,
+        });
       }
     } catch (failure) {
       const reason = failure instanceof ApiError ? failure.details?.reason : null;
       setError(
         deadline.aborted && failure === deadline.reason
           ? t("timedOut")
-          : reason === "mfa_factor_locked" && step.kind === "disable"
+          : reason === "mfa_factor_locked" &&
+              (step.kind === "disable" || step.kind === "rotate")
             ? t("factorLocked", {
                 factor:
                   failure instanceof ApiError && typeof failure.details?.factor === "string"
@@ -162,13 +173,32 @@ export function TotpSettings({
             {t("retry")}
           </Button>
         )}
+        {!step && enabled && !required && !enrollmentOnly && (
+          <Button type="button" variant="outline" onClick={() => setStep({ kind: "rotate" })}>
+            {t("replaceRecoveryCodes")}
+          </Button>
+        )}
       </div>
+      {!step &&
+        enabled &&
+        !required &&
+        !enrollmentOnly &&
+        status.data?.legacy_recovery_codes === true && (
+          <p
+            role="status"
+            className="border-warning/30 bg-warning/[0.06] rounded-lg border p-3 text-sm"
+          >
+            {t("legacyRecoveryNotice")}
+          </p>
+        )}
       {step?.kind === "recovery" && (
         <div className="space-y-3">
           <h3 ref={recoveryHeading} tabIndex={-1} className="text-sm font-medium">
-            {t("recoveryHeading")}
+            {t(step.rotated ? "replacementRecoveryHeading" : "recoveryHeading")}
           </h3>
-          <p className="text-muted-foreground text-sm">{t("recoveryHint")}</p>
+          <p className="text-muted-foreground text-sm">
+            {t(step.rotated ? "replacementRecoveryHint" : "recoveryHint")}
+          </p>
           <ul className="bg-muted grid gap-x-6 gap-y-2 rounded-xl border p-4 font-mono text-sm sm:grid-cols-2">
             {step.codes.map((code) => (
               <li key={code} className="break-all">
@@ -226,23 +256,33 @@ export function TotpSettings({
               </div>
             </div>
           ) : (
-            <div className="space-y-1.5">
-              <Label htmlFor={passwordId}>{t("currentPassword")}</Label>
-              <Input
-                id={passwordId}
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                disabled={busy}
-                aria-invalid={step.kind === "password" && Boolean(error)}
-                aria-describedby={step.kind === "password" && error ? errorId : undefined}
-              />
-            </div>
+            <>
+              {step.kind === "rotate" && (
+                <p
+                  role="note"
+                  className="border-warning/30 bg-warning/[0.06] rounded-lg border p-3 text-sm"
+                >
+                  {t("replaceRecoveryWarning")}
+                </p>
+              )}
+              <div className="space-y-1.5">
+                <Label htmlFor={passwordId}>{t("currentPassword")}</Label>
+                <Input
+                  id={passwordId}
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  disabled={busy}
+                  aria-invalid={step.kind === "password" && Boolean(error)}
+                  aria-describedby={step.kind === "password" && error ? errorId : undefined}
+                />
+              </div>
+            </>
           )}
           {step.kind !== "password" && (
             <MfaCodeField
-              recovery={step.kind === "disable"}
+              recovery={step.kind === "disable" || step.kind === "rotate"}
               disabled={busy}
               errorId={error ? errorId : undefined}
             />
@@ -259,7 +299,9 @@ export function TotpSettings({
                   ? "continue"
                   : step.kind === "disable"
                     ? "disable"
-                    : "verify",
+                    : step.kind === "rotate"
+                      ? "replaceRecoveryCodes"
+                      : "verify",
               )}
             </Button>
             <Button type="button" variant="ghost" disabled={busy} onClick={close}>
