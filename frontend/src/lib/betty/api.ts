@@ -1,4 +1,3 @@
-import { fixtureBootstrap, fixtureProfile } from "./fixtures";
 import { fetchBettyBootstrapFromTables } from "./tables-source";
 import type { BettyBootstrapResponse, BettyProfileResponse } from "./types";
 import type { BettyScope } from "./scope";
@@ -16,7 +15,8 @@ export const BETTY_DATA_SOURCE: "fixture" | "tables" =
   process.env.NEXT_PUBLIC_BETTY_DATA_SOURCE === "fixture" ? "fixture" : "tables";
 
 export async function fetchBettyBootstrap(scope: BettyScope): Promise<BettyBootstrapResponse> {
-  if (BETTY_DATA_SOURCE === "fixture") {
+  if (process.env.NEXT_PUBLIC_BETTY_DATA_SOURCE === "fixture") {
+    const { fixtureBootstrap } = await import("./fixtures");
     return fixtureBootstrap(scope.country, scope.sector);
   }
   return fetchBettyBootstrapFromTables(scope);
@@ -28,5 +28,36 @@ export async function fetchBettyBootstrap(scope: BettyScope): Promise<BettyBoots
  * mapped to a Tables user yet, so reading a saved layout would show someone else's.
  */
 export async function fetchBettyProfile(): Promise<BettyProfileResponse> {
-  return fixtureProfile();
+  const chartIds = [
+    "m1-business-strategy",
+    "m1-strategy-moves",
+    "m1-hps-cluster",
+    "m1-strategic-takeaways",
+    "m1-market-signals",
+    "m1-focus",
+    "m1-market-pressure",
+    "m1-decision-horizon",
+    "m1-outcome-citations",
+    "m1-skill-implications",
+  ];
+  return {
+    profile: {
+      schemaVersion: "dashboard-layout-v1",
+      actorIdentifier: "default",
+      profileName: "default",
+      moduleId: "m1",
+      layoutItems: chartIds.map((chartId, index) => ({
+        chartId,
+        title: chartId,
+        description: "",
+        visible: true,
+        x: 0,
+        y: index * 8,
+        w: 12,
+        h: 8,
+      })),
+    },
+    storageStatus: "default",
+    chartDefinitions: [],
+  };
 }

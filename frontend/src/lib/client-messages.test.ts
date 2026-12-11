@@ -123,9 +123,9 @@ describe("client messages (#205)", () => {
       chat: catalog.chat,
       errors: catalog.errors,
       notifications: catalog.notifications,
-      triggers: catalog.triggers,
-      improvement: catalog.improvement,
     });
+    expect(messages).not.toHaveProperty("triggers");
+    expect(messages).not.toHaveProperty("improvement");
   });
 
   it("keeps signed-in namespaces behind a backend-confirmed session", async () => {

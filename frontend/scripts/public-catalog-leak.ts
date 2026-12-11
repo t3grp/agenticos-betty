@@ -94,21 +94,39 @@ const BETTY_SOURCE_COPY_NEEDLES: readonly string[] = [
 /** The old browser template emitted this literal segment before interpolating its number. */
 const BETTY_INTERNAL_SOURCE_COPY_TEMPLATE_FRAGMENTS: readonly string[] = ["Draft "];
 
+/** Distinctive copy and data strings from the opt-in Betty bootstrap fixture. */
+const BETTY_FIXTURE_NEEDLES: readonly string[] = [
+  "Fixture insight A: demand outpaces the scoped pipeline",
+  "Synthetic evidence line for layout testing.",
+  "Synthetic recommended action for layout testing.",
+  "Fixture insight B: one capability cluster is thin",
+  "Fixture insight C: reskilling window opens next quarter",
+  "fixture scope basis",
+  "country default scope is applied before other filters",
+  "industry cluster mapping preserves raw Industry fields",
+  "employee headcount and contingent workforce are split",
+  "Pending review",
+  "fixture-actor",
+  "fixture-a",
+  "fixture-b",
+  "fixture-c",
+];
+
+/** The old bootstrap's interpolated explanation must be absent from tables builds. */
+const BETTY_FIXTURE_TEMPLATE_FRAGMENTS: readonly string[] = ["Fixture: "];
+
 export interface Needles {
   /** Texts only a gated namespace holds, which a bundle or payload must not contain. */
   texts: string[];
-  /** Short source-copy needles, matched only as complete quoted string literals. */
+  /** Short source-copy and fixture needles, matched only as complete quoted literals. */
   quotedTexts: string[];
-  /** Literal fragments followed by an interpolation inside a template string. */
+  /** Source-copy and fixture fragments followed by an interpolation in a template string. */
   templateFragments: string[];
   /** The namespace key as a payload would write it: `"betty":{`. */
   markers: RegExp[];
 }
 
-/**
- * What to look for: each gated namespace's own sentences (those no other namespace
- * repeats and that are long enough to be distinctive) and the namespace key itself.
- */
+/** Distinctive gated-catalog text, Betty copy and fixture strings, plus namespace keys. */
 export function needlesFor(
   catalog: Record<string, Json>,
   gated: readonly string[],
@@ -129,6 +147,15 @@ export function needlesFor(
       }
     }
     for (const text of BETTY_INTERNAL_SOURCE_COPY_TEMPLATE_FRAGMENTS) {
+      if (!NEEDLE_EXEMPTIONS[text]) templateFragments.add(text);
+    }
+    for (const text of BETTY_FIXTURE_NEEDLES) {
+      if (!NEEDLE_EXEMPTIONS[text]) {
+        if (text.length < MIN_NEEDLE) quotedTexts.add(text);
+        else texts.add(text);
+      }
+    }
+    for (const text of BETTY_FIXTURE_TEMPLATE_FRAGMENTS) {
       if (!NEEDLE_EXEMPTIONS[text]) templateFragments.add(text);
     }
   }
@@ -154,7 +181,7 @@ function spellings(text: string): string[] {
   return [...new Set([text, json, twice, escape((h) => h), escape((h) => h.toUpperCase())])];
 }
 
-/** The same string as a complete JS literal, or escaped once/twice inside an RSC string. */
+/** A short text as a complete JS literal, including escapes inside an RSC string. */
 function quotedSpellings(text: string): string[] {
   const singleContent = text
     .replace(/\\/g, "\\\\")
@@ -175,6 +202,7 @@ function quotedSpellings(text: string): string[] {
   ];
 }
 
+/** A template prefix immediately followed by an interpolation. */
 function templatePrefixSpellings(text: string): string[] {
   const escaped = text.replace(/\\/g, "\\\\").replace(/`/g, "\\`");
   const fragment = "`" + escaped + "${";
