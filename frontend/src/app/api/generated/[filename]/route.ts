@@ -59,6 +59,7 @@ export async function GET(
         "Accept-Ranges": "bytes",
         ...(contentRange ? { "Content-Range": contentRange } : {}),
         ...(contentLength ? { "Content-Length": contentLength } : {}),
+        ...(contentLength ? { "X-Backend-Content-Length": contentLength } : {}),
         "Content-Type": contentType,
         "Content-Disposition": disposition,
         "Cache-Control": "private, max-age=3600",

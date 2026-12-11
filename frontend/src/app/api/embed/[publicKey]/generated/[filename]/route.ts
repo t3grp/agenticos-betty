@@ -94,6 +94,9 @@ export async function GET(
     return new NextResponse(null, { status: 502 });
   }
 
+  const contentLength = response.headers.get("content-encoding")
+    ? null
+    : response.headers.get("content-length");
   const passed = ["content-length", "content-range", "content-disposition"].flatMap((name) => {
     const value = response.headers.get(name);
     return value === null ? [] : [[name, value] as [string, string]];
@@ -103,6 +106,7 @@ export async function GET(
     headers: {
       ...Object.fromEntries(passed),
       "Accept-Ranges": "bytes",
+      ...(contentLength ? { "X-Backend-Content-Length": contentLength } : {}),
       "Content-Type": type,
       // The address carries a link that lapses, and it is this visitor's: a shared
       // cache has no business holding it.
