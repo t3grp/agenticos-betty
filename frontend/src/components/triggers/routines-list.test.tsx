@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Trigger, TriggerDiscovery } from "@/types/triggers";
 import { RoutinesList } from "./routines-list";
 
 const state = vi.hoisted(() => ({
@@ -12,6 +13,42 @@ const state = vi.hoisted(() => ({
   refetchWatches: vi.fn(),
   orgEnabled: vi.fn(),
   agentQuery: vi.fn(),
+  discovery: false,
+  fullTrigger: {
+    id: "task",
+    agent_id: "a1",
+    agent_name: "Weekly report",
+    name: "Weekly report",
+    created_by_user_id: "u1",
+    is_active: true,
+    can_manage: false,
+    environment_id: null,
+    runs_as_creator: false,
+    trigger_type: "schedule",
+    schedule_kind: "interval",
+    interval_seconds: 3600,
+    cron_expression: null,
+    time_zone: null,
+    overlap: "skip",
+    event_source: null,
+    event_config: {},
+    prompt: "Summarize invoices",
+    next_fire_at: null,
+    last_fired_at: null,
+    last_run_id: null,
+    conversation_id: null,
+    webhook_url: null,
+    created_at: null,
+    updated_at: null,
+  } satisfies Trigger,
+  discoveryTrigger: {
+    id: "task",
+    agent_id: "a1",
+    agent_name: "Weekly report",
+    name: "Weekly report",
+    is_active: true,
+    can_manage: false,
+  } satisfies TriggerDiscovery,
 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -20,9 +57,7 @@ vi.mock("@/hooks/use-org-triggers", () => ({
   useOrgTriggers: (enabled = true) => {
     state.orgEnabled(enabled);
     return {
-      triggers: state.empty
-        ? []
-        : [{ id: "task", name: "Weekly report", prompt: "Summarize invoices" }],
+      triggers: state.empty ? [] : state.discovery ? [state.discoveryTrigger] : [state.fullTrigger],
       refetch: state.refetchTasks,
       error: state.error,
       isLoading: state.loading,
@@ -33,7 +68,10 @@ vi.mock("@/hooks/use-triggers", () => ({
   useTriggers: (agentId: string | null) => {
     state.agentQuery(agentId);
     return {
-      triggers: agentId === "support" ? [{ id: "handoff", name: "Morning handoff" }] : [],
+      triggers:
+        agentId === "support"
+          ? [{ ...state.fullTrigger, id: "handoff", agent_id: "support", name: "Morning handoff" }]
+          : [],
       refetch: state.refetchTasks,
       error: null,
       isLoading: false,
@@ -77,6 +115,9 @@ beforeEach(() => {
   state.error = null;
   state.loading = false;
   state.empty = false;
+  state.discovery = false;
+  state.orgEnabled.mockClear();
+  state.agentQuery.mockClear();
   state.watchError = null;
   state.refetchTasks.mockClear();
   state.refetchWatches.mockClear();
@@ -107,6 +148,17 @@ it("lists scheduled tasks and monitoring in the same searchable list", async () 
   await userEvent.type(screen.getByPlaceholderText("Search routines"), "urgent");
   expect(screen.getByText("Client mail")).toBeVisible();
   expect(screen.queryByText("Weekly report")).toBeNull();
+});
+
+it("does not search a discovery row by omitted prompt configuration", async () => {
+  state.discovery = true;
+  render(<RoutinesList />);
+
+  await userEvent.type(screen.getByPlaceholderText("Search routines"), "Summarize invoices");
+
+  expect(screen.getByText("No routine matches that.")).toBeVisible();
+  expect(screen.queryByText("Weekly report")).toBeNull();
+  expect(readiness).toHaveBeenLastCalledWith([]);
 });
 
 it("shows only the linked routine and can clear its URL filter", async () => {

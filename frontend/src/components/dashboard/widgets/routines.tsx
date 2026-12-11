@@ -17,7 +17,7 @@ import { cadenceText } from "@/lib/trigger-format";
 import { Perm } from "@/types/permissions";
 import type { Translate } from "@/lib/agent-step-captions";
 import type { AgentRun } from "@/types/runs";
-import type { Trigger } from "@/types/triggers";
+import { isFullTrigger, type Trigger, type TriggerListItem } from "@/types/triggers";
 
 /** How many routines the card lists before it defers to the page. */
 const SHOWN = 6;
@@ -62,8 +62,11 @@ export function RoutinesWidget({ title, hint, seeAll, options }: DashboardWidget
   const mayReadRuns = can(Perm.runsView);
   const { triggers, isLoading, isError, refetch } = useOrgTriggers();
   const { runs } = useRuns(undefined, { surface: "schedule", enabled: mayReadRuns });
-  const readiness = useRoutinesReadiness(triggers.filter((trigger) => trigger.is_active));
-  const reasons = (trigger: Trigger) => (trigger.is_active ? readiness(trigger) : []);
+  const readiness = useRoutinesReadiness(
+    triggers.filter(isFullTrigger).filter((trigger) => trigger.is_active),
+  );
+  const reasons = (trigger: TriggerListItem) =>
+    isFullTrigger(trigger) && trigger.is_active ? readiness(trigger) : [];
   useNextFireTick(triggers);
 
   if (isLoading) {
@@ -87,7 +90,14 @@ export function RoutinesWidget({ title, hint, seeAll, options }: DashboardWidget
     )
     .slice(0, SHOWN)
     .map((trigger) =>
-      row(trigger, reasons(trigger), lastRun.get(trigger.last_run_id ?? ""), t, tt, locale),
+      row(
+        trigger,
+        reasons(trigger),
+        lastRun.get(isFullTrigger(trigger) ? (trigger.last_run_id ?? "") : ""),
+        t,
+        tt,
+        locale,
+      ),
     );
 
   return (
@@ -108,13 +118,16 @@ export function RoutinesWidget({ title, hint, seeAll, options }: DashboardWidget
 }
 
 /** Blocked, live, an event trigger, then paused - see the sort above. */
-function rank(trigger: Trigger, reasons: RoutineBlocker[]): number {
+function rank(trigger: TriggerListItem, reasons: RoutineBlocker[]): number {
   if (!trigger.is_active) return 2;
+  // Discovery rows have no cadence; keep them after schedules and with events.
+  if (!isFullTrigger(trigger)) return 1;
   if (reasons.some((reason) => reason.severity === "blocked")) return -1;
   return trigger.next_fire_at === null ? 1 : 0;
 }
 
-function due(trigger: Trigger): number {
+function due(trigger: TriggerListItem): number {
+  if (!isFullTrigger(trigger)) return 0;
   return trigger.next_fire_at === null ? 0 : new Date(trigger.next_fire_at).getTime();
 }
 
@@ -128,7 +141,7 @@ function due(trigger: Trigger): number {
  * legible without competing.
  */
 function row(
-  trigger: Trigger,
+  trigger: TriggerListItem,
   reasons: RoutineBlocker[],
   run: AgentRun | undefined,
   t: Translate,
@@ -136,12 +149,13 @@ function row(
   locale: string,
 ): StatusRow {
   const [pill, tone] = verdict(trigger, reasons, run, t, tt);
+  const full = isFullTrigger(trigger);
   return {
     id: trigger.id,
     label: trigger.name ?? trigger.agent_name ?? t("unnamed"),
     sub: [
-      cadenceText(trigger, tt),
-      nextFireText(trigger, t, locale),
+      full ? cadenceText(trigger, tt) : t("detailsHidden"),
+      full ? nextFireText(trigger, t, locale) : null,
       run ? t("cost", { cost: run.cost_usd }) : null,
     ]
       .filter((part) => part !== null)
@@ -155,7 +169,8 @@ function row(
  * when the instant has passed: a `next_fire_at` in the past is a fire the
  * heartbeat has yet to claim, and "next" about it would assert a future that
  * already failed to happen, loudest exactly when the worker is down. */
-function upcomingFireMs(trigger: Trigger): number | null {
+function upcomingFireMs(trigger: TriggerListItem): number | null {
+  if (!isFullTrigger(trigger)) return null;
   if (
     !trigger.is_active ||
     trigger.next_fire_at === null ||
@@ -200,7 +215,7 @@ const MAX_DELAY_MS = 2 ** 31 - 1;
  * fresh as the query; only the clock half of the caption is ours to keep
  * honest. A fire further out than setTimeout's ceiling just re-arms early.
  */
-function useNextFireTick(triggers: Trigger[]): void {
+function useNextFireTick(triggers: TriggerListItem[]): void {
   const [, setTick] = useState(0);
   const soonest = triggers.reduce<number | null>((min, trigger) => {
     const upcoming = upcomingFireMs(trigger);
@@ -220,7 +235,7 @@ function useNextFireTick(triggers: Trigger[]): void {
  * is said only when the last outcome is no worse news.
  */
 function verdict(
-  trigger: Trigger,
+  trigger: TriggerListItem,
   reasons: RoutineBlocker[],
   run: AgentRun | undefined,
   t: Translate,
@@ -239,12 +254,13 @@ function verdict(
 }
 
 function outcome(
-  trigger: Trigger,
+  trigger: TriggerListItem,
   run: AgentRun | undefined,
   t: Translate,
   tt: Translate,
 ): [string, StatusTone] {
   if (!trigger.is_active) return [t("paused"), "neutral"];
+  if (!isFullTrigger(trigger)) return [t("outcomeUnknown"), "neutral"];
   if ((trigger.waiting_device_count ?? 0) > 0)
     return [tt("local.waitingDevice", { count: trigger.waiting_device_count ?? 0 }), "warn"];
   if (trigger.last_fired_at === null) return [t("neverRun"), "neutral"];

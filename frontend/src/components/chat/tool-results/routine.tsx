@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useTriggers } from "@/hooks/use-triggers";
 import { useRoutinesReadiness } from "@/hooks/use-routine-readiness";
 import type { ToolCall } from "@/types";
+import { isFullTrigger } from "@/types/triggers";
 
 export interface RoutineReference {
   id: string;
@@ -58,7 +59,9 @@ export function RoutineResult({ routine }: { routine: RoutineReference }) {
   const t = useTranslations("triggers");
   const format = useFormatter();
   const { triggers, isLoading, error, refetch } = useTriggers(routine.agentId);
-  const readiness = useRoutinesReadiness(triggers.filter((item) => item.id === routine.id));
+  const readiness = useRoutinesReadiness(
+    triggers.filter(isFullTrigger).filter((item) => item.id === routine.id),
+  );
   if (isLoading)
     return (
       <p role="status" className="text-muted-foreground text-sm">
@@ -78,17 +81,24 @@ export function RoutineResult({ routine }: { routine: RoutineReference }) {
   if (!trigger) return <p className="text-muted-foreground text-sm">{t("routineUnavailable")}</p>;
   return (
     <div className="space-y-1">
-      <TriggerRow trigger={trigger} showAgent blockers={readiness(trigger)} />
-      {trigger.is_active && !trigger.paused_for_budget && trigger.next_fire_at && (
-        <p className="text-muted-foreground text-xs">
-          {t("nextActivation", {
-            at: format.dateTime(new Date(trigger.next_fire_at), {
-              dateStyle: "medium",
-              timeStyle: "short",
-            }),
-          })}
-        </p>
-      )}
+      <TriggerRow
+        trigger={trigger}
+        showAgent
+        blockers={isFullTrigger(trigger) ? readiness(trigger) : []}
+      />
+      {isFullTrigger(trigger) &&
+        trigger.is_active &&
+        !trigger.paused_for_budget &&
+        trigger.next_fire_at && (
+          <p className="text-muted-foreground text-xs">
+            {t("nextActivation", {
+              at: format.dateTime(new Date(trigger.next_fire_at), {
+                dateStyle: "medium",
+                timeStyle: "short",
+              }),
+            })}
+          </p>
+        )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { ListCard, ListCardEmpty, Pager, SearchInput, useListControls } from "@/
 import { useOrgTriggers } from "@/hooks/use-org-triggers";
 import { useRoutinesReadiness } from "@/hooks/use-routine-readiness";
 import { getErrorMessage } from "@/lib/api-error";
+import { isFullTrigger } from "@/types/triggers";
 
 /**
  * Every schedule and event trigger across the organization - the body of the
@@ -45,11 +46,11 @@ export function ScheduledTab() {
     // actually remembers about it. The cadence is not searched - "every 15
     // minutes" is a rendered phrase, not a stored string.
     matches: (trigger, query) =>
-      [trigger.name, trigger.agent_name, trigger.prompt].some((field) =>
-        (field ?? "").toLowerCase().includes(query),
+      [trigger.name, trigger.agent_name, ...(isFullTrigger(trigger) ? [trigger.prompt] : [])].some(
+        (field) => (field ?? "").toLowerCase().includes(query),
       ),
   });
-  const readiness = useRoutinesReadiness(list.visible);
+  const readiness = useRoutinesReadiness(list.visible.filter(isFullTrigger));
 
   return (
     <ListCard
@@ -89,7 +90,7 @@ export function ScheduledTab() {
                 key={trigger.id}
                 trigger={trigger}
                 showAgent
-                blockers={readiness(trigger)}
+                blockers={isFullTrigger(trigger) ? readiness(trigger) : []}
               />
             ))
           )}

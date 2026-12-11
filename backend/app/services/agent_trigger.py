@@ -109,6 +109,7 @@ from app.schemas.agent_trigger import (
     TriggerAttemptStage,
     TriggerAttemptStatus,
     TriggerCreate,
+    TriggerDiscoveryRead,
     TriggerFilteredEventRead,
     TriggerFireResult,
     TriggerRead,
@@ -593,32 +594,66 @@ class AgentTriggerService:
         self.connections = McpConnectionService(db)
         self.sources = RoutineSourceService(db)
 
-    async def list_for_agent(self, ctx: AuthContext, agent_id: UUID) -> list[TriggerRead]:
+    async def list_for_agent(
+        self, ctx: AuthContext, agent_id: UUID
+    ) -> list[TriggerRead | TriggerDiscoveryRead]:
         """Every schedule on this agent, each flagged whether this caller manages it.
 
-        Requires only `agents:view` (the registry's default): seeing when an agent
-        runs itself is part of understanding what it is. `can_manage` mirrors what
-        the write path will actually accept - `agents:run` on the agent (the floor
+        `agents:view` (including a `USE_ONLY` share) can discover that a routine
+        exists, but only `agents:configuration` returns its full record. For a
+        configuration-authorized caller, `can_manage` mirrors what the write path
+        will actually accept - `agents:run` on the agent (the floor
         `_owned` checks first, so a creator whose run grant was revoked is not
         shown controls that all 404) AND (`agents:edit` on the agent OR ownership
         of the row) - so the page renders edit, pause, run-now and delete for
         exactly the rows the caller could act on, and a Viewer with an explicit
         grant is no longer hidden from their own.
         """
-        agent = await self.agents.get(ctx, agent_id)
+        agent = await self.agents.get(ctx, agent_id, perm=Perm.AGENTS_VIEW)
         rows = await agent_trigger_repo.list_for_agent(
             self.db, agent_id=agent.id, organization_id=ctx.organization_id
         )
         rows = [row for row in rows if row.one_shot is not True]
-        can_run = await resolve_access(self.db, ctx, agent, Perm.AGENTS_RUN, resource_type=AGENT)
-        can_edit = await resolve_access(self.db, ctx, agent, Perm.AGENTS_EDIT, resource_type=AGENT)
-        reads: list[TriggerRead] = []
+        can_configure = await self.agents.may_view_configuration(ctx, agent)
+        can_run = False
+        can_edit = False
+        if can_configure:
+            can_run = await resolve_access(
+                self.db, ctx, agent, Perm.AGENTS_RUN, resource_type=AGENT
+            )
+            can_edit = await resolve_access(
+                self.db, ctx, agent, Perm.AGENTS_EDIT, resource_type=AGENT
+            )
+        reads: list[TriggerRead | TriggerDiscoveryRead] = []
+        spend_pairs: list[tuple[TriggerRead, AgentTrigger]] = []
         for trigger in rows:
-            read = TriggerRead.model_validate(trigger)
-            read.can_manage = can_run and (can_edit or trigger.created_by_user_id == ctx.subject_id)
-            reads.append(read)
-        await self._mark_spend(list(zip(reads, rows, strict=True)))
+            if can_configure:
+                read = TriggerRead.model_validate(trigger)
+                read.can_manage = can_run and (
+                    can_edit or trigger.created_by_user_id == ctx.subject_id
+                )
+                reads.append(read)
+                spend_pairs.append((read, trigger))
+            else:
+                reads.append(self._trigger_discovery_read(trigger))
+        await self._mark_spend(spend_pairs)
         return reads
+
+    @staticmethod
+    def _trigger_discovery_read(
+        trigger: AgentTrigger, *, agent: Agent | None = None
+    ) -> TriggerDiscoveryRead:
+        """Build the explicit allowlist for a caller without routine config access."""
+        return TriggerDiscoveryRead(
+            id=trigger.id,
+            agent_id=trigger.agent_id,
+            agent_name=agent.name if agent is not None else None,
+            agent_slug=agent.slug if agent is not None else None,
+            agent_has_avatar=agent.has_avatar if agent is not None else False,
+            agent_avatar_color=agent.avatar_color if agent is not None else None,
+            name=trigger.name,
+            is_active=trigger.is_active,
+        )
 
     async def filtered_event(
         self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID
@@ -787,7 +822,7 @@ class AgentTriggerService:
 
     async def list_for_organization(
         self, ctx: AuthContext, *, skip: int = 0, limit: int = 50
-    ) -> tuple[list[TriggerRead], int]:
+    ) -> tuple[list[TriggerRead | TriggerDiscoveryRead], int]:
         """Every schedule and trigger in the organization the caller may see.
 
         The org-wide surfaces - the sidebar section, the Activity tab - list
@@ -804,9 +839,10 @@ class AgentTriggerService:
         is part of seeing the agent. Managing a row is `agents:run`, resolved per
         row by the write path.
 
-        Returns `TriggerRead`s, not rows, because each is enriched with its
-        agent's name - the one field these surfaces need that a bare trigger does
-        not carry, resolved by the join rather than a query per row.
+        A caller with `agents:configuration` receives full `TriggerRead`s, each
+        enriched with its joined agent name. A `USE_ONLY` share receives the
+        explicit discovery allowlist instead; `agents:view` alone must not turn
+        visibility into permission to read prompts or trigger configuration.
         """
         visible = await visible_resource_ids(
             self.db, ctx, resource_type=AGENT, perm=Perm.AGENTS_VIEW
@@ -820,31 +856,39 @@ class AgentTriggerService:
             skip=skip,
             limit=limit,
         )
-        triggers: list[TriggerRead] = []
+        triggers: list[TriggerRead | TriggerDiscoveryRead] = []
+        spend_pairs: list[tuple[TriggerRead, AgentTrigger]] = []
         # `agents:run` and `agents:edit` resolved once per agent, not once per
         # row: an org-wide list is many triggers over few agents, and the answer
         # is the agent's. Run is the write path's floor (`_owned`), so it gates
         # the flag too - controls a revoked creator could only 404 on stay hidden.
         can_run: dict[UUID, bool] = {}
         can_edit: dict[UUID, bool] = {}
+        can_configure: dict[UUID, bool] = {}
         for trigger, agent in rows:
-            read = TriggerRead.model_validate(trigger)
-            read.agent_name = agent.name
-            read.agent_slug = agent.slug
-            read.agent_has_avatar = agent.has_avatar
-            read.agent_avatar_color = agent.avatar_color
-            if agent.id not in can_run:
-                can_run[agent.id] = await resolve_access(
-                    self.db, ctx, agent, Perm.AGENTS_RUN, resource_type=AGENT
+            if agent.id not in can_configure:
+                can_configure[agent.id] = await self.agents.may_view_configuration(ctx, agent)
+            if can_configure[agent.id]:
+                read = TriggerRead.model_validate(trigger)
+                read.agent_name = agent.name
+                read.agent_slug = agent.slug
+                read.agent_has_avatar = agent.has_avatar
+                read.agent_avatar_color = agent.avatar_color
+                if agent.id not in can_run:
+                    can_run[agent.id] = await resolve_access(
+                        self.db, ctx, agent, Perm.AGENTS_RUN, resource_type=AGENT
+                    )
+                    can_edit[agent.id] = await resolve_access(
+                        self.db, ctx, agent, Perm.AGENTS_EDIT, resource_type=AGENT
+                    )
+                read.can_manage = can_run[agent.id] and (
+                    can_edit[agent.id] or trigger.created_by_user_id == ctx.subject_id
                 )
-                can_edit[agent.id] = await resolve_access(
-                    self.db, ctx, agent, Perm.AGENTS_EDIT, resource_type=AGENT
-                )
-            read.can_manage = can_run[agent.id] and (
-                can_edit[agent.id] or trigger.created_by_user_id == ctx.subject_id
-            )
-            triggers.append(read)
-        await self._mark_spend(list(zip(triggers, [row for row, _ in rows], strict=True)))
+                triggers.append(read)
+                spend_pairs.append((read, trigger))
+            else:
+                triggers.append(self._trigger_discovery_read(trigger, agent=agent))
+        await self._mark_spend(spend_pairs)
         return triggers, total
 
     async def list_portals(self, ctx: AuthContext) -> list[PortalRead]:

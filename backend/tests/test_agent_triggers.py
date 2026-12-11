@@ -34,7 +34,14 @@ from app.core.exceptions import (
 )
 from app.core.permissions import AuthContext, OrgRoleName, Perm
 from app.db.models.agent_run import PartialReason, RunStatus, RunSurface
-from app.schemas.agent_trigger import TriggerAttemptRead, TriggerCreate, TriggerRead, TriggerUpdate
+from app.schemas.agent_trigger import (
+    TriggerAttemptRead,
+    TriggerCreate,
+    TriggerDiscoveryRead,
+    TriggerList,
+    TriggerRead,
+    TriggerUpdate,
+)
 from app.schemas.routine_notifications import ROUTINE_RESULT_INSTRUCTIONS
 from app.services.agent_trigger import (
     AgentTriggerService,
@@ -111,6 +118,7 @@ def _service(agent: MagicMock | None = None) -> AgentTriggerService:
     service.db.info = {}
     service.agents = MagicMock()
     service.agents.get = AsyncMock(return_value=agent or _agent())
+    service.agents.may_view_configuration = AsyncMock(return_value=True)
     # A preset create resolves its `connection_id` against the caller's org before
     # storing it; the default lets the row through, and a test proving the refusal
     # overrides it with a `NotFoundError` side effect. A polled preset resolves a
@@ -630,7 +638,7 @@ class TestReading:
         with patch("app.services.agent_trigger.agent_trigger_repo") as repo:
             repo.list_for_agent = AsyncMock(return_value=[])
             await service.list_for_agent(_ctx(OrgRoleName.VIEWER), uuid.uuid4())
-        assert service.agents.get.call_args.kwargs == {}
+        assert service.agents.get.call_args.kwargs == {"perm": Perm.AGENTS_VIEW}
 
     async def test_a_listing_flags_only_the_callers_own_rows_without_agents_edit(self):
         """No `agents:edit` on the agent, so `can_manage` is exactly the rows this
@@ -644,7 +652,8 @@ class TestReading:
         theirs.created_by_user_id = uuid.uuid4()
 
         async def resolve(_db, _ctx, _agent, perm, **_kw):
-            return perm == Perm.AGENTS_RUN  # may run the agent, may not edit it
+            # This caller has configuration visibility and run access, but not edit.
+            return perm in {Perm.AGENTS_RUN, Perm.AGENTS_CONFIGURATION}
 
         with (
             patch("app.services.agent_trigger.agent_trigger_repo") as repo,
@@ -655,6 +664,95 @@ class TestReading:
         by_id = {read.id: read for read in reads}
         assert by_id[mine.id].can_manage is True
         assert by_id[theirs.id].can_manage is False
+
+    @pytest.mark.security
+    async def test_a_use_only_agent_share_gets_only_the_discovery_allowlist(self):
+        agent = _agent()
+        service = _service(agent)
+        trigger = _read().model_copy(
+            update={
+                "prompt": "synthetic private prompt",
+                "event_source": "github",
+                "event_config": {"repository": "synthetic/private"},
+                "source_id": uuid.uuid4(),
+                "delivery_mode": "manual",
+                "connection_id": uuid.uuid4(),
+                "provider_target": "synthetic/private",
+                "last_run_id": uuid.uuid4(),
+                "conversation_id": uuid.uuid4(),
+                "environment_id": uuid.uuid4(),
+                "pinned_version_id": uuid.uuid4(),
+            }
+        )
+        ctx = _ctx(OrgRoleName.VIEWER)
+        service.agents.may_view_configuration = AsyncMock(return_value=False)
+        resolved: list[Perm] = []
+
+        async def resolve(_db, _ctx, _agent, perm, **_kw):
+            resolved.append(perm)
+            return perm is Perm.AGENTS_RUN
+
+        with (
+            patch("app.services.agent_trigger.agent_trigger_repo") as repo,
+            patch("app.services.agent_trigger.agent_run_repo") as runs,
+            patch("app.services.agent_trigger.resolve_access", new=AsyncMock(side_effect=resolve)),
+        ):
+            repo.list_for_agent = AsyncMock(return_value=[trigger])
+            runs.spend_by_trigger_since = AsyncMock()
+            reads = await service.list_for_agent(ctx, agent.id)
+
+        assert resolved == []
+        service.agents.may_view_configuration.assert_awaited_once_with(ctx, agent)
+        runs.spend_by_trigger_since.assert_not_awaited()
+        assert len(reads) == 1
+        assert isinstance(reads[0], TriggerDiscoveryRead)
+        assert reads[0].id == trigger.id
+        assert reads[0].agent_id == trigger.agent_id
+        assert reads[0].name == trigger.name
+        assert reads[0].can_manage is False
+        serialized = reads[0].model_dump()
+        assert set(serialized) == {
+            "id",
+            "agent_id",
+            "agent_name",
+            "agent_slug",
+            "agent_has_avatar",
+            "agent_avatar_color",
+            "name",
+            "is_active",
+            "can_manage",
+        }
+        for field in (
+            "prompt",
+            "event_source",
+            "event_config",
+            "source_id",
+            "delivery_mode",
+            "connection_id",
+            "provider_target",
+            "webhook_url",
+            "last_run_id",
+            "conversation_id",
+            "environment_id",
+            "pinned_version_id",
+        ):
+            assert field not in serialized
+
+    @pytest.mark.security
+    async def test_configuration_access_keeps_full_agent_trigger_reads(self):
+        agent = _agent()
+        service = _service(agent)
+        trigger = _read().model_copy(update={"prompt": "synthetic authorized prompt"})
+        with (
+            patch("app.services.agent_trigger.agent_trigger_repo") as repo,
+            patch("app.services.agent_trigger.resolve_access", new=AsyncMock(return_value=True)),
+        ):
+            repo.list_for_agent = AsyncMock(return_value=[trigger])
+            reads = await service.list_for_agent(_ctx(), agent.id)
+
+        assert len(reads) == 1
+        assert isinstance(reads[0], TriggerRead)
+        assert reads[0].prompt == "synthetic authorized prompt"
 
     async def test_a_creator_who_lost_run_access_is_shown_no_controls(self):
         """Ownership alone must not advertise controls the write path will refuse:
@@ -719,8 +817,102 @@ class TestOrgListing:
         assert items[0].agent_has_avatar is True
         assert items[0].agent_avatar_color == 3
         assert items[0].can_manage is True
-        # Resolved once for the shared agent (run and edit), not once per row.
+        # Configuration uses the registry's canonical policy once per agent;
+        # run and edit resolve once each for the shared agent, not per row.
         assert resolve.await_count == 2
+        service.agents.may_view_configuration.assert_awaited_once_with(_ctx(), shared_agent)
+
+    @pytest.mark.security
+    async def test_a_use_only_org_share_gets_only_discovery_fields_on_the_list_route(self):
+        service = _service()
+        shared_agent = _agent(name="Synthetic agent")
+        shared_agent.slug = "synthetic-agent"
+        trigger = _read().model_copy(
+            update={
+                "prompt": "synthetic private prompt",
+                "event_source": "github",
+                "event_config": {"repository": "synthetic/private"},
+                "source_id": uuid.uuid4(),
+                "delivery_mode": "manual",
+                "connection_id": uuid.uuid4(),
+                "provider_target": "synthetic/private",
+                "last_run_id": uuid.uuid4(),
+                "conversation_id": uuid.uuid4(),
+            }
+        )
+        ctx = _ctx(OrgRoleName.VIEWER)
+        service.agents.may_view_configuration = AsyncMock(return_value=False)
+        resolved: list[Perm] = []
+
+        async def resolve(_db, _ctx, _agent, perm, **_kw):
+            resolved.append(perm)
+            return perm is Perm.AGENTS_RUN
+
+        with (
+            patch(
+                "app.services.agent_trigger.visible_resource_ids",
+                new=AsyncMock(return_value=[shared_agent.id]),
+            ),
+            patch("app.services.agent_trigger.agent_trigger_repo") as repo,
+            patch("app.services.agent_trigger.agent_run_repo") as runs,
+            patch("app.services.agent_trigger.resolve_access", new=AsyncMock(side_effect=resolve)),
+        ):
+            repo.list_for_organization = AsyncMock(return_value=([(trigger, shared_agent)], 1))
+            runs.spend_by_trigger_since = AsyncMock()
+            items, total = await service.list_for_organization(ctx)
+
+        assert total == 1
+        assert resolved == []
+        service.agents.may_view_configuration.assert_awaited_once_with(ctx, shared_agent)
+        runs.spend_by_trigger_since.assert_not_awaited()
+        assert isinstance(items[0], TriggerDiscoveryRead)
+        assert items[0].agent_name == "Synthetic agent"
+        response = TriggerList(items=items, total=total)
+        serialized = response.model_dump()["items"][0]
+        assert set(serialized) == {
+            "id",
+            "agent_id",
+            "agent_name",
+            "agent_slug",
+            "agent_has_avatar",
+            "agent_avatar_color",
+            "name",
+            "is_active",
+            "can_manage",
+        }
+        for field in (
+            "prompt",
+            "event_source",
+            "event_config",
+            "source_id",
+            "delivery_mode",
+            "connection_id",
+            "provider_target",
+            "webhook_url",
+            "last_run_id",
+            "conversation_id",
+        ):
+            assert field not in serialized
+
+    @pytest.mark.security
+    async def test_configuration_access_keeps_full_org_trigger_reads(self):
+        service = _service()
+        shared_agent = _agent(name="Synthetic agent")
+        trigger = _read().model_copy(update={"prompt": "synthetic authorized prompt"})
+        with (
+            patch(
+                "app.services.agent_trigger.visible_resource_ids",
+                new=AsyncMock(return_value=[shared_agent.id]),
+            ),
+            patch("app.services.agent_trigger.agent_trigger_repo") as repo,
+            patch("app.services.agent_trigger.resolve_access", new=AsyncMock(return_value=True)),
+        ):
+            repo.list_for_organization = AsyncMock(return_value=([(trigger, shared_agent)], 1))
+            items, total = await service.list_for_organization(_ctx())
+
+        assert total == 1
+        assert isinstance(items[0], TriggerRead)
+        assert items[0].prompt == "synthetic authorized prompt"
 
     async def test_a_role_that_reaches_every_agent_asks_for_no_predicate(self):
         """`visible_resource_ids` returning None means "sees all" - `see_all` True."""

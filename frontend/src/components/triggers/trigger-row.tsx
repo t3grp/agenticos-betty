@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarClock, Pause, Pencil, Play, ShieldCheck, Trash2, Zap } from "lucide-react";
+import { CalendarClock, List, Pause, Pencil, Play, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { AgentAvatar } from "@/components/agents/agent-avatar";
@@ -18,16 +18,17 @@ import { useAuthStore } from "@/stores";
 import { useTriggers } from "@/hooks/use-triggers";
 import { listedBlockers, stopsRunNow, type RoutineBlocker } from "@/lib/routine-readiness-api";
 import { cn } from "@/lib/utils";
-import type { Trigger } from "@/types/triggers";
+import { isFullTrigger, type TriggerListItem } from "@/types/triggers";
 
 /**
- * The mark every row leads with, so a mixed list stays aligned: a schedule gets
- * the clock, and an event trigger its provenance - a portal keeps its own brand
- * (Slack, Notion, whichever the preset is for), a raw trigger draws its event
- * source's mark from the shared lookup, so the row and the "Fires on" picker
- * never disagree.
+ * The mark every row leads with, so a mixed list stays aligned: a discovery row
+ * stays generic, a schedule gets the clock, and an event trigger its provenance.
+ * A portal keeps its own brand (Slack, Notion, whichever the preset is for); a
+ * raw trigger draws its event source's mark from the shared lookup, so the row
+ * and the "Fires on" picker never disagree.
  */
-function TriggerMark({ trigger, className }: { trigger: Trigger; className?: string }) {
+function TriggerMark({ trigger, className }: { trigger: TriggerListItem; className?: string }) {
+  if (!isFullTrigger(trigger)) return <List aria-hidden className={className} />;
   if (trigger.trigger_type !== "event") {
     return <CalendarClock aria-hidden className={className} />;
   }
@@ -41,7 +42,7 @@ function TriggerMark({ trigger, className }: { trigger: Trigger; className?: str
 }
 
 interface TriggerRowProps {
-  trigger: Trigger;
+  trigger: TriggerListItem;
   /**
    * Whether to name the agent this trigger belongs to. The org-wide surfaces show
    * a trigger away from its agent's page and need to name it; the agent's own
@@ -73,29 +74,45 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
   const [consenting, setConsenting] = useState(false);
   const { setActive, runNow, remove } = useTriggers(trigger.agent_id);
   const impersonating = useAuthStore((state) => Boolean(state.user?.impersonation));
+  const fullTrigger = isFullTrigger(trigger) ? trigger : null;
   // Only its creator resumes a routine that acts as them - not an administrator acting as
   // the creator; anyone who manages it may pause it.
   const actsForSomeoneElse =
-    trigger.runs_as_creator && (me !== trigger.created_by_user_id || impersonating);
+    fullTrigger?.runs_as_creator && (me !== fullTrigger.created_by_user_id || impersonating);
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [viewing, setViewing] = useState(false);
-  const blockers = read ?? listedBlockers(trigger);
+  const blockers = fullTrigger ? (read ?? listedBlockers(fullTrigger)) : [];
   const blocked = blockers.some((blocker) => blocker.severity === "blocked");
   const attention = blockers.some((blocker) => blocker.severity === "attention");
   const unknown = blockers.some((blocker) => blocker.severity === "unknown");
-  const isOwner = me != null && me === trigger.created_by_user_id && !impersonating;
+  const isOwner =
+    fullTrigger !== null && me != null && me === fullTrigger.created_by_user_id && !impersonating;
   // A parked previous run holds the schedule, not a manual run, so Run now stays.
   const runDisabled =
+    fullTrigger === null ||
     !trigger.is_active ||
     blockers.some(stopsRunNow) ||
     runNow.isPending ||
-    (trigger.waiting_device_count ?? 0) > 0;
+    (fullTrigger?.waiting_device_count ?? 0) > 0;
+  const state =
+    fullTrigger === null
+      ? "unknown"
+      : !trigger.is_active
+        ? "paused"
+        : blocked
+          ? "blocked"
+          : attention
+            ? "attention"
+            : unknown
+              ? "unknown"
+              : "ready";
   // Compare history identities rather than clocks from the browser and worker.
   const [activationId, setActivationId] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
 
   function openRuns() {
+    if (!fullTrigger) return;
     setActivationId(null);
     setJobId(null);
     setViewing(true);
@@ -116,17 +133,7 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
     // Paused reads as greyed out whatever else is true; an active routine that will
     // not run is red, and one whose runs will stop on a person is amber.
     <article
-      data-state={
-        !trigger.is_active
-          ? "paused"
-          : blocked
-            ? "blocked"
-            : attention
-              ? "attention"
-              : unknown
-                ? "unknown"
-                : "ready"
-      }
+      data-state={state}
       className={cn(
         "@container/routine flex w-full min-w-0 flex-wrap items-center gap-3 rounded-xl border p-3 transition-colors",
         !trigger.is_active
@@ -141,6 +148,7 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
       <button
         type="button"
         onClick={openRuns}
+        disabled={!fullTrigger}
         aria-label={t("viewRuns")}
         className={cn(
           "hover:bg-muted/40 -m-1 flex w-full min-w-0 flex-1 basis-full items-center gap-3 rounded-lg p-1 text-left transition-colors @min-[48rem]/routine:basis-0",
@@ -181,32 +189,35 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
               <TriggerSummary trigger={trigger} />
             </span>
           </p>
-          <p className="text-muted-foreground/80 line-clamp-2 text-xs [overflow-wrap:anywhere]">
-            {trigger.prompt}
-          </p>
+          {fullTrigger?.prompt && (
+            <p className="text-muted-foreground/80 line-clamp-2 text-xs [overflow-wrap:anywhere]">
+              {fullTrigger.prompt}
+            </p>
+          )}
         </div>
       </button>
-      {trigger.last_delivery_status === "pending" && (
+      {fullTrigger?.last_delivery_status === "pending" && (
         <Badge variant="outline">{t("deliveryPending")}</Badge>
       )}
-      {trigger.last_delivery_status === "unavailable" && (
+      {fullTrigger?.last_delivery_status === "unavailable" && (
         <Badge variant="secondary">{t("deliveryUnavailable")}</Badge>
       )}
+      {!fullTrigger && <Badge variant="secondary">{t("outcomeUnknown")}</Badge>}
       <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 empty:hidden @min-[48rem]/routine:max-w-[50%] @min-[48rem]/routine:basis-auto">
-        {trigger.runs_as_creator && <Badge variant="outline">{t("actsAsCreator")}</Badge>}
-        {(trigger.waiting_device_count ?? 0) > 0 && (
+        {fullTrigger?.runs_as_creator && <Badge variant="outline">{t("actsAsCreator")}</Badge>}
+        {(fullTrigger?.waiting_device_count ?? 0) > 0 && (
           <Badge variant="secondary">
-            {t("local.waitingDevice", { count: trigger.waiting_device_count ?? 0 })}
+            {t("local.waitingDevice", { count: fullTrigger?.waiting_device_count ?? 0 })}
           </Badge>
         )}
         <RoutineAutoPause
-          stoppedAt={trigger.auto_stopped_at}
-          count={trigger.consecutive_failures}
+          stoppedAt={fullTrigger?.auto_stopped_at}
+          count={fullTrigger?.consecutive_failures}
         />
-        {!trigger.is_active && !trigger.auto_stopped_at && !trigger.setup_required && (
+        {!trigger.is_active && !fullTrigger?.auto_stopped_at && !fullTrigger?.setup_required && (
           <Badge variant="secondary">{t("paused")}</Badge>
         )}
-        {trigger.can_manage && (
+        {fullTrigger && trigger.can_manage && (
           <TooltipProvider>
             <div className="ml-auto flex shrink-0 flex-wrap items-center gap-0.5">
               {isOwner && (
@@ -256,7 +267,7 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
                     aria-label={trigger.is_active ? t("pause") : t("resume")}
                     disabled={setActive.isPending}
                     onClick={() => {
-                      if (!trigger.is_active && trigger.setup_required) setConsenting(true);
+                      if (!trigger.is_active && fullTrigger?.setup_required) setConsenting(true);
                       else
                         setActive.mutate({ triggerId: trigger.id, isActive: !trigger.is_active });
                     }}
@@ -292,12 +303,12 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
         onReview={() => setConsenting(true)}
         onOpenRuns={openRuns}
       />
-      {consenting && (
+      {consenting && fullTrigger && (
         <ActionConsentsDialog
-          trigger={trigger}
+          trigger={fullTrigger}
           onClose={() => setConsenting(false)}
           onSaved={
-            trigger.setup_required
+            fullTrigger.setup_required
               ? async () => {
                   await setActive.mutateAsync({ triggerId: trigger.id, isActive: true });
                 }
@@ -305,11 +316,11 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
           }
         />
       )}
-      {editing && (
+      {editing && fullTrigger && (
         <TriggerFormDialog
           agentId={trigger.agent_id}
           open
-          trigger={trigger}
+          trigger={fullTrigger}
           onOpenChange={(next) => !next && setEditing(false)}
         />
       )}
@@ -322,19 +333,21 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
         destructive
         onConfirm={() => remove.mutate(trigger.id)}
       />
-      <TriggerRunsSheet
-        trigger={trigger}
-        activationId={activationId}
-        jobId={jobId}
-        open={viewing}
-        onOpenChange={(next) => {
-          setViewing(next);
-          if (!next) {
-            setActivationId(null);
-            setJobId(null);
-          }
-        }}
-      />
+      {fullTrigger && (
+        <TriggerRunsSheet
+          trigger={fullTrigger}
+          activationId={activationId}
+          jobId={jobId}
+          open={viewing}
+          onOpenChange={(next) => {
+            setViewing(next);
+            if (!next) {
+              setActivationId(null);
+              setJobId(null);
+            }
+          }}
+        />
+      )}
     </article>
   );
 }

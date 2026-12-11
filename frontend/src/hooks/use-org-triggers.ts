@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { qk } from "@/lib/query-keys";
-import type { Trigger, TriggerList } from "@/types/triggers";
+import { isFullTrigger, type TriggerList, type TriggerListItem } from "@/types/triggers";
 
 /** The server's ceiling for one page; anything larger is clamped to it. */
 const PAGE_SIZE = 100;
@@ -16,7 +16,7 @@ const PAGE_SIZE = 100;
  * says there is no more.
  */
 async function fetchAllOrgTriggers(): Promise<TriggerList> {
-  const items: Trigger[] = [];
+  const items: TriggerListItem[] = [];
   let skip = 0;
   for (;;) {
     const page = await apiClient.get<TriggerList>(`/triggers?skip=${skip}&limit=${PAGE_SIZE}`);
@@ -45,7 +45,9 @@ export function useOrgTriggers(enabled = true) {
     queryFn: fetchAllOrgTriggers,
     enabled,
     refetchInterval: (query) =>
-      query.state.data?.items.some((trigger) => trigger.is_active && trigger.local_target != null)
+      query.state.data?.items.some(
+        (trigger) => isFullTrigger(trigger) && trigger.is_active && trigger.local_target != null,
+      )
         ? 30_000
         : false,
   });

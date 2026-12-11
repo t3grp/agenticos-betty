@@ -12107,9 +12107,11 @@
           "description": "A schedule runs an agent on the clock; a trigger runs one when something arrives.",
           "title": "Nothing runs on its own yet"
         },
+        "detailsHidden": "Routine details hidden",
         "fired": "fired",
         "neverRun": "not run yet",
         "nextFire": "next {at} ({zone})",
+        "outcomeUnknown": "Outcome unknown",
         "paused": "paused",
         "ratedDown": "rated down",
         "reason": {
@@ -25364,6 +25366,8 @@
     "deleteTitle": "Delete this trigger?",
     "deliveryPending": "Sending last answer to chat",
     "deliveryUnavailable": "Last answer unavailable in chat",
+    "detailsHidden": "Routine details hidden with your current access",
+    "outcomeUnknown": "Outcome unknown",
     "done": "Done",
     "edit": "Edit",
     "editDescriptionEvent": "Change the message, filter or environment. To point at a different source, delete this and create a new one.",

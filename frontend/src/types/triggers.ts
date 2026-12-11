@@ -159,8 +159,28 @@ export interface Trigger {
   updated_at: string | null;
 }
 
+/** The safe discovery row returned when a caller may see an agent but not its configuration. */
+export interface TriggerDiscovery {
+  id: string;
+  agent_id: string;
+  agent_name: string | null;
+  agent_slug?: string | null;
+  agent_has_avatar?: boolean;
+  agent_avatar_color?: number | null;
+  name: string | null;
+  is_active: boolean;
+  can_manage: false;
+}
+
+export type TriggerListItem = Trigger | TriggerDiscovery;
+
+/** Full reads carry `trigger_type`; discovery rows deliberately omit all config fields. */
+export function isFullTrigger(trigger: TriggerListItem): trigger is Trigger {
+  return "trigger_type" in trigger;
+}
+
 export interface TriggerList {
-  items: Trigger[];
+  items: TriggerListItem[];
   total: number;
 }
 

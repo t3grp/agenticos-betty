@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { qk } from "@/lib/query-keys";
 import { getErrorMessage } from "@/lib/api-error";
+import { isFullTrigger } from "@/types/triggers";
 import type {
   Trigger,
   TriggerActivationStatus,
@@ -40,7 +41,9 @@ export function useTriggers(agentId: string | null) {
     queryFn: () => apiClient.get<TriggerList>(base),
     enabled: !!agentId,
     refetchInterval: (query) =>
-      query.state.data?.items.some((trigger) => trigger.is_active && trigger.local_target != null)
+      query.state.data?.items.some(
+        (trigger) => isFullTrigger(trigger) && trigger.is_active && trigger.local_target != null,
+      )
         ? 30_000
         : false,
   });

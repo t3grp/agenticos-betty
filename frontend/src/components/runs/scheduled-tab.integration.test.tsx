@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ScheduledTab } from "./scheduled-tab";
 import { apiClient } from "@/lib/api-client";
-import type { Trigger } from "@/types/triggers";
+import type { Trigger, TriggerDiscovery, TriggerListItem } from "@/types/triggers";
 
 vi.mock("@/lib/api-client", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api-client")>("@/lib/api-client");
@@ -61,13 +61,25 @@ function trigger(overrides: Partial<Trigger> = {}): Trigger {
   };
 }
 
-function serveOrg(triggers: Trigger[]) {
+function serveOrg(triggers: TriggerListItem[]) {
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
     if (path.startsWith("/triggers")) return { items: triggers, total: triggers.length };
     // A row's own useTriggers query, keyed on its agent.
     if (path.startsWith("/agents/")) return { items: triggers, total: triggers.length };
     throw new Error(`unexpected GET ${path}`);
   });
+}
+
+function discovery(overrides: Partial<TriggerDiscovery> = {}): TriggerDiscovery {
+  return {
+    id: "t-discovery",
+    agent_id: "a1",
+    agent_name: "Nightly",
+    name: "Shared routine",
+    is_active: true,
+    can_manage: false,
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
@@ -85,6 +97,19 @@ describe("ScheduledTab", () => {
     // The row draws the agent's face beside the name - generated here, since the
     // fixture has no uploaded avatar - not a bare string in a list of strings.
     expect(document.querySelector("g.mo-root")).toBeVisible();
+  });
+
+  it("renders a discovery row without inferring schedule, prompt, or run history", async () => {
+    serveOrg([discovery()]);
+    render(<ScheduledTab />, { wrapper });
+
+    expect(await screen.findByText("Shared routine")).toBeVisible();
+    expect(screen.getByText("Routine details hidden with your current access")).toBeVisible();
+    expect(screen.getByText("Outcome unknown")).toBeVisible();
+    expect(screen.queryByText(/Every minute|Summarise the day|fired|next /i)).toBeNull();
+    expect(screen.getByRole("article")).toHaveAttribute("data-state", "unknown");
+    expect(screen.getByRole("button", { name: "See what this trigger has done" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
   });
 
   it("says nothing is scheduled rather than drawing an empty box", async () => {
