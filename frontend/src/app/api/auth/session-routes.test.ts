@@ -1255,6 +1255,9 @@ describe("authenticator settings transport", () => {
   const index = { params: Promise.resolve({}) };
   const enroll = { params: Promise.resolve({ action: ["totp", "enroll"] }) };
   const confirm = { params: Promise.resolve({ action: ["totp", "confirm"] }) };
+  const rotate = {
+    params: Promise.resolve({ action: ["totp", "recovery-codes", "rotate"] }),
+  };
   const session = { agenticos_access_token: "current-session" };
   const json = { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" };
 
@@ -1327,6 +1330,28 @@ describe("authenticator settings transport", () => {
     expect(cookie(response, "agenticos_access_token")?.value).toBe("verified");
     expect(cookie(response, "agenticos_refresh_token")?.attributes).toContain("HttpOnly");
     expect(backendFetch).toHaveBeenCalledOnce();
+  });
+
+  it("passes rotated recovery codes through without changing session cookies", async () => {
+    const rotated = { recovery_codes: ["replacement-one", "replacement-two"] };
+    vi.mocked(backendFetch).mockResolvedValueOnce(rotated);
+
+    const response = await postMfa(
+      request(session, { password: "example", code: "654321" }, json),
+      rotate,
+    );
+
+    expect(backendFetch).toHaveBeenCalledWith(
+      "/api/v1/auth/mfa/totp/recovery-codes/rotate",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer current-session" },
+        body: JSON.stringify({ password: "example", code: "654321" }),
+      },
+    );
+    await expect(response.json()).resolves.toEqual(rotated);
+    expect(response.headers.get("cache-control")).toEqual("no-store");
+    expect(response.headers.getSetCookie()).toEqual([]);
   });
 
   it("preserves a status refusal and sends no bearer header when there is no cookie", async () => {

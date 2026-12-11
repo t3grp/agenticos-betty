@@ -109,6 +109,56 @@ it("clears the current session's verified state after disabling the authenticato
   }
 });
 
+it("replaces recovery codes once and prompts users with legacy codes", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({
+    available: true,
+    enabled: true,
+    legacy_recovery_codes: true,
+  });
+  vi.mocked(apiClient.post).mockResolvedValueOnce({
+    recovery_codes: ["replacement-code-one", "replacement-code-two"],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <TotpSettings userId="u-1" />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByText(
+      "Your recovery-code set may include older codes that stop working on June 3, 2027. Replace the set before then.",
+    ),
+  ).toBeVisible();
+  await userEvent.click(await screen.findByRole("button", { name: "Replace recovery codes" }));
+  expect(
+    screen.getByText(
+      "Replacing recovery codes invalidates every existing recovery code. Have your authenticator app or an unused recovery code ready. The new codes will be shown once.",
+    ),
+  ).toBeVisible();
+  await userEvent.type(screen.getByLabelText("Current password"), "my-password");
+  await userEvent.type(screen.getByLabelText("Authenticator code or recovery code"), "654321");
+  await userEvent.click(screen.getByRole("button", { name: "Replace recovery codes" }));
+
+  expect(
+    await screen.findByRole("heading", { name: "Your replacement recovery codes" }),
+  ).toBeVisible();
+  expect(screen.getByText("replacement-code-one")).toBeVisible();
+  expect(screen.getByText("replacement-code-two")).toBeVisible();
+  expect(screen.queryByText(/may include older codes/)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy all codes" })).toBeVisible();
+  expect(apiClient.post).toHaveBeenCalledWith(
+    "/auth/mfa/totp/recovery-codes/rotate",
+    { password: "my-password", code: "654321" },
+    { lockWaitDeadline: expect.any(AbortSignal) },
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(screen.queryByText("replacement-code-one")).not.toBeInTheDocument();
+  expect(screen.queryByText("replacement-code-two")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Copy all codes" })).not.toBeInTheDocument();
+});
+
 it.each(["totp", "recovery"])(
   "does not disable MFA when %s attempts are locked and permits an alternate factor",
   async (factor) => {

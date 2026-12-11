@@ -78,3 +78,58 @@ async def test_migrated_codes_sunset_without_disabling_current_codes(
 
     await service._consume_unlocked_factor(user, current_code, "recovery", secret="")
     assert user.totp_recovery_hashes == [legacy_hash]
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+@pytest.mark.parametrize("versioned", [False, True])
+async def test_status_marks_only_unprefixed_recovery_hashes_for_rotation(
+    versioned: bool, monkeypatch: pytest.MonkeyPatch, mock_db_session: AsyncSession
+) -> None:
+    monkeypatch.setattr(
+        mfa, "_LEGACY_RECOVERY_CODES_SUNSET", datetime.now(UTC) + timedelta(days=1)
+    )
+    code = "c0ffee1234567890" * 2
+    current_hash = mfa._recovery_hash(code)
+    stored_hash = (
+        current_hash
+        if versioned
+        else current_hash.removeprefix(mfa._RECOVERY_HASH_V2_PREFIX)
+    )
+    user = User(
+        id=uuid4(),
+        email="mfa@example.com",
+        hashed_password=None,
+        totp_secret="sealed",
+        totp_recovery_hashes=[stored_hash],
+    )
+    service = mfa.MfaService(mock_db_session, RedisClient(), SessionService(mock_db_session))
+
+    assert service.status(user).legacy_recovery_codes == (not versioned)
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+async def test_unprefixed_current_recovery_hash_remains_accepted_after_sunset(
+    monkeypatch: pytest.MonkeyPatch, mock_db_session: AsyncSession
+) -> None:
+    current_code = "c0ffee1234567890" * 2
+    current_hash = mfa._recovery_hash(current_code).removeprefix(
+        mfa._RECOVERY_HASH_V2_PREFIX
+    )
+    user = User(id=uuid4(), email="mfa@example.com", hashed_password=None)
+    user.totp_recovery_hashes = [current_hash]
+    monkeypatch.setattr(
+        mfa, "_LEGACY_RECOVERY_CODES_SUNSET", datetime.now(UTC) - timedelta(seconds=1)
+    )
+
+    async def update_user(_db: AsyncSession, *, db_user: User, update_data: dict[str, Any]) -> User:
+        for field, value in update_data.items():
+            setattr(db_user, field, value)
+        return db_user
+
+    monkeypatch.setattr(user_repo, "update", update_user)
+    service = mfa.MfaService(mock_db_session, RedisClient(), SessionService(mock_db_session))
+
+    await service._consume_unlocked_factor(user, current_code, "recovery", secret="")
+    assert user.totp_recovery_hashes == []

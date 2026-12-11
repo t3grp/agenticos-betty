@@ -184,7 +184,11 @@ async def _password_step(client: AsyncClient) -> str:
 
 async def test_enrollment_encrypts_seed_and_revokes_old_sessions(client, member):
     status = await client.get(f"{_AUTH}/mfa")
-    assert status.json() == {"available": True, "enabled": False}
+    assert status.json() == {
+        "available": True,
+        "enabled": False,
+        "legacy_recovery_codes": False,
+    }
     enrollment = await _enroll(client)
     assert enrollment["provisioning_uri"].startswith("otpauth://totp/")
     assert all(enrollment["manual_key"] not in value for value in member.store.values.values())
@@ -203,7 +207,11 @@ async def test_enrollment_encrypts_seed_and_revokes_old_sessions(client, member)
     )
     assert member.user.credential_version == 1
     member.revoked.assert_awaited_once()
-    assert (await client.get(f"{_AUTH}/mfa")).json() == {"available": True, "enabled": True}
+    assert (await client.get(f"{_AUTH}/mfa")).json() == {
+        "available": True,
+        "enabled": True,
+        "legacy_recovery_codes": False,
+    }
 
 
 async def test_password_and_email_link_require_the_second_factor_and_spend_recovery_once(
@@ -362,7 +370,11 @@ async def test_login_refuses_an_account_deactivated_after_password_verification(
 
 async def test_oauth_only_account_cannot_enable_a_local_factor(client, member):
     member.user.hashed_password = None
-    assert (await client.get(f"{_AUTH}/mfa")).json() == {"available": False, "enabled": False}
+    assert (await client.get(f"{_AUTH}/mfa")).json() == {
+        "available": False,
+        "enabled": False,
+        "legacy_recovery_codes": False,
+    }
     result = await client.post(f"{_AUTH}/mfa/totp/enroll", json={"password": _PASSWORD})
     assert result.status_code == 401
 
