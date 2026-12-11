@@ -266,9 +266,12 @@ describe("a provider that would send the whole catalog", () => {
 /* ---------------------------------------------------------------- the build */
 
 const TEST_ONLY_SHARED_COPY = "Skip to the main content of the page";
+const TEST_ONLY_EXECUTIVE_LABEL = "Executive Summary";
 const TEST_FIXTURE_NEEDLE_EXEMPTIONS: Readonly<Record<string, string>> = {
   [TEST_ONLY_SHARED_COPY]:
     "Fixture-only duplicate of common.skip; absent from production messages/en.json.",
+  [TEST_ONLY_EXECUTIVE_LABEL]:
+    "Fixture-only public-shell duplicate for this guard case; production Betty label remains gated.",
 };
 
 const BETTY = {
@@ -282,13 +285,19 @@ const CATALOG = {
   common: { save: "Save", skip: TEST_ONLY_SHARED_COPY },
   betty: BETTY,
 };
-const catalogNeedles = needlesFor(CATALOG, ["betty"]);
-const needles = {
-  ...catalogNeedles,
-  texts: catalogNeedles.texts.filter(
-    (text) => !TEST_FIXTURE_NEEDLE_EXEMPTIONS[text],
-  ),
-};
+
+function fixtureNeedlesFor(
+  catalog: Parameters<typeof needlesFor>[0],
+  gated: Parameters<typeof needlesFor>[1],
+) {
+  const catalogNeedles = needlesFor(catalog, gated);
+  return {
+    ...catalogNeedles,
+    texts: catalogNeedles.texts.filter((text) => !TEST_FIXTURE_NEEDLE_EXEMPTIONS[text]),
+  };
+}
+
+const needles = fixtureNeedlesFor(CATALOG, ["betty"]);
 
 function build(overrides: Record<string, string> = {}) {
   const dir = join(scratch, `b${counter++}`, ".next");
@@ -442,20 +451,33 @@ describe("a finished build holds no gated text", () => {
   it("exempts only documented shared labels and still finds a sentence beside them", () => {
     expect(TEST_FIXTURE_NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toContain("common.skip");
     expect(NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toBeUndefined();
-    const labelled = needlesFor(
-      { betty: { tab: "Executive Summary", note: "A sentence only this namespace holds" } },
-      ["betty"],
-    );
-    const clean = build({ "static/chunks/a.js": 'var a="Executive Summary";' });
+    expect(TEST_FIXTURE_NEEDLE_EXEMPTIONS[TEST_ONLY_EXECUTIVE_LABEL]).toContain("Fixture-only");
+    expect(NEEDLE_EXEMPTIONS[TEST_ONLY_EXECUTIVE_LABEL]).toBeUndefined();
+    const labelCatalog = {
+      betty: {
+        tab: TEST_ONLY_EXECUTIVE_LABEL,
+        note: "A sentence only this namespace holds",
+      },
+    };
+    expect(needlesFor(labelCatalog, ["betty"]).texts).toContain(TEST_ONLY_EXECUTIVE_LABEL);
+    const labelled = fixtureNeedlesFor(labelCatalog, ["betty"]);
+    const clean = build({
+      "static/chunks/a.js": `var a=${JSON.stringify(TEST_ONLY_EXECUTIVE_LABEL)};`,
+    });
     expect(scanBuild(clean, labelled).leaks).toEqual([]);
     const leaky = build({ "static/chunks/a.js": 'var a="A sentence only this namespace holds";' });
     expect(scanBuild(leaky, labelled).leaks).toHaveLength(1);
   });
 
-  it("keeps a Betty label unless an exact false positive is documented", () => {
-    const label = needlesFor({ betty: { label: "Capability coverage" } }, ["betty"]);
+  it("keeps the production label while limiting the old exemption to fixtures", () => {
+    const label = needlesFor(
+      { betty: { label: "Capability coverage", tab: TEST_ONLY_EXECUTIVE_LABEL } },
+      ["betty"],
+    );
     expect(label.texts).toContain("Capability coverage");
-    expect(NEEDLE_EXEMPTIONS["Executive Summary"]).toContain("public shell tab label");
+    expect(label.texts).toContain(TEST_ONLY_EXECUTIVE_LABEL);
+    expect(TEST_FIXTURE_NEEDLE_EXEMPTIONS[TEST_ONLY_EXECUTIVE_LABEL]).toContain("Fixture-only");
+    expect(NEEDLE_EXEMPTIONS[TEST_ONLY_EXECUTIVE_LABEL]).toBeUndefined();
     expect(NEEDLE_EXEMPTIONS.Unassigned).toContain("chat.roomRouting.unassigned");
   });
 

@@ -31,8 +31,6 @@ function leaves(value: Json, out: string[] = []): string[] {
 
 /** Exact matches that are known to be public elsewhere; keep every exception reasoned. */
 export const NEEDLE_EXEMPTIONS: Readonly<Record<string, string>> = {
-  "Executive Summary":
-    "The Betty executive tab intentionally matches the public shell tab label (betty-executive.tsx).",
   Unassigned:
     "The public chat.roomRouting.unassigned label is loaded on every page, so it is not Betty-only copy.",
   "Step {current} of {total}":
