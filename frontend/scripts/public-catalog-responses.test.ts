@@ -134,6 +134,8 @@ describe("asking a build as a signed-out visitor", () => {
 
     expect(needles.texts).toContain(SENTENCE);
     expect(needles.texts).not.toContain("A private message.");
+    expect(needles.quotedTexts).toContain("fixture-actor");
+    expect(needles.templateFragments).toContain("Fixture: ");
     expect(needles.markers.some((marker) => marker.test('{"betty":{'))).toBe(true);
     expect(needles.markers.some((marker) => marker.test('{"privateConsole":{'))).toBe(true);
     expect(needles.markers.some((marker) => marker.test('{"auth":{'))).toBe(false);
