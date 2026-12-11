@@ -100,6 +100,10 @@ function describingHeaders(source: Headers): Headers {
     const value = source.get(name);
     if (value) headers.set(name, value);
   }
+  // Next 16.4.6 strips Content-Length from route-handler responses. Keep the
+  // upstream size available to download clients under a header Next preserves.
+  const contentLength = source.get("content-length");
+  if (!decoded && contentLength) headers.set("X-Backend-Content-Length", contentLength);
   if (!headers.has("content-type")) headers.set("content-type", "application/json");
   if (!headers.has("cache-control")) headers.set("cache-control", NO_POLICY_MEANS);
   return headers;

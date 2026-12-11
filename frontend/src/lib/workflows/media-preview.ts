@@ -52,7 +52,8 @@ export async function readWorkflowMediaPreview(
     { signal, cache: "no-store" },
   );
   const type = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-  const length = response.headers.get("content-length");
+  const length =
+    response.headers.get("content-length") ?? response.headers.get("x-backend-content-length");
   if (
     type !== file.content_type ||
     (length !== null && (!/^\d+$/.test(length) || Number(length) > file.byte_size)) ||
