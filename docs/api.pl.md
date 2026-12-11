@@ -1,5 +1,5 @@
 ---
-source_sha: "42fcf3d558da"
+source_sha: "8846242bb347"
 ---
 
 ---
@@ -178,6 +178,14 @@ jednorazowych kodów odzyskiwania, również pokazywanych raz - drogę powrotną
 gdy aplikacja uwierzytelniająca zostanie utracona. Wyłączenie go lub wymiana
 kodów odzyskiwania wymaga kodu z konta, więc sesja pozostawiona otwarta na
 wspólnym ekranie nie może pozbawić ochrony kolejnego logowania.
+
+Wymień je przez `POST /api/v1/auth/mfa/totp/recovery-codes/rotate`, podając
+aktualne hasło i świeży kod TOTP albo niewykorzystany kod odzyskiwania. Każda
+odpowiedź zwraca dziesięć nowych kodów tylko raz i ustawia
+`Cache-Control: no-store`; wszystkie wcześniejsze kody przestają działać.
+Krótsze kody przeniesione przez migrację `0402_mfa_totp_carryover` działają do
+końca 2 czerwca 2027 UTC. Od 3 czerwca 2027 o 00:00 UTC akceptowany będzie
+tylko format 32-znakowy; wymień kody migracyjne przed tym terminem.
 
 Logowanie hasłem, przez katalog lub linkiem magic-link dla konta, które je
 ma włączone, zatrzymuje się na wyzwaniu zamiast sesji: odpowiedź zawiera

@@ -43,6 +43,11 @@ class TotpDisable(MfaPassword):
     code: Code
 
 
+class TotpRecoveryCodesRotate(BaseSchema):
+    password: Annotated[SecretStr, Field(min_length=1, max_length=1024)]
+    code: Code
+
+
 class MfaRequired(BaseSchema):
     mfa_required: Literal[True] = True
     challenge: Handle
@@ -54,6 +59,14 @@ class MfaVerify(BaseSchema):
 
 
 class TotpEnabled(Token):
+    recovery_codes: list[SecretStr]
+
+    @field_serializer("recovery_codes", when_used="json")
+    def reveal_codes(self, value: list[SecretStr]) -> list[str]:
+        return [code.get_secret_value() for code in value]
+
+
+class TotpRecoveryCodes(BaseSchema):
     recovery_codes: list[SecretStr]
 
     @field_serializer("recovery_codes", when_used="json")
