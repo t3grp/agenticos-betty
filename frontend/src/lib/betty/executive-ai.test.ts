@@ -53,10 +53,13 @@ describe("buildMaturityPosture", () => {
 });
 
 describe("maturityDimensionKey", () => {
-  it("maps a source dimension label to its stable key and leaves unknown labels unresolved", () => {
+  it("matches rubric-name prefixes to stable keys and leaves other labels unresolved", () => {
     expect(maturityDimensionKey("AI Literacy")).toBe("literacy");
     expect(maturityDimensionKey("Employee Trust")).toBe("trust");
     expect(maturityDimensionKey("Something Else")).toBeNull();
+    for (const label of ["Trust", "EVP & Talent", "Learning and Adoption"]) {
+      expect(maturityDimensionKey(label)).toBeNull();
+    }
   });
 });
 

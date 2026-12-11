@@ -181,8 +181,12 @@ export function buildMaturityPosture(dimensions: AiMaturityDimension[]): Maturit
 
 /** Resolve a source dimension label to its stable key; unknown labels remain data. */
 export function maturityDimensionKey(dim: string): MaturityDimensionKey | null {
-  const tokens = dim.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return AI_MATURITY_RUBRIC.find((dimension) => tokens.includes(dimension.key))?.key ?? null;
+  const label = dim.trim().toLowerCase();
+  const match = AI_MATURITY_RUBRIC.find((dimension) => {
+    const name = dimension.name.toLowerCase();
+    return name === label || name.startsWith(`${label} `);
+  });
+  return match?.key ?? null;
 }
 
 function buildMaturity(rows: BettyRow[]): ExecutiveAiData["maturity"] {
