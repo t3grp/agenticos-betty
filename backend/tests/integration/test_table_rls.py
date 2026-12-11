@@ -454,7 +454,21 @@ async def test_preconfirmation_dismiss_pauses_fenced_triggers_after_owner_deacti
         )
         assert active == {first.trigger_id}
         owner = await db.get(User, owner_id)
+        audit = await db.scalar(
+            select(AppAdminAuditLog).where(
+                AppAdminAuditLog.organization_id == second.organization.id,
+                AppAdminAuditLog.action == "table.trigger_paused",
+                AppAdminAuditLog.target_id == str(second.source.id),
+            )
+        )
         assert owner is not None and owner.pre_confirmation_cutoff is None
+        assert audit is not None
+        assert audit.actor_user_id == owner_id
+        assert audit.organization_id == second.organization.id
+        assert audit.details == {
+            "trigger_id": str(second.trigger_id),
+            "workflow_id": str(second.workflow_id),
+        }
 
 
 async def test_preconfirmation_dismiss_pauses_fenced_triggers_with_privileged_runtime_when_rls_is_disabled(
