@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, distinct, func, or_, select, update as sql_update
+from sqlalchemy import ColumnElement, distinct, func, select, update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.virtual_table import VirtualTableOutbox, VirtualTableRecordHistory
@@ -161,13 +161,8 @@ async def pause_fenced_for_preconfirmation(
         sql_update(VirtualTableTrigger)
         .where(
             VirtualTableTrigger.organization_id == organization_id,
-            VirtualTableTrigger.execution_principal_user_id == user_id,
             VirtualTableTrigger.is_active.is_(True),
-            VirtualTableTrigger.created_at < cutoff,
-            or_(
-                VirtualTableTrigger.activated_at.is_(None),
-                VirtualTableTrigger.activated_at <= cutoff,
-            ),
+            VirtualTableTrigger.is_fenced_for_preconfirmation(user_id, cutoff),
         )
         .values(is_active=False)
         .returning(VirtualTableTrigger)
@@ -183,13 +178,8 @@ async def fenced_organizations_for_preconfirmation(
     rows = await db.scalars(
         select(distinct(VirtualTableTrigger.organization_id))
         .where(
-            VirtualTableTrigger.execution_principal_user_id == user_id,
             VirtualTableTrigger.is_active.is_(True),
-            VirtualTableTrigger.created_at < cutoff,
-            or_(
-                VirtualTableTrigger.activated_at.is_(None),
-                VirtualTableTrigger.activated_at <= cutoff,
-            ),
+            VirtualTableTrigger.is_fenced_for_preconfirmation(user_id, cutoff),
         )
         .order_by(VirtualTableTrigger.organization_id)
     )

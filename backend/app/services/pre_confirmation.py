@@ -34,7 +34,7 @@ from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundErr
 from app.core.permissions import AuthContext
 from app.db.models.user import User
 from app.db.session import get_table_maintenance_context
-from app.db.table_rls import bind_table_access, table_rls_state
+from app.db.table_rls import TableRlsConfigurationError, bind_table_access, table_rls_state
 from app.repositories import organization_repo, user_repo
 from app.repositories import pre_confirmation as pre_confirmation_repo
 from app.repositories import virtual_table_trigger as trigger_repo
@@ -135,7 +135,8 @@ class PreConfirmationService:
         user = await user_repo.get_by_id_for_no_key_update(self.db, user_id)
         if user is not None and user.pre_confirmation_cutoff is not None:
             cutoff = user.pre_confirmation_cutoff
-            if (await table_rls_state(self.db)).active:
+            rls_active_at_start = (await table_rls_state(self.db)).active
+            if rls_active_at_start:
                 async with get_table_maintenance_context(self.db) as maintenance_db:
                     organization_ids = (
                         await trigger_repo.fenced_organizations_for_preconfirmation(
@@ -167,6 +168,14 @@ class PreConfirmationService:
                         user_id=user_id,
                         cutoff=cutoff,
                     )
+            # An operator cutover during the request invalidates which session
+            # was safe for discovery and pause. Roll back rather than clear the
+            # review fence on a mixed RLS state.
+            rls_active_at_end = (await table_rls_state(self.db)).active
+            if rls_active_at_end != rls_active_at_start:
+                raise TableRlsConfigurationError(
+                    "Tables RLS state changed during pre-confirmation dismissal"
+                )
             # A failed pause or audit must leave the review fence in place.
             await user_repo.update(
                 self.db, db_user=user, update_data={"pre_confirmation_cutoff": None}
