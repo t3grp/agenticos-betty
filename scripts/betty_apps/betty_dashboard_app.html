@@ -400,6 +400,10 @@ function optionalCount(value, label) {
   return value === null ? null : numeric(value, label);
 }
 
+function countIsWithheld(value) {
+  return value === null || (value >= 1 && value < 5);
+}
+
 function sumLinks(rows, predicate) {
   var sum = 0;
   var unknown = false;
@@ -414,9 +418,15 @@ function sumLinks(rows, predicate) {
 
 function withholdSuppressedOtherLinks(rows, sourceOther, targetOther) {
   return rows.map(function (link) {
-    var hiddenSource = link.source.startsWith("Other") && sourceOther === null;
-    var hiddenTarget = link.target.startsWith("Other") && targetOther === null;
+    var hiddenSource = link.source.startsWith("Other") && countIsWithheld(sourceOther);
+    var hiddenTarget = link.target.startsWith("Other") && countIsWithheld(targetOther);
     return hiddenSource || hiddenTarget ? { source: link.source, target: link.target, count: null } : link;
+  });
+}
+
+function withholdSmallLinkCounts(rows) {
+  return rows.map(function (link) {
+    return countIsWithheld(link.count) ? { source: link.source, target: link.target, count: null } : link;
   });
 }
 
@@ -527,8 +537,18 @@ function computeView(data, country, sector) {
       (otherProfile !== null && linkedOtherProfile !== null && linkedOtherProfile !== otherProfile)) {
     return { error: "Job-family Other counters do not match their link buckets." };
   }
+  var familyDetailsWithheld = groupLinks.concat(profileLinks).some(function (link) { return countIsWithheld(link.count); }) ||
+    [otherGroup, otherFamily, otherProfile].some(countIsWithheld);
   groupLinks = withholdSuppressedOtherLinks(groupLinks, otherGroup, otherFamily);
   profileLinks = withholdSuppressedOtherLinks(profileLinks, otherFamily, otherProfile);
+  groupLinks = withholdSmallLinkCounts(groupLinks);
+  profileLinks = withholdSmallLinkCounts(profileLinks);
+  if (familyDetailsWithheld) {
+    total = null;
+    otherGroup = null;
+    otherFamily = null;
+    otherProfile = null;
+  }
 
   return {
     country: country,
@@ -588,7 +608,7 @@ function computeView(data, country, sector) {
     var rowCountHidden = row && ["headcount", "count"].some(function (key) {
       return Object.hasOwn(row, key) && (row[key] === null || (Number(row[key]) >= 1 && Number(row[key]) < 5));
     });
-    if (value === null || (share >= 1 && share < 5) || rowCountHidden) return "Withheld (<5)";
+    if (value === null || rowCountHidden) return "Withheld (<5)";
     return number.format(share);
   }
 
