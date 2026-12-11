@@ -19,7 +19,14 @@ import {
   wholeCatalogProviders,
   type Rules,
 } from "./public-catalog-guard";
-import { LOCALES, isFinishedBuild, leakIn, needlesFor, scanBuild } from "./public-catalog-leak";
+import {
+  LOCALES,
+  NEEDLE_EXEMPTIONS,
+  isFinishedBuild,
+  leakIn,
+  needlesFor,
+  scanBuild,
+} from "./public-catalog-leak";
 
 /**
  * That a signed-out visitor is not sent the gated catalog (#205).
@@ -421,7 +428,8 @@ describe("a finished build holds no gated text", () => {
     expect(scanBuild(build({ "server/app/en/login.html": line }), quoted).leaks).toHaveLength(1);
   });
 
-  it("lets a plain label through and still finds a sentence beside it", () => {
+  it("exempts only documented shared labels and still finds a sentence beside them", () => {
+    expect(NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toContain("common.skip");
     const labelled = needlesFor(
       { betty: { tab: "Executive Summary", note: "A sentence only this namespace holds" } },
       ["betty"],
@@ -432,13 +440,23 @@ describe("a finished build holds no gated text", () => {
     expect(scanBuild(leaky, labelled).leaks).toHaveLength(1);
   });
 
+  it("keeps a Betty label unless an exact false positive is documented", () => {
+    const label = needlesFor({ betty: { label: "Capability coverage" } }, ["betty"]);
+    expect(label.texts).toContain("Capability coverage");
+    expect(NEEDLE_EXEMPTIONS["Executive Summary"]).toContain("public shell tab label");
+    expect(NEEDLE_EXEMPTIONS.Unassigned).toContain("chat.roomRouting.unassigned");
+  });
+
   it("adds short internal source-copy needles to the public asset scan", () => {
     const catalog = { betty: { internalSourceCopy: { scenario: { draftName: "Draft {number}" } } } };
     const ordinary = needlesFor(catalog, ["betty"]);
     const sourceCopy = needlesFor(catalog, ["betty"], { includeInternalSourceCopy: true });
-    const chunk = 'const name="Draft {number}"';
-    expect(leakIn(chunk, ordinary)).toEqual([]);
-    expect(leakIn(chunk, sourceCopy)).toEqual(["text of 14 characters"]);
+    expect(leakIn('const name="Draft {number}"', ordinary)).toEqual([]);
+    expect(leakIn('const name="Draft {number}"', sourceCopy)).toEqual([]);
+    expect(sourceCopy.quotedTexts).toContain("Draft ");
+    expect(sourceCopy.templateFragments).toContain("Draft ");
+    expect(leakIn("const name=`Draft ${number}`", sourceCopy)).toEqual(["text of 6 characters"]);
+    expect(leakIn('const name="Draft "+number', sourceCopy)).toEqual(["text of 6 characters"]);
     expect(sourceCopy.quotedTexts).toContain("Why path");
     expect(leakIn('const label="Source: Why path";', sourceCopy)).toEqual([]);
     expect(leakIn('const label="Why path";', sourceCopy)).toContain("text of 9 characters");
