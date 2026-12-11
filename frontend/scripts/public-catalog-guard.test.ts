@@ -265,18 +265,30 @@ describe("a provider that would send the whole catalog", () => {
 
 /* ---------------------------------------------------------------- the build */
 
+const TEST_ONLY_SHARED_COPY = "Skip to the main content of the page";
+const TEST_FIXTURE_NEEDLE_EXEMPTIONS: Readonly<Record<string, string>> = {
+  [TEST_ONLY_SHARED_COPY]:
+    "Fixture-only duplicate of common.skip; absent from production messages/en.json.",
+};
+
 const BETTY = {
   title: "Pipeline of the quarter and how it was built",
   note: "Everything the operator wrote about the migration plan",
   unicode: "Zażółć gęślą jaźń: raport miesięczny dla zespołu",
   short: "Save",
+  sharedWithCommon: TEST_ONLY_SHARED_COPY,
 };
 const CATALOG = {
-  // This shared app copy is only a scanner test fixture, not part of messages/en.json.
-  common: { save: "Save", skip: "Skip to the main content of the page" },
+  common: { save: "Save", skip: TEST_ONLY_SHARED_COPY },
   betty: BETTY,
 };
-const needles = needlesFor(CATALOG, ["betty"]);
+const catalogNeedles = needlesFor(CATALOG, ["betty"]);
+const needles = {
+  ...catalogNeedles,
+  texts: catalogNeedles.texts.filter(
+    (text) => !TEST_FIXTURE_NEEDLE_EXEMPTIONS[text],
+  ),
+};
 
 function build(overrides: Record<string, string> = {}) {
   const dir = join(scratch, `b${counter++}`, ".next");
@@ -428,6 +440,7 @@ describe("a finished build holds no gated text", () => {
   });
 
   it("exempts only documented shared labels and still finds a sentence beside them", () => {
+    expect(TEST_FIXTURE_NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toContain("common.skip");
     expect(NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toBeUndefined();
     const labelled = needlesFor(
       { betty: { tab: "Executive Summary", note: "A sentence only this namespace holds" } },
