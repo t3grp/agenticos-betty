@@ -6,6 +6,7 @@ import { AccountNotices } from "@/components/layout/account-notices";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { MainViewport } from "@/components/layout/main-viewport";
 import { StaleReadBanner } from "@/components/layout/stale-read-banner";
+import { SessionRenewal } from "@/components/layout/session-renewal";
 import { getConsoleMessages } from "@/lib/client-messages";
 
 vi.mock("@/lib/client-messages", () => ({ getConsoleMessages: vi.fn(async () => ({})) }));
@@ -75,4 +76,10 @@ it("asks for dashboard copy and the server-gated walkthrough namespace", async (
   vi.mocked(getConsoleMessages).mockClear();
   await DashboardLayout({ children: null });
   expect(getConsoleMessages).toHaveBeenCalledWith("dashboard", { withBettyTour: true });
+});
+
+it("renders only the renewal step when the access cookie can be renewed", async () => {
+  vi.mocked(getConsoleMessages).mockResolvedValueOnce(null);
+  const tree = await DashboardLayout({ children: null });
+  expect(tree.type).toBe(SessionRenewal);
 });

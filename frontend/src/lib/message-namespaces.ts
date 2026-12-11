@@ -25,8 +25,16 @@ export const SIGN_IN_NAMESPACES = ["auth", "errors", "mobile", "pages"] as const
 /** The dashboard, viewer and onboarding layouts render this AuthGuard while signed out. */
 const AUTH_GUARD_NAMESPACES = ["auth", "invitations", "layout", "ui"] as const;
 
-/** Public fallback shown by desktop pages opened in a browser, outside the app. */
-const DESKTOP_SIGNED_OUT_NAMESPACES = ["desktop", "start"] as const;
+/** In-app desktop tools and the public fallback must render before the session renews. */
+const DESKTOP_SIGNED_OUT_NAMESPACES = [
+  "desktop",
+  "start",
+  "chat",
+  "errors",
+  "notifications",
+  "triggers",
+  "improvement",
+] as const;
 
 export const SIGNED_OUT_CONSOLE_NAMESPACES = {
   dashboard: AUTH_GUARD_NAMESPACES,

@@ -17,8 +17,8 @@ const nav = vi.hoisted(() => ({
 
 vi.mock("next/navigation", () => nav);
 vi.mock("next-intl/server", () => ({ getLocale: vi.fn(async () => "en") }));
-vi.mock("@/components/betty/betty-session-renewal", () => ({
-  BettySessionRenewal: () => null,
+vi.mock("@/components/layout/session-renewal", () => ({
+  SessionRenewal: () => null,
 }));
 vi.mock("./betty-access", () => ({ requireBetty: vi.fn() }));
 

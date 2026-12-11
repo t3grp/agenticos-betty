@@ -2,15 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const catalog = vi.hoisted(() => ({
   auth: { signIn: "a" },
+  chat: { newMessage: "c" },
   common: { ok: "c" },
   desktop: { onlyInApp: "d" },
   errors: { generic: "e" },
   invitations: { failure: { refusedTitle: "i" } },
   layout: { checkingAuthentication: "l" },
   mobile: { setup: { switchServer: "m" } },
+  notifications: { permissionDenied: "notification" },
   pages: { auth: { title: "p" } },
   start: { openStart: "Open" },
   stepUp: { title: "Verify it is you" },
+  triggers: { local: { action: "local trigger" } },
+  improvement: { stop: "Stop" },
   ui: { somethingWentWrong: "u" },
   agents: { list: "g" },
   publicForm: { go: "p" },
@@ -19,13 +23,23 @@ const catalog = vi.hoisted(() => ({
 
 vi.mock("next-intl/server", () => ({ getMessages: vi.fn(async () => catalog) }));
 
-const session = vi.hoisted(() => ({ accessToken: null as string | null, valid: false }));
+const session = vi.hoisted(() => ({
+  accessToken: null as string | null,
+  refreshToken: null as string | null,
+  valid: false,
+}));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
-    get: () => (session.accessToken ? { value: session.accessToken } : undefined),
+    get: (name: string) => {
+      const value = name === "access-token" ? session.accessToken : session.refreshToken;
+      return value ? { value } : undefined;
+    },
   }),
 }));
-vi.mock("@/lib/session-cookie", () => ({ ACCESS_TOKEN_COOKIE: "access-token" }));
+vi.mock("@/lib/session-cookie", () => ({
+  ACCESS_TOKEN_COOKIE: "access-token",
+  REFRESH_TOKEN_COOKIE: "refresh-token",
+}));
 vi.mock("@/lib/server-api", () => ({
   backendFetch: vi.fn(async () => {
     if (!session.valid) throw new Error("session refused");
@@ -53,6 +67,7 @@ import {
 describe("client messages (#205)", () => {
   beforeEach(() => {
     session.accessToken = null;
+    session.refreshToken = null;
     session.valid = false;
     access.value = "granted";
   });
@@ -91,26 +106,37 @@ describe("client messages (#205)", () => {
   it.each(["dashboard", "viewer", "onboarding"] as const)(
     "sends only the auth guard namespaces to a signed-out %s layout",
     async (layout) => {
-      expect(Object.keys(await getConsoleMessages(layout)).sort()).toEqual(
+      const messages = await getConsoleMessages(layout);
+      expect(messages).not.toBeNull();
+      expect(Object.keys(messages ?? {}).sort()).toEqual(
         [...SIGNED_OUT_CONSOLE_NAMESPACES[layout]].sort(),
       );
     },
   );
 
   it("sends only desktop fallback copy before a session is known", async () => {
-    expect(Object.keys(await getConsoleMessages("desktop")).sort()).toEqual(
+    const messages = await getConsoleMessages("desktop");
+    expect(Object.keys(messages ?? {}).sort()).toEqual(
       [...SIGNED_OUT_CONSOLE_NAMESPACES.desktop].sort(),
     );
+    expect(messages).toMatchObject({
+      chat: catalog.chat,
+      errors: catalog.errors,
+      notifications: catalog.notifications,
+      triggers: catalog.triggers,
+      improvement: catalog.improvement,
+    });
   });
 
   it("keeps signed-in namespaces behind a backend-confirmed session", async () => {
     session.accessToken = "access";
     session.valid = true;
     const messages = await getConsoleMessages("dashboard", { withBettyTour: true });
+    expect(messages).not.toBeNull();
     expect(messages).toMatchObject({
       betty: { tour: catalog.betty.tour },
     });
-    expect(Object.keys(messages).sort()).toEqual(
+    expect(Object.keys(messages ?? {}).sort()).toEqual(
       [...Object.keys(catalog).filter((name) => name !== "betty"), "betty"].sort(),
     );
   });
@@ -118,9 +144,22 @@ describe("client messages (#205)", () => {
   it("fails closed when the access cookie is not confirmed by the backend", async () => {
     session.accessToken = "expired";
     session.valid = false;
-    expect(Object.keys(await getConsoleMessages("dashboard", { withBettyTour: true })).sort()).toEqual(
+    const messages = await getConsoleMessages("dashboard", { withBettyTour: true });
+    expect(messages).not.toBeNull();
+    expect(Object.keys(messages ?? {}).sort()).toEqual(
       [...SIGNED_OUT_CONSOLE_NAMESPACES.dashboard].sort(),
     );
+  });
+
+  it.each([
+    ["no access cookie", null],
+    ["an expired access cookie", "expired"],
+  ])("requests renewal when a refresh cookie accompanies %s", async (_label, accessToken) => {
+    session.accessToken = accessToken;
+    session.refreshToken = "refresh";
+    session.valid = false;
+
+    await expect(getConsoleMessages("dashboard", { withBettyTour: true })).resolves.toBeNull();
   });
 
   it("sends no Betty tour when the catalog has no walkthrough copy", async () => {

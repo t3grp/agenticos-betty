@@ -1,4 +1,5 @@
 import { DiagnosticsPresence } from "@/components/layout/diagnostics-presence";
+import { SessionRenewal } from "@/components/layout/session-renewal";
 import { ReleaseNotes } from "@/components/layout/release-notes";
 import { AppUpdateBanner } from "@/components/layout/app-update-banner";
 import { Suspense } from "react";
@@ -39,6 +40,7 @@ import { getConsoleMessages } from "@/lib/client-messages";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const messages = await getConsoleMessages("dashboard", { withBettyTour: true });
+  if (!messages) return <SessionRenewal />;
   return (
     <NextIntlClientProvider messages={messages}>
       <AuthGuard>

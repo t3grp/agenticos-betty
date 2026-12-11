@@ -2,13 +2,13 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocale } from "next-intl";
-import { notFound } from "next/navigation";
+import { notFound, useRouter } from "next/navigation";
 
 import { markRefreshed, refreshedRecently, withAuthLock } from "@/lib/auth-lock";
 import { ROUTES } from "@/lib/constants";
 import { defaultLocale } from "@/lib/locales";
 
-const TRIED_KEY = "betty-session-renewal-tried-at";
+const TRIED_KEY = "session-renewal-tried-at";
 /** A second visit to this page inside this window means the renewal changed nothing. */
 const TRIED_WINDOW_MS = 30_000;
 
@@ -22,7 +22,7 @@ function triedJustNow(): boolean {
   }
 }
 
-/** Whether the mark was kept: without it a reload could not tell it had already tried. */
+/** Whether the mark was kept: without it a refresh could not tell it had already tried. */
 function setTried(): boolean {
   try {
     sessionStorage.setItem(TRIED_KEY, String(Date.now()));
@@ -35,20 +35,21 @@ function setTried(): boolean {
 const never = () => () => {};
 
 /**
- * What a Betty page shows while the browser renews a lapsed session (#205).
+ * What a console page shows while the browser renews a lapsed session (#205).
  *
  * The access cookie lives 15 minutes, the refresh cookie a week. A visit after
  * the first and before the second reaches the server with a session it cannot yet
  * use, and the server will not send Betty text on a guess. So it sends this, which
  * has no words in it: it renews the session the way the rest of the console does
  * (under the same lock, so tabs do not spend the refresh cookie twice) and asks
- * for the page again, once. If the session is over, it goes to sign in. If the
- * session was renewed and the server still answers with this page, the renewal
- * changed nothing: it ends in the same plain 404 as any refused caller, with no
- * text, rather than an empty page that waits for good.
+ * for the page again with `router.refresh()`, once. If the session is over, it goes
+ * to sign in. If a new mount still receives this page, the renewal changed nothing:
+ * it ends in the same plain 404 as any refused caller, with no text, rather than
+ * an empty page that waits for good.
  */
-export function BettySessionRenewal() {
+export function SessionRenewal() {
   const locale = useLocale();
+  const router = useRouter();
   // The server renders the empty page; in the browser, a page that comes back after a
   // renewal reads the mark that renewal left.
   const refused = useSyncExternalStore(never, triedJustNow, () => false);
@@ -66,14 +67,14 @@ export function BettySessionRenewal() {
       .catch(() => false)
       .then((renewed) => {
         if (cancelled) return;
-        // With no way to remember the try, a reload could repeat for good: sign in instead.
+        // With no way to remember the try, a refresh could repeat for good: sign in instead.
         if (!renewed || !setTried()) return signIn();
-        window.location.reload();
+        router.refresh();
       });
     return () => {
       cancelled = true;
     };
-  }, [locale]);
+  }, [locale, router]);
 
   if (refused) notFound();
 

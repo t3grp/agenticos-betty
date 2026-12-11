@@ -15,7 +15,7 @@ import { cookies } from "next/headers";
 import { getMessages } from "next-intl/server";
 
 import { requireBetty } from "@/lib/betty-access";
-import { ACCESS_TOKEN_COOKIE } from "@/lib/session-cookie";
+import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from "@/lib/session-cookie";
 import { backendFetch } from "@/lib/server-api";
 import {
   ROOT_NAMESPACES,
@@ -90,34 +90,43 @@ export async function getPublicRouteMessages(route: PublicRoute): Promise<Messag
   ]);
 }
 
-/** Check the access cookie with the backend before sending signed-in console copy. */
-async function hasAuthenticatedSession(): Promise<boolean> {
-  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
-  if (!accessToken) return false;
+type ConsoleSessionState = "signed-in" | "session-expired" | "signed-out";
 
-  try {
-    await backendFetch<unknown>("/api/v1/auth/me", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      cache: "no-store",
-    });
-    return true;
-  } catch {
-    return false;
+/** Check the access cookie before sending signed-in console copy. */
+async function getConsoleSessionState(): Promise<ConsoleSessionState> {
+  const jar = await cookies();
+  const accessToken = jar.get(ACCESS_TOKEN_COOKIE)?.value;
+
+  if (accessToken) {
+    try {
+      await backendFetch<unknown>("/api/v1/auth/me", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: "no-store",
+      });
+      return "signed-in";
+    } catch {
+      // A refresh cookie can still renew an expired access cookie.
+    }
   }
+
+  return jar.get(REFRESH_TOKEN_COOKIE) ? "session-expired" : "signed-out";
 }
 
 /**
- * The messages for one console layout. Until `/auth/me` confirms the access
- * cookie, each layout receives only the namespaces its signed-out shell reads.
- * Afterward it receives the non-Betty catalog, plus Betty tour copy only when
+ * The messages for one console layout. A visitor without a refresh cookie gets
+ * only the namespaces its signed-out shell reads. A renewable session gets no
+ * messages until the browser refreshes with its new access cookie. A confirmed
+ * session receives the non-Betty catalog, plus Betty tour copy only when
  * `requireBetty` grants access.
  */
 export async function getConsoleMessages(
   layout: ConsoleLayout,
   { withBettyTour = false }: { withBettyTour?: boolean } = {},
-): Promise<Messages> {
+): Promise<Messages | null> {
   const all = (await getMessages()) as Messages;
-  if (!(await hasAuthenticatedSession()))
+  const session = await getConsoleSessionState();
+  if (session === "session-expired") return null;
+  if (session === "signed-out")
     return pickNamespaces(all, SIGNED_OUT_CONSOLE_NAMESPACES[layout]);
 
   const messages = omitNamespaces(all, GATED_NAMESPACES);
