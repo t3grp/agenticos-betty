@@ -2,13 +2,12 @@
   "format": "agenticos.workflow",
   "format_version": 1,
   "name": "betty-bee-import-dry-run",
-  "description": "DRAFT. Manual offline reconciliation of a synthetic BEE importer dry-run summary against synthetic target counts. It validates the summary and returns count deltas; it does not invoke the importer CLI or access BEE or BettyOS.",
+  "description": "DRAFT. Manual dry-run plan for the BEE Wave 1 import (#225). Plan only: the importer runs from the CLI on recorded (synthetic) fixtures; this workflow has no table-write, network, or schedule nodes and must not be activated.",
   "tags": [
     "betty",
     "bee",
     "dry-run",
-    "draft",
-    "synthetic"
+    "draft"
   ],
   "settings": {
     "timezone": "Asia/Singapore",
@@ -23,132 +22,14 @@
         "id": "5b9f4389-3ca1-537a-8292-c2f674eee784",
         "definition_id": "trigger.manual",
         "definition_version": 1,
-        "config": {
-          "input_schema": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "type": "object",
-            "properties": {
-              "importer_summary": {
-                "type": "object",
-                "properties": {
-                  "mode": {
-                    "const": "dry_run"
-                  },
-                  "status": {
-                    "const": "planned"
-                  },
-                  "code": {
-                    "const": ""
-                  },
-                  "revision": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 160
-                  },
-                  "bindings": {
-                    "const": 17
-                  },
-                  "log_written": {
-                    "const": true
-                  },
-                  "counts": {
-                    "type": "object",
-                    "properties": {
-                      "bee_sources": {
-                        "type": "object",
-                        "properties": {
-                          "rows": { "type": "integer", "minimum": 0 },
-                          "filtered": { "type": "integer", "minimum": 0 },
-                          "type_filtered": { "type": "integer", "minimum": 0 },
-                          "records": { "type": "integer", "minimum": 0 }
-                        },
-                        "required": ["rows", "filtered", "type_filtered", "records"],
-                        "additionalProperties": false
-                      },
-                      "bee_observations": {
-                        "type": "object",
-                        "properties": {
-                          "rows": { "type": "integer", "minimum": 0 },
-                          "filtered": { "type": "integer", "minimum": 0 },
-                          "type_filtered": { "type": "integer", "minimum": 0 },
-                          "records": { "type": "integer", "minimum": 0 }
-                        },
-                        "required": ["rows", "filtered", "type_filtered", "records"],
-                        "additionalProperties": false
-                      },
-                      "bee_inventory": {
-                        "type": "object",
-                        "properties": {
-                          "rows": { "type": "integer", "minimum": 0 },
-                          "filtered": { "type": "integer", "minimum": 0 },
-                          "type_filtered": { "type": "integer", "minimum": 0 },
-                          "records": { "type": "integer", "minimum": 0 }
-                        },
-                        "required": ["rows", "filtered", "type_filtered", "records"],
-                        "additionalProperties": false
-                      }
-                    },
-                    "required": ["bee_sources", "bee_observations", "bee_inventory"],
-                    "additionalProperties": false
-                  }
-                },
-                "required": ["mode", "status", "code", "revision", "bindings", "log_written", "counts"],
-                "additionalProperties": false
-              },
-              "target_snapshot": {
-                "type": "object",
-                "properties": {
-                  "bee_sources": {
-                    "type": "object",
-                    "properties": {
-                      "rows": { "type": "integer", "minimum": 0 }
-                    },
-                    "required": ["rows"],
-                    "additionalProperties": false
-                  },
-                  "bee_observations": {
-                    "type": "object",
-                    "properties": {
-                      "rows": { "type": "integer", "minimum": 0 }
-                    },
-                    "required": ["rows"],
-                    "additionalProperties": false
-                  },
-                  "bee_inventory": {
-                    "type": "object",
-                    "properties": {
-                      "rows": { "type": "integer", "minimum": 0 }
-                    },
-                    "required": ["rows"],
-                    "additionalProperties": false
-                  }
-                },
-                "required": ["bee_sources", "bee_observations", "bee_inventory"],
-                "additionalProperties": false
-              }
-            },
-            "required": ["importer_summary", "target_snapshot"],
-            "additionalProperties": false
-          }
-        },
+        "config": {},
         "policy": null,
-        "layout": { "x": 0, "y": 0 },
-        "label": "Manual start (synthetic only)",
-        "notes": "Draft only. Input schema accepts planned dry-run summaries; supply only a synthetic fixture run."
-      },
-      {
-        "id": "a867f8e1-9af0-42dd-8a23-6d3e2e8b1a28",
-        "definition_id": "code.python.simple",
-        "definition_version": 1,
-        "config": {
-          "code": "tables = ['bee_sources', 'bee_observations', 'bee_inventory']\nsummary = args['importer_summary']\ntarget = args['target_snapshot']\nerrors = []\nif summary['mode'] != 'dry_run':\n    errors.append('importer_summary.mode')\nif summary['status'] != 'planned':\n    errors.append('importer_summary.status')\nif summary['code'] != '':\n    errors.append('importer_summary.code')\nif summary['bindings'] != 17:\n    errors.append('importer_summary.bindings')\nfor table in tables:\n    counts = summary['counts'][table]\n    if counts['records'] != counts['rows'] + counts['filtered'] + counts['type_filtered']:\n        errors.append('importer_summary.counts.' + table + '.records')\nreconciliation = {}\ntotal_planned = 0\ntotal_target = 0\ntotal_delta = 0\nall_matched = True\nfor table in tables:\n    planned = summary['counts'][table]['rows']\n    existing = target[table]['rows']\n    delta = planned - existing\n    total_planned += planned\n    total_target += existing\n    total_delta += delta\n    matches = delta == 0\n    if not matches:\n        all_matched = False\n    reconciliation[table] = {'planned_rows': planned, 'target_rows': existing, 'delta': delta, 'matches': matches}\nstatus = 'rejected'\nif len(errors) == 0:\n    status = 'matched'\n    if not all_matched:\n        status = 'count_mismatch'\nresult = {\n    'mode': 'dry_run',\n    'status': status,\n    'tables': reconciliation,\n    'totals': {'planned_rows': total_planned, 'target_rows': total_target, 'delta': total_delta},\n    'network_requests': 0,\n    'table_writes': 0,\n    'validation_errors': errors\n}\nresult",
-          "timeout_seconds": 10.0,
-          "max_memory_mb": 128
+        "layout": {
+          "x": 0,
+          "y": 0
         },
-        "policy": null,
-        "layout": { "x": 320, "y": 0 },
-        "label": "Validate and reconcile counts",
-        "notes": "Pure Monty computation over supplied JSON. No filesystem, network, or table access.",
+        "label": "Manual start (dry run only)",
+        "notes": "No schedule. Not to be activated.",
         "disabled": false,
         "pinned_output": null
       },
@@ -156,11 +37,16 @@
         "id": "ef89e233-6d1e-5bda-9060-e0a927428574",
         "definition_id": "core.output",
         "definition_version": 1,
-        "config": {},
+        "config": {
+          "text": "Dry run only. Run: python scripts/betty/bee_import.py --fixtures DIR (synthetic). A live write is refused without BEE_IMPORT_ALLOW_LIVE=1, BEE_IMPORT_ALLOW_WRITE=1 and --bee-222-suppression-live, and is gated on Betty-BEE #40."
+        },
         "policy": null,
-        "layout": { "x": 640, "y": 0 },
-        "label": "Count reconciliation",
-        "notes": "Returns counts and deltas only.",
+        "layout": {
+          "x": 240,
+          "y": 0
+        },
+        "label": "Plan summary",
+        "notes": null,
         "disabled": false,
         "pinned_output": null
       }
@@ -170,51 +56,17 @@
         "id": "92f16eae-5e29-592c-8f15-535121d936fc",
         "source_node_id": "5b9f4389-3ca1-537a-8292-c2f674eee784",
         "source_port": "out",
-        "target_node_id": "a867f8e1-9af0-42dd-8a23-6d3e2e8b1a28",
-        "target_port": "in"
-      },
-      {
-        "id": "c0d0a6be-d81c-49cc-a646-4cadb0e6f102",
-        "source_node_id": "a867f8e1-9af0-42dd-8a23-6d3e2e8b1a28",
-        "source_port": "out",
         "target_node_id": "ef89e233-6d1e-5bda-9060-e0a927428574",
         "target_port": "in"
       }
     ],
-    "bindings": [
-      {
-        "target_node_id": "a867f8e1-9af0-42dd-8a23-6d3e2e8b1a28",
-        "target_field": "args",
-        "source": {
-          "kind": "node_output",
-          "node_id": "5b9f4389-3ca1-537a-8292-c2f674eee784",
-          "port": "out",
-          "field_path": ["payload"]
-        }
-      },
-      {
-        "target_node_id": "ef89e233-6d1e-5bda-9060-e0a927428574",
-        "target_field": "structured",
-        "source": {
-          "kind": "node_output",
-          "node_id": "a867f8e1-9af0-42dd-8a23-6d3e2e8b1a28",
-          "port": "out",
-          "field_path": ["result"]
-        }
-      }
-    ],
+    "bindings": [],
     "scopes": [],
-    "notes": [
-      {
-        "id": "5eae737b-72bb-4a56-b927-3938acde1b21",
-        "text": "Manual offline adapter for synthetic importer summaries. It validates importer count invariants and compares candidate row totals with a synthetic target snapshot. It does not execute the importer CLI or access BEE, BettyOS Tables, files, or network.",
-        "layout": { "x": 0, "y": 160 }
-      }
-    ]
+    "notes": "Draft. No live binding. Tables are not written by this definition."
   },
   "unresolved": [
-    "The workflow runtime's code.python.simple node cannot invoke repository CLI commands or read files; a person must supply the synthetic JSON summary from the PR #225 fixture dry run.",
-    "Not published, not activated."
+    "Table ids for bee_* tables are not resolved: they exist only after a live write run, which is not authorized.",
+    "Not published, not scheduled, not activated."
   ],
   "status": "draft"
 }
