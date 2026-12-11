@@ -6,8 +6,6 @@
       "fields": {
         "country_code": "country_code",
         "country": "country",
-        "default_scope_mode": "default_scope_mode",
-        "scope_basis": "scope_basis",
         "source_headcount": "source_headcount",
         "scoped_headcount": "scoped_headcount",
         "excluded_headcount": "excluded_headcount",

@@ -474,6 +474,39 @@ function sourceRows(value, label, columns) {
   });
 }
 
+function compositionRowHasWithheldValue(row, columns) {
+  return columns.some(function (column) {
+    var value = row[column.key];
+    if (column.format === "count") return countIsWithheld(value);
+    return column.format === "share" && value === null;
+  });
+}
+
+function serviceRowsHideSmallRemainder(slice, countryMetrics) {
+  var serviceSection = COMPOSITION_SECTIONS.find(function (section) { return section.key === "service_rows"; });
+  var rows = sourceRows(slice.service_rows, "Composition service_rows", serviceSection.columns);
+  if (rows.length !== 5) return false;
+  var peopleRows = countryMetrics.filter(function (row) {
+    return row && row.sector === slice.sector && row.table_name === "people";
+  });
+  if (peopleRows.length !== 1) return true;
+  var sliceHeadcount = optionalCount(peopleRows[0].count, "People count");
+  if (countIsWithheld(sliceHeadcount)) return true;
+  var visibleHeadcount = rows.reduce(function (sum, row) { return sum + row.headcount; }, 0);
+  var hiddenRemainder = sliceHeadcount - visibleHeadcount;
+  return hiddenRemainder >= 1 && hiddenRemainder < 5;
+}
+
+function withholdCompositionValues(rows, columns) {
+  return rows.map(function (row) {
+    var withheld = Object.assign({}, row);
+    columns.forEach(function (column) {
+      if (column.format === "count" || column.format === "share") withheld[column.key] = null;
+    });
+    return withheld;
+  });
+}
+
 function bindingError(data, name) {
   var binding = data && data[name];
   if (!binding) return name + " binding is missing";
@@ -491,14 +524,22 @@ function computeView(data, country, sector) {
   var compositionError = bindingError(data, "composition");
   if (metricError || familyError || compositionError) return { error: [metricError, familyError, compositionError].filter(Boolean).join("; ") + "." };
 
-  var metrics = data.metrics.records.filter(function (row) {
-    return row && row.country_code === country && row.sector === sector;
+  var countryMetrics = data.metrics.records.filter(function (row) {
+    return row && row.country_code === country;
   });
+  var metrics = countryMetrics.filter(function (row) { return row.sector === sector; });
   if (!metrics.length) return { error: "No metrics are available for " + country + " · " + sector + "." };
+  var withheldMetricNames = Object.create(null);
+  countryMetrics.forEach(function (row) {
+    if (!METRIC_NAMES.includes(row.table_name)) return;
+    var count = optionalCount(row.count, row.table_name + " count");
+    if (countIsWithheld(count)) withheldMetricNames[row.table_name] = true;
+  });
   var metricMap = Object.create(null);
   metrics.forEach(function (row) {
     if (!METRIC_NAMES.includes(row.table_name) || Object.hasOwn(metricMap, row.table_name)) throw new Error("Metrics contain an unknown or duplicate source name");
-    metricMap[row.table_name] = optionalCount(row.count, row.table_name + " count");
+    var count = optionalCount(row.count, row.table_name + " count");
+    metricMap[row.table_name] = withheldMetricNames[row.table_name] ? null : count;
   });
   if (METRIC_NAMES.some(function (name) { return !Object.hasOwn(metricMap, name); })) {
     return { error: "The metrics slice is incomplete for " + country + " · " + sector + "." };
@@ -517,6 +558,28 @@ function computeView(data, country, sector) {
     if (!Object.hasOwn(composition, section.key)) throw new Error("Composition " + section.key + " is missing");
     return { key: section.key, title: section.title, note: section.note || "", columns: section.columns, rows: sourceRows(composition[section.key], "Composition " + section.key, section.columns) };
   });
+  var privacyCompositionKeys = ["country_rows", "service_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"];
+  var countryCompositionRows = data.composition.records.filter(function (row) {
+    return row && row.country_code === country;
+  });
+  var compositionWithheld = countryCompositionRows.some(function (countryComposition) {
+    var rowHasWithheldValue = COMPOSITION_SECTIONS.some(function (section) {
+      if (!privacyCompositionKeys.includes(section.key)) return false;
+      if (!Object.hasOwn(countryComposition, section.key)) throw new Error("Composition " + section.key + " is missing");
+      return sourceRows(countryComposition[section.key], "Composition " + section.key, section.columns).some(function (row) {
+        return compositionRowHasWithheldValue(row, section.columns);
+      });
+    });
+    return rowHasWithheldValue || serviceRowsHideSmallRemainder(countryComposition, countryMetrics);
+  });
+  if (compositionWithheld) {
+    // Mask every sector slice and related table so no withheld value can be recovered by subtraction.
+    compositionSections = compositionSections.map(function (section) {
+      return privacyCompositionKeys.includes(section.key)
+        ? { key: section.key, title: section.title, note: section.note, columns: section.columns, rows: withholdCompositionValues(section.rows, section.columns) }
+        : section;
+    });
+  }
   var row = familyRows[0];
   if (typeof row.partial !== "boolean") throw new Error("job-family partial is not a boolean");
   var total = optionalCount(row.total, "job-family total");
