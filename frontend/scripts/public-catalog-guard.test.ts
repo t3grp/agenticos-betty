@@ -439,6 +439,9 @@ describe("a finished build holds no gated text", () => {
     const chunk = 'const name="Draft {number}"';
     expect(leakIn(chunk, ordinary)).toEqual([]);
     expect(leakIn(chunk, sourceCopy)).toEqual(["text of 14 characters"]);
+    expect(sourceCopy.quotedTexts).toContain("Why path");
+    expect(leakIn('const label="Source: Why path";', sourceCopy)).toEqual([]);
+    expect(leakIn('const label="Why path";', sourceCopy)).toContain("text of 9 characters");
   });
 
   it("names the file, so a reader knows where to look", () => {
