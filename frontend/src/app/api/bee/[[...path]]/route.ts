@@ -5,7 +5,7 @@ import { ACCESS_TOKEN_COOKIE } from "@/lib/session-cookie";
 import { bffRefusal } from "@/lib/server-api";
 
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
-const proxy = platformProxy();
+const proxy = platformProxy({ streamRequest: true });
 
 function payloadTooLarge(): NextResponse {
   return new NextResponse(null, {
@@ -24,39 +24,37 @@ export async function POST(request: NextRequest): Promise<Response> {
     return payloadTooLarge();
   }
 
-  const reader = request.body?.getReader();
-  const chunks: Uint8Array[] = [];
   let size = 0;
+  let exceededLimit = false;
+  const body = request.body
+    ? request.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            size += chunk.byteLength;
+            if (size > MAX_PAYLOAD_BYTES) {
+              exceededLimit = true;
+              controller.error(new Error("BEE request body exceeds 8 MiB"));
+              return;
+            }
+            controller.enqueue(chunk);
+          },
+        }),
+      )
+    : null;
 
-  if (reader) {
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > MAX_PAYLOAD_BYTES) {
-          await reader.cancel().catch(() => undefined);
-          return payloadTooLarge();
-        }
-        chunks.push(value);
-      }
-    } finally {
-      reader.releaseLock();
-    }
-  }
-
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  // platformProxy handles the session token and organization header. Drop the
-  // caller's length because the bounded body may have arrived chunked.
+  // platformProxy handles the session token and organization header while
+  // streaming the bounded body without buffering a second copy.
   const headers = new Headers(request.headers);
-  headers.delete("content-length");
-  return proxy.POST(
-    new NextRequest(request.url, { method: "POST", headers, body }),
-  );
+  const streamedRequest: RequestInit & { duplex: "half" } = {
+    method: "POST",
+    headers,
+    body,
+    duplex: "half",
+  };
+  try {
+    return await proxy.POST(new NextRequest(request.url, streamedRequest));
+  } catch (error) {
+    if (exceededLimit) return payloadTooLarge();
+    throw error;
+  }
 }
