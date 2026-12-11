@@ -101,19 +101,17 @@ records shaped like the full import, and every call is recorded. The fixture dat
 
 ## Betty Dashboard
 
-`betty_dashboard_app.html` combines the migrated executive summary, Workforce Landscape, skills readiness, Skills Gap,
-Reskilling and Source Controls views behind one menu and one shared country/sector scope bar. Its 15 bindings are the
-union of `executive_bindings.json`, `landscape_app_bindings.json`, `skills_app_bindings.json` and
-`batch2_bindings.json`; `insight_cards` uses the compatible Batch 2 field-map superset. The server-side artifact
-binding cap must be set to at least 15 before publishing.
+`betty_dashboard_app.html` is a read-only, aggregate BettyOS App with three views: Executive Summary, Talent Landscape,
+and Data Sources & Freshness. The Executive Summary is country-scoped; Talent Landscape is country and cluster-scoped;
+source quality and freshness are organization-wide. Values below five are shown as `Withheld (<5)`.
 
-The current M2 Talent Landscape and other unmigrated menu entries show “Not migrated yet” and name their required
-source tables. The smaller Workforce Landscape view stays under More because it does not cover the full current M2
-shape, mix, risk and Reinvention Partner surface. The standalone Apps and manifests remain available for rollback.
+`betty_dashboard_bindings.json` allowlists seven aggregate bindings. The three views use six (`scope_rollup`, `metrics`,
+`job_family`, `composition`, `data_quality_by_source` and `source_freshness`); `ddss_totals` remains allowlisted but is
+not rendered. Insight cards, requirements, provenance links, skills-readiness rows and DDSS detail bindings are excluded.
+The artifact includes the visible link back to the full Betty dashboard at `/betty`; this change does not publish or
+share the artifact. Fixture values are synthetic and are not evidence of live data.
 
-Run `node scripts/betty_apps/check_betty_dashboard_app.mjs` for the combined App fixture and contract checks. The
-dashboard's fixture values are synthetic; they are not evidence of live data. Rollback by reverting the dashboard PR;
-the existing Apps remain published until they are retired separately.
+Rollback by reverting the dashboard change; the existing Betty pages and Apps remain available.
 
 ## PG01 Executive (BettyOS page 1)
 
