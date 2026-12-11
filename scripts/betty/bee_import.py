@@ -223,18 +223,28 @@ class BettyTables:
     _MAX_PAGES = 50  # 5,000 tables with this prefix: stop rather than create a duplicate
 
     def _find_table(self, label: str) -> dict[str, Any] | None:
-        """Find the table by exact name, walking pages; a short page ends the search."""
+        """Find a live exact-name table, refusing archived matches instead of duplicating them."""
+        found_archived = False
         for page in range(self._MAX_PAGES):
             query = urllib.parse.urlencode(
-                {"q": label, "limit": self._PAGE, "skip": page * self._PAGE}
+                {
+                    "q": label,
+                    "limit": self._PAGE,
+                    "skip": page * self._PAGE,
+                    "include_archived": "true",
+                }
             )
             found = self._field(self._call("GET", "/tables?" + query), "items")
             if not isinstance(found, list):
                 raise WriteError("MALFORMED_RESPONSE")
-            match = next((t for t in found if isinstance(t, dict) and t.get("name") == label), None)
+            matches = [t for t in found if isinstance(t, dict) and t.get("name") == label]
+            match = next((t for t in matches if not t.get("archived_at")), None)
             if match is not None:
                 return match
+            found_archived = found_archived or any(t.get("archived_at") for t in matches)
             if len(found) < self._PAGE:
+                if found_archived:
+                    raise WriteError(f"TABLE_ARCHIVED:{label}")
                 return None
         raise WriteError("TOO_MANY_TABLES")
 
