@@ -130,6 +130,8 @@ export function executiveAiFixtureRows(): BettyRow[] {
   ];
 }
 
-export function executiveAiFixtureData(): ExecutiveAiData {
-  return buildExecutiveAiData(executiveAiFixtureRows());
+export function executiveAiFixtureData(
+  names?: MaturityDimensionNames,
+): ExecutiveAiData {
+  return buildExecutiveAiData(executiveAiFixtureRows(), names);
 }

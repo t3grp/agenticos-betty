@@ -33,6 +33,16 @@ export const AI_MATURITY_RUBRIC = [
 ] as const;
 
 export type MaturityDimensionKey = (typeof AI_MATURITY_RUBRIC)[number]["key"];
+export type MaturityDimensionNames = Partial<Record<MaturityDimensionKey, string>>;
+
+/** Build a name map from the gated catalog without storing display text in code. */
+export function buildMaturityRubricNames(
+  nameForKey: (key: MaturityDimensionKey) => string,
+): MaturityDimensionNames {
+  const names: MaturityDimensionNames = {};
+  for (const { key } of AI_MATURITY_RUBRIC) names[key] = nameForKey(key);
+  return names;
+}
 
 // Stable keys resolve to display names in the gated `betty` catalog.
 export const MATURITY_LEVEL_ORDER = [
@@ -180,11 +190,14 @@ export function buildMaturityPosture(dimensions: AiMaturityDimension[]): Maturit
 }
 
 /** Resolve a source dimension label to its stable key; unknown labels remain data. */
-export function maturityDimensionKey(dim: string): MaturityDimensionKey | null {
+export function maturityDimensionKey(
+  dim: string,
+  names: MaturityDimensionNames,
+): MaturityDimensionKey | null {
   const label = dim.trim().toLowerCase();
-  const match = AI_MATURITY_RUBRIC.find((dimension) => {
-    const name = dimension.name.toLowerCase();
-    return name === label || name.startsWith(`${label} `);
+  const match = AI_MATURITY_RUBRIC.find(({ key }) => {
+    const name = names[key]?.trim().toLowerCase();
+    return name !== undefined && (name === label || name.startsWith(`${label} `));
   });
   return match?.key ?? null;
 }
@@ -216,7 +229,10 @@ function buildMaturity(rows: BettyRow[]): ExecutiveAiData["maturity"] {
   return { dimensions, posture: buildMaturityPosture(dimensions) };
 }
 
-function buildAiFirst(rows: BettyRow[]): ExecutiveAiData["aiFirst"] {
+function buildAiFirst(
+  rows: BettyRow[],
+  names: MaturityDimensionNames,
+): ExecutiveAiData["aiFirst"] {
   // The questions are region-wide (SEA): prefer the SEA rows, and only fall
   // back to whatever scope the import holds when there are no SEA rows.
   const sea = rows.filter((row) => text(row.country_code) === "SEA");
@@ -233,7 +249,7 @@ function buildAiFirst(rows: BettyRow[]): ExecutiveAiData["aiFirst"] {
       question: text(row.label),
       betty: text(row.code),
       dimension,
-      dimensionKey: maturityDimensionKey(dimension),
+      dimensionKey: maturityDimensionKey(dimension, names),
       confidence: num(row.number_value),
       gap: flag(row.flag_value),
       sources: sources(row.note),
@@ -309,13 +325,16 @@ function buildAiInsights(rows: BettyRow[]): AiInsights | null {
 }
 
 /** Rows of `agg_m1_ai_reference`, newest `refreshed_at` stamp only (per dashboard-tables.md). */
-export function buildExecutiveAiData(rows: BettyRow[]): ExecutiveAiData {
+export function buildExecutiveAiData(
+  rows: BettyRow[],
+  names: MaturityDimensionNames = {},
+): ExecutiveAiData {
   const stamps = rows.map((row) => text(row.refreshed_at)).filter((value) => value !== "");
   const newest = stamps.length ? (stamps.sort().at(-1) ?? null) : null;
   const current = newest === null ? rows : rows.filter((row) => text(row.refreshed_at) === newest);
   return {
     maturity: buildMaturity(current),
-    aiFirst: buildAiFirst(current),
+    aiFirst: buildAiFirst(current, names),
     insights: buildAiInsights(current),
     refreshedAt: newest,
     isEstimate: current.some((row) => flag(row.is_estimate)),
@@ -326,7 +345,9 @@ export function buildExecutiveAiData(rows: BettyRow[]): ExecutiveAiData {
  * Reads the AI reference aggregate. Null means the table is not imported yet,
  * and the views show their unavailable state.
  */
-export async function fetchBettyExecutiveAi(): Promise<ExecutiveAiData | null> {
+export async function fetchBettyExecutiveAi(
+  names: MaturityDimensionNames,
+): Promise<ExecutiveAiData | null> {
   try {
     const rows: BettyRow[] = [];
     for (let skip = 0; ; skip += PAGE_SIZE) {
@@ -348,7 +369,7 @@ export async function fetchBettyExecutiveAi(): Promise<ExecutiveAiData | null> {
       rows.push(...page);
       if (page.length < PAGE_SIZE) break;
     }
-    return buildExecutiveAiData(rows);
+    return buildExecutiveAiData(rows, names);
   } catch (error) {
     if (isMissingBettyTable(error)) return null;
     throw error;

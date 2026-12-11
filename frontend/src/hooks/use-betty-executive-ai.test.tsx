@@ -3,7 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 
-import { fetchBettyExecutiveAi } from "@/lib/betty/executive-ai";
+import { fetchBettyExecutiveAi, type MaturityDimensionNames } from "@/lib/betty/executive-ai";
 import { executiveAiFixtureData } from "@/lib/betty/executive-ai-fixtures";
 import { qk } from "@/lib/query-keys";
 
@@ -21,7 +21,8 @@ it("reads the AI reference data once and caches it by key", async () => {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  const { result } = renderHook(() => useBettyExecutiveAi(), { wrapper });
+  const names: MaturityDimensionNames = {};
+  const { result } = renderHook(() => useBettyExecutiveAi(names), { wrapper });
   await waitFor(() => expect(result.current.data).toBeDefined());
   expect(fetchBettyExecutiveAi).toHaveBeenCalledTimes(1);
   expect(client.getQueryData(qk.betty.executiveAi())).toEqual(data);

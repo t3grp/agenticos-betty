@@ -4,7 +4,11 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { useBettyExecutiveAi } from "@/hooks/use-betty-executive-ai";
 import { formatBettyTimestamp } from "@/lib/betty/format";
-import type { AiMaturityDimension, MaturityPosture } from "@/lib/betty/executive-ai";
+import {
+  buildMaturityRubricNames,
+  type AiMaturityDimension,
+  type MaturityPosture,
+} from "@/lib/betty/executive-ai";
 import type { BettyCountryCode } from "@/lib/betty/types";
 
 const card =
@@ -97,7 +101,8 @@ function PostureCards({ posture }: { posture: MaturityPosture }) {
 export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode }) {
   const t = useTranslations("betty");
   const locale = useLocale();
-  const query = useBettyExecutiveAi();
+  const rubricNames = buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`));
+  const query = useBettyExecutiveAi(rubricNames);
 
   if (country !== "SG") {
     const countryName = t(`countries.${country}`);

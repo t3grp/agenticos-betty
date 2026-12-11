@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { useBettyExecutiveAi } from "@/hooks/use-betty-executive-ai";
+import { buildMaturityRubricNames } from "@/lib/betty/executive-ai";
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import type { BettyCountryCode } from "@/lib/betty/types";
 
@@ -35,7 +36,8 @@ type Filter = "all" | "gap";
 export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }) {
   const t = useTranslations("betty");
   const locale = useLocale();
-  const query = useBettyExecutiveAi();
+  const rubricNames = buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`));
+  const query = useBettyExecutiveAi(rubricNames);
   const [filter, setFilter] = useState<Filter>("all");
 
   if (query.isPending) {
