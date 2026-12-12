@@ -1,0 +1,20 @@
+{
+  "singapore": {
+    "demand": {
+      "accounts": [
+        { "name": "Synthetic account 1", "read": "Synthetic note" },
+        { "name": "Synthetic account 2", "read": "Synthetic note" }
+      ]
+    },
+    "positioning": {
+      "rivals": [
+        {
+          "account": "Synthetic rival 1",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        }
+      ]
+    }
+  }
+}

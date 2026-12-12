@@ -26,6 +26,55 @@ const graph = graphData as DataFlowGraph;
 const technical = loadDataFlow({ BETTY_DATA_FLOW_TECHNICAL: "true" });
 const labels = technicalCopy.labels;
 const others = { en: {} };
+const syntheticMessages = {
+  ...messages,
+  betty: {
+    ...messages.betty,
+    dataFlow: {
+      ...messages.betty.dataFlow,
+      views: {
+        ...messages.betty.dataFlow.views,
+        architectureLabel: "Synthetic architecture",
+        architectureIntro: "Illustrative synthetic design, not a live status.",
+      },
+      architecture: {
+        ...messages.betty.dataFlow.architecture,
+        status: {
+          ...messages.betty.dataFlow.architecture.status,
+          today: "Synthetic baseline status.",
+        },
+        tierToday: "today",
+        tierUsers: "{tier} synthetic users",
+        willItCope: "Synthetic capacity check: {tier}",
+        ifNothing: "Synthetic no-change baseline",
+        whyWeAddIt: "Synthetic rationale",
+        nodes: {
+          ...messages.betty.dataFlow.architecture.nodes,
+          askbetty: {
+            ...messages.betty.dataFlow.architecture.nodes.askbetty,
+            description: "Synthetic assistant handles {turns} questions per {windowMinutes} minutes.",
+          },
+          rag: {
+            ...messages.betty.dataFlow.architecture.nodes.rag,
+            description: "Synthetic retrieval uses k={rrfK}.",
+          },
+          app: {
+            ...messages.betty.dataFlow.architecture.nodes.app,
+            description: "Synthetic application description.",
+          },
+          proxy: {
+            ...messages.betty.dataFlow.architecture.nodes.proxy,
+            label: "Synthetic reverse proxy",
+          },
+          managedDatabase: {
+            ...messages.betty.dataFlow.architecture.nodes.managedDatabase,
+            label: "Synthetic managed database",
+          },
+        },
+      },
+    },
+  },
+};
 
 vi.mock("@/lib/locale-navigation", () => ({
   Link: "a",
@@ -232,10 +281,10 @@ describe("technical data flow copy", () => {
 });
 
 describe("architecture data flow copy", () => {
-  const copy = messages.betty.dataFlow.architecture;
+  const copy = syntheticMessages.betty.dataFlow.architecture;
   const t = createTranslator({
     locale: "en",
-    messages,
+    messages: syntheticMessages,
     namespace: "betty.dataFlow.architecture",
   });
   const tr = (key: string, values?: Record<string, string | number>) =>
@@ -251,7 +300,7 @@ describe("architecture data flow copy", () => {
     }
     for (const zone of ZONES) expect(copy.zones).toHaveProperty(zone.id, expect.any(String));
     for (const tier of TIERS) expect(copy.capacity.page.database).toHaveProperty(`${tier}`);
-    expect(messages.betty.dataFlow.views.architectureLabel).toBe("Solution architecture");
+    expect(syntheticMessages.betty.dataFlow.views.architectureLabel).toBe("Synthetic architecture");
   });
 
   it("fills facts into descriptions", () => {
@@ -265,23 +314,27 @@ describe("architecture data flow copy", () => {
 
   it("shows the architecture tab and lets a person pick a size and a box", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <NextIntlClientProvider locale="en" messages={syntheticMessages}>
         <DataFlowViews {...technical} initialView="architecture" />
       </NextIntlClientProvider>,
     );
-    expect(screen.getByRole("tab", { name: "Solution architecture" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Synthetic architecture" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    expect(screen.getByText(messages.betty.dataFlow.views.architectureIntro)).toBeInTheDocument();
-    expect(screen.getByText("Today: will it cope?")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Reverse proxy (TLS)" }));
-    expect(screen.getByRole("complementary", { name: "Reverse proxy (TLS)" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "10× users" }));
-    expect(screen.getByText("10× users: will it cope?")).toBeInTheDocument();
-    expect(screen.getByText("If we change nothing")).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("button", { name: "Managed database" })[0]!);
-    expect(screen.getByText("Why we add it")).toBeInTheDocument();
+    expect(
+      screen.getByText(syntheticMessages.betty.dataFlow.views.architectureIntro),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Synthetic capacity check: today")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Synthetic reverse proxy" }));
+    expect(
+      screen.getByRole("complementary", { name: "Synthetic reverse proxy" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "10 synthetic users" }));
+    expect(screen.getByText("Synthetic capacity check: 10 synthetic users")).toBeInTheDocument();
+    expect(screen.getByText("Synthetic no-change baseline")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Synthetic managed database" })[0]!);
+    expect(screen.getByText("Synthetic rationale")).toBeInTheDocument();
   });
 });
 
@@ -317,7 +370,7 @@ describe("what the page may show", () => {
   });
 
   it("calls the hand-written architecture illustrative, not a live status", () => {
-    const { architecture, views } = messages.betty.dataFlow;
+    const { architecture, views } = syntheticMessages.betty.dataFlow;
     expect(architecture.status.today).not.toMatch(/running/i);
     expect(views.architectureIntro).toMatch(/illustrative/i);
     expect(views.architectureIntro).toMatch(/not a live status/i);

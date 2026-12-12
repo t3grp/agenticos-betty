@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import messages from "../../../messages/en.json";
 import {
   ACCOUNT_VISION_ROWS_ENV,
+  aggregateSingapore,
   loadAccountVisionRows,
   type SingaporeRows,
   type SingaporeView,
@@ -68,6 +69,58 @@ function rowsOf(): SingaporeRows {
 function offView(): SingaporeView {
   return loadRows({}).singapore;
 }
+
+const SYNTHETIC_ROWS: SingaporeRows = {
+  snapshot: {
+    asks: {
+      hps: { lead: "Synthetic ask", rest: "Synthetic context" },
+      big: { lead: "Synthetic ask", rest: "Synthetic context" },
+      mnc: { lead: "Synthetic ask", rest: "Synthetic context" },
+    },
+    skills: {
+      hps: "Synthetic skill",
+      big: "Synthetic skill",
+      mnc: "Synthetic skill",
+    },
+    bullets: {
+      buy: { lead: "Synthetic option", rest: "Synthetic context" },
+      borrow: { lead: "Synthetic option", rest: "Synthetic context" },
+    },
+  },
+  demand: {
+    accounts: Array.from({ length: 7 }, (_, index) => ({
+      name: `Synthetic account ${index + 1}`,
+      read: "Synthetic demand note",
+      ...(index < 2 ? { ambition: "Synthetic plan" } : {}),
+    })),
+    tools: [],
+  },
+  positioning: {
+    rivals: Array.from({ length: 7 }, (_, index) => ({
+      account: `Synthetic rival ${index + 1}`,
+      tier: index < 2 ? "diamond" : "portfolio",
+      advisory: "Synthetic advisory",
+      localIt: "Synthetic local provider",
+      globalIt: "Synthetic global provider",
+      ...(index < 2 ? { price: "Synthetic price" } : {}),
+    })),
+    cards: {
+      advisory: {
+        where: "Synthetic position",
+        clients: "Synthetic description",
+        positionStrong: "Synthetic strength",
+        positionText: "Synthetic context",
+        fix: "Synthetic action",
+      },
+      local: { where: "Synthetic position", clients: "Synthetic description" },
+      global: {
+        where: "Synthetic position",
+        clients: "Synthetic description",
+        fix: "Synthetic action",
+      },
+    },
+  },
+};
 
 function renderView(view: SingaporeView) {
   return render(
@@ -284,10 +337,15 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
     expect(mentionsHeldName(bundle)).toBeUndefined();
   });
 
-  it("shows the held note and the masked counts", () => {
+  it("shows the held note and withholds absent aggregate counts", () => {
     renderView(offView());
     expect(screen.getByText(messages.betty.accountVisionSingapore.rowsHeld)).toBeTruthy();
-    expect(screen.getAllByText("<5").length).toBeGreaterThan(0);
+    const cells = Array.from(
+      screen.getByTestId(POSITIONING).querySelectorAll("tbody td"),
+      (cell) => cell.textContent,
+    );
+    expect(cells).toHaveLength(25);
+    expect(cells.every((cell) => cell === positioning.rivals.aggregate.withheld)).toBe(true);
   });
 
   it("groups the rivals by class, then a total row", () => {
@@ -305,20 +363,34 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
     ]);
   });
 
-  it("withholds the total of each column with a masked part, and masks a small total", () => {
-    renderView(offView());
-    const totalRow = within(screen.getByTestId(POSITIONING))
+  it("complementarily withholds synthetic totals and masks small counts", () => {
+    renderView({ mode: "aggregate", counts: aggregateSingapore(SYNTHETIC_ROWS) });
+    const section = screen.getByTestId(POSITIONING);
+    const totalRow = within(section)
       .getByRole("rowheader", { name: positioning.rivals.aggregate.total })
       .closest("tr");
     const cells = Array.from(totalRow?.querySelectorAll("td") ?? [], (td) => td.textContent);
     const withheld = positioning.rivals.aggregate.withheld;
     expect(cells).toEqual([withheld, withheld, withheld, withheld, "<5"]);
+
+    const smallTierRow = within(section)
+      .getByRole("rowheader", { name: positioning.rivals.classes.diamond })
+      .closest("tr");
+    const smallTierCells = Array.from(
+      smallTierRow?.querySelectorAll("td") ?? [],
+      (td) => td.textContent,
+    );
+    expect(smallTierCells).toEqual(["<5", "<5", "<5", "<5", "<5"]);
   });
 
   it("shows the demand counts in place of the named account rows", () => {
     renderView(offView());
     const section = screen.getByTestId(DEMAND);
-    expect(within(section).getAllByText("<5")).toHaveLength(2);
+    const cells = Array.from(section.querySelectorAll("tbody td"), (cell) => cell.textContent);
+    expect(cells).toEqual([
+      positioning.rivals.aggregate.withheld,
+      positioning.rivals.aggregate.withheld,
+    ]);
     expect(within(section).getByText(demand.accounts.aggregate.total)).toBeTruthy();
     expect(within(section).getByText(demand.accounts.aggregate.withAmbition)).toBeTruthy();
     expect(screen.queryByText(demand.accounts.title)).toBeNull();
