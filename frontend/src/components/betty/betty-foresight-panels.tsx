@@ -367,6 +367,18 @@ function PlanComparison({
                   }
                 />
                 <Assumption
+                  label={t("planCoverage")}
+                  value={
+                    scenario.countsWithheld
+                      ? t("withheld")
+                      : t("capacityTotal", {
+                          value: value(scenario.capacity),
+                          demand: value(scenario.demand),
+                        })
+                  }
+                />
+                <Assumption label={t("residual")} value={value(scenario.residual)} />
+                <Assumption
                   label={t("variableInvestment")}
                   value={scenario.countsWithheld ? t("withheld") : money.format(scenario.totalCost)}
                 />
@@ -380,7 +392,6 @@ function PlanComparison({
                 />
                 <Assumption label={t("internalMoves")} value={value(scenario.transferredEmployees)} />
               </dl>
-              <p className="text-sm text-[var(--betty-text-muted)]">{t(`planTradeoffs.${plan}`)}</p>
               <p className="text-xs text-[var(--betty-text-muted)]">
                 {scenario.countsWithheld
                   ? t("relatedCountsWithheld")
@@ -390,7 +401,6 @@ function PlanComparison({
           );
         })}
       </div>
-      <p className="mt-4 text-xs text-[var(--betty-text-muted)]">{t("costPeriodNote")}</p>
     </fieldset>
   );
 }

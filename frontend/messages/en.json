@@ -4374,7 +4374,7 @@
       },
       "publicSignal": "Dated public signal · evidence",
       "wefTitle": "Future of Jobs Report 2025 · World Economic Forum",
-      "wefDate": "Published 8 January 2025",
+      "wefDate": "Report release: 8 January 2025",
       "wefSummary": "The report estimates 170 million roles created and 92 million displaced worldwide by 2030, a net increase of 78 million.",
       "signalBoundary": "Global context only. It does not set or validate the numbers in this synthetic scenario.",
       "assumptions": "Scenario assumptions",
@@ -4394,12 +4394,28 @@
       },
       "selected": "Selected",
       "planMixLabel": "Allocation mix",
+      "planCoverage": "Capacity against demand",
       "planMix": "Ready {ready} · reskilled {reskill} · hired {hire} · borrowed {borrow} FTE",
       "selectedPlanSummary": "Selected board option: {plan}",
       "selectedPlanDetails": "Mix: {mix} · One-time cost: {cost} · Time to capacity: {months}",
-      "planTradeoffs": {
-        "balanced": "More permanent hires raise cost and employee headcount, while reducing dependence on temporary borrowed capacity.",
-        "temporary": "Avoids permanent hires and uses temporary borrowed FTE; internal transfers still require reprioritizing or backfilling existing work."
+      "comparisonHeading": "Compared with {plan}",
+      "samePlanRecommendation": "Both options produce the same allocation, capacity, cost and time to capacity at this adoption level. The plan label does not change the board recommendation.",
+      "comparisonMetrics": {
+        "hires": "Permanent hires",
+        "borrowed": "Borrowed capacity",
+        "internalMoves": "Internal moves",
+        "cost": "One-time cost",
+        "time": "Time to capacity"
+      },
+      "comparisonValues": {
+        "same": "Same",
+        "sameTime": "Same timing",
+        "countMore": "{value} FTE more",
+        "countFewer": "{value} FTE fewer",
+        "costMore": "{value} more",
+        "costLess": "{value} less",
+        "timeLater": "{value, plural, one {1 month later} other {# months later}}",
+        "timeSooner": "{value, plural, one {1 month sooner} other {# months sooner}}"
       },
       "transferDisplacement": "Internal moves: {value} FTE shift from existing work; pause or backfill those duties to protect delivery.",
       "costPeriodNote": "Cost period: a one-time estimate for the full 2028 planning window in USD, not recurring payroll or salaries.",

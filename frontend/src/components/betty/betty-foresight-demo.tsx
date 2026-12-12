@@ -113,7 +113,12 @@ export function BettyForesightDemo() {
         selectedPlan={plan}
         onPlanChange={setPlan}
       />
-      <BettyForesightActions actions={actions} setActions={setActions} scenario={scenario} />
+      <BettyForesightActions
+        actions={actions}
+        setActions={setActions}
+        scenario={scenario}
+        alternativeScenario={scenarios[plan === "balanced" ? "temporary" : "balanced"]}
+      />
     </main>
   );
 }

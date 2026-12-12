@@ -20,10 +20,12 @@ export function BettyForesightActions({
   actions,
   setActions,
   scenario,
+  alternativeScenario,
 }: {
   actions: ForesightAction[];
   setActions: (actions: ForesightAction[]) => void;
   scenario: ForesightScenario;
+  alternativeScenario: ForesightScenario;
 }) {
   const t = useTranslations("betty.foresightDemo");
   function update(id: ForesightActionId, patch: Partial<ForesightAction>) {
@@ -95,12 +97,18 @@ export function BettyForesightActions({
           );
         })}
       </div>
-      <BoardRecommendation scenario={scenario} />
+      <BoardRecommendation scenario={scenario} alternativeScenario={alternativeScenario} />
     </section>
   );
 }
 
-function BoardRecommendation({ scenario }: { scenario: ForesightScenario }) {
+function BoardRecommendation({
+  scenario,
+  alternativeScenario,
+}: {
+  scenario: ForesightScenario;
+  alternativeScenario: ForesightScenario;
+}) {
   const t = useTranslations("betty.foresightDemo");
   const limits = foresightLimits();
   const money = new Intl.NumberFormat(undefined, {
@@ -133,7 +141,13 @@ function BoardRecommendation({ scenario }: { scenario: ForesightScenario }) {
         {t("selectedPlanSummary", { plan: t(`plans.${scenario.plan}`) })}
       </p>
       <p className="mt-1 text-sm">{details}</p>
-      <p className="mt-1 text-sm">{t(`planTradeoffs.${scenario.plan}`)}</p>
+      <PlanComparisonSummary scenario={scenario} alternativeScenario={alternativeScenario} />
+      <p className="mt-2 text-sm">
+        {scenario.countsWithheld
+          ? t("relatedCountsWithheld")
+          : t("transferDisplacement", { value: scenario.transferredEmployees })}
+      </p>
+      <p className="mt-2 text-xs">{t("costPeriodNote")}</p>
       <p className="mt-2 text-sm">
         {t("capacityGuard", {
           ready: limits.ready,
@@ -144,5 +158,88 @@ function BoardRecommendation({ scenario }: { scenario: ForesightScenario }) {
       </p>
       <p className="mt-2 text-xs">{t("recommendationCaveat")}</p>
     </section>
+  );
+}
+
+function PlanComparisonSummary({
+  scenario,
+  alternativeScenario,
+}: {
+  scenario: ForesightScenario;
+  alternativeScenario: ForesightScenario;
+}) {
+  const t = useTranslations("betty.foresightDemo");
+  const money = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  });
+  const hidden = scenario.countsWithheld || alternativeScenario.countsWithheld;
+  const sameAllocation =
+    scenario.demand === alternativeScenario.demand &&
+    scenario.ready === alternativeScenario.ready &&
+    scenario.reskill === alternativeScenario.reskill &&
+    scenario.hire === alternativeScenario.hire &&
+    scenario.borrow === alternativeScenario.borrow &&
+    scenario.capacity === alternativeScenario.capacity &&
+    scenario.residual === alternativeScenario.residual &&
+    scenario.totalCost === alternativeScenario.totalCost &&
+    scenario.leadTimeMonths === alternativeScenario.leadTimeMonths;
+
+  if (hidden) {
+    return <p className="mt-3 text-sm">{t("relatedCountsWithheld")}</p>;
+  }
+
+  if (sameAllocation) {
+    return <p className="mt-3 text-sm">{t("samePlanRecommendation")}</p>;
+  }
+
+  const countDifference = (value: number, otherValue: number) => {
+    const delta = value - otherValue;
+    if (delta === 0) return t("comparisonValues.same");
+    if (Math.abs(delta) < 5) return t("withheld");
+    return t(delta > 0 ? "comparisonValues.countMore" : "comparisonValues.countFewer", {
+      value: Math.abs(delta),
+    });
+  };
+  const costDifference = scenario.totalCost - alternativeScenario.totalCost;
+  const timeDifference = scenario.leadTimeMonths - alternativeScenario.leadTimeMonths;
+  const moneyDifference =
+    costDifference === 0
+      ? t("comparisonValues.same")
+      : t(costDifference > 0 ? "comparisonValues.costMore" : "comparisonValues.costLess", {
+          value: money.format(Math.abs(costDifference)),
+        });
+  const timeComparison =
+    timeDifference === 0
+      ? t("comparisonValues.sameTime")
+      : t(timeDifference > 0 ? "comparisonValues.timeLater" : "comparisonValues.timeSooner", {
+          value: Math.abs(timeDifference),
+        });
+  const rows = [
+    [t("comparisonMetrics.hires"), countDifference(scenario.hire, alternativeScenario.hire)],
+    [t("comparisonMetrics.borrowed"), countDifference(scenario.borrow, alternativeScenario.borrow)],
+    [
+      t("comparisonMetrics.internalMoves"),
+      countDifference(scenario.transferredEmployees, alternativeScenario.transferredEmployees),
+    ],
+    [t("comparisonMetrics.cost"), moneyDifference],
+    [t("comparisonMetrics.time"), timeComparison],
+  ];
+
+  return (
+    <div className="mt-3 rounded-md border border-[var(--betty-border)] p-3 print:break-inside-avoid">
+      <p className="text-xs font-semibold">
+        {t("comparisonHeading", { plan: t(`plans.${alternativeScenario.plan}`) })}
+      </p>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-3">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-[var(--betty-text-muted)]">{label}</dt>
+            <dd className="mt-1 font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
