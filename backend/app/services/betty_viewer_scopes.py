@@ -18,6 +18,7 @@ from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
 from app.repositories import betty_viewer_scope_repo, member_repo
 from app.repositories import virtual_table as virtual_table_repo
 from app.repositories.virtual_table import SortClause
+from app.services.access import TABLE, resolve_access
 from app.schemas.betty_viewer_scope import BettyDetailGroup, BettyViewerScopeUpdate, DetailScalar
 from app.schemas.virtual_table import ColumnDef
 
@@ -363,6 +364,7 @@ def _record_matches_grant(
 
 _DETAIL_MIN_GROUP_SIZE = 5
 _DETAIL_MAX_RECORDS = 5000
+_DETAIL_PAGE = 500
 _DETAIL_SCALAR_TYPES = frozenset(
     {
         "text",
@@ -390,6 +392,17 @@ def _detail_table_id(feature: str) -> UUID | None:
     }.get(feature)
 
 
+def _key_value(column: ColumnDef, values: Mapping[str, object]) -> str | None:
+    """A key counts only when present: a choice must name one of its options, text must be non-blank."""
+    cell = values.get(str(column.id))
+    if column.type == "single_select":
+        option_ids = {str(option.id) for option in column.options}
+        return cell if isinstance(cell, str) and cell in option_ids else None
+    if isinstance(cell, str) and cell.strip():
+        return cell.strip().casefold()
+    return None
+
+
 def _detail_scalar(value: object) -> DetailScalar:
     """Nested values and rows never leave a detail view; only plain scalars do."""
     if value is None or isinstance(value, str | int | float | bool):
@@ -413,6 +426,7 @@ async def read_detail_view(
     if (
         view is None
         or table_id is None
+        or not settings.BETTY_VIEWER_SCOPES_ENFORCED
         or settings.BETTY_DETAIL_ORGANIZATION_ID != organization_id
         or ctx.organization_id != organization_id
     ):
@@ -428,6 +442,22 @@ async def read_detail_view(
     table = await virtual_table_repo.get_table(db, table_id, organization_id=organization_id)
     if table is None or table.archived_at is not None or table.name != view.table_name:
         raise NotFoundError(message="Betty detail view not found")
+    # A native row policy is not enforced on this path, so any policy denies rather than widens.
+    if table.row_policy is not None:
+        raise NotFoundError(message="Betty detail view not found")
+    if not await resolve_access(db, ctx, table, Perm.TABLES_VIEW, resource_type=TABLE):
+        raise NotFoundError(message="Betty detail view not found")
+    membership = await member_repo.get(
+        db, organization_id=organization_id, user_id=ctx.subject_id
+    )
+    if membership is None or (
+        grant.role_code == "admin"
+        and membership.role not in {OrgRoleName.OWNER.value, OrgRoleName.ADMIN.value}
+    ):
+        raise NotFoundError(message="Betty detail view not found")
+    environment_scopes = _scope_values(grant.environment_scopes)
+    if environment_scopes is None or not _scope_matches(settings.ENVIRONMENT, environment_scopes):
+        raise NotFoundError(message="Betty detail view not found")
     version = await virtual_table_repo.get_schema_version(
         db, table_id=table.id, version=table.schema_version
     )
@@ -440,35 +470,51 @@ async def read_detail_view(
             logger.warning("Betty detail view %s lacks a usable %s column; denying", key, field)
             raise NotFoundError(message="Betty detail view not found")
         field_columns[field] = matches[0]
-    records = await virtual_table_repo.list_records(
-        db,
-        table_id=table.id,
-        organization_id=organization_id,
-        filters=[],
-        sort=SortClause(direction="asc"),
-        skip=0,
-        limit=_DETAIL_MAX_RECORDS + 1,
-    )
-    if len(records) > _DETAIL_MAX_RECORDS:
-        raise BadRequestError(message="Betty detail view has too many records to read")
-    group_column = _chosen_column(_COUNTRY_LABELS, by_label)
-    groups: dict[str | None, list[dict[str, DetailScalar]]] = {}
-    for record in records:
-        if not _record_matches_grant(grant, columns, record.values):
-            continue
-        group: str | None = None
-        if group_column is not None:
-            cell = record.values.get(str(group_column.id))
-            group = cell if isinstance(cell, str) else None
-        groups.setdefault(group, []).append(
-            {
-                field: _detail_scalar(record.values.get(str(column.id)))
-                for field, column in field_columns.items()
-            }
+    key_columns = [
+        _chosen_column(labels, by_label)
+        for labels in (_COUNTRY_LABELS, _INDUSTRY_LABELS, _ROLE_FAMILY_LABELS)
+    ]
+    if any(column is None for column in key_columns):
+        raise NotFoundError(message="Betty detail view not found")
+    country_column, sector_column, role_column = key_columns
+    if country_column is None or sector_column is None or role_column is None:
+        raise NotFoundError(message="Betty detail view not found")
+    groups: dict[str, list[dict[str, DetailScalar]]] = {}
+    eligible = 0
+    skip = 0
+    while True:
+        batch = await virtual_table_repo.list_records(
+            db,
+            table_id=table.id,
+            organization_id=organization_id,
+            filters=[],
+            sort=SortClause(direction="asc"),
+            skip=skip,
+            limit=_DETAIL_PAGE,
         )
+        for record in batch:
+            country = _key_value(country_column, record.values)
+            sector = _key_value(sector_column, record.values)
+            role = _key_value(role_column, record.values)
+            if country is None or sector is None or role is None:
+                continue
+            if not _record_matches_grant(grant, columns, record.values):
+                continue
+            eligible += 1
+            if eligible > _DETAIL_MAX_RECORDS:
+                raise BadRequestError(message="Betty detail view has too many records to read")
+            groups.setdefault(country, []).append(
+                {
+                    field: _detail_scalar(record.values.get(str(column.id)))
+                    for field, column in field_columns.items()
+                }
+            )
+        if len(batch) < _DETAIL_PAGE:
+            break
+        skip += _DETAIL_PAGE
     return [
         BettyDetailGroup(group=group, items=items)
-        for group, items in sorted(groups.items(), key=lambda item: (item[0] is None, item[0] or ""))
+        for group, items in sorted(groups.items())
         if len(items) >= _DETAIL_MIN_GROUP_SIZE
     ]
 
