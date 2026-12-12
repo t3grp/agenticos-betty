@@ -1,0 +1,2439 @@
+{
+  "synthetic_only": true,
+  "bindings": {
+    "scope_rollup": {
+      "status": "ok",
+      "records": [
+        {
+          "country_code": "SG",
+          "country": "Singapore",
+          "default_scope_mode": "scoped",
+          "scope_basis": "synthetic fixture",
+          "source_headcount": 1200,
+          "scoped_headcount": 900,
+          "excluded_headcount": 300,
+          "refreshed_at": "2026-12-11T09:30:00Z"
+        },
+        {
+          "country_code": "TH",
+          "country": "Thailand",
+          "default_scope_mode": "scoped",
+          "scope_basis": "synthetic fixture",
+          "source_headcount": 850,
+          "scoped_headcount": 638,
+          "excluded_headcount": 212,
+          "refreshed_at": "2026-12-11T09:30:00Z"
+        },
+        {
+          "country_code": "MY",
+          "country": "Malaysia",
+          "default_scope_mode": "scoped",
+          "scope_basis": "synthetic fixture",
+          "source_headcount": 940,
+          "scoped_headcount": 705,
+          "excluded_headcount": 235,
+          "refreshed_at": "2026-12-11T09:30:00Z"
+        },
+        {
+          "country_code": "ID",
+          "country": "Indonesia",
+          "default_scope_mode": "scoped",
+          "scope_basis": "synthetic fixture",
+          "source_headcount": 760,
+          "scoped_headcount": 570,
+          "excluded_headcount": 190,
+          "refreshed_at": "2026-12-11T09:30:00Z"
+        }
+      ],
+      "count": 4,
+      "truncated": false,
+      "limit": 1000
+    },
+    "metrics": {
+      "status": "ok",
+      "records": [
+        {
+          "country_code": "SG",
+          "sector": "all",
+          "table_name": "people",
+          "count": 1200
+        },
+        {
+          "country_code": "SG",
+          "sector": "all",
+          "table_name": "skills",
+          "count": 864
+        },
+        {
+          "country_code": "SG",
+          "sector": "all",
+          "table_name": "person_skills",
+          "count": 744
+        },
+        {
+          "country_code": "SG",
+          "sector": "all",
+          "table_name": "learning_enrolments",
+          "count": 408
+        },
+        {
+          "country_code": "SG",
+          "sector": "all",
+          "table_name": "job_postings",
+          "count": 96
+        },
+        {
+          "country_code": "SG",
+          "sector": "all",
+          "table_name": "market_trends",
+          "count": 36
+        },
+        {
+          "country_code": "SG",
+          "sector": "hps",
+          "table_name": "people",
+          "count": 504
+        },
+        {
+          "country_code": "SG",
+          "sector": "hps",
+          "table_name": "skills",
+          "count": 363
+        },
+        {
+          "country_code": "SG",
+          "sector": "hps",
+          "table_name": "person_skills",
+          "count": 312
+        },
+        {
+          "country_code": "SG",
+          "sector": "hps",
+          "table_name": "learning_enrolments",
+          "count": 171
+        },
+        {
+          "country_code": "SG",
+          "sector": "hps",
+          "table_name": "job_postings",
+          "count": 40
+        },
+        {
+          "country_code": "SG",
+          "sector": "hps",
+          "table_name": "market_trends",
+          "count": 15
+        },
+        {
+          "country_code": "SG",
+          "sector": "mnc",
+          "table_name": "people",
+          "count": 396
+        },
+        {
+          "country_code": "SG",
+          "sector": "mnc",
+          "table_name": "skills",
+          "count": 285
+        },
+        {
+          "country_code": "SG",
+          "sector": "mnc",
+          "table_name": "person_skills",
+          "count": 246
+        },
+        {
+          "country_code": "SG",
+          "sector": "mnc",
+          "table_name": "learning_enrolments",
+          "count": 135
+        },
+        {
+          "country_code": "SG",
+          "sector": "mnc",
+          "table_name": "job_postings",
+          "count": 32
+        },
+        {
+          "country_code": "SG",
+          "sector": "mnc",
+          "table_name": "market_trends",
+          "count": 12
+        },
+        {
+          "country_code": "SG",
+          "sector": "big",
+          "table_name": "people",
+          "count": 300
+        },
+        {
+          "country_code": "SG",
+          "sector": "big",
+          "table_name": "skills",
+          "count": 216
+        },
+        {
+          "country_code": "SG",
+          "sector": "big",
+          "table_name": "person_skills",
+          "count": 186
+        },
+        {
+          "country_code": "SG",
+          "sector": "big",
+          "table_name": "learning_enrolments",
+          "count": 102
+        },
+        {
+          "country_code": "SG",
+          "sector": "big",
+          "table_name": "job_postings",
+          "count": 24
+        },
+        {
+          "country_code": "SG",
+          "sector": "big",
+          "table_name": "market_trends",
+          "count": 9
+        },
+        {
+          "country_code": "TH",
+          "sector": "all",
+          "table_name": "people",
+          "count": 850
+        },
+        {
+          "country_code": "TH",
+          "sector": "all",
+          "table_name": "skills",
+          "count": 612
+        },
+        {
+          "country_code": "TH",
+          "sector": "all",
+          "table_name": "person_skills",
+          "count": 527
+        },
+        {
+          "country_code": "TH",
+          "sector": "all",
+          "table_name": "learning_enrolments",
+          "count": 289
+        },
+        {
+          "country_code": "TH",
+          "sector": "all",
+          "table_name": "job_postings",
+          "count": 68
+        },
+        {
+          "country_code": "TH",
+          "sector": "all",
+          "table_name": "market_trends",
+          "count": 26
+        },
+        {
+          "country_code": "TH",
+          "sector": "hps",
+          "table_name": "people",
+          "count": 357
+        },
+        {
+          "country_code": "TH",
+          "sector": "hps",
+          "table_name": "skills",
+          "count": 257
+        },
+        {
+          "country_code": "TH",
+          "sector": "hps",
+          "table_name": "person_skills",
+          "count": 221
+        },
+        {
+          "country_code": "TH",
+          "sector": "hps",
+          "table_name": "learning_enrolments",
+          "count": 121
+        },
+        {
+          "country_code": "TH",
+          "sector": "hps",
+          "table_name": "job_postings",
+          "count": 29
+        },
+        {
+          "country_code": "TH",
+          "sector": "hps",
+          "table_name": "market_trends",
+          "count": 11
+        },
+        {
+          "country_code": "TH",
+          "sector": "mnc",
+          "table_name": "people",
+          "count": 280
+        },
+        {
+          "country_code": "TH",
+          "sector": "mnc",
+          "table_name": "skills",
+          "count": 202
+        },
+        {
+          "country_code": "TH",
+          "sector": "mnc",
+          "table_name": "person_skills",
+          "count": 174
+        },
+        {
+          "country_code": "TH",
+          "sector": "mnc",
+          "table_name": "learning_enrolments",
+          "count": 95
+        },
+        {
+          "country_code": "TH",
+          "sector": "mnc",
+          "table_name": "job_postings",
+          "count": 22
+        },
+        {
+          "country_code": "TH",
+          "sector": "mnc",
+          "table_name": "market_trends",
+          "count": 8
+        },
+        {
+          "country_code": "TH",
+          "sector": "big",
+          "table_name": "people",
+          "count": 212
+        },
+        {
+          "country_code": "TH",
+          "sector": "big",
+          "table_name": "skills",
+          "count": 153
+        },
+        {
+          "country_code": "TH",
+          "sector": "big",
+          "table_name": "person_skills",
+          "count": 131
+        },
+        {
+          "country_code": "TH",
+          "sector": "big",
+          "table_name": "learning_enrolments",
+          "count": 72
+        },
+        {
+          "country_code": "TH",
+          "sector": "big",
+          "table_name": "job_postings",
+          "count": 17
+        },
+        {
+          "country_code": "TH",
+          "sector": "big",
+          "table_name": "market_trends",
+          "count": 8
+        },
+        {
+          "country_code": "MY",
+          "sector": "all",
+          "table_name": "people",
+          "count": 940
+        },
+        {
+          "country_code": "MY",
+          "sector": "all",
+          "table_name": "skills",
+          "count": 677
+        },
+        {
+          "country_code": "MY",
+          "sector": "all",
+          "table_name": "person_skills",
+          "count": 583
+        },
+        {
+          "country_code": "MY",
+          "sector": "all",
+          "table_name": "learning_enrolments",
+          "count": 320
+        },
+        {
+          "country_code": "MY",
+          "sector": "all",
+          "table_name": "job_postings",
+          "count": 75
+        },
+        {
+          "country_code": "MY",
+          "sector": "all",
+          "table_name": "market_trends",
+          "count": 28
+        },
+        {
+          "country_code": "MY",
+          "sector": "hps",
+          "table_name": "people",
+          "count": 395
+        },
+        {
+          "country_code": "MY",
+          "sector": "hps",
+          "table_name": "skills",
+          "count": 284
+        },
+        {
+          "country_code": "MY",
+          "sector": "hps",
+          "table_name": "person_skills",
+          "count": 245
+        },
+        {
+          "country_code": "MY",
+          "sector": "hps",
+          "table_name": "learning_enrolments",
+          "count": 134
+        },
+        {
+          "country_code": "MY",
+          "sector": "hps",
+          "table_name": "job_postings",
+          "count": 32
+        },
+        {
+          "country_code": "MY",
+          "sector": "hps",
+          "table_name": "market_trends",
+          "count": 12
+        },
+        {
+          "country_code": "MY",
+          "sector": "mnc",
+          "table_name": "people",
+          "count": 310
+        },
+        {
+          "country_code": "MY",
+          "sector": "mnc",
+          "table_name": "skills",
+          "count": 223
+        },
+        {
+          "country_code": "MY",
+          "sector": "mnc",
+          "table_name": "person_skills",
+          "count": 192
+        },
+        {
+          "country_code": "MY",
+          "sector": "mnc",
+          "table_name": "learning_enrolments",
+          "count": 105
+        },
+        {
+          "country_code": "MY",
+          "sector": "mnc",
+          "table_name": "job_postings",
+          "count": 25
+        },
+        {
+          "country_code": "MY",
+          "sector": "mnc",
+          "table_name": "market_trends",
+          "count": 9
+        },
+        {
+          "country_code": "MY",
+          "sector": "big",
+          "table_name": "people",
+          "count": 235
+        },
+        {
+          "country_code": "MY",
+          "sector": "big",
+          "table_name": "skills",
+          "count": 169
+        },
+        {
+          "country_code": "MY",
+          "sector": "big",
+          "table_name": "person_skills",
+          "count": 146
+        },
+        {
+          "country_code": "MY",
+          "sector": "big",
+          "table_name": "learning_enrolments",
+          "count": 80
+        },
+        {
+          "country_code": "MY",
+          "sector": "big",
+          "table_name": "job_postings",
+          "count": 19
+        },
+        {
+          "country_code": "MY",
+          "sector": "big",
+          "table_name": "market_trends",
+          "count": 8
+        },
+        {
+          "country_code": "ID",
+          "sector": "all",
+          "table_name": "people",
+          "count": 760
+        },
+        {
+          "country_code": "ID",
+          "sector": "all",
+          "table_name": "skills",
+          "count": 547
+        },
+        {
+          "country_code": "ID",
+          "sector": "all",
+          "table_name": "person_skills",
+          "count": 471
+        },
+        {
+          "country_code": "ID",
+          "sector": "all",
+          "table_name": "learning_enrolments",
+          "count": 258
+        },
+        {
+          "country_code": "ID",
+          "sector": "all",
+          "table_name": "job_postings",
+          "count": 61
+        },
+        {
+          "country_code": "ID",
+          "sector": "all",
+          "table_name": "market_trends",
+          "count": 23
+        },
+        {
+          "country_code": "ID",
+          "sector": "hps",
+          "table_name": "people",
+          "count": 319
+        },
+        {
+          "country_code": "ID",
+          "sector": "hps",
+          "table_name": "skills",
+          "count": 230
+        },
+        {
+          "country_code": "ID",
+          "sector": "hps",
+          "table_name": "person_skills",
+          "count": 198
+        },
+        {
+          "country_code": "ID",
+          "sector": "hps",
+          "table_name": "learning_enrolments",
+          "count": 108
+        },
+        {
+          "country_code": "ID",
+          "sector": "hps",
+          "table_name": "job_postings",
+          "count": 26
+        },
+        {
+          "country_code": "ID",
+          "sector": "hps",
+          "table_name": "market_trends",
+          "count": 10
+        },
+        {
+          "country_code": "ID",
+          "sector": "mnc",
+          "table_name": "people",
+          "count": 251
+        },
+        {
+          "country_code": "ID",
+          "sector": "mnc",
+          "table_name": "skills",
+          "count": 181
+        },
+        {
+          "country_code": "ID",
+          "sector": "mnc",
+          "table_name": "person_skills",
+          "count": 156
+        },
+        {
+          "country_code": "ID",
+          "sector": "mnc",
+          "table_name": "learning_enrolments",
+          "count": 85
+        },
+        {
+          "country_code": "ID",
+          "sector": "mnc",
+          "table_name": "job_postings",
+          "count": 20
+        },
+        {
+          "country_code": "ID",
+          "sector": "mnc",
+          "table_name": "market_trends",
+          "count": 8
+        },
+        {
+          "country_code": "ID",
+          "sector": "big",
+          "table_name": "people",
+          "count": 190
+        },
+        {
+          "country_code": "ID",
+          "sector": "big",
+          "table_name": "skills",
+          "count": 137
+        },
+        {
+          "country_code": "ID",
+          "sector": "big",
+          "table_name": "person_skills",
+          "count": 118
+        },
+        {
+          "country_code": "ID",
+          "sector": "big",
+          "table_name": "learning_enrolments",
+          "count": 65
+        },
+        {
+          "country_code": "ID",
+          "sector": "big",
+          "table_name": "job_postings",
+          "count": 15
+        },
+        {
+          "country_code": "ID",
+          "sector": "big",
+          "table_name": "market_trends",
+          "count": 8
+        }
+      ],
+      "count": 96,
+      "truncated": false,
+      "limit": 1000
+    },
+    "job_family": {
+      "status": "ok",
+      "records": [
+        {
+          "country_code": "SG",
+          "sector": "all",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 696
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 504
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 408
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 348
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 444
+            }
+          ],
+          "total": 1200,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "SG",
+          "sector": "hps",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 292
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 212
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 171
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 146
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 187
+            }
+          ],
+          "total": 504,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "SG",
+          "sector": "mnc",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 230
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 166
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 135
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 115
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 146
+            }
+          ],
+          "total": 396,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "SG",
+          "sector": "big",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 174
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 126
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 102
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 87
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 111
+            }
+          ],
+          "total": 300,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "TH",
+          "sector": "all",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 493
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 357
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 289
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 246
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 315
+            }
+          ],
+          "total": 850,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "TH",
+          "sector": "hps",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 207
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 150
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 121
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 104
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 132
+            }
+          ],
+          "total": 357,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "TH",
+          "sector": "mnc",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 162
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 118
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 95
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 81
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 104
+            }
+          ],
+          "total": 280,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "TH",
+          "sector": "big",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 123
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 89
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 72
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 61
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 79
+            }
+          ],
+          "total": 212,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "MY",
+          "sector": "all",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 545
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 395
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 320
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 273
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 347
+            }
+          ],
+          "total": 940,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "MY",
+          "sector": "hps",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 229
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 166
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 134
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 115
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 146
+            }
+          ],
+          "total": 395,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "MY",
+          "sector": "mnc",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 180
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 130
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 105
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 90
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 115
+            }
+          ],
+          "total": 310,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "MY",
+          "sector": "big",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 136
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 99
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 80
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 68
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 87
+            }
+          ],
+          "total": 235,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "ID",
+          "sector": "all",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 441
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 319
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 258
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 220
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 282
+            }
+          ],
+          "total": 760,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "ID",
+          "sector": "hps",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 185
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 134
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 108
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 93
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 118
+            }
+          ],
+          "total": 319,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "ID",
+          "sector": "mnc",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 146
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 105
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 85
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 73
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 93
+            }
+          ],
+          "total": 251,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        },
+        {
+          "country_code": "ID",
+          "sector": "big",
+          "group_to_family": [
+            {
+              "source": "Professional services",
+              "target": "Consulting",
+              "count": 110
+            },
+            {
+              "source": "Technology",
+              "target": "Digital engineering",
+              "count": 80
+            }
+          ],
+          "family_to_profile": [
+            {
+              "source": "Consulting",
+              "target": "Business analyst",
+              "count": 65
+            },
+            {
+              "source": "Consulting",
+              "target": "Strategy consultant",
+              "count": 55
+            },
+            {
+              "source": "Digital engineering",
+              "target": "Software engineer",
+              "count": 70
+            }
+          ],
+          "total": 190,
+          "other_group_count": 0,
+          "other_family_count": 0,
+          "other_profile_count": 0,
+          "partial": false
+        }
+      ],
+      "count": 16,
+      "truncated": false,
+      "limit": 1000
+    },
+    "composition": {
+      "status": "ok",
+      "records": [
+        {
+          "country_code": "SG",
+          "sector": "all",
+          "country_rows": [
+            {
+              "country_code": "SG",
+              "country": "Singapore",
+              "headcount": 1200,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 480,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 420,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 300,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 984,
+              "rent_signal_count": 252
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 216,
+              "rent_signal_count": 84
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 756,
+              "count": 756,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 444,
+              "count": 444,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 696,
+              "count": 696,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 504,
+              "count": 504,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "SG",
+          "sector": "hps",
+          "country_rows": [
+            {
+              "country_code": "SG",
+              "country": "Singapore",
+              "headcount": 1200,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 202,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 176,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 126,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 413,
+              "rent_signal_count": 106
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 91,
+              "rent_signal_count": 35
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 317,
+              "count": 317,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 187,
+              "count": 187,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 292,
+              "count": 292,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 212,
+              "count": 212,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "SG",
+          "sector": "mnc",
+          "country_rows": [
+            {
+              "country_code": "SG",
+              "country": "Singapore",
+              "headcount": 1200,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 158,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 139,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 99,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 325,
+              "rent_signal_count": 83
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 71,
+              "rent_signal_count": 28
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 250,
+              "count": 250,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 146,
+              "count": 146,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 230,
+              "count": 230,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 166,
+              "count": 166,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "SG",
+          "sector": "big",
+          "country_rows": [
+            {
+              "country_code": "SG",
+              "country": "Singapore",
+              "headcount": 1200,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 120,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 105,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 75,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 246,
+              "rent_signal_count": 63
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 54,
+              "rent_signal_count": 21
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 189,
+              "count": 189,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 111,
+              "count": 111,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 174,
+              "count": 174,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 126,
+              "count": 126,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "TH",
+          "sector": "all",
+          "country_rows": [
+            {
+              "country_code": "TH",
+              "country": "Thailand",
+              "headcount": 850,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 340,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 298,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 212,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 697,
+              "rent_signal_count": 178
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 153,
+              "rent_signal_count": 60
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 535,
+              "count": 535,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 315,
+              "count": 315,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 493,
+              "count": 493,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 357,
+              "count": 357,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "TH",
+          "sector": "hps",
+          "country_rows": [
+            {
+              "country_code": "TH",
+              "country": "Thailand",
+              "headcount": 850,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 143,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 125,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 89,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 293,
+              "rent_signal_count": 75
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 64,
+              "rent_signal_count": 25
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 225,
+              "count": 225,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 132,
+              "count": 132,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 207,
+              "count": 207,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 150,
+              "count": 150,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "TH",
+          "sector": "mnc",
+          "country_rows": [
+            {
+              "country_code": "TH",
+              "country": "Thailand",
+              "headcount": 850,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 112,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 98,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 70,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 230,
+              "rent_signal_count": 59
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 50,
+              "rent_signal_count": 20
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 176,
+              "count": 176,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 104,
+              "count": 104,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 162,
+              "count": 162,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 118,
+              "count": 118,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "TH",
+          "sector": "big",
+          "country_rows": [
+            {
+              "country_code": "TH",
+              "country": "Thailand",
+              "headcount": 850,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 85,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 74,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 53,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 174,
+              "rent_signal_count": 45
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 38,
+              "rent_signal_count": 15
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 133,
+              "count": 133,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 79,
+              "count": 79,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 123,
+              "count": 123,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 89,
+              "count": 89,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "MY",
+          "sector": "all",
+          "country_rows": [
+            {
+              "country_code": "MY",
+              "country": "Malaysia",
+              "headcount": 940,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 376,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 329,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 235,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 771,
+              "rent_signal_count": 197
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 169,
+              "rent_signal_count": 66
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 593,
+              "count": 593,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 347,
+              "count": 347,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 545,
+              "count": 545,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 395,
+              "count": 395,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "MY",
+          "sector": "hps",
+          "country_rows": [
+            {
+              "country_code": "MY",
+              "country": "Malaysia",
+              "headcount": 940,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 158,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 138,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 99,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 324,
+              "rent_signal_count": 83
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 71,
+              "rent_signal_count": 28
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 249,
+              "count": 249,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 146,
+              "count": 146,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 229,
+              "count": 229,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 166,
+              "count": 166,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "MY",
+          "sector": "mnc",
+          "country_rows": [
+            {
+              "country_code": "MY",
+              "country": "Malaysia",
+              "headcount": 940,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 124,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 108,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 78,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 254,
+              "rent_signal_count": 65
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 56,
+              "rent_signal_count": 22
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 195,
+              "count": 195,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 115,
+              "count": 115,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 180,
+              "count": 180,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 130,
+              "count": 130,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "MY",
+          "sector": "big",
+          "country_rows": [
+            {
+              "country_code": "MY",
+              "country": "Malaysia",
+              "headcount": 940,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 94,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 82,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 59,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 193,
+              "rent_signal_count": 49
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 42,
+              "rent_signal_count": 16
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 148,
+              "count": 148,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 87,
+              "count": 87,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 136,
+              "count": 136,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 99,
+              "count": 99,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "ID",
+          "sector": "all",
+          "country_rows": [
+            {
+              "country_code": "ID",
+              "country": "Indonesia",
+              "headcount": 760,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 304,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 266,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 190,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 623,
+              "rent_signal_count": 160
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 137,
+              "rent_signal_count": 53
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 478,
+              "count": 478,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 282,
+              "count": 282,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 441,
+              "count": 441,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 319,
+              "count": 319,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "ID",
+          "sector": "hps",
+          "country_rows": [
+            {
+              "country_code": "ID",
+              "country": "Indonesia",
+              "headcount": 760,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 128,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 112,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 79,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 262,
+              "rent_signal_count": 67
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 57,
+              "rent_signal_count": 22
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 201,
+              "count": 201,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 118,
+              "count": 118,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 185,
+              "count": 185,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 134,
+              "count": 134,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "ID",
+          "sector": "mnc",
+          "country_rows": [
+            {
+              "country_code": "ID",
+              "country": "Indonesia",
+              "headcount": 760,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 100,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 88,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 63,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 206,
+              "rent_signal_count": 53
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 45,
+              "rent_signal_count": 18
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 158,
+              "count": 158,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 93,
+              "count": 93,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 146,
+              "count": 146,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 105,
+              "count": 105,
+              "share": 42
+            }
+          ]
+        },
+        {
+          "country_code": "ID",
+          "sector": "big",
+          "country_rows": [
+            {
+              "country_code": "ID",
+              "country": "Indonesia",
+              "headcount": 760,
+              "share": 100,
+              "status": "Snapshot"
+            }
+          ],
+          "service_rows": [
+            {
+              "service_line": "Digital consulting",
+              "headcount": 76,
+              "share": 40
+            },
+            {
+              "service_line": "Technology delivery",
+              "headcount": 66,
+              "share": 35
+            },
+            {
+              "service_line": "Business operations",
+              "headcount": 48,
+              "share": 25
+            }
+          ],
+          "worker_type_rows": [
+            {
+              "worker_type": "Employee",
+              "headcount": 156,
+              "rent_signal_count": 40
+            },
+            {
+              "worker_type": "Contractor",
+              "headcount": 34,
+              "rent_signal_count": 13
+            }
+          ],
+          "role_family_rows": [
+            {
+              "role_family": "Consulting",
+              "headcount": 120,
+              "count": 120,
+              "share": 63
+            },
+            {
+              "role_family": "Engineering",
+              "headcount": 70,
+              "count": 70,
+              "share": 37
+            }
+          ],
+          "job_family_group_rows": [
+            {
+              "label": "Professional services",
+              "headcount": 110,
+              "count": 110,
+              "share": 58
+            },
+            {
+              "label": "Technology",
+              "headcount": 80,
+              "count": 80,
+              "share": 42
+            }
+          ]
+        }
+      ],
+      "count": 16,
+      "truncated": false,
+      "limit": 1000
+    },
+    "data_quality_by_source": {
+      "status": "ok",
+      "records": [
+        {
+          "source_family": "Workforce extract",
+          "quality_status": "Validated",
+          "raw_row_count": 1200,
+          "finding_count": 3
+        },
+        {
+          "source_family": "Skills inventory",
+          "quality_status": "Validated",
+          "raw_row_count": 860,
+          "finding_count": 8
+        },
+        {
+          "source_family": "Hiring pipeline",
+          "quality_status": "Review",
+          "raw_row_count": 94,
+          "finding_count": 12
+        }
+      ],
+      "count": 3,
+      "truncated": false,
+      "limit": 1000
+    },
+    "source_freshness": {
+      "status": "ok",
+      "records": [
+        {
+          "source_family": "Workforce extract",
+          "source_file_count": 9,
+          "raw_row_count": 1200,
+          "files_without_snapshot_date": 3,
+          "latest_snapshot_date": "2026-12-10",
+          "latest_ingested_at": "2026-12-11T09:30:00Z"
+        },
+        {
+          "source_family": "Skills inventory",
+          "source_file_count": 7,
+          "raw_row_count": 860,
+          "files_without_snapshot_date": 0,
+          "latest_snapshot_date": "2026-12-09",
+          "latest_ingested_at": "2026-12-10T15:20:00Z"
+        },
+        {
+          "source_family": "Hiring pipeline",
+          "source_file_count": 5,
+          "raw_row_count": 94,
+          "files_without_snapshot_date": 0,
+          "latest_snapshot_date": "2026-12-08",
+          "latest_ingested_at": "2026-12-09T11:05:00Z"
+        }
+      ],
+      "count": 3,
+      "truncated": false,
+      "limit": 1000
+    }
+  }
+}
