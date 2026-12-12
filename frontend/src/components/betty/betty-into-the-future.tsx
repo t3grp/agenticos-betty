@@ -1,6 +1,8 @@
 "use client";
+
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { Link } from "@/lib/locale-navigation";
 import {
   FUTURE_SKILLS_LENSES,
   seaGateStatus,
@@ -19,9 +21,39 @@ import { BettyFutureAction } from "./betty-future-action";
  */
 export function BettyIntoTheFuture() {
   return (
-    <BettyFutureAction moduleId="into-the-future" headerExtra={<BettyFutureSkillsGate />}>
-      <BettyFutureSkillsLenses />
-    </BettyFutureAction>
+    <div className="grid min-w-0 gap-5">
+      <ForesightDemoEntry />
+      <BettyFutureAction moduleId="into-the-future" headerExtra={<BettyFutureSkillsGate />}>
+        <BettyFutureSkillsLenses />
+      </BettyFutureAction>
+    </div>
+  );
+}
+
+function ForesightDemoEntry() {
+  const t = useTranslations("betty.futureAction.foresightDemo");
+  return (
+    <section
+      aria-labelledby="foresight-demo-entry-title"
+      className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 id="foresight-demo-entry-title" className="font-semibold">
+            {t("title")}
+          </h2>
+          <p className="mt-1 max-w-3xl text-sm text-[var(--betty-text-muted)]">
+            {t("description")}
+          </p>
+        </div>
+        <Link
+          href="/betty/foresight-demo"
+          className="inline-flex min-h-9 items-center rounded-lg border border-[var(--betty-border)] px-4 text-sm font-medium"
+        >
+          {t("open")}
+        </Link>
+      </div>
+    </section>
   );
 }
 
