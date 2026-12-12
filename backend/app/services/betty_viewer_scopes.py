@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import AuthorizationError, NotFoundError
+from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, OrgRoleName, Perm
 from app.db.models.betty_viewer_scope import BettyViewerScope
 from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
@@ -128,11 +129,15 @@ def _scope_cell_values(column: ColumnDef, scopes: list[str]) -> list[str] | None
 
 
 def _grant_is_usable(grant: BettyViewerScope) -> bool:
-    """Malformed stored entitlements deny, rather than accidentally widening access."""
+    """Malformed stored entitlements deny, rather than accidentally widening access.
+
+    Feature selections are not enforced by any read path yet, so a stored one denies too.
+    """
     return (
         grant.role_code in {"viewer", "admin"}
         and grant.field_redaction_policy in {"admin", "aggregate_only", "default_deny"}
         and grant.export_policy in {"enabled", "disabled"}
+        and not grant.feature_scopes
         and all(
             _scope_list_is_usable(values)
             for values in (
@@ -392,6 +397,11 @@ async def set_member_scope(
     }:
         raise AuthorizationError(
             message="Only organization owners and admins may receive Betty admin scope"
+        )
+    if data.feature_scopes:
+        raise refused_field(
+            "feature_scopes",
+            "Feature scopes are not enforced yet; leave them empty",
         )
 
     grant = await betty_viewer_scope_repo.upsert(

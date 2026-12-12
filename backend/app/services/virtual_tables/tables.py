@@ -45,7 +45,7 @@ from app.schemas.virtual_table import (
     TableUpdate,
 )
 from app.services.access import TABLE, accessible_ids, visible_resource_ids
-from app.services.betty_viewer_scopes import is_betty_table_name, is_scoped_betty_table
+from app.services.betty_viewer_scopes import is_scoped_betty_name, is_scoped_betty_table
 from app.services.sharing import SharingService
 from app.services.task_access import table_audience
 from app.services.virtual_tables._base import Operations
@@ -335,7 +335,7 @@ class TableOperations(Operations):
         if (
             isinstance(new_name, str)
             and new_name != table.name
-            and (is_betty_table_name(table.name) or is_betty_table_name(new_name))
+            and (is_scoped_betty_name(table.name) or is_scoped_betty_name(new_name))
         ):
             raise AuthorizationError(message="Betty table names are reserved and cannot be changed")
         if data.default_view_id is not None:
