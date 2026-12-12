@@ -36,6 +36,13 @@ const syntheticMessages = {
         ...messages.betty.dataFlow.views,
         architectureLabel: "Synthetic architecture",
         architectureIntro: "Illustrative synthetic design, not a live status.",
+        technicalLabel: "Synthetic technical data flow",
+        technicalIntro: "Synthetic technical graph description.",
+      },
+      technical: {
+        ...messages.betty.dataFlow.technical,
+        search: "Synthetic graph search",
+        searchPlaceholder: "Search synthetic graph nodes",
       },
       architecture: {
         ...messages.betty.dataFlow.architecture,
@@ -224,18 +231,18 @@ describe("technical data flow copy", () => {
 
   it("shows the technical tab and its diagram through the existing view list", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <NextIntlClientProvider locale="en" messages={syntheticMessages}>
         <DataFlowViews {...technical} initialView="technical" />
       </NextIntlClientProvider>,
     );
-    expect(screen.getByRole("tab", { name: "Technical data flow" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Synthetic technical data flow" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
+    expect(screen.getByRole("searchbox", { name: "Synthetic graph search" })).toBeInTheDocument();
     expect(
-      screen.getByRole("searchbox", { name: "Private Betty copy 2333" }),
+      screen.getByText(syntheticMessages.betty.dataFlow.views.technicalIntro),
     ).toBeInTheDocument();
-    expect(screen.getByText(messages.betty.dataFlow.views.technicalIntro)).toBeInTheDocument();
   });
 
   it("shows the guided tour without exposing the held technical view", () => {

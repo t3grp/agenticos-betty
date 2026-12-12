@@ -1,28 +1,18 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { fileURLToPath } from "node:url";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it } from "vitest";
 
 import messages from "../../../messages/en.json";
+import syntheticRowsData from "./fixtures/account-vision-rows.synthetic.json";
 import {
-  ACCOUNT_VISION_ROWS_ENV,
   aggregateSingapore,
   loadAccountVisionRows,
   type SingaporeRows,
   type SingaporeView,
 } from "@/lib/betty/account-vision-rows";
 import type { SingaporeDemand } from "@/lib/betty/account-vision-singapore-demand";
-import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
+import { SYNTHETIC_PRIVATE_COPY_ENV } from "./fixtures/private-copy.synthetic";
 import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
-const TEST_ROWS_ENV = {
-  BETTY_HELD_SINGAPORE_ROWS_FILE: fileURLToPath(
-    new URL("../../lib/betty/account-vision-singapore.rows.json", import.meta.url),
-  ),
-};
-
-function loadRows(env: Record<string, string | undefined>) {
-  return loadAccountVisionRows({ ...TEST_ROWS_ENV, ...env });
-}
 
 
 const copy = messages.betty.accountVisionSingapore.snapshot;
@@ -39,7 +29,7 @@ function escapeRegExp(text: string): string {
 
 /** Every account and rival firm the rows name, split into single names. */
 function heldNames(): string[] {
-  const { demand: rowDemand, positioning: rowPositioning } = rowsData.singapore;
+  const { demand: rowDemand, positioning: rowPositioning } = syntheticRowsData.singapore;
   const firms = rowPositioning.rivals.flatMap((rival) => [
     rival.advisory,
     rival.localIt,
@@ -60,67 +50,16 @@ function mentionsHeldName(text: string): string | undefined {
 
 /** The rows view, read through the loader as the page would pass it down with the flag on. */
 function rowsOf(): SingaporeRows {
-  const view = loadRows({ [ACCOUNT_VISION_ROWS_ENV]: "true" }).singapore;
-  if (view.mode !== "rows") throw new Error("the flag-on payload must carry the rows");
+  const view = loadAccountVisionRows(SYNTHETIC_PRIVATE_COPY_ENV).singapore;
+  if (view.mode !== "rows") throw new Error("the synthetic flag-on payload must carry rows");
   return view.rows;
 }
 
 /** The view the page passes down with the flag off. */
 function offView(): SingaporeView {
-  return loadRows({}).singapore;
+  return loadAccountVisionRows({}).singapore;
 }
-
-const SYNTHETIC_ROWS: SingaporeRows = {
-  snapshot: {
-    asks: {
-      hps: { lead: "Synthetic ask", rest: "Synthetic context" },
-      big: { lead: "Synthetic ask", rest: "Synthetic context" },
-      mnc: { lead: "Synthetic ask", rest: "Synthetic context" },
-    },
-    skills: {
-      hps: "Synthetic skill",
-      big: "Synthetic skill",
-      mnc: "Synthetic skill",
-    },
-    bullets: {
-      buy: { lead: "Synthetic option", rest: "Synthetic context" },
-      borrow: { lead: "Synthetic option", rest: "Synthetic context" },
-    },
-  },
-  demand: {
-    accounts: Array.from({ length: 7 }, (_, index) => ({
-      name: `Synthetic account ${index + 1}`,
-      read: "Synthetic demand note",
-      ...(index < 2 ? { ambition: "Synthetic plan" } : {}),
-    })),
-    tools: [],
-  },
-  positioning: {
-    rivals: Array.from({ length: 7 }, (_, index) => ({
-      account: `Synthetic rival ${index + 1}`,
-      tier: index < 2 ? "diamond" : "portfolio",
-      advisory: "Synthetic advisory",
-      localIt: "Synthetic local provider",
-      globalIt: "Synthetic global provider",
-      ...(index < 2 ? { price: "Synthetic price" } : {}),
-    })),
-    cards: {
-      advisory: {
-        where: "Synthetic position",
-        clients: "Synthetic description",
-        positionStrong: "Synthetic strength",
-        positionText: "Synthetic context",
-        fix: "Synthetic action",
-      },
-      local: { where: "Synthetic position", clients: "Synthetic description" },
-      global: {
-        where: "Synthetic position",
-        clients: "Synthetic description",
-        fix: "Synthetic action",
-      },
-    },
-  },
-};
+const SYNTHETIC_ROWS = syntheticRowsData.singapore as SingaporeRows;
 
 function renderView(view: SingaporeView) {
   return render(
@@ -381,6 +320,14 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
       (td) => td.textContent,
     );
     expect(smallTierCells).toEqual(["<5", "<5", "<5", "<5", "<5"]);
+
+    const demandSection = screen.getByTestId(DEMAND);
+    const demandCells = (label: string) => {
+      const row = within(demandSection).getByRole("rowheader", { name: label }).closest("tr");
+      return Array.from(row?.querySelectorAll("td") ?? [], (cell) => cell.textContent);
+    };
+    expect(demandCells(demand.accounts.aggregate.total)).toEqual(["20"]);
+    expect(demandCells(demand.accounts.aggregate.withAmbition)).toEqual(["<5"]);
   });
 
   it("shows the demand counts in place of the named account rows", () => {

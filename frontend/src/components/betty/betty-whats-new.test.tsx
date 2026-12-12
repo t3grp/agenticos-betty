@@ -1,11 +1,10 @@
 import { cleanup, render } from "@testing-library/react";
 import { createTranslator } from "next-intl";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import messages from "../../../messages/en.json";
 import { heldNames, loadHeldCopy, wholeWord } from "@/lib/betty/account-vision-held-copy";
-import { ACCOUNT_VISION_ROWS_ENV } from "@/lib/betty/account-vision-rows";
+import { SYNTHETIC_PRIVATE_COPY_ENV } from "./fixtures/private-copy.synthetic";
 import { BettyWhatsNew } from "./betty-whats-new";
 
 vi.mock("@/lib/betty/server-translations", () => ({
@@ -14,15 +13,8 @@ vi.mock("@/lib/betty/server-translations", () => ({
 }));
 
 const HELD_KEY = "betty.whatsNew.updates.872.body";
-const HELD_ENV = {
-  [ACCOUNT_VISION_ROWS_ENV]: "true",
-  BETTY_HELD_NAMES_FILE: fileURLToPath(new URL("./fixtures/held-copy.synthetic.json", import.meta.url)),
-  BETTY_HELD_SINGAPORE_ROWS_FILE: fileURLToPath(
-    new URL("./fixtures/account-vision-rows.synthetic.json", import.meta.url),
-  ),
-};
-const held = loadHeldCopy(HELD_ENV);
-const names = heldNames(HELD_ENV);
+const held = loadHeldCopy(SYNTHETIC_PRIVATE_COPY_ENV);
+const names = heldNames(SYNTHETIC_PRIVATE_COPY_ENV);
 const updates = [{ id: 872, kind: "fix", date: "2026-10-20" }];
 
 afterEach(cleanup);
