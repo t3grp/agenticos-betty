@@ -56,6 +56,7 @@ Konfiguracja odrzuca nieustawiony `VAULT_MASTER_KEY` poza `local`/`development`.
 | `API_V1_STR` | `/api/v1` | Prefiks wersji API |
 | `DEBUG` | `false` | Włącza tryb debugowania (szczegółowe błędy, auto-reload) |
 | `ENVIRONMENT` | `local` | Jedno z: `development`, `local`, `staging`, `production` |
+| `BETTY_VIEWER_SCOPES_ENFORCED` | `false` | Stosuje zapisane uprawnienia kraju, branży i rodziny stanowisk do tabel Betty. Najpierw zastosuj migrację `0437_betty_viewer_scopes` i przypisz uprawnienia członkom; po włączeniu brakujące lub nieprawidłowe uprawnienia zwracają zero wierszy. |
 | `TIMEZONE` | `UTC` | Strefa czasowa IANA (np. `UTC`, `Europe/Warsaw`, `America/New_York`) |
 | `MODELS_CACHE_DIR` | `./models_cache` | Katalog na cache modeli ML |
 | `MEDIA_DIR` | `./media` | Katalog na przesłane pliki |

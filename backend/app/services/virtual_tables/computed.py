@@ -26,6 +26,7 @@ from app.repositories import virtual_table_relation as relation_repo
 from app.repositories.virtual_table import RecordCells
 from app.schemas.virtual_table import CellValue, ColumnDef, LinkedRecord, RecordRead, RowPolicy
 from app.services.access import TABLE, resolve_access
+from app.services.betty_viewer_scopes import scope_expression
 from app.services.virtual_tables.deadline import ReadDeadline, arm_if_set
 from app.services.virtual_tables.exceptions import InvalidRowPolicyError
 from app.services.virtual_tables.formula import references, work_out
@@ -34,6 +35,7 @@ from app.services.virtual_tables.row_policy import (
     parse_policy,
     policy_columns_valid,
     row_matches,
+    view_expression,
     visible_project_ids,
 )
 from app.services.virtual_tables.types import READ_THROUGH_LINK
@@ -189,6 +191,8 @@ async def _linked_table(
     access: LinkedTable | None = None,
     targets: frozenset[UUID] | None = None,
     deadline: ReadDeadline | None = None,
+    scope_ctx: AuthContext | None = None,
+    require_scope_ctx: bool = False,
 ) -> _Linked | None:
     """The records of `table_id` among `ids`, or `None` when the reader may not see the table.
 
@@ -198,12 +202,28 @@ async def _linked_table(
     linked = access or await linked_table_access(db, ctx, table_id, deadline=deadline)
     if linked is None:
         return None
+    await arm_if_set(db, deadline)
+    table = await virtual_table_repo.get_table(db, table_id, organization_id=ctx.organization_id)
+    if table is None:
+        return None
+    extra = await scope_expression(
+        db,
+        ctx,
+        table,
+        linked.columns,
+        scope_ctx=scope_ctx,
+        require_scope_ctx=require_scope_ctx,
+    )
     record_ids = [UUID(record_id) for record_id in ids]
     rows: Sequence[VirtualTableRecord | RecordCells]
     if targets is None:
         await arm_if_set(db, deadline)
         rows = await virtual_table_repo.get_records_by_ids(
-            db, record_ids, table_id=linked.table_id, organization_id=ctx.organization_id
+            db,
+            record_ids,
+            table_id=linked.table_id,
+            organization_id=ctx.organization_id,
+            extra=extra,
         )
     elif not record_ids:
         rows = []
@@ -215,6 +235,7 @@ async def _linked_table(
             table_id=linked.table_id,
             organization_id=ctx.organization_id,
             keys=linked_cell_keys(linked, targets),
+            extra=extra,
         )
     values: dict[str, dict[str, CellValue]] = {}
     names: dict[str, str] = {}
@@ -360,6 +381,8 @@ async def read_through(
     linked_ids: Mapping[UUID, frozenset[UUID]] | None = None,
     linked_tables: Mapping[UUID, LinkedTable | None] | None = None,
     deadline: ReadDeadline | None = None,
+    scope_ctx: AuthContext | None = None,
+    require_scope_ctx: bool = False,
 ) -> list[RecordRead]:
     """`records` with each link's records named, and every lookup, rollup and formula
     worked out - formulas last, since one may read what a rollup worked out.
@@ -391,6 +414,8 @@ async def read_through(
         linked_ids=linked_ids,
         linked_tables=linked_tables,
         deadline=deadline,
+        scope_ctx=scope_ctx,
+        require_scope_ctx=require_scope_ctx,
     )
     formulas = [
         column
@@ -428,6 +453,8 @@ async def _with_links(
     linked_ids: Mapping[UUID, frozenset[UUID]] | None,
     linked_tables: Mapping[UUID, LinkedTable | None] | None,
     deadline: ReadDeadline | None,
+    scope_ctx: AuthContext | None,
+    require_scope_ctx: bool,
 ) -> list[RecordRead]:
     """`records` with each link's records named and every lookup and rollup worked out."""
     link_keys = {str(column.id) for column in columns if column.type == "link"}
@@ -463,6 +490,8 @@ async def _with_links(
             access=checked.get(table_id),
             targets=None if linked_keys is None else linked_keys[table_id],
             deadline=deadline,
+            scope_ctx=scope_ctx,
+            require_scope_ctx=require_scope_ctx,
         )
     reading = [
         column

@@ -59,6 +59,7 @@ La configuración rechaza un `VAULT_MASTER_KEY` sin fijar fuera de
 | `API_V1_STR` | `/api/v1` | Prefijo de la versión de la API |
 | `DEBUG` | `false` | Activa el modo de depuración (errores detallados, recarga automática) |
 | `ENVIRONMENT` | `local` | Uno de: `development`, `local`, `staging`, `production` |
+| `BETTY_VIEWER_SCOPES_ENFORCED` | `false` | Aplica los permisos guardados de país, sector y familia de puestos a las tablas de Betty. Primero aplique la migración `0437_betty_viewer_scopes` y asigne los permisos a los miembros; después, un permiso ausente o no válido devuelve cero filas. |
 | `TIMEZONE` | `UTC` | Zona horaria IANA (p. ej. `UTC`, `Europe/Warsaw`, `America/New_York`) |
 | `MODELS_CACHE_DIR` | `./models_cache` | Directorio para los modelos de ML cacheados |
 | `MEDIA_DIR` | `./media` | Directorio para los archivos subidos |

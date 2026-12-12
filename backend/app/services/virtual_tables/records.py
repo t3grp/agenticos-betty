@@ -29,6 +29,7 @@ from uuid import UUID
 
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
+from sqlalchemy import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.audience import for_no_person, run_impersonated
@@ -75,6 +76,7 @@ from app.schemas.virtual_table import (
 )
 from app.services import rate_limit
 from app.services.access import TABLE, resolve_access
+from app.services.betty_viewer_scopes import export_allowed
 from app.services.task_columns import normalize_task_cells
 from app.services.virtual_tables import quotas
 from app.services.virtual_tables._base import Operations
@@ -535,6 +537,9 @@ class _BoundWalk:
         targets: Mapping[UUID, frozenset[UUID]],
         reached: frozenset[UUID],
         deadline: ReadDeadline,
+        scope_ctx: AuthContext | None,
+        require_scope_ctx: bool,
+        extra: ColumnElement[bool] | None,
     ) -> None:
         self._db = db
         self._ctx = ctx
@@ -542,6 +547,9 @@ class _BoundWalk:
         self._tables = tables
         self._targets = targets
         self._deadline = deadline
+        self._scope_ctx = scope_ctx
+        self._require_scope_ctx = require_scope_ctx
+        self._extra = extra
         self._links: dict[UUID, UUID] = {
             column.id: linked_table
             for column in columns
@@ -591,6 +599,7 @@ class _BoundWalk:
             table_id=self._table_id,
             organization_id=self._ctx.organization_id,
             keys=keys,
+            extra=self._extra,
         )
         by_id = {cell.id: cell for cell in cells}
         # A record deleted since the sizes were read is left out.
@@ -624,6 +633,7 @@ class _BoundWalk:
             organization_id=self._ctx.organization_id,
             revisions=dict.fromkeys(record_ids),
             column_ids=list(self._links),
+            extra=self._extra,
         )
         self._referenced = {
             record_id: _referenced({str(key): value for key, value in values.items()}, self._links)
@@ -644,7 +654,13 @@ class _BoundWalk:
             found = {}
             if target is not None and target.archived_at is None:
                 visible = await view_expression(
-                    self._db, self._ctx, target, linked.columns, deadline=self._deadline
+                    self._db,
+                    self._ctx,
+                    target,
+                    linked.columns,
+                    deadline=self._deadline,
+                    scope_ctx=self._scope_ctx,
+                    require_scope_ctx=self._require_scope_ctx,
                 )
                 await self._deadline.arm(self._db)
                 found = await virtual_table_repo.get_record_sizes_by_ids(
@@ -721,6 +737,8 @@ class RecordOperations(Operations):
         clauses: list[FilterClause],
         *,
         deadline: ReadDeadline | None = None,
+        scope_ctx: AuthContext | None = None,
+        require_scope_ctx: bool = False,
     ) -> list[FilterClause]:
         """Link filters use the same visible destinations as returned cells.
 
@@ -750,7 +768,13 @@ class RecordOperations(Operations):
                     try:
                         await arm_if_set(self.db, deadline)
                         policy = await view_expression(
-                            self.db, ctx, table, await self._columns(table), deadline=deadline
+                            self.db,
+                            ctx,
+                            table,
+                            await self._columns(table),
+                            deadline=deadline,
+                            scope_ctx=scope_ctx,
+                            require_scope_ctx=require_scope_ctx,
                         )
                     except InvalidRowPolicyError:
                         allowed = False
@@ -859,6 +883,8 @@ class RecordOperations(Operations):
         max_records: int,
         max_bytes: int,
         deadline: ReadDeadline,
+        scope_ctx: AuthContext | None = None,
+        require_scope_ctx: bool = False,
     ) -> BoundRows:
         """A page query's records: the cells `column_ids` take, shaped, within the limits.
 
@@ -880,7 +906,14 @@ class RecordOperations(Operations):
         """
         query = RecordQuery(filters=filters, sort=sort)
         clauses, order = _clauses(columns, query)
-        clauses = await self._authorized_filters(ctx, columns, clauses, deadline=deadline)
+        clauses = await self._authorized_filters(
+            ctx,
+            columns,
+            clauses,
+            deadline=deadline,
+            scope_ctx=scope_ctx,
+            require_scope_ctx=require_scope_ctx,
+        )
         reached = reach(columns, column_ids)
         keys = sorted(str(column_id) for column_id in reached.columns)
         await deadline.arm(self.db)
@@ -889,7 +922,15 @@ class RecordOperations(Operations):
         )
         if table is None:
             raise NotFoundError(message="Table not found", details={"table_id": table_id})
-        extra = await view_expression(self.db, ctx, table, columns, deadline=deadline)
+        extra = await view_expression(
+            self.db,
+            ctx,
+            table,
+            columns,
+            deadline=deadline,
+            scope_ctx=scope_ctx,
+            require_scope_ctx=require_scope_ctx,
+        )
         await deadline.arm(self.db)
         measured = await virtual_table_repo.list_record_sizes(
             self.db,
@@ -919,6 +960,9 @@ class RecordOperations(Operations):
             targets=reached.linked,
             reached=reached.columns,
             deadline=deadline,
+            scope_ctx=scope_ctx,
+            require_scope_ctx=require_scope_ctx,
+            extra=extra,
         )
         records: list[dict[str, Any]] = []
         sizes: list[int] = []
@@ -946,6 +990,8 @@ class RecordOperations(Operations):
                     linked_ids=walk.linked_ids(fitting),
                     linked_tables=tables,
                     deadline=deadline,
+                    scope_ctx=scope_ctx,
+                    require_scope_ctx=require_scope_ctx,
                 )
                 for record in read:
                     shaped = shape(record)
@@ -1233,6 +1279,8 @@ class RecordOperations(Operations):
             ExportTooLargeError: More records match than one export writes.
         """
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        if await export_allowed(self.db, ctx, table) is False:
+            raise AuthorizationError(message="This Betty scope does not allow table exports")
         columns = await self._columns(table)
         live = {column.id: column for column in columns if not column.archived}
         if query.columns is None:

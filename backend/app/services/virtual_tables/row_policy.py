@@ -27,7 +27,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, false, or_
+from sqlalchemy import ColumnElement, and_, false, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import AuthContext, OrgRoleName
@@ -35,6 +35,7 @@ from app.db.models.virtual_table import VirtualTable
 from app.repositories import resource_grant_repo, virtual_table_repo
 from app.repositories.virtual_table import FilterClause, SqlKind, policy_expression
 from app.schemas.virtual_table import ColumnDef, RowPolicy, RowPolicyUpdate
+from app.services.betty_viewer_scopes import scope_expression, scope_row_allows
 from app.services.virtual_tables.deadline import ReadDeadline, arm_if_set
 from app.services.virtual_tables.exceptions import InvalidRowPolicyError
 
@@ -307,6 +308,9 @@ async def may_view_row(
     record_id: UUID | None = None,
 ) -> bool:
     """Whether `ctx` may see one row's values: the view predicate, in Python."""
+    scoped = await scope_row_allows(db, ctx, table, columns, values)
+    if scoped is False:
+        return False
     return await _may(
         db, ctx, table, columns, values, kind="view", project_ids=project_ids, record_id=record_id
     )
@@ -320,6 +324,9 @@ async def may_edit_row(
     values: Mapping[str, object],
 ) -> bool:
     """Whether `ctx` may change one row's values: the edit predicate, in Python."""
+    scoped = await scope_row_allows(db, ctx, table, columns, values)
+    if scoped is False:
+        return False
     return await _may(db, ctx, table, columns, values, kind="edit")
 
 
@@ -330,6 +337,8 @@ async def view_expression(
     columns: list[ColumnDef],
     *,
     deadline: ReadDeadline | None = None,
+    scope_ctx: AuthContext | None = None,
+    require_scope_ctx: bool = False,
 ) -> ColumnElement[bool] | None:
     """The SQL predicate for what `ctx` may see of `table`, or `None` when unfiltered.
 
@@ -338,11 +347,19 @@ async def view_expression(
     `false()` when the policy names a column it cannot use, or the caller has
     no subject: such a caller sees no rows, rather than every row.
     """
+    scope = await scope_expression(
+        db,
+        ctx,
+        table,
+        columns,
+        scope_ctx=scope_ctx,
+        require_scope_ctx=require_scope_ctx,
+    )
     policy = parse_policy(table.row_policy)
     if not policy_columns_valid(policy, columns):
         return false()
     if policy is None or bypasses_policy(ctx, owner_user_id=table.owner_user_id):
-        return None
+        return scope
     subject = ctx.user_id
     if subject is None:
         return false()
@@ -350,7 +367,7 @@ async def view_expression(
         organization_id=ctx.organization_id, subject_user_id=subject
     )
     if policy.rule == "grants":
-        return granted
+        return and_(granted, scope) if scope is not None else granted
     clause = _assignee_clause(policy, columns, subject, kind="view")
     writer = _assignee_clause(policy, columns, subject, kind="edit")
     project_ids = (
@@ -365,4 +382,5 @@ async def view_expression(
         project_ids=project_ids,
     )
     assert rule is not None
-    return or_(rule, granted)
+    row_policy = or_(rule, granted)
+    return and_(row_policy, scope) if scope is not None else row_policy

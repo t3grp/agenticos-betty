@@ -52,6 +52,7 @@ The config refuses an unset `VAULT_MASTER_KEY` outside `local`/`development`.
 | `API_V1_STR` | `/api/v1` | API version prefix |
 | `DEBUG` | `false` | Enable debug mode (verbose errors, auto-reload) |
 | `ENVIRONMENT` | `local` | One of: `development`, `local`, `staging`, `production` |
+| `BETTY_VIEWER_SCOPES_ENFORCED` | `false` | Apply stored country, industry and role-family grants to Betty-prefixed Tables. Apply migration `0437_betty_viewer_scopes` and map member grants first; when enabled, a missing or unusable grant shows no rows. |
 | `TIMEZONE` | `UTC` | IANA timezone (e.g. `UTC`, `Europe/Warsaw`, `America/New_York`) |
 | `MODELS_CACHE_DIR` | `./models_cache` | Directory for cached ML models |
 | `MEDIA_DIR` | `./media` | Directory for uploaded files |

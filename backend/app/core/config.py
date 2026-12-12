@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     WHATSAPP_BRIDGE_CONTROL_SECRET_FILE: str | None = None
     WHATSAPP_BRIDGE_CALLBACK_SECRET_FILE: str | None = None
 
+    BETTY_VIEWER_SCOPES_ENFORCED: bool = False
+    """Enforce stored per-viewer grants on Betty-prefixed Tables. Roll out only after mapping grants."""
+
     def whatsapp_bridge_secret(self, direction: Literal["control", "callback"]) -> str:
         name = f"WHATSAPP_BRIDGE_{direction.upper()}_SECRET_FILE"
         path = getattr(self, name)
