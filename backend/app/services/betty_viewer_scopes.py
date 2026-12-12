@@ -30,6 +30,14 @@ _WILDCARDS = frozenset({"*", "all"})
 _COUNTRY_LABELS = ("country_code", "country_scope", "country_key", "country")
 _INDUSTRY_LABELS = ("industry_code", "industry_scope", "industry", "sector_code", "sector")
 _ROLE_FAMILY_LABELS = ("role_family_code", "role_family_scope", "role_family")
+# The workforce rollup carries both `country_code` and a display `country`; its binding keys on the code.
+_COUNTRY_LABEL_OVERRIDES: dict[str, tuple[str, ...]] = {
+    "Betty · dashboard_workforce_scope_rollup": ("country_code",),
+}
+
+
+def _country_labels(table_name: str) -> tuple[str, ...]:
+    return _COUNTRY_LABEL_OVERRIDES.get(table_name, _COUNTRY_LABELS)
 
 
 @dataclass(frozen=True)
@@ -300,7 +308,7 @@ async def scope_expression(
         return false()
 
     dimensions = (
-        ("country", _scope_values(grant.country_scopes), _COUNTRY_LABELS),
+        ("country", _scope_values(grant.country_scopes), _country_labels(table.name)),
         ("industry", _scope_values(grant.industry_scopes), _INDUSTRY_LABELS),
         ("role family", _scope_values(grant.role_family_scopes), _ROLE_FAMILY_LABELS),
     )
@@ -331,11 +339,14 @@ async def scope_expression(
 
 
 def _record_matches_grant(
-    grant: BettyViewerScope, columns: list[ColumnDef], values: Mapping[str, object]
+    grant: BettyViewerScope,
+    columns: list[ColumnDef],
+    values: Mapping[str, object],
+    country_labels: tuple[str, ...],
 ) -> bool:
     """Whether one record sits inside the grant's country, industry and role-family limits."""
     dimensions = (
-        ("country", _scope_values(grant.country_scopes), _COUNTRY_LABELS),
+        ("country", _scope_values(grant.country_scopes), country_labels),
         ("industry", _scope_values(grant.industry_scopes), _INDUSTRY_LABELS),
         ("role family", _scope_values(grant.role_family_scopes), _ROLE_FAMILY_LABELS),
     )
@@ -475,7 +486,7 @@ async def read_detail_view(
         field_columns[field] = matches[0]
     key_columns = [
         _chosen_column(labels, by_label)
-        for labels in (_COUNTRY_LABELS, _INDUSTRY_LABELS, _ROLE_FAMILY_LABELS)
+        for labels in (_country_labels(table.name), _INDUSTRY_LABELS, _ROLE_FAMILY_LABELS)
     ]
     if any(column is None for column in key_columns):
         raise NotFoundError(message="Betty detail view not found")
@@ -508,7 +519,9 @@ async def read_detail_view(
             role = _key_value(role_column, record.values)
             if country is None or sector is None or role is None:
                 continue
-            if not _record_matches_grant(grant, columns, record.values):
+            if not _record_matches_grant(
+                grant, columns, record.values, _country_labels(table.name)
+            ):
                 continue
             eligible += 1
             if eligible > _DETAIL_MAX_RECORDS:
@@ -561,7 +574,7 @@ async def scope_row_allows(
     if environment_scopes is None or not _scope_matches(settings.ENVIRONMENT, environment_scopes):
         return False
 
-    return _record_matches_grant(grant, columns, values)
+    return _record_matches_grant(grant, columns, values, _country_labels(table.name))
 
 
 async def get_member_scope(
