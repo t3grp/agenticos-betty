@@ -168,6 +168,14 @@ lost. Switching it off, or replacing the recovery codes, takes a code from
 the account, so a session left open on a shared screen cannot strip the
 factor that protects the next sign-in.
 
+Replace them at `POST /api/v1/auth/mfa/totp/recovery-codes/rotate` with your
+current password and a fresh TOTP code or an unused recovery code. Each response
+returns ten new codes once with `Cache-Control: no-store` and invalidates every
+previous code. The shorter codes carried over by migration
+`0402_mfa_totp_carryover` work through 2 June 2027 UTC. From 3 June 2027 at
+00:00 UTC, only the 32-character format is accepted; rotate migrated codes before
+then.
+
 A password, directory, or magic-link sign-in for an account with it enabled
 stops at a challenge instead of a session: the response carries
 `mfa_required`, a `mfa_token` and `expires_in` (five minutes), and no

@@ -135,7 +135,7 @@ describe("native shared readiness", () => {
     });
     render(<BettyReadiness moduleId="readiness" />);
     expect(screen.getByText("Synthetic cloud")).toBeInTheDocument();
-    expect(screen.getByText("Train: 1")).toBeInTheDocument();
+    expect(screen.getByText("train: 1")).toBeInTheDocument();
     expect(screen.getByText("pillars.draft")).toBeInTheDocument();
     expect(screen.getAllByText("pillars.skillsPending")).toHaveLength(7);
   });

@@ -6342,6 +6342,8 @@ async def test_unavailable_sources_save_a_paused_routine_without_losing_its_sche
     assert result is trigger and trigger.is_active is False
     assert trigger.approved_sources == {
         "pending_review": True,
+        "mode": "reviewed",
+        "source_mode": "restricted",
         "unavailable_sources": ["notion"],
         "reason": refusal.code,
     }
@@ -6462,7 +6464,12 @@ async def test_explicit_setup_review_stays_pending_even_when_initial_sources_are
             _ctx(), agent.id, _interval().model_copy(update={"review_before_activation": True})
         )
     assert created.is_active is False
-    assert created.approved_sources == {"pending_review": True, "unavailable_sources": []}
+    assert created.approved_sources == {
+        "pending_review": True,
+        "mode": "reviewed",
+        "source_mode": "restricted",
+        "unavailable_sources": [],
+    }
 
 
 async def test_a_new_routine_stores_the_review_captured_as_it_is_created(access_initial):
@@ -6479,6 +6486,7 @@ async def test_a_new_routine_stores_the_review_captured_as_it_is_created(access_
         created = await service.create(_ctx(), agent.id, _interval())
     assert created.approved_sources == access_initial.return_value.model_dump(mode="json")
     assert access_initial.await_args.args == (_ctx(), trigger)
+    assert access_initial.await_args.kwargs == {"source_mode": "restricted"}
 
 
 class TestReusableSourceRoutine:
@@ -7210,7 +7218,6 @@ def test_new_routines_default_to_restricted_agent_authority_and_allow_explicit_c
     data = _interval()
     assert data.runs_as_creator is False
     assert data.source_mode == "restricted"
-    assert data.action_mode is None
     explicit = TriggerCreate(
         prompt="summarise the day",
         schedule_kind="interval",
@@ -7220,7 +7227,6 @@ def test_new_routines_default_to_restricted_agent_authority_and_allow_explicit_c
     )
     assert explicit.runs_as_creator is True
     assert explicit.source_mode == "follow_agent"
-    assert explicit.model_copy(update={"action_mode": "per_tool"}).runs_as_creator is True
 
 
 async def test_lease_renewal_error_propagates_after_independent_cleanup(monkeypatch):

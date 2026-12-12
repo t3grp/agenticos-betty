@@ -47,7 +47,7 @@ from app.db.models.virtual_table_trigger import (
 )
 from app.db.models.workflow import Workflow, WorkflowStatus, WorkflowVersion
 from app.db.models.workflow_run import WorkflowRun, WorkflowRunTrigger
-from app.db.table_rls import bind_table_access, require_table_connection_role
+from app.db.table_rls import bind_table_access, require_table_connection_role, table_rls_state
 from app.repositories import member_repo, virtual_table_repo
 from app.repositories import user as user_repo
 from app.repositories import virtual_table_trigger as trigger_repo
@@ -742,8 +742,10 @@ class TableTriggerConsumer:
             await record(AdmissionStatus.BLOCKED, AdmissionReason.PERMISSION_DENIED)
             return None
         cutoff = principal_user.pre_confirmation_cutoff if principal_user is not None else None
-        if cutoff is not None and trigger.is_fenced_for_preconfirmation(
-            locked_principal_user_id, cutoff
+        if (
+            cutoff is not None
+            and locked_principal_user_id is not None
+            and trigger.is_fenced_for_preconfirmation(locked_principal_user_id, cutoff)
         ):
             await record(AdmissionStatus.BLOCKED, AdmissionReason.PERMISSION_DENIED)
             return None

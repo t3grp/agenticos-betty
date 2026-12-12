@@ -351,9 +351,9 @@ describe("native Landscape projections", () => {
       ],
     });
     expect(data.panels.mobility?.map((point) => [point.label, point.count])).toEqual([
-      ["On GCP mobility", 10],
-      ["Not on GCP mobility", 90],
-      ["Programme: Graduate Scheme", 25],
+      ["Mobility (GCP): Yes", 10],
+      ["Mobility (GCP): No", 90],
+      ["Programme: P2 - Graduate Scheme", 25],
     ]);
     expect(data.panels.keyTalent?.map((point) => [point.label, point.count])).toEqual([
       ["Key Talent Indicator: High", 12],

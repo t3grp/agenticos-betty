@@ -188,6 +188,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- The 1.120.0 sync imports again: the fork's routine `source_mode` creation choice is wired onto the approved-sources model (both `restricted` and `follow_agent` store a `reviewed` ceiling; neither becomes `trust_agent`), and the fork-caused lint, type, catalog and Betty test failures the sync left behind are cleared.
 - Manual chat compaction resolves the published model's defaults, agent settings and Thinking capability before requesting a summary. It uses the already prepared model and refuses incomplete model preparation.
 - Atomic table link changes refuse hidden and unknown targets identically even when the stored link cell is full, so cardinality errors cannot reveal an existing hidden connection.
 - Table link replacements validate every explicitly submitted destination before accepting an unchanged write. Hidden and missing destination IDs receive the same refusal; omitted hidden links remain preserved for older clients.

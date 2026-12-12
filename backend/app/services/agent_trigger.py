@@ -1370,7 +1370,9 @@ class AgentTriggerService:
 
             await EventSourceService(self.db).bind_routine(ctx, data.source_id, trigger.id)
         try:
-            policy = await RoutineAccessService(self.db).initial(ctx, trigger)
+            policy = await RoutineAccessService(self.db).initial(
+                ctx, trigger, source_mode=data.source_mode
+            )
         except RoutineSourcesRequired as refusal:
             # Preserve the requested responsibility without granting incomplete
             # sources or queueing a fire. Source review is still required before
@@ -1380,6 +1382,8 @@ class AgentTriggerService:
             unavailable = details.get("unavailable_sources", [])
             trigger.approved_sources = {
                 "pending_review": True,
+                "mode": "reviewed",
+                "source_mode": data.source_mode,
                 "unavailable_sources": [name for name in unavailable if isinstance(name, str)]
                 if isinstance(unavailable, list)
                 else [],
@@ -1388,7 +1392,12 @@ class AgentTriggerService:
         else:
             if data.review_before_activation:
                 trigger.is_active = False
-                trigger.approved_sources = {"pending_review": True, "unavailable_sources": []}
+                trigger.approved_sources = {
+                    "pending_review": True,
+                    "mode": "reviewed",
+                    "source_mode": data.source_mode,
+                    "unavailable_sources": [],
+                }
             else:
                 trigger.approved_sources = policy.model_dump(mode="json")
         await self.db.flush()

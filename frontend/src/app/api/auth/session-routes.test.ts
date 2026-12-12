@@ -1341,14 +1341,11 @@ describe("authenticator settings transport", () => {
       rotate,
     );
 
-    expect(backendFetch).toHaveBeenCalledWith(
-      "/api/v1/auth/mfa/totp/recovery-codes/rotate",
-      {
-        method: "POST",
-        headers: { Authorization: "Bearer current-session" },
-        body: JSON.stringify({ password: "example", code: "654321" }),
-      },
-    );
+    expect(backendFetch).toHaveBeenCalledWith("/api/v1/auth/mfa/totp/recovery-codes/rotate", {
+      method: "POST",
+      headers: { Authorization: "Bearer current-session" },
+      body: JSON.stringify({ password: "example", code: "654321" }),
+    });
     await expect(response.json()).resolves.toEqual(rotated);
     expect(response.headers.get("cache-control")).toEqual("no-store");
     expect(response.headers.getSetCookie()).toEqual([]);

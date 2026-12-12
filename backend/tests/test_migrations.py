@@ -2569,9 +2569,9 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
     engine = create_engine(_url(MIGRATION_DATABASE))
     try:
         with engine.begin() as connection:
-            assert sorted(connection.scalars(text("SELECT version_num FROM alembic_version")).all()) == [
-                previous
-            ]
+            assert sorted(
+                connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+            ) == [previous]
             connection.execute(
                 text(
                     "INSERT INTO users (id, email, full_name, locale, is_active, is_app_admin, "
@@ -2584,9 +2584,9 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
         upgraded = _alembic("upgrade", "head")
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
-            assert sorted(connection.scalars(text("SELECT version_num FROM alembic_version")).all()) == [
-                "0436_merge_t3_v11200"
-            ]
+            assert sorted(
+                connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+            ) == ["0436_merge_t3_v11200"]
             row = connection.execute(
                 text(
                     "SELECT email, full_name, locale, is_active, is_app_admin, "
@@ -3030,9 +3030,9 @@ class TestRoomThreadMigration:
         resumed = _alembic("upgrade", "head")
         assert resumed.returncode == 0, resumed.stderr
         with engine.connect() as connection:
-            assert sorted(connection.scalars(text("SELECT version_num FROM alembic_version")).all()) == [
-                "0436_merge_t3_v11200"
-            ]
+            assert sorted(
+                connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+            ) == ["0436_merge_t3_v11200"]
             assert connection.execute(
                 text("SELECT content, thread_root_message_id FROM messages WHERE id = :id"),
                 {"id": message_id},
@@ -4014,9 +4014,9 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
         inspector = inspect(engine)
         assert "personal_context_cache" in inspector.get_table_names()
         with engine.begin() as connection:
-            assert sorted(connection.scalars(text("SELECT version_num FROM alembic_version")).all()) == [
-                "0436_merge_t3_v11200"
-            ]
+            assert sorted(
+                connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+            ) == ["0436_merge_t3_v11200"]
             assert (
                 connection.scalar(
                     text("SELECT count(*) FROM suggestions WHERE id = :id"), {"id": kept}
@@ -6039,9 +6039,9 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         heads = ScriptDirectory.from_config(config).get_heads()
         assert sorted(heads) == ["0436_merge_t3_v11200"]
         with engine.connect() as db:
-            assert (
-                sorted(db.execute(text("SELECT version_num FROM alembic_version")).scalars().all()) == sorted(heads)
-            )
+            assert sorted(
+                db.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+            ) == sorted(heads)
     finally:
         engine.dispose()
 
