@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, false, func
@@ -132,13 +133,15 @@ def _columns_by_label(columns: list[ColumnDef]) -> dict[str, list[ColumnDef]]:
 def _chosen_column(
     labels: tuple[str, ...], by_label: dict[str, list[ColumnDef]]
 ) -> ColumnDef | None:
-    for label in labels:
-        matches = by_label.get(_normalized_label(label), [])
-        if len(matches) > 1:
-            return None
-        if matches:
-            return matches[0]
-    return None
+    """The one column the labels name across all aliases; none, or two or more, denies."""
+    matches = {
+        column.id: column
+        for label in labels
+        for column in by_label.get(_normalized_label(label), [])
+    }
+    if len(matches) != 1:
+        return None
+    return next(iter(matches.values()))
 
 
 def _scope_cell_values(column: ColumnDef, scopes: list[str]) -> list[str] | None:
@@ -479,9 +482,12 @@ async def read_detail_view(
     country_column, sector_column, role_column = key_columns
     if country_column is None or sector_column is None or role_column is None:
         raise NotFoundError(message="Betty detail view not found")
-    groups: dict[str, list[dict[str, DetailScalar]]] = {}
+    # Each (country, sector, role family) cell is floored on its own, before cells combine
+    # by country. Records are deduplicated by ID before the cap counts them.
+    cells: dict[tuple[str, str, str], list[dict[str, DetailScalar]]] = {}
+    seen: set[UUID] = set()
     eligible = 0
-    skip = 0
+    cursor: tuple[datetime, UUID] | None = None
     while True:
         batch = await virtual_table_repo.list_records(
             db,
@@ -489,10 +495,14 @@ async def read_detail_view(
             organization_id=organization_id,
             filters=[],
             sort=SortClause(direction="asc"),
-            skip=skip,
+            skip=0,
             limit=_DETAIL_PAGE,
+            after_cursor=cursor,
         )
         for record in batch:
+            if record.id in seen:
+                continue
+            seen.add(record.id)
             country = _key_value(country_column, record.values)
             sector = _key_value(sector_column, record.values)
             role = _key_value(role_column, record.values)
@@ -503,7 +513,7 @@ async def read_detail_view(
             eligible += 1
             if eligible > _DETAIL_MAX_RECORDS:
                 raise BadRequestError(message="Betty detail view has too many records to read")
-            groups.setdefault(country, []).append(
+            cells.setdefault((country, sector, role), []).append(
                 {
                     field: _detail_scalar(record.values.get(str(column.id)))
                     for field, column in field_columns.items()
@@ -511,12 +521,13 @@ async def read_detail_view(
             )
         if len(batch) < _DETAIL_PAGE:
             break
-        skip += _DETAIL_PAGE
-    return [
-        BettyDetailGroup(group=group, items=items)
-        for group, items in sorted(groups.items())
-        if len(items) >= _DETAIL_MIN_GROUP_SIZE
-    ]
+        last = batch[-1]
+        cursor = (last.created_at, last.id)
+    groups: dict[str, list[dict[str, DetailScalar]]] = {}
+    for (country, _sector, _role), items in cells.items():
+        if len(items) >= _DETAIL_MIN_GROUP_SIZE:
+            groups.setdefault(country, []).extend(items)
+    return [BettyDetailGroup(group=country, items=items) for country, items in sorted(groups.items())]
 
 
 async def scope_row_allows(
