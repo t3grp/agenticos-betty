@@ -34,7 +34,7 @@ concurrency:
 jobs:
   smoke:
     name: Start the api image and read its healthcheck
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       SMOKE_NET: smoke-net-${{ github.run_id }}

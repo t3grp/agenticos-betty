@@ -10,14 +10,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   # Apps jobs run on manual runs only. Pull requests and pushes to main skip every
-  # job here, so no GitHub-hosted macOS or Windows minutes and no boat start is spent
-  # on them. Release builds run in app-release.yml. A skipped job satisfies a
-  # required status check. Once a manual run starts, the plan job decides the targets.
+  # job here, so they use no hosted runner minutes. Release builds run in
+  # app-release.yml. A skipped job satisfies a required status check. Once a
+  # manual run starts, the plan job decides the targets.
   plan:
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       os: ${{ steps.targets.outputs.os }}
@@ -43,7 +41,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.os) }}
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'boat' || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,9 +152,7 @@ jobs:
           retention-days: 2
   android:
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
