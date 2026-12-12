@@ -113,8 +113,7 @@ export function TotpSettings({
       setError(
         deadline.aborted && failure === deadline.reason
           ? t("timedOut")
-          : reason === "mfa_factor_locked" &&
-              (step.kind === "disable" || step.kind === "rotate")
+          : reason === "mfa_factor_locked" && (step.kind === "disable" || step.kind === "rotate")
             ? t("factorLocked", {
                 factor:
                   failure instanceof ApiError && typeof failure.details?.factor === "string"

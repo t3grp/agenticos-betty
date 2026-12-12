@@ -39,7 +39,7 @@ from app.schemas.routine_access import (
     RoutineReviewReason,
     RoutineToolOption,
 )
-from app.schemas.routine_sources import RoutineSourcePolicy
+from app.schemas.routine_sources import RoutineSourceMode, RoutineSourcePolicy
 from app.schemas.routine_tool_keys import (
     AllowBlockedReason,
     RoutineAccessMode,
@@ -702,12 +702,36 @@ class RoutineAccessService:
         )
         return await self.review(ctx, current)
 
-    async def initial(self, ctx: AuthContext, trigger: AgentTrigger) -> RoutineSourcePolicy:
+    async def initial(
+        self,
+        ctx: AuthContext,
+        trigger: AgentTrigger,
+        *,
+        source_mode: RoutineSourceMode = "restricted",
+    ) -> RoutineSourcePolicy:
         """A new routine's review: its sources now, and every tool its creator may let run.
+
+        The creation-time `source_mode` is wired onto the approved-sources
+        model here, not dropped: both `restricted` (freeze the reviewed
+        sources) and `follow_agent` (capture that ceiling automatically
+        within the creator's current authority) store a `reviewed` review,
+        so the captured sources are the ceiling and any expansion beyond
+        them blocks the routine pending a new review. Neither becomes
+        `trust_agent` — following future access stays behind the access
+        review's own gates, exactly as the 0416 migration mapped both
+        legacy modes to `reviewed`.
 
         Raises:
             RoutineSourcesRequired: A source the routine needs is unavailable.
         """
+        # The mapping is deliberate and total: every creation-time mode
+        # lands on `reviewed`. Naming it keeps a future mode from being
+        # silently ignored here.
+        access_modes: dict[RoutineSourceMode, RoutineAccessMode] = {
+            "restricted": "reviewed",
+            "follow_agent": "reviewed",
+        }
+        access_mode = access_modes[source_mode]
         snapshot = await self.sources.initial(ctx, trigger)
         options, _, _ = await self.offered(ctx, trigger)
         can_allow = await allow_blocked(self.db, ctx) is None
@@ -718,14 +742,14 @@ class RoutineAccessService:
                     _setting(setting_key(option), value)
                     for option, value in proposed
                     # A proposed `ask` is the mode's default, not the creator's choice.
-                    if value != "ask" and kept(option, value, "reviewed")
+                    if value != "ask" and kept(option, value, access_mode)
                 ),
                 key=lambda setting: setting.model_dump_json(),
             )
         )
         return stored_review(
             snapshot,
-            mode="reviewed",
+            mode=access_mode,
             tools=tools,
             delegates="allow" if can_allow else "ask",
             intent_hash=routine_intent(trigger),

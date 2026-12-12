@@ -89,9 +89,7 @@ function SynthesisPanelView({ panel, data }: { panel: SynthesisPanel; data: Synt
                 )}
               </dd>
               <dd className="text-sm text-[var(--betty-text-muted)]">
-                {row.detailKey
-                  ? tSourceCopy(`synthesis.details.${row.detailKey}`)
-                  : row.detail}
+                {row.detailKey ? tSourceCopy(`synthesis.details.${row.detailKey}`) : row.detail}
               </dd>
             </div>
           ))}

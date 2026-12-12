@@ -34,12 +34,11 @@ function PostureCards({ posture }: { posture: MaturityPosture }) {
   const detail =
     posture.top === posture.bottom
       ? overallTag
-      : t(
-          posture.uneven
-            ? "executive.ai.maturity.unevenRange"
-            : "executive.ai.maturity.range",
-          { levelTag: overallTag, bottom: posture.bottom, top: posture.top },
-        );
+      : t(posture.uneven ? "executive.ai.maturity.unevenRange" : "executive.ai.maturity.range", {
+          levelTag: overallTag,
+          bottom: posture.bottom,
+          top: posture.top,
+        });
   const cards = [
     {
       label: t("executive.ai.maturity.overallPosture"),

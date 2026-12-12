@@ -83,14 +83,14 @@ vi.mock("@/lib/locales", () => ({
   defaultLocale: "en",
   retiredLocales: [],
   hasLocaleChoice: true,
+  getLocaleLabel: (locale: string) =>
+    ({ en: "English", de: "Deutsch" })[locale as "en" | "de"] ?? locale,
+  getLocaleFlag: (locale: string) => ({ en: "🇬🇧", de: "🇩🇪" })[locale as "en" | "de"] ?? "",
 }));
 vi.mock("@/i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/i18n")>();
   return {
     ...actual,
-    getLocaleLabel: (locale: string) =>
-      ({ en: "English", de: "Deutsch" })[locale as "en" | "de"] ?? locale,
-    getLocaleFlag: (locale: string) => ({ en: "🇬🇧", de: "🇩🇪" })[locale as "en" | "de"] ?? "",
   };
 });
 const warmed = vi.hoisted(() => ({ providers: vi.fn(), tools: vi.fn() }));

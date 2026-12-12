@@ -476,7 +476,7 @@ describe("a finished build holds no gated text", () => {
     expect(fixtureNeedles.templateFragments).toContain("Fixture: ");
     expect(leakIn('var a="fixture-actor";', fixtureNeedles)).toHaveLength(1);
     expect(leakIn('var a="fixture-actor-extra";', fixtureNeedles)).toEqual([]);
-    expect(leakIn('var a=`Fixture: ${scoped} of ${source}`;', fixtureNeedles)).toHaveLength(1);
+    expect(leakIn("var a=`Fixture: ${scoped} of ${source}`;", fixtureNeedles)).toHaveLength(1);
   });
 
   it("keeps the production label while limiting the old exemption to fixtures", () => {
@@ -522,11 +522,15 @@ describe("a finished build holds no gated text", () => {
     expect(sourceCopy.texts).toContain("Capability coverage");
     expect(leakIn("const event=startingMonitor; const read=listMonitors;", sourceCopy)).toEqual([]);
     expect(leakIn('const status="Unassigned";', sourceCopy)).toEqual([]);
-    expect(leakIn('const label="Capability coverage";', sourceCopy)).toContain("text of 19 characters");
+    expect(leakIn('const label="Capability coverage";', sourceCopy)).toContain(
+      "text of 19 characters",
+    );
   });
 
   it("adds short internal source-copy needles to the public asset scan", () => {
-    const catalog = { betty: { internalSourceCopy: { scenario: { draftName: "Draft {number}" } } } };
+    const catalog = {
+      betty: { internalSourceCopy: { scenario: { draftName: "Draft {number}" } } },
+    };
     const ordinary = needlesFor(catalog, []);
     const sourceCopy = needlesFor(catalog, ["betty"]);
     expect(leakIn('const name="Draft {number}"', ordinary)).toEqual([]);

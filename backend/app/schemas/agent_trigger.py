@@ -534,7 +534,14 @@ class TriggerCreate(MonetaryInputSchema):
     )
     source_mode: RoutineSourceMode = Field(
         default="restricted",
-        description="Freeze the reviewed sources. Follow-agent mode uses current creator permissions and requires owner review for later source or behavior expansions.",
+        description=(
+            "Freeze the reviewed sources as the routine's approved-sources ceiling. "
+            "Both `restricted` and `follow_agent` store a `reviewed` access review: "
+            "`follow_agent` captures that ceiling automatically within the creator's "
+            "current authority, and any later source or behavior expansion requires "
+            "owner review. Neither follows future access (`trust_agent` is chosen "
+            "only through the access review, under its own gates)."
+        ),
     )
     review_before_activation: bool = Field(
         default=False,

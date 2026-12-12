@@ -26,9 +26,7 @@ concurrency:
 jobs:
   submit:
     name: submit backend/uv.lock
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       # The dependency submission API asks for write on contents; nothing here

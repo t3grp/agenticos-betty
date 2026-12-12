@@ -49,6 +49,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Changed
 
+- Cache the Cloud Build image layers in Artifact Registry (a `buildcache` tag beside each image, written with `ignore-error` so a failed cache write cannot fail a release). A release now rebuilds only the layers whose inputs changed. It is untested until the next release run: if the cache import or export fails, the build is cold, which is how it ran before.
 - CI: the backend tests, the four frontend shards and their coverage merge run on Boat (`boat-large` for the backend tests, `boat` for the rest); lint, build, the e2e shards and the other jobs stay on the OVH runners, and the e2e shards still run one at a time. The repository variable `HEAVY_RUNNER` (JSON of a `runs-on` value; `HEAVY_RUNNER_LARGE` for the backend tests alone) moves those jobs to other runners with no pull request, and unset means Boat.
 - CI: the frontend and e2e shards now start only after `lint-frontend` and `build-frontend` pass, so a lint or type error no longer runs every shard first. No test is removed; a skipped shard still fails `test-frontend` and `e2e`.
 - Build and publish the backend, frontend and browser images for `linux/amd64` only (production runs amd64). Cloud Build release runs had been failing after about an hour while building arm64 under QEMU; this removes the arm64 builds. The tag scheme is unchanged (`<run>-<attempt>-amd64`, copied to GHCR as `build-<run>-<attempt>-amd64`). The release SBOMs are now the three `sbom-{api,frontend,browser}-amd64.cdx.json` documents; the `-arm64` ones are no longer published.
@@ -187,6 +188,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- The 1.120.0 sync imports again: the fork's routine `source_mode` creation choice is wired onto the approved-sources model (both `restricted` and `follow_agent` store a `reviewed` ceiling; neither becomes `trust_agent`), and the fork-caused lint, type, catalog and Betty test failures the sync left behind are cleared.
 - Manual chat compaction resolves the published model's defaults, agent settings and Thinking capability before requesting a summary. It uses the already prepared model and refuses incomplete model preparation.
 - Atomic table link changes refuse hidden and unknown targets identically even when the stored link cell is full, so cardinality errors cannot reveal an existing hidden connection.
 - Table link replacements validate every explicitly submitted destination before accepting an unchanged write. Hidden and missing destination IDs receive the same refusal; omitted hidden links remain preserved for older clients.

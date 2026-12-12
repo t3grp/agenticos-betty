@@ -327,8 +327,7 @@ async def test_preconfirmation_table_triggers_are_fenced_reviewed_and_paused_per
         table_items = {item.id: item for item in listed.items if item.kind == "table_trigger"}
         assert set(table_items) == {tenant.trigger_id for tenant in tenants}
         assert all(
-            item.actions == ["resume"] and not item.is_active
-            for item in table_items.values()
+            item.actions == ["resume"] and not item.is_active for item in table_items.values()
         )
         await review.act(
             principal_id,
@@ -571,12 +570,8 @@ async def test_preconfirmation_dismiss_keeps_cutoff_if_rls_changes_mid_operation
         "app.services.pre_confirmation.table_rls_state",
         AsyncMock(
             side_effect=(
-                table_rls.TableRlsState(
-                    present=enabled, enabled=enabled, forced=enabled
-                ),
-                table_rls.TableRlsState(
-                    present=enabled, enabled=frozenset(), forced=frozenset()
-                ),
+                table_rls.TableRlsState(present=enabled, enabled=enabled, forced=enabled),
+                table_rls.TableRlsState(present=enabled, enabled=frozenset(), forced=frozenset()),
             )
         ),
     )

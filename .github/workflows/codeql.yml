@@ -46,9 +46,7 @@ permissions:
 
 jobs:
   changes:
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -72,9 +70,7 @@ jobs:
     name: analyze ${{ matrix.language }}
     needs: changes
     if: ${{ !cancelled() }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     # Measured against default setup's own weekly runs, which finish the Python
     # and JavaScript analyses in about six minutes each. Generous enough for a
     # cold query-pack download, tight enough to end a stall - the same bargain
@@ -147,9 +143,7 @@ jobs:
     name: Record the checked source
     needs: [changes, analyze]
     if: ${{ !cancelled() && needs.changes.outputs.reuse != 'true' && needs.analyze.result == 'success' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       # The run API reports the PR head SHA, whereas checkout analyzes the
