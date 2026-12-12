@@ -33,7 +33,7 @@ async function readCompetitorRows(country: string): Promise<BettyRow[]> {
         filters: [
           { column: "country_code", op: "eq", value: country },
           { column: "sector_scope", op: "eq", value: "all" },
-          { column: "slice_key", op: "eq", value: "competitorWatch" },
+          { column: "slice_key", op: "in", value: ["__scope__", "competitorWatch"] },
         ],
         limit: 100,
         skip,

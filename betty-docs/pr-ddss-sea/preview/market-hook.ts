@@ -1,15 +1,26 @@
-import { buildScopedMarketData, type MarketModule } from "@/lib/betty/market";
+import { buildMarketData, buildScopedMarketData, type MarketModule } from "@/lib/betty/market";
 import { marketFixtureRows } from "@/lib/betty/market-fixtures";
 import type { BettyScope } from "@/lib/betty/scope";
 
 export function useBettyMarket(moduleId: MarketModule, scope: BettyScope) {
-  const rows = [
-    ...marketFixtureRows("ddss-sea", scope.country),
-    ...marketFixtureRows("market", scope.country).filter((row) => row.slice_key === "competitorWatch"),
-  ];
+  const rows = marketFixtureRows("ddss-sea", scope.country);
+  const competitorFixtureRows = marketFixtureRows("market", scope.country);
+  const competitorRows = competitorFixtureRows.filter(
+    (row) => row.slice_key === "competitorWatch",
+  );
+  // Synthetic retained competitor rows are cleared by the newer empty replacement marker.
+  competitorRows.push({
+    ...competitorFixtureRows.find((row) => row.scope_marker === true)!,
+    snapshot_at: "2026-11-17T00:00:00Z",
+  });
+  const data = buildScopedMarketData(rows, scope.country, moduleId);
+  if (moduleId === "ddss-sea") {
+    data.slices.competitorWatch =
+      buildMarketData(competitorRows, scope.country).slices.competitorWatch ?? [];
+  }
   return {
     isPending: false,
     isError: false,
-    data: buildScopedMarketData(rows, scope.country, moduleId),
+    data,
   };
 }
