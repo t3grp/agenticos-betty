@@ -55,7 +55,7 @@ export function BettyForesightDemo() {
   };
 
   return (
-    <main className="mx-auto max-w-7xl min-w-0 space-y-5 pb-10">
+    <main className="betty-foresight-demo mx-auto max-w-7xl min-w-0 space-y-5 pb-10">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="mb-2 inline-flex rounded-full bg-[var(--betty-accent-100)] px-3 py-1 text-xs font-semibold text-[var(--betty-accent-900)]">

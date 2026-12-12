@@ -407,6 +407,21 @@
   .betty-workspace {
     display: block;
   }
+
+  /* Release viewport-sized and independently scrolling ancestors so the
+     foresight brief can paginate. The marker keeps this reset route-specific. */
+  :root:has(.betty-foresight-demo),
+  :root:has(.betty-foresight-demo) *:has(.betty-foresight-demo) {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  #main:has(.betty-foresight-demo) {
+    display: block;
+    flex: none;
+  }
 }
 @font-face {
   font-family: "Betty Inter";
