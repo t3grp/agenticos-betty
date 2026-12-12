@@ -390,6 +390,11 @@ jobs:
         working-directory: integrations/whatsapp-bridge
         run: bun install --frozen-lockfile
 
+      - name: Run synthetic WhatsApp bridge tests
+        if: matrix.shard == 1
+        working-directory: integrations/whatsapp-bridge
+        run: node --test bridge.test.ts
+
       - name: Verify synthetic WhatsApp ownership and signed controls
         if: matrix.shard == 1
         timeout-minutes: 10
