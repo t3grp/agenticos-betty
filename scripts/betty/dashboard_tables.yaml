@@ -50,7 +50,16 @@ tables:
         from betty_workforce.dashboard_service_line_mix_rollup
   - {name: dashboard_skills_readiness_rollup, mode: replace}
   - {name: dashboard_worker_type_rollup, mode: replace}
-  - {name: dashboard_workforce_scope_rollup, key: [country_code]}
+  # The Betty App's scope binding must never receive a headcount under five.
+  - name: dashboard_workforce_scope_rollup
+    key: [country_code]
+    query: |
+      select country_code, country, default_scope_mode, scope_basis,
+             case when source_headcount >= 5 then source_headcount end as source_headcount,
+             case when scoped_headcount >= 5 then scoped_headcount end as scoped_headcount,
+             case when excluded_headcount >= 5 then excluded_headcount end as excluded_headcount,
+             refreshed_at
+        from betty_workforce.dashboard_workforce_scope_rollup
   - {name: data_quality_checks, key: [data_quality_check_id]}
   - {name: ddss_demand_acceptance_matrix, mode: replace}
   - {name: demand_roles, key: [role_id]}
