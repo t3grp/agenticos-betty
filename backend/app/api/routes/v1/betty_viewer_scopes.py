@@ -9,15 +9,30 @@ from app.api.deps import DBSession, PathOrgAuth, require_in_path_org
 from app.api.public_api import PUBLIC
 from app.core.exceptions import NotFoundError
 from app.core.permissions import Perm
-from app.schemas.betty_viewer_scope import BettyViewerScopeRead, BettyViewerScopeUpdate
+from app.schemas.betty_viewer_scope import (
+    BettyDetailRead,
+    BettyViewerScopeRead,
+    BettyViewerScopeUpdate,
+)
 from app.services.betty_viewer_scopes import (
     get_member_scope,
+    read_detail_view,
     require_scope_admin,
     require_scope_viewer,
     set_member_scope,
 )
 
 router = APIRouter(dependencies=[PUBLIC])
+
+
+@router.get(
+    "/{org_id}/betty/detail/{feature}",
+    response_model=BettyDetailRead,
+    dependencies=[Depends(require_in_path_org(Perm.BETTY_VIEW))],
+)
+async def read_betty_detail(org_id: UUID, feature: str, db: DBSession, ctx: PathOrgAuth) -> Any:
+    groups = await read_detail_view(db, ctx, organization_id=org_id, feature=feature)
+    return BettyDetailRead(feature=feature.strip().casefold(), groups=groups)
 
 
 @router.get(

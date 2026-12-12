@@ -36,6 +36,21 @@ class BettyViewerScopeUpdate(BaseModel):
         return normalized
 
 
+DetailScalar = str | int | float | bool | None
+
+
+class BettyDetailGroup(BaseModel):
+    """One country group of a detail view; a group under five eligible records is never sent."""
+
+    group: str | None
+    items: list[dict[str, DetailScalar]]
+
+
+class BettyDetailRead(BaseModel):
+    feature: str
+    groups: list[BettyDetailGroup]
+
+
 class BettyViewerScopeRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

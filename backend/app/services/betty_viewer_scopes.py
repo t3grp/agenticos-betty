@@ -10,13 +10,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
 from app.core.config import settings
-from app.core.exceptions import AuthorizationError, NotFoundError
+from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, OrgRoleName, Perm
 from app.db.models.betty_viewer_scope import BettyViewerScope
 from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
 from app.repositories import betty_viewer_scope_repo, member_repo
-from app.schemas.betty_viewer_scope import BettyViewerScopeUpdate
+from app.repositories import virtual_table as virtual_table_repo
+from app.repositories.virtual_table import SortClause
+from app.schemas.betty_viewer_scope import BettyDetailGroup, BettyViewerScopeUpdate, DetailScalar
 from app.schemas.virtual_table import ColumnDef
 
 logger = logging.getLogger(__name__)
@@ -324,6 +326,153 @@ async def scope_expression(
     return and_(*predicates) if predicates else None
 
 
+def _record_matches_grant(
+    grant: BettyViewerScope, columns: list[ColumnDef], values: Mapping[str, object]
+) -> bool:
+    """Whether one record sits inside the grant's country, industry and role-family limits."""
+    dimensions = (
+        ("country", _scope_values(grant.country_scopes), _COUNTRY_LABELS),
+        ("industry", _scope_values(grant.industry_scopes), _INDUSTRY_LABELS),
+        ("role family", _scope_values(grant.role_family_scopes), _ROLE_FAMILY_LABELS),
+    )
+    if any(items is None for _, items, _ in dimensions):
+        return False
+    restricted = [
+        (name, items, labels)
+        for name, items, labels in dimensions
+        if items is not None and not _is_unrestricted(items)
+    ]
+    by_label = _columns_by_label(columns)
+    for name, items, labels in restricted:
+        column = _chosen_column(labels, by_label)
+        if items is None or not items or column is None:
+            logger.warning("Betty scoped table lacks a usable %s column; denying row", name)
+            return False
+        cell_values = _scope_cell_values(column, items)
+        cell = values.get(str(column.id))
+        if not cell_values:
+            logger.warning("Betty scoped table has no matching %s option; denying row", name)
+            return False
+        if column.type == "single_select":
+            if not isinstance(cell, str) or cell not in cell_values:
+                return False
+        elif not _scope_matches(cell, cell_values):
+            return False
+    return True
+
+
+_DETAIL_MIN_GROUP_SIZE = 5
+_DETAIL_MAX_RECORDS = 5000
+_DETAIL_SCALAR_TYPES = frozenset(
+    {
+        "text",
+        "long_text",
+        "email",
+        "url",
+        "phone",
+        "number",
+        "integer",
+        "rating",
+        "boolean",
+        "date",
+        "datetime",
+        "single_select",
+    }
+)
+
+
+def _detail_table_id(feature: str) -> UUID | None:
+    """The server-configured table for a view; unset means the view is unavailable."""
+    return {
+        "m12": settings.BETTY_DETAIL_M12_TABLE_ID,
+        "m13": settings.BETTY_DETAIL_M13_TABLE_ID,
+        "m16": settings.BETTY_DETAIL_M16_TABLE_ID,
+    }.get(feature)
+
+
+def _detail_scalar(value: object) -> DetailScalar:
+    """Nested values and rows never leave a detail view; only plain scalars do."""
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    return None
+
+
+async def read_detail_view(
+    db: AsyncSession, ctx: AuthContext, *, organization_id: UUID, feature: str
+) -> list[BettyDetailGroup]:
+    """One registered detail view for a bound viewer, grouped by country.
+
+    Denied unless the server configures this organization and table for the view, the
+    viewer's grant selects this exact view, and each group keeps at least five eligible
+    records. Only the view's registered scalar fields are returned.
+    """
+    require_scope_viewer(ctx)
+    key = feature.strip().casefold()
+    view = _DETAIL_VIEWS.get(key)
+    table_id = _detail_table_id(key)
+    if (
+        view is None
+        or table_id is None
+        or settings.BETTY_DETAIL_ORGANIZATION_ID != organization_id
+        or ctx.organization_id != organization_id
+    ):
+        raise NotFoundError(message="Betty detail view not found")
+    grant = await _grant_for(db, organization_id=organization_id, user_id=ctx.user_id)
+    if (
+        grant is None
+        or not _grant_is_usable(grant)
+        or grant.field_redaction_policy != "scoped_detail"
+        or key not in (_scope_values(grant.feature_scopes) or [])
+    ):
+        raise NotFoundError(message="Betty detail view not found")
+    table = await virtual_table_repo.get_table(db, table_id, organization_id=organization_id)
+    if table is None or table.archived_at is not None or table.name != view.table_name:
+        raise NotFoundError(message="Betty detail view not found")
+    version = await virtual_table_repo.get_schema_version(
+        db, table_id=table.id, version=table.schema_version
+    )
+    columns = [ColumnDef.model_validate(column) for column in version.columns]
+    by_label = _columns_by_label(columns)
+    field_columns: dict[str, ColumnDef] = {}
+    for field in sorted(view.fields):
+        matches = by_label.get(_normalized_label(field), [])
+        if len(matches) != 1 or matches[0].type not in _DETAIL_SCALAR_TYPES:
+            logger.warning("Betty detail view %s lacks a usable %s column; denying", key, field)
+            raise NotFoundError(message="Betty detail view not found")
+        field_columns[field] = matches[0]
+    records = await virtual_table_repo.list_records(
+        db,
+        table_id=table.id,
+        organization_id=organization_id,
+        filters=[],
+        sort=SortClause(direction="asc"),
+        skip=0,
+        limit=_DETAIL_MAX_RECORDS + 1,
+    )
+    if len(records) > _DETAIL_MAX_RECORDS:
+        raise BadRequestError(message="Betty detail view has too many records to read")
+    group_column = _chosen_column(_COUNTRY_LABELS, by_label)
+    groups: dict[str | None, list[dict[str, DetailScalar]]] = {}
+    for record in records:
+        if not _record_matches_grant(grant, columns, record.values):
+            continue
+        group: str | None = None
+        if group_column is not None:
+            cell = record.values.get(str(group_column.id))
+            group = cell if isinstance(cell, str) else None
+        groups.setdefault(group, []).append(
+            {
+                field: _detail_scalar(record.values.get(str(column.id)))
+                for field, column in field_columns.items()
+            }
+        )
+    return [
+        BettyDetailGroup(group=group, items=items)
+        for group, items in sorted(groups.items(), key=lambda item: (item[0] is None, item[0] or ""))
+        if len(items) >= _DETAIL_MIN_GROUP_SIZE
+    ]
+
+
 async def scope_row_allows(
     db: AsyncSession,
     ctx: AuthContext,
@@ -355,35 +504,7 @@ async def scope_row_allows(
     if environment_scopes is None or not _scope_matches(settings.ENVIRONMENT, environment_scopes):
         return False
 
-    dimensions = (
-        ("country", _scope_values(grant.country_scopes), _COUNTRY_LABELS),
-        ("industry", _scope_values(grant.industry_scopes), _INDUSTRY_LABELS),
-        ("role family", _scope_values(grant.role_family_scopes), _ROLE_FAMILY_LABELS),
-    )
-    if any(items is None for _, items, _ in dimensions):
-        return False
-    restricted = [
-        (name, items, labels)
-        for name, items, labels in dimensions
-        if items is not None and not _is_unrestricted(items)
-    ]
-    by_label = _columns_by_label(columns)
-    for name, items, labels in restricted:
-        column = _chosen_column(labels, by_label)
-        if items is None or not items or column is None:
-            logger.warning("Betty scoped table lacks a usable %s column; denying row", name)
-            return False
-        cell_values = _scope_cell_values(column, items)
-        cell = values.get(str(column.id))
-        if not cell_values:
-            logger.warning("Betty scoped table has no matching %s option; denying row", name)
-            return False
-        if column.type == "single_select":
-            if not isinstance(cell, str) or cell not in cell_values:
-                return False
-        elif not _scope_matches(cell, cell_values):
-            return False
-    return True
+    return _record_matches_grant(grant, columns, values)
 
 
 async def get_member_scope(
