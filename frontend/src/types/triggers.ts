@@ -185,6 +185,11 @@ export type TriggerAnswerTo = "run_log" | "primary" | "conversation";
 
 export interface TriggerCreate {
   review_before_activation?: boolean;
+  /**
+   * Creation-time source choice. Both values store a `reviewed`
+   * approved-sources ceiling on the server; neither follows future access.
+   */
+  source_mode?: "restricted" | "follow_agent";
   max_failures?: number | null;
   is_active?: boolean;
   notification_channels?: RoutineNotificationChannel[] | null;

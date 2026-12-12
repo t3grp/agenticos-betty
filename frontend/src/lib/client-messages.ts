@@ -125,8 +125,7 @@ export async function getConsoleMessages(
   const all = (await getMessages()) as Messages;
   const session = await getConsoleSessionState();
   if (session === "session-expired") return null;
-  if (session === "signed-out")
-    return pickNamespaces(all, SIGNED_OUT_CONSOLE_NAMESPACES[layout]);
+  if (session === "signed-out") return pickNamespaces(all, SIGNED_OUT_CONSOLE_NAMESPACES[layout]);
 
   const messages = omitNamespaces(all, GATED_NAMESPACES);
   const access = withBettyTour ? await requireBetty() : "denied";

@@ -78,7 +78,9 @@ describe("client messages (#205)", () => {
 
   it("omits the named namespaces and keeps the rest", () => {
     expect(Object.keys(omitNamespaces(catalog, ["betty", "agents"])).sort()).toEqual(
-      Object.keys(catalog).filter((name) => !["betty", "agents"].includes(name)).sort(),
+      Object.keys(catalog)
+        .filter((name) => !["betty", "agents"].includes(name))
+        .sort(),
     );
   });
 
@@ -92,14 +94,10 @@ describe("client messages (#205)", () => {
 
   it("adds a public route's own namespaces to the root's", async () => {
     expect(Object.keys(await getPublicRouteMessages("f")).sort()).toEqual(
-      [...ROOT_NAMESPACES, ...PUBLIC_ROUTE_NAMESPACES.f]
-        .filter((name) => name in catalog)
-        .sort(),
+      [...ROOT_NAMESPACES, ...PUBLIC_ROUTE_NAMESPACES.f].filter((name) => name in catalog).sort(),
     );
     expect(Object.keys(await getPublicRouteMessages("e")).sort()).toEqual(
-      [...ROOT_NAMESPACES, ...PUBLIC_ROUTE_NAMESPACES.e]
-        .filter((name) => name in catalog)
-        .sort(),
+      [...ROOT_NAMESPACES, ...PUBLIC_ROUTE_NAMESPACES.e].filter((name) => name in catalog).sort(),
     );
   });
 

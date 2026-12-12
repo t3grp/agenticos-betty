@@ -112,7 +112,7 @@ describe("safe readiness supplements", () => {
     expect(within(functional).getByRole("row", { name: /Synthetic cloud/ })).toHaveTextContent(
       "66/100",
     );
-    const unassigned = screen.getByRole("table", { name: "Unassigned" });
+    const unassigned = screen.getByRole("table", { name: "readiness.unassigned" });
     expect(within(unassigned).getByRole("row", { name: /Synthetic unassigned/ })).toHaveTextContent(
       "notMeasured",
     );

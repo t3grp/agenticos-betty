@@ -392,10 +392,6 @@
     "mapTreeLoading": "Walking the delegation tree - delegates below the first level are not drawn yet.",
     "mapTreeTruncated": "The delegation tree is larger than one response walks, so its deepest parts are not drawn.",
     "mapTreeUnavailable": "The full delegation tree could not be loaded, so only direct delegates are shown.",
-    "mattermostServerUrl": "Server URL",
-    "mattermostServerUrlHint": "The address you open Mattermost at in the browser, without a path",
-    "mattermostWebhookToken": "Webhook token (optional)",
-    "mattermostWebhookTokenHint": "The token Mattermost shows for the outgoing webhook",
     "maxTokens": "Max tokens",
     "mentionableOnBoundBots": "Slack, Microsoft Teams, Telegram, Mattermost, Discord and Matrix bots that answer as this agent. It is mentionable by @handle only on the bots it is bound to.",
     "modeAsync": "Async",
@@ -520,7 +516,6 @@
     "readingCatalog": "Reading the catalog…",
     "readingVault": "Reading the vault…",
     "refusedAtSave": "Refused at save -",
-    "register": "Register",
     "releaseModeSaved": "Release mode saved",
     "remove": "Remove",
     "removeDelegate": "Remove {name}",
@@ -655,7 +650,6 @@
     "statusPublished": "published",
     "storeInVaultHint": "<link>Store one in the vault</link> and it appears here - this shape has several fields, so it is filled in there. The value stays in the vault; an agent records which secret to use, never the secret.",
     "storedVaultNeverShown": "Stored in the vault and never shown again. Your backend signs each visitor a HS256 token with it.",
-    "supportBot": "Support bot",
     "supportCopilot": "Support Copilot",
     "surfaceApi": "Public API",
     "surfaceApiBody": "Run the agent from your own backend with an organization API key. Nothing to publish here.",
@@ -679,7 +673,6 @@
     "tracing": "Tracing",
     "unchangedLines": "{count, plural, =1 {1 unchanged line} other {# unchanged lines}}",
     "unknownAuthor": "unknown author",
-    "unnamedSpecialist": "Unnamed specialist",
     "upToDateWithPublished": "Up to date with agent v{version}",
     "updateToLatest": "Update to latest",
     "urlSafeHint": "A hosted page can only be told a variable through its own URL, and a URL is something the visitor types. Mark only what is safe for them to set.",
@@ -1151,7 +1144,6 @@
     "systemAgentMaxSteps": "Max steps",
     "systemAgentMaxStepsHint": "Each step is a paid request on every answer it reads. At most {max}; left empty, {fallback}.",
     "mapMoreItems": "+{count} more · open to view all",
-    "unavailableTitle": "Agent unavailable",
     "loadFailedTitle": "Could not load the agent",
     "retryLoad": "Try again",
     "modelApiFromModel": "{api}, chosen from the model",
@@ -1474,14 +1466,12 @@
       "unsetDefault": "Unset {name} as default agent",
       "workflows": "Workflows"
     },
-    "analyzeFiles": "Analyze the attached file(s)",
     "approve": "Approve",
     "archive": "Archive",
     "archivedToast": "Conversation archived",
     "askUserAsked": "Asked you",
     "askUserAskedBy": "Asked by {name}",
     "attachedFile": "Attached file",
-    "backAgentAposS": "Back to the agent's own model",
     "cancel": "Cancel",
     "choosePerson": "Choose someone",
     "chunkNumber": "chunk {number}",
@@ -1577,7 +1567,7 @@
         "readiness": {
           "checking": "Checking live project files…",
           "ready": "Project file connection verified. Commands still check access. Specify a project folder for shared results.",
-          "transport_unchecked": "This host supports live files. Update sandboxd to check gateway transport here; each command still verifies its mount.",
+          "transport_unchecked": "Live files work here. Refresh the sandbox daemon to verify the connection; every command still checks its mount.",
           "files_only": "This agent stores files only. Ask its owner to configure a command-capable Docker workspace.",
           "private_workspace_required": "Ask the agent owner to select a private conversation- or run-scoped workspace for live project files.",
           "docker_required": "Ask your deployment administrator to configure a Docker connection with live project filesystem support.",
@@ -1700,7 +1690,6 @@
     "conversationRestored": "Conversation restored",
     "conversationShared": "Conversation shared",
     "conversations": "Conversations",
-    "copied": "Copied!",
     "copy": {
       "copied": "Copied!",
       "copiedToClipboard": "Copied to clipboard",
@@ -1710,7 +1699,6 @@
       "copyToClipboard": "Copy to clipboard",
       "dataTable": "Data table"
     },
-    "copyLink": "Link copied to clipboard",
     "copyShareLink": "Copy link",
     "decidingNeedsPermission": "Approving or refusing this needs a permission you do not hold. The run waits until somebody who can decide approvals does.",
     "delegation": {
@@ -1737,7 +1725,6 @@
     "delete": "Delete",
     "describeIssue": "Describe the issue... (optional)",
     "download": "Download",
-    "dropFilesAttach": "Drop files to attach",
     "edit": "Edit",
     "editMeans": "Edit lets them rename, archive and delete this conversation, and add turns to it.",
     "empty": {
@@ -1947,9 +1934,6 @@
       "statusPending": "Not started"
     },
     "queuedSendsAfterCurrent": "Waiting for the answer",
-    "rating": {
-      "unknownError": "Unknown error"
-    },
     "ratingRemoved": "Rating removed",
     "regenerate": "Regenerate response",
     "pinQuestion": "Pin to ask again after each change",
@@ -1960,12 +1944,10 @@
     "rename": "Rename",
     "restore": "Restore",
     "revokeAccess": "Revoke access",
-    "runModel": "Run on this model",
     "save": "Save",
     "saveConversationToRate": "Save conversation first to rate",
     "share": "Share",
     "shareConversationTitle": "Share conversation",
-    "shareDescription": "Share this conversation with other users or generate a public link.",
     "shareDialog": {
       "edit": "Edit",
       "link": "Link",
@@ -2158,7 +2140,6 @@
       "noArguments": "No arguments",
       "copyArguments": "Copy arguments",
       "copyResult": "Copy result",
-      "technicalDetails": "Technical details",
       "noContext": "No context files are attached to this agent.",
       "noSkills": "No skills are attached to this agent.",
       "noRelevantDocuments": "No relevant documents found",
@@ -2545,7 +2526,6 @@
       "steersWaiting": "Sent into the task - it reads it at its next step"
     },
     "restricted": "Restricted",
-    "restrictedHint": "Only the people above can open it.",
     "anyoneWithLink": "Anyone with the link can view",
     "days": {
       "today": "Today",
@@ -3216,7 +3196,6 @@
     },
     "runFailedTitle": "Run did not finish",
     "runFailedHint": "No final answer was produced. You can review the work above.",
-    "changeProject": "Change project",
     "moveToProject": "Move to project…",
     "projectMoveFailed": "Could not move conversation",
     "projectMoved": "Conversation moved",
@@ -4916,7 +4895,6 @@
         "routine": "Set up a routine",
         "teammate": "Invite a teammate"
       },
-      "agentAsk": "Help me build my first agent. Ask me what I want it to do.",
       "hints": {
         "profile": "Your role and work, so answers fit you.",
         "chat": "Ask AgenticOS anything about your work.",
@@ -4929,9 +4907,7 @@
         "channel": "Slack, Teams, Telegram, Mattermost, Discord, Matrix or WhatsApp."
       },
       "left": "{count, plural, =1 {1 step left} other {# steps left}}",
-      "start": "Start",
-      "showAll": "Show all steps ({count})",
-      "showLess": "Show fewer steps"
+      "start": "Start"
     },
     "views": {
       "deployment": {
@@ -5582,7 +5558,6 @@
     "blockedRunTest": "Run the test first; saving unlocks once it passes.",
     "deploymentWideCollection": "Every organization (deployment-wide)",
     "deploymentWideCollectionHint": "Belongs to the deployment, not to an organization: every organization can search it. It can only use deployment-wide connections and keyless providers, and no Vault keys.",
-    "editDetailsBody": "Rename the knowledge base or change its description. Nothing already indexed changes.",
     "endpointPrice": "Price (USD per 1M tokens)",
     "endpointPriceHint": "What this endpoint charges for the model, if nobody publishes a price for it - a self-hosted model, or a gateway's own name. 0 if it is free. Without a price, an organization with a monthly dollar budget cannot embed through a model with no published price.",
     "pymupdfOutputFormat": "Output format",
@@ -5715,7 +5690,6 @@
     "deleted": "Knowledge base deleted",
     "description": "Manage your document collections used for AI retrieval.",
     "documentRemoved": "Document removed",
-    "embeddingsSaved": "Embedding provider updated",
     "failedCloneIntegration": "Failed to clone integration",
     "failedDelete": "Failed to delete knowledge base",
     "failedDeleteDocument": "Failed to delete document",
@@ -5723,11 +5697,8 @@
     "failedLoadMoreDocuments": "Failed to load more documents",
     "failedRemoveSyncSource": "Failed to remove sync source",
     "failedTriggerSync": "Failed to trigger sync",
-    "failedUpdate": "Failed to update knowledge base",
     "inactive": "Inactive",
-    "ingestionSaved": "Ingestion settings saved",
     "integrationCloned": "Integration cloned to this knowledge base",
-    "namePlaceholder": "Product docs",
     "scopeApp": "App-wide",
     "scopePersonal": "Personal - only you",
     "syncSourceConnected": "Sync source connected",
@@ -6163,7 +6134,6 @@
     "profileAndSettings": "Profile & settings",
     "quickActions": "Quick actions",
     "rag": "RAG",
-    "register": "Register",
     "remoteAgents": "Remote agents",
     "sandboxes": "Sandboxes",
     "search": "Search",
@@ -8095,7 +8065,6 @@
       "nobodyHasShared": "No workflow has been shared with you yet.",
       "nothingMatches": "Nothing matches",
       "noWorkflowHereMatches": "No workflow here has that status.",
-      "clearFilter": "Clear filter",
       "filterByStatus": "Filter by status",
       "filter": {
         "all": "Any status",
@@ -8147,8 +8116,6 @@
         "private": "Private",
         "team": "Team"
       },
-      "neverPublished": "Not published",
-      "editedWhen": "edited {when}",
       "runsFor": "Runs of {name}",
       "runStarted": "Run started",
       "runCancelled": "Run cancelled",
@@ -8570,7 +8537,6 @@
         "workflow_failed": "Started by the failure of <run>{name}</run>"
       },
       "runOpenCalled": "Open run {id}",
-      "liveRunStale": "The graph changed since the last test run.",
       "moreActions": "More",
       "statusArchived": "Archived",
       "statusNeverPublished": "Draft, not published",
@@ -9042,9 +9008,6 @@
       "emailConfirmationRequiredHint": "When on, an account whose address is not confirmed cannot sign in or use the API until it opens the sign-in link mailed to it. Application administrators are exempt. Mark the people you know as confirmed in the users list first. When you enable this setting, the deployment sends you a test email.",
       "help": "The whole deployment, across every organization on it: its accounts, its organizations, system health, background jobs and the settings that apply everywhere. Only deployment administrators see this."
     },
-    "agentDetail": {
-      "perMonth": "${amount} per month"
-    },
     "agents": {
       "shippedUpdate": {
         "apply": "Apply built-in update",
@@ -9128,9 +9091,7 @@
       "modelSettings": "Model settings",
       "monthlyUsd": "Monthly ({currency})",
       "monthlyUsdHint": "Runs stop once this agent spends this much in a calendar month. Blank leaves only the organization's limit.",
-      "moreActions": "More actions",
       "namedMissing": "{name} (missing)",
-      "agentUnavailable": "Agent not available",
       "backToAgents": "Back to agents",
       "eachPersonsOwnNamed": "{name} (each person's own)",
       "namedPointersAtPublished": "A publish mints a version; putting it somewhere is a separate decision. An environment either waits to be promoted onto or follows every publish. Production follows while it is the only environment; pin it once a dev or staging sits beside it. A bot bound to an environment serves its version.",
@@ -9158,7 +9119,6 @@
       "runLimits": "Run limits",
       "saving": "Saving…",
       "searchAgents2": "Search agents",
-      "shownCount": "{count, plural, =1 {1 agent} other {# agents}}",
       "shownOfTotal": "{visible} of {total} shown",
       "spendsWithoutCeilingIts": "Spends without a ceiling of its own",
       "squareImagesLookBest": "Square images look best. Up to 2MB.",
@@ -9474,7 +9434,6 @@
       "whatsappLateTemplateUnlisted": "{name} · {language} (Meta no longer lists it as usable)",
       "whatsappNoLateTemplate": "No late-answer template",
       "whatsappNoLateTemplateHint": "No late-answer template is set. An answer that is ready after the customer's 24-hour window has closed is held until they write again.",
-      "registeredCount": "{count, plural, =1 {1 channel registered} other {# channels registered}}",
       "publicLineSwitch": "Answer people with no account",
       "publicLineHint": "Customers who have not linked an account get answers from the agent itself, not as a colleague. WhatsApp private chats only.",
       "publicLineNoLimit": "This line needs a spending limit first: give the agent a monthly budget or the organization a monthly cap.",
@@ -9597,7 +9556,6 @@
       "filedUnder": "Filed under {unit}",
       "filedUnderNext": "The next files you add are filed under <strong>{unit}</strong>.",
       "groupRelatedDocumentsInto": "Documents an agent answers from. Create a base, upload files into it, then add it to an agent - from the base's page or in the agent's Builder.",
-      "howDocumentsAreRead": "How documents are read",
       "images": "+ images",
       "imagesDescribedBy": "Images described by {model}",
       "integrations": "Integrations",
@@ -9607,7 +9565,6 @@
       "listFailedTitle": "Couldn't load the knowledge bases",
       "loadMore": "Load more",
       "loading": "Loading…",
-      "moreActions": "More actions",
       "name": "Name",
       "never": "Never",
       "newKnowledgeBase": "New knowledge base",
@@ -9645,7 +9602,6 @@
       "showLess": "Show less",
       "showingOfTotal": "Showing {loaded} of {total, plural, =1 {1 document} other {# documents}}",
       "status2": "Status",
-      "storedCount": "{count, plural, =1 {1 knowledge base} other {# knowledge bases}}",
       "syncSources": "Sync sources",
       "syncSourcesFailedDescription": "The request for this base's sync sources failed, so whether it has any is unknown.",
       "syncSourcesFailedTitle": "Couldn't load the sync sources",
@@ -9672,7 +9628,6 @@
       "uploadOptions": "Upload options",
       "uploadWithDifferentSettings": "Upload with different settings…",
       "retryDocumentHint": "Retries with the current knowledge-base settings and pending upload changes. Provider costs may apply.",
-      "editDetails": "Edit details",
       "credentialRefused": "The credential ··{hint} was refused on {date}. Fix it in the Vault.",
       "credentialRefusedNoHint": "The credential was refused on {date}. Fix it in the Vault.",
       "credentialRefusedVault": "Open the Vault",
@@ -10361,7 +10316,6 @@
       "revokeEveryActiveSession": "Revoke every active session including this one. You'll be signed out immediately.",
       "revokesEveryActiveSession": "This revokes every active session and signs you out of this device too.",
       "saveChanges": "Save changes",
-      "saving2": "Saving…",
       "sentInvitation": "Organization invitation",
       "sentInvitationTrigger": "When a member invites an email address to an organization.",
       "sentPasswordReset": "Password reset",
@@ -10374,7 +10328,6 @@
       "signOutFromAll": "Sign out from all devices?",
       "signedOutFromAll": "Signed out from all devices",
       "slashCommands": "Slash commands",
-      "squareImagesLookBest": "Your photo is cropped to a circle.",
       "updatePassword": "Update password",
       "uploadAvatar3": "Upload avatar",
       "uploadAvatar4": "Upload avatar",
@@ -10383,7 +10336,6 @@
       "visibleTeammatesSharedOrganizations": "Visible to teammates in shared organizations.",
       "yesDeleteMyAccount": "Yes, delete my account",
       "yourConversationsKnowledgeBase": "Your account and personal organization will be permanently deleted. Shared organization records remain. Private credentials you leave in a shared organization’s Vault become available under that organization’s Vault permissions. Remove those credentials before deleting your account to keep them private.",
-      "avatarColour": "Fallback colour",
       "prefArtifactVersionPublished": "App updated",
       "prefArtifactVersionPublishedTrigger": "An app you follow gets a new version - republished by its agent or restored by a person.",
       "prefResourceShared": "Shared with you or your group",
@@ -10605,7 +10557,6 @@
       "accessTo": "Access to {name}",
       "addKey": "Add key",
       "pageDescription": "Every key this organization has stored. Encrypted, bound to this organization, and never readable again - a key can be replaced, not revealed.",
-      "storedCount": "{count, plural, =1 {1 key stored} other {# keys stored}}",
       "vault": "Vault",
       "whoCanBindKey": "Who can bind this key to an agent, and who can rotate or delete it. A key nobody can reach is a capability nobody can configure.",
       "connectedAccounts": {
@@ -10613,7 +10564,6 @@
         "organizationTitle": "The organization's connected accounts",
         "count": "{count, plural, one {# account} other {# accounts}}",
         "connect": "Connect {provider} account",
-        "noneYet": "No accounts connected yet",
         "needsReconnect": "Its sign-in stopped working. Connect it again.",
         "scopes": "{count, plural, one {# permission granted} other {# permissions granted}}",
         "reconnect": "Reconnect",
@@ -10696,7 +10646,6 @@
         },
         "userAccountsTitle": "Each user’s connected accounts",
         "accountOwner": "Whose accounts to use",
-        "chooseAccount": "Choose a connected account",
         "manageAccounts": "Manage connected accounts",
         "chooseAccounts": "Choose connected accounts",
         "multipleAccountsHint": "Select every organization account this agent may use. With several accounts, it asks which one you mean when needed.",
@@ -10726,8 +10675,6 @@
       "organizationAccount": "Organization account",
       "emptyTitle": "No credentials yet",
       "emptyDetail": "Add a key or connect an account to use it with your agents.",
-      "connectYourAccount": "Connect your account",
-      "connectOrganizationAccount": "Connect organization account",
       "connectAccount": "Connect account"
     },
     "workspaces": {
@@ -12154,13 +12101,9 @@
     "organizationName": "Organization name",
     "personal": "Personal",
     "role": "Role",
-    "role2": "Role",
-    "roleFor": "Role for {email}",
     "rolesUnavailable": "The role list could not be loaded, so there is nothing to invite anybody as. Reload the page and try again.",
     "sending2": "Sending...",
     "sendInvite": "Send invite",
-    "spentNoLimit": "${spent} spent this month, against no limit.",
-    "spentOfLimit": "${spent} of ${limit} spent this month.",
     "unlimited": "Unlimited",
     "waiverAllowed": "Conversations may now waive approvals",
     "waiverFailed": "Could not change whether chats may waive approvals",
@@ -12617,8 +12560,6 @@
     "option": "Colour {n}"
   },
   "triggers": {
-    "setupReviewTitle": "Review routine access",
-    "enableRoutine": "Enable routine",
     "finishLater": "Finish later",
     "stopWaitingRun": "Stop waiting run",
     "deliveryPending": "Sending last answer to chat",
@@ -12944,18 +12885,13 @@
     "endsAtHint": "Leave blank to run until stopped. This time uses {zone}, independently of the schedule zone.",
     "endsAtInvalid": "Choose a valid future time, or clear the field to remove the end.",
     "actionConsents": {
-      "allowHeading": "Allow these actions to run without asking for approval",
-      "alwaysAsks": "Always asks: required by the agent or platform",
-      "capabilitiesSection": "Capabilities",
       "changed": {
         "actions": "Some previously selected actions are unavailable, require approval, or have different account authorization. They are not reselected.",
         "instructions": "The skill, context or project instructions changed. Review its actions again.",
-        "intent": "The routine’s work or destination changed. Review its actions again.",
         "version": "The published agent version changed. Review its actions again."
       },
       "description": "Routine actions ask for approval by default. Allow only the listed actions to run without asking. Consent applies to this published version and routine configuration; agent-required approvals still apply. Each MCP action applies only to the named account.",
       "empty": "This version has no eligible actions to authorize here.",
-      "groupCount": "{selected} of {total}",
       "noMatches": "No actions match your search.",
       "organizationAccount": "{name} · organization account",
       "personalAccount": "{name} · your account",
@@ -12963,11 +12899,8 @@
       "retry": "Try again",
       "save": "Save consent",
       "search": "Search actions",
-      "selectGroup": "Select eligible actions in {name}",
       "selected": "{count, plural, =1 {1 action selected} other {# actions selected}} · limit {limit}",
-      "title": "Action consent",
-      "useAgent": "Use the agent's settings",
-      "useAgentHint": "Selects exactly the actions this agent already runs without asking in a chat, replacing the current selection. Consent here can only narrow what the agent's settings grant, never widen it: an action the agent asks before is not offered. Nothing is saved until you choose Save consent."
+      "title": "Action consent"
     },
     "sourceConsents": {
       "reviewBeforeActivation": "Review access before enabling",
@@ -13048,9 +12981,6 @@
     "toolSettings": {
       "title": "Routine tools",
       "description": "Tools follow the agent by default. For this routine, ask before a tool or turn it off. Required approvals still apply; delegated agents keep their own settings.",
-      "legacyMode": "Saving uses the agent’s approval rules and removes this routine’s previous standing approvals.",
-      "agentAsks": "Agent requires approval",
-      "agentFree": "Agent permits automatic use",
       "follow": "Follow agent",
       "ask": "Ask every time",
       "off": "Off",
@@ -13060,10 +12990,7 @@
       "noMatches": "No tools match this search.",
       "personalAccount": "Personal account · {name}",
       "organizationAccount": "Organization account · {name}",
-      "unavailable": "Check these connections to see their tools: {names}.",
-      "unavailableSettings": "Unavailable tool restrictions",
-      "unavailableSettingsBody": "These saved restrictions are kept even when a tool is not currently offered. Remove one explicitly to stop keeping it.",
-      "removeRestriction": "Remove restriction for {name}"
+      "unavailable": "Check these connections to see their tools: {names}."
     },
     "eventPrompt": {
       "title": "Event fields",
@@ -13636,8 +13563,7 @@
       "done": {
         "title": "You're all set",
         "body": "Everything here is in Settings when you want to change it."
-      },
-      "onlyInApp": "This welcome belongs to the T3OS desktop app."
+      }
     },
     "readiness": {
       "askAdmin": "Ask an organization admin to configure a model for this organization.",
@@ -14121,7 +14047,6 @@
     "scopeBreadcrumbLabel": "Workflow scope",
     "scopeBreadcrumbRoot": "Workflow",
     "scopeBreadcrumbNavigate": "Go to {name}",
-    "panelTitle": "Properties",
     "validationEdgeSourceNodeMissing": "This connection starts from a step that is no longer in the workflow.",
     "validationEdgeTargetNodeMissing": "This connection ends at a step that is no longer in the workflow.",
     "validationBindingTargetNodeMissing": "This value is bound to a step that is no longer in the workflow.",
@@ -14604,7 +14529,6 @@
     "stepPinEditor": "Pinned data as JSON",
     "stepPinSave": "Save",
     "stepPinCancel": "Cancel",
-    "stepPinNotJson": "This is not valid JSON.",
     "stepPinNotObject": "Pinned data must be a JSON object.",
     "stepPinTooLarge": "Test data may take at most {limit} bytes.",
     "stepHasPinnedData": "Has pinned data: test runs use it instead of running the step",
@@ -15603,7 +15527,6 @@
       "deleteTitle": "Delete this record?",
       "deleteDescription": "It leaves every view, and a table trigger watching deletions fires for it. You can undo it for a few seconds.",
       "deleted": "Record deleted.",
-      "deleteConflict": "Someone changed this record since you opened it, so it was kept. Check it and try again.",
       "added": "Added {when}",
       "changed": "changed {when}",
       "body": "Page",
@@ -22110,7 +22033,6 @@
     "tableProvider": "Provider",
     "tableStatus": "Status",
     "tableActions": "Actions",
-    "noAccount": "No account yet",
     "search": "Search subscriptions...",
     "noMatches": "No subscriptions match your search."
   },
@@ -22306,7 +22228,6 @@
     },
     "title": "Let's do your first task",
     "returnTitle": "Pick up where you left off",
-    "intro": "Try a fictional example or bring your own material. You can explore the rest whenever you need it.",
     "ready": "An agent is available for you. Choose an example, review the material, then run it.",
     "loadFailed": "We couldn't check your organization",
     "retry": "Try again",
@@ -22347,7 +22268,6 @@
     "team": "Prepare for your team",
     "teamHint": "Before inviting: check that a member can run the shared agent and that your server address is reachable from their computer. A localhost address works only on your computer.",
     "localTeamWarning": "This link uses a local address. Teammates on other computers cannot use it. Ask your deployment admin for a reachable server address before sharing.",
-    "optionalHint": "Text tasks do not require screen access, microphone, notifications or shortcuts. You can enable these optional features when needed.",
     "examples": {
       "compare": {
         "description": "Make a table and explain a choice from provided facts.",
@@ -34678,8 +34598,8 @@
         }
       },
       "landscape": {
-        "mobilityOnGcp": "On GCP mobility",
-        "mobilityOffGcp": "Not on GCP mobility",
+        "mobilityOnGcp": "On mobility programme",
+        "mobilityOffGcp": "Not on mobility programme",
         "programme": "Programme: {value}",
         "mappedChange": "{amount} vs {date}"
       },

@@ -14,7 +14,6 @@ import { useChooseLocale } from "@/hooks/use-choose-locale";
 import { useConsoleExperience } from "@/hooks/use-console-experience";
 import { getErrorMessage } from "@/lib/api-error";
 import { getLocaleFlag, getLocaleLabel, locales, type Locale } from "@/lib/locales";
-import { START_GOALS, type StartGoal } from "@/lib/onboarding-api";
 import { roleNavigation, type QuickRole } from "@/lib/onboarding/quick-start";
 import { cn } from "@/lib/utils";
 import {
