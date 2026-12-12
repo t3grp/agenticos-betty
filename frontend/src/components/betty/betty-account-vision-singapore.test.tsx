@@ -386,9 +386,14 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
   it("shows the demand counts in place of the named account rows", () => {
     renderView(offView());
     const section = screen.getByTestId(DEMAND);
-    const cells = Array.from(section.querySelectorAll("tbody td"), (cell) => cell.textContent);
-    expect(cells).toEqual([
+    const aggregateValue = (label: string) => {
+      const row = within(section).getByRole("rowheader", { name: label }).closest("tr");
+      return Array.from(row?.querySelectorAll("td") ?? [], (cell) => cell.textContent);
+    };
+    expect(aggregateValue(demand.accounts.aggregate.total)).toEqual([
       positioning.rivals.aggregate.withheld,
+    ]);
+    expect(aggregateValue(demand.accounts.aggregate.withAmbition)).toEqual([
       positioning.rivals.aggregate.withheld,
     ]);
     expect(within(section).getByText(demand.accounts.aggregate.total)).toBeTruthy();
