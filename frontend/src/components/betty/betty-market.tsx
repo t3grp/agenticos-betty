@@ -80,7 +80,9 @@ export function BettyMarket({
         </h1>
         {query.data.snapshot && (
           <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
-            {t("snapshot", { date: query.data.snapshot })}
+            {t(moduleId === "ddss-sea" ? "ddssSnapshot" : "snapshot", {
+              date: query.data.snapshot,
+            })}
           </p>
         )}
       </header>
@@ -130,7 +132,19 @@ export function BettyMarket({
               return true;
             },
           );
-          return <BettyMarketPanel key={panel.id} panel={panel} rows={rows} />;
+          const marketPanel = <BettyMarketPanel panel={panel} rows={rows} />;
+          if (moduleId !== "ddss-sea" || panel.slice !== "competitorWatch")
+            return <BettyMarketPanel key={panel.id} panel={panel} rows={rows} />;
+          return (
+            <div key={panel.id} className="min-w-0 space-y-2">
+              <p className="text-xs text-[var(--betty-text-muted)]">
+                {query.data.competitorSnapshot
+                  ? t("competitorSnapshot", { date: query.data.competitorSnapshot })
+                  : t("competitorSnapshotUnavailable")}
+              </p>
+              {marketPanel}
+            </div>
+          );
         })}
       </div>
       {showDepth && <BettyMarketDepth data={query.data} />}

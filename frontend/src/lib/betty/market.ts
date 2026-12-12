@@ -5,7 +5,11 @@ import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 
 export type MarketModule = "market" | "pipeline" | "clients" | "ddss-sea";
 export type MarketRow = { key: string; values: Record<string, unknown>; withheld: boolean };
-export type MarketData = { slices: Record<string, MarketRow[]>; snapshot: string | null };
+export type MarketData = {
+  slices: Record<string, MarketRow[]>;
+  snapshot: string | null;
+  competitorSnapshot?: string | null;
+};
 export const CLIENT_AGGREGATE_SLICES = [
   "postingKpis",
   "companySectorSplit",
@@ -243,8 +247,9 @@ export async function fetchBettyMarket(
       const data = buildScopedMarketData(rows, scope.country, moduleId);
       if (moduleId === "ddss-sea") {
         const competitorRows = await readCompetitorRows(scope.country);
-        data.slices.competitorWatch =
-          buildMarketData(competitorRows, scope.country).slices.competitorWatch ?? [];
+        const competitorData = buildMarketData(competitorRows, scope.country);
+        data.competitorSnapshot = competitorData.snapshot;
+        data.slices.competitorWatch = competitorData.slices.competitorWatch ?? [];
       }
       return data;
     }

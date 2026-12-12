@@ -35130,6 +35130,9 @@
       "excluded": "Individual postings and individual reviews are excluded.",
       "ddssExcluded": "Individual demand roles are excluded.",
       "snapshot": "Snapshot: {date}",
+      "ddssSnapshot": "DDSS snapshot: {date}",
+      "competitorSnapshot": "Competitor snapshot: {date}",
+      "competitorSnapshotUnavailable": "Competitor snapshot date unavailable",
       "roleFilters": {
         "title": "Role filters",
         "status": "Role status",

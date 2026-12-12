@@ -3,7 +3,10 @@ import { marketFixtureRows } from "@/lib/betty/market-fixtures";
 import type { BettyScope } from "@/lib/betty/scope";
 
 export function useBettyMarket(moduleId: MarketModule, scope: BettyScope) {
-  const rows = marketFixtureRows("ddss-sea", scope.country);
+  const rows = marketFixtureRows("ddss-sea", scope.country).map((row) => ({
+    ...row,
+    snapshot_at: "2026-11-26T00:00:00Z",
+  }));
   const competitorFixtureRows = marketFixtureRows("market", scope.country);
   const competitorRows = competitorFixtureRows.filter(
     (row) => row.slice_key === "competitorWatch",
@@ -15,8 +18,9 @@ export function useBettyMarket(moduleId: MarketModule, scope: BettyScope) {
   });
   const data = buildScopedMarketData(rows, scope.country, moduleId);
   if (moduleId === "ddss-sea") {
-    data.slices.competitorWatch =
-      buildMarketData(competitorRows, scope.country).slices.competitorWatch ?? [];
+    const competitorData = buildMarketData(competitorRows, scope.country);
+    data.competitorSnapshot = competitorData.snapshot;
+    data.slices.competitorWatch = competitorData.slices.competitorWatch ?? [];
   }
   return {
     isPending: false,
