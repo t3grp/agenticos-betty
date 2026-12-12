@@ -1,7 +1,6 @@
-import { getTranslations } from "next-intl/server";
-
 import { Badge } from "@/components/ui/badge";
 import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
+import { getBettyTranslator } from "@/lib/betty/server-translations";
 import {
   groupUpdatesByMonth,
   parseUpdateDate,
@@ -63,7 +62,7 @@ export async function BettyWhatsNew({
   updates: readonly WhatsNewUpdate[];
   heldCopy: HeldCopy | null;
 }) {
-  const t = await getTranslations("betty.whatsNew");
+  const t = await getBettyTranslator("betty.whatsNew");
   const months = groupUpdatesByMonth(updates);
 
   return (
