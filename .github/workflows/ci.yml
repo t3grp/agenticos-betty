@@ -295,10 +295,6 @@ jobs:
     runs-on: ubuntu-24.04
     environment: ci-artifacts
     timeout-minutes: 90
-    env:
-      BACKEND_SHARD: ${{ matrix.shard }}/3
-      BACKEND_SHARD_INDEX: ${{ matrix.shard }}
-      BACKEND_SHARDS: "3"
     services:
       postgres:
         # pgvector, not stock postgres: the RAG store runs
@@ -337,6 +333,9 @@ jobs:
     # the gateway and the published port to GITHUB_ENV, because localhost refuses them.
     env:
       PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
+      BACKEND_SHARD: ${{ matrix.shard }}/3
+      BACKEND_SHARD_INDEX: ${{ matrix.shard }}
+      BACKEND_SHARDS: "3"
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: test_db
