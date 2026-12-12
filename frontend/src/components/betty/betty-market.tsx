@@ -78,13 +78,17 @@ export function BettyMarket({
                   : "marketTitle",
           )}
         </h1>
-        {query.data.snapshot && (
+        {query.data.snapshot ? (
           <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
             {t(moduleId === "ddss-sea" ? "ddssSnapshot" : "snapshot", {
               date: query.data.snapshot,
             })}
           </p>
-        )}
+        ) : moduleId === "ddss-sea" ? (
+          <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
+            {t("ddssSnapshotUnavailable")}
+          </p>
+        ) : null}
       </header>
       <div className="flex gap-2 overflow-x-auto pb-2">
         {tabs.map((tab) => (

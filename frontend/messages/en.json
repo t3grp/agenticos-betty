@@ -35131,6 +35131,7 @@
       "ddssExcluded": "Individual demand roles are excluded.",
       "snapshot": "Snapshot: {date}",
       "ddssSnapshot": "DDSS snapshot: {date}",
+      "ddssSnapshotUnavailable": "DDSS snapshot date unavailable",
       "competitorSnapshot": "Competitor snapshot: {date}",
       "competitorSnapshotUnavailable": "Competitor snapshot date unavailable",
       "roleFilters": {
