@@ -15,8 +15,13 @@ committed, reproduce the artifact with:
 
 ```sh
 npm ci
+npm install-scripts approve esbuild
 npm run build
 ```
+
+The isolated build environment blocks dependency install scripts until they are
+approved. The `esbuild` approval installs the pinned platform binary required by
+the build; without it, the bundle cannot be produced.
 
 The runtime uses the App's existing `agenticos.onData` subscription. The legacy
 view factories still validate and shape their existing binding data; their
