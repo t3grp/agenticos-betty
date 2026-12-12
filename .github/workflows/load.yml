@@ -33,9 +33,7 @@ jobs:
   load:
     if: >-
       github.event_name != 'pull_request'
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
