@@ -1,14 +1,14 @@
 /**
  * ROW-LEVEL (COO #101 hold). The named accounts, rival firms and relationship
- * commentary of the Account Vision decks live in `account-vision-singapore.rows.json`,
- * not in the message catalog. They reach the browser only when the server sets
- * BETTY_ACCOUNT_VISION_ROWS to "true". With the flag off this module returns grouped
- * counts only, and a count under five is masked as "<5".
+ * commentary of the Account Vision decks live in the private `BETTY_HELD_SINGAPORE_ROWS_FILE`
+ * runtime source, not in the message catalog or a frontend bundle. They reach the browser only
+ * when the server sets BETTY_ACCOUNT_VISION_ROWS to "true". With the flag off this module
+ * returns grouped counts only, and a count under five is masked as "<5".
  *
  * Import this module from server components only (the Betty module page). A client
  * component receives `AccountVisionRows` as a prop and never imports this file.
  */
-import data from "./account-vision-singapore.rows.json";
+import { readBettyPrivateJson } from "./private-runtime";
 
 export const ACCOUNT_VISION_ROWS_ENV = "BETTY_ACCOUNT_VISION_ROWS";
 
@@ -87,7 +87,7 @@ type RowsData = {
   graduates: { subtitle: string; source: string };
 };
 
-const DATA: RowsData = data;
+const PRIVATE_SINGAPORE_ROWS_ENV = "BETTY_HELD_SINGAPORE_ROWS_FILE";
 
 function mask(count: number): Masked {
   return count < COUNT_FLOOR ? "<5" : count;
@@ -148,17 +148,18 @@ export function aggregateSingapore(rows: SingaporeRows): SingaporeCounts {
 export function loadAccountVisionRows(
   env: Record<string, string | undefined> = process.env,
 ): AccountVisionRows {
+  const data = readBettyPrivateJson<RowsData>(env, PRIVATE_SINGAPORE_ROWS_ENV);
   const enabled = env[ACCOUNT_VISION_ROWS_ENV] === "true";
   if (enabled) {
     return {
       enabled,
-      singapore: { mode: "rows", rows: DATA.singapore },
-      graduates: DATA.graduates,
+      singapore: { mode: "rows", rows: data.singapore },
+      graduates: data.graduates,
     };
   }
   return {
     enabled,
-    singapore: { mode: "aggregate", counts: aggregateSingapore(DATA.singapore) },
+    singapore: { mode: "aggregate", counts: aggregateSingapore(data.singapore) },
     graduates: null,
   };
 }

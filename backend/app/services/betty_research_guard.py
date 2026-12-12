@@ -66,10 +66,6 @@ PRIVACY_FLOOR = 5
 HELD_COPY_ENV = "BETTY_HELD_NAMES_FILE"
 HELD_SINGAPORE_ENV = "BETTY_HELD_SINGAPORE_ROWS_FILE"
 SOURCE_HOSTS_ENV = "BETTY_RESEARCH_SOURCE_HOSTS"
-# Packaged copies of the frontend held-name sources; the backend image and wheel ship them.
-_HELD_NAMES_DIR = Path(__file__).resolve().parent / "betty_held_names"
-HELD_COPY_DEFAULT = _HELD_NAMES_DIR / "account-vision-held-copy.rows.json"
-HELD_SINGAPORE_DEFAULT = _HELD_NAMES_DIR / "account-vision-singapore.rows.json"
 _ROLE_KEYS = ("advisory", "localIt", "globalIt", "price")
 _LIST_SPLIT = re.compile(r",\s*")
 _PARENTHETICAL = re.compile(r"\s*\(.*?\)")
@@ -616,14 +612,15 @@ def load_held_names(
     The set is the `names` key of the held-copy rows file, plus the demand account
     names, the rival account names and the rival role names. The Singapore file
     supplies the last three, once parentheticals are removed and lists are split.
-    Paths default to the frontend files and can be replaced through the environment
-    variables named in HELD_COPY_ENV and HELD_SINGAPORE_ENV.
+    Deployments provide both private sources through HELD_COPY_ENV and
+    HELD_SINGAPORE_ENV; no packaged fallback is shipped.
 
-    Raises ResearchGuardError when either file is missing, unreadable or malformed.
+    Both environment variables are required unless explicit paths are passed. Raises
+    ResearchGuardError when either source is unset, missing, unreadable or malformed.
     An error names a file, never a name from it.
     """
-    copy_source = held_copy_path or _override(HELD_COPY_ENV, HELD_COPY_DEFAULT)
-    singapore_source = singapore_path or _override(HELD_SINGAPORE_ENV, HELD_SINGAPORE_DEFAULT)
+    copy_source = held_copy_path or _override(HELD_COPY_ENV)
+    singapore_source = singapore_path or _override(HELD_SINGAPORE_ENV)
     names = [
         *_copy_names(_read_json(copy_source), copy_source),
         *_singapore_names(_read_json(singapore_source), singapore_source),
@@ -768,9 +765,13 @@ def _resolve_hosts(source_hosts: Sequence[str] | None) -> tuple[str, ...]:
     return hosts
 
 
-def _override(env: str, default: Path) -> Path:
+def _override(env: str) -> Path:
     value = os.environ.get(env)
-    return Path(value) if value else default
+    if not value:
+        raise ResearchGuardError(
+            "A held-name source is not configured", details={"environment": env}
+        )
+    return Path(value)
 
 
 def _read_json(source: Path) -> object:

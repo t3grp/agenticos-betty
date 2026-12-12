@@ -16,12 +16,12 @@ const rubricNames = buildMaturityRubricNames((key) =>
     literacy: "AI literacy",
     fluency: "AI fluency depth",
     adoption: "AI adoption",
-    trust: "Employee trust in AI transformation",
+    trust: "Private Betty copy 0582",
     teaming: "Human + AI teaming",
     learning: "Learning velocity",
     reinvention: "Workforce reinvention",
     evp: "EVP and talent attraction",
-    culture: "Culture and leadership behaviours",
+    culture: "Private Betty copy 0592",
   })[key],
 );
 

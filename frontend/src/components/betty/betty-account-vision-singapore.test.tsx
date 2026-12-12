@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { fileURLToPath } from "node:url";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -12,6 +13,16 @@ import {
 import type { SingaporeDemand } from "@/lib/betty/account-vision-singapore-demand";
 import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
 import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
+const TEST_ROWS_ENV = {
+  BETTY_HELD_SINGAPORE_ROWS_FILE: fileURLToPath(
+    new URL("../../lib/betty/account-vision-singapore.rows.json", import.meta.url),
+  ),
+};
+
+function loadRows(env: Record<string, string | undefined>) {
+  return loadAccountVisionRows({ ...TEST_ROWS_ENV, ...env });
+}
+
 
 const copy = messages.betty.accountVisionSingapore.snapshot;
 const demand = messages.betty.accountVisionSingapore.demand;
@@ -20,30 +31,6 @@ const gated = messages.betty.accountVision.figures.gated;
 const SNAPSHOT = "betty-account-vision-singapore-snapshot";
 const DEMAND = "betty-account-vision-singapore-demand";
 const POSITIONING = "betty-account-vision-singapore-positioning";
-
-/** Organisation names the Singapore copy used to carry, held with the rows. */
-const COPY_ORGS = [
-  "ST Telemedia",
-  "NTUC",
-  "DBS",
-  "NETS",
-  "ASM",
-  "Grab",
-  "Power",
-  "Accenture",
-  "Palantir",
-  "Snowflake",
-  "Databricks",
-  "Azure",
-  "AWS",
-  "Salesforce",
-  "Pega",
-  "ServiceNow",
-  "Oracle",
-  "Copilot",
-  "Sunline",
-  "Temus",
-];
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -63,7 +50,7 @@ function heldNames(): string[] {
     ...rowPositioning.rivals.map((rival) => rival.account),
     ...firms.flatMap((firm) => (firm ? firm.replace(/\s*\(.*?\)/g, "").split(/,\s*/) : [])),
   ];
-  return [...new Set([...named, ...COPY_ORGS])];
+  return [...new Set(named)];
 }
 
 function mentionsHeldName(text: string): string | undefined {
@@ -72,14 +59,14 @@ function mentionsHeldName(text: string): string | undefined {
 
 /** The rows view, read through the loader as the page would pass it down with the flag on. */
 function rowsOf(): SingaporeRows {
-  const view = loadAccountVisionRows({ [ACCOUNT_VISION_ROWS_ENV]: "true" }).singapore;
+  const view = loadRows({ [ACCOUNT_VISION_ROWS_ENV]: "true" }).singapore;
   if (view.mode !== "rows") throw new Error("the flag-on payload must carry the rows");
   return view.rows;
 }
 
 /** The view the page passes down with the flag off. */
 function offView(): SingaporeView {
-  return loadAccountVisionRows({}).singapore;
+  return loadRows({}).singapore;
 }
 
 function renderView(view: SingaporeView) {
@@ -183,8 +170,8 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
     renderView({ mode: "rows", rows });
     const section = screen.getByTestId(POSITIONING);
     expect(within(section).getAllByRole("rowheader")).toHaveLength(14);
-    expect(within(section).getByText("Singapore Power")).toBeTruthy();
-    expect(within(section).getByText("Deloitte, McKinsey, BCG")).toBeTruthy();
+    expect(within(section).getByText("Synthetic account 20")).toBeTruthy();
+    expect(within(section).getByText("Synthetic account 08")).toBeTruthy();
   });
 
   it.each([

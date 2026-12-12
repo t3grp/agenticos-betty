@@ -55,7 +55,7 @@ describe("BettyHeader", () => {
       "true",
     );
     expect(screen.getByRole("button", { name: "Export" })).toHaveAccessibleDescription(
-      "Export is not available in BettyOS.",
+      "Private Betty copy 1042",
     );
     expect(screen.getByRole("button", { name: "Native notifications" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Betty profile menu" })).toHaveTextContent("Account");

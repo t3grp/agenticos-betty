@@ -145,7 +145,7 @@ win, buy/build/borrow/rent, and market positioning across Asia Oceania." }`
 - `betty.market.clientsPending`: "Client identity needs an account/country
   visibility decision; named-client rows are not imported."
 - `betty.planning.drafts`: `title` ("Scenario drafts"), `empty` ("No drafts
-  saved in this browser yet."), `save` ("Save current inputs as a draft"),
+  saved in this browser yet."), `save` ("[private Betty copy removed]"),
   `name` ("Draft {n}") — owed: the default draft name in
   `betty-scenario.tsx` is still a hardcoded English string behind an
   `i18n-exempt` comment until this key lands; `pending` ("Drafts are

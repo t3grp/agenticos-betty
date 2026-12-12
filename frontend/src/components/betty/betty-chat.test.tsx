@@ -113,8 +113,8 @@ it("names no repo path in the not-seeded panel's visible copy", () => {
   i18nState.real = true;
   agentsHook.mockReturnValue({ agents: [], isLoading: false, error: null });
   render(<BettyChat />);
-  expect(screen.getByRole("heading", { name: "Betty's assistant isn't set up yet" })).toBeTruthy();
-  expect(screen.getByText("Ask an administrator to set it up.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Private Betty copy 1367" })).toBeTruthy();
+  expect(screen.getByText("Private Betty copy 1368")).toBeTruthy();
   expect(document.body.textContent).not.toContain("scripts/");
 });
 
@@ -249,11 +249,10 @@ it("resolves the scope label to real country and sector names", async () => {
   const pageContext = captured.props?.["pageContext"] as () => {
     filters?: Record<string, string>;
   };
-  expect(pageContext().filters?.scope).toBe("Singapore workforce scope");
-  await user.click(screen.getByRole("button", { name: "What needs attention first?" }));
+  expect(pageContext().filters?.scope).toBe("Synthetic workforce scope");
+  await user.click(screen.getByRole("button", { name: "Private Betty copy 1374" }));
   expect(picked).toEqual([
-    "What needs attention first? For Singapore workforce scope, identify the main workforce issue, the dated evidence, and one practical next step.",
-  ]);
+    "Private Betty copy 1375"]);
 });
 
 it("resolves the scoped scope label for a sector scope", async () => {
@@ -264,9 +263,9 @@ it("resolves the scoped scope label for a sector scope", async () => {
   const pageContext = captured.props?.["pageContext"] as () => {
     filters?: Record<string, string>;
   };
-  expect(pageContext().filters?.scope).toBe("Thailand H&PS workforce scope");
-  await user.click(screen.getByRole("button", { name: "Where are our capability gaps?" }));
+  expect(pageContext().filters?.scope).toBe("Synthetic workforce scope");
+  await user.click(screen.getByRole("button", { name: "Private Betty copy 1376" }));
   expect(picked).toEqual([
-    "Where are our capability gaps? For Thailand H&PS workforce scope, identify the best-supported gap and a practical response, with evidence dates and limitations.",
+    "Private Betty copy 1377",
   ]);
 });

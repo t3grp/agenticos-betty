@@ -29,9 +29,9 @@ raw key.
 | --------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `tabs.exploration`          | Exploration                                                                                            |
 | `pillars.title`             | Readiness pillars                                                                                      |
-| `pillars.pending`           | Pillar outcomes have not been imported yet.                                                            |
-| `pillars.draft`             | Draft — awaiting review. Rule actions may change.                                                      |
-| `pillars.average`           | Average readiness {average}/100 ({measured} measured)                                                  |
+| `pillars.pending`           | [private Betty copy removed]                                                            |
+| `pillars.draft`             | [private Betty copy removed]                                                      |
+| `pillars.average`           | [private Betty copy removed]                                                  |
 | `pillars.capability`        | Capability                                                                                             |
 | `pillars.readiness`         | Readiness                                                                                              |
 | `pillars.target`            | Target                                                                                                 |
@@ -39,26 +39,26 @@ raw key.
 | `pillars.supply`            | Supply                                                                                                 |
 | `pillars.action`            | Rule action                                                                                            |
 | `pillars.overrideApplied`   | Override applied                                                                                       |
-| `pillars.empty`             | No capabilities in this pillar yet.                                                                    |
+| `pillars.empty`             | [private Betty copy removed]                                                                    |
 | `pillars.skillsPending`     | Per-skill drill-down is pending — person_skills and skills rows are not imported.                      |
-| `exploration.empty`         | No exploration charts in the latest diagnostics payload.                                               |
+| `exploration.empty`         | [private Betty copy removed]                                               |
 | `exploration.value`         | Value                                                                                                  |
 | `skillsGap.supply`          | Supply                                                                                                 |
 | `skillsGap.demand`          | Demand                                                                                                 |
 | `skillsGap.decision`        | Decision                                                                                               |
-| `skillsGap.quadrantNote`    | Ranked by market demand (top 8), showing the top 5. Indexes are relative to the maxima within those 8. |
-| `skillsGap.quadrantPending` | No demand-supply rows to rank yet.                                                                     |
+| `skillsGap.quadrantNote`    | [private Betty copy removed] |
+| `skillsGap.quadrantPending` | [private Betty copy removed]                                                                     |
 
 `betty.landscape`:
 
 | Key                           | English value                                                                                                            |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `comparison.note`             | Market demand comes from external postings; zero demand everywhere means no market data for this scope, not zero demand. |
-| `pyramid.noDemand`            | No market demand data for this scope — demand is not shown.                                                              |
+| `comparison.note`             | [private Betty copy removed] |
+| `pyramid.noDemand`            | [private Betty copy removed]                                                              |
 | `pyramid.mappedFamilies`      | Mapped role families                                                                                                     |
 | `pyramid.mappedChange`        | {change}                                                                                                                 |
 | `pyramid.mappedChangePending` | No snapshot at least 7 days old yet — change hidden until one exists.                                                    |
-| `diamond.unknown`             | {total} of the workforce has no client coverage recorded, so it is not ranked.                                           |
+| `diamond.unknown`             | [private Betty copy removed]                                           |
 | `panels.serviceLine`          | Service line mix                                                                                                         |
 | `panels.workerType`           | Worker type mix                                                                                                          |
 
@@ -111,7 +111,7 @@ now distinct views (`BettySkillsGap`, `BettyReskilling`) instead of a
 | demand-supply — decision field, intervention feasibility                                                                                           | Closer. The quadrant is the dedicated skills-gap view (§3); intervention renders from the rollup.                                                                                                                                                                                                                                                                                 |
 | learning — coverage, contributions calendar, totals                                                                                                | Closer. Panels render from `dashboard_learning_capability_rollup`, `agg_learning_completion_daily`, `agg_learning_completion_coverage`.                                                                                                                                                                                                                                           |
 | exploration — workbook exploration gallery                                                                                                         | Closer. `BettyReadinessExploration` renders one ranked table per chart (top 10, values > 0 only) from the latest `headcount_workbook_diagnostics` payload; the tab is offered only when it has rows. See divergence §5.                                                                                                                                                           |
-| fde — Forward Deployed Engineer capability                                                                                                         | Pending. Source is itself planned ("awaiting an FDE capability planning source"); renders as planned, never fabricated.                                                                                                                                                                                                                                                           |
+| fde — [private Betty copy removed]                                                                                                         | Pending. Source is itself planned ("awaiting an FDE capability planning source"); renders as planned, never fabricated.                                                                                                                                                                                                                                                           |
 
 ## 3. Skills-gap parity (source route `/skills-gap`)
 

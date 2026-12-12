@@ -17,6 +17,7 @@ import { getMessages } from "next-intl/server";
 import { requireBetty } from "@/lib/betty-access";
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from "@/lib/session-cookie";
 import { backendFetch } from "@/lib/server-api";
+import { readBettyPrivateJson } from "@/lib/betty/private-runtime";
 import {
   GATED_NAMESPACES,
   ROOT_NAMESPACES,
@@ -130,7 +131,9 @@ export async function getConsoleMessages(
 
   const messages = omitNamespaces(all, GATED_NAMESPACES);
   const access = withBettyTour ? await requireBetty() : "denied";
-  const tour = (all.betty as Messages | undefined)?.tour;
+  const privateBetty =
+    access === "granted" ? getPrivateBettyMessages(all) : undefined;
+  const tour = privateBetty?.tour;
   return access === "granted" && tour ? { ...messages, betty: { tour } } : messages;
 }
 
@@ -146,5 +149,52 @@ export async function getGatedMessages(): Promise<Messages> {
   if ((await requireBetty()) !== "granted")
     // i18n-exempt: a developer error that no visitor reads; the layouts have already refused them.
     throw new Error("The Betty text is for a granted caller only");
-  return (await getMessages()) as Messages;
+  const messages = (await getMessages()) as Messages;
+  return { ...messages, betty: getPrivateBettyMessages(messages) };
+}
+
+/** Read the private Betty copy only after the caller's server-side access check. */
+function getPrivateBettyMessages(messages: Messages): Messages {
+  const privateCatalog = readBettyPrivateJson<Messages>(
+    process.env,
+    "BETTY_PRIVATE_MESSAGES_FILE",
+  );
+  const privateBetty = privateCatalog.betty;
+
+  if (
+    Object.keys(privateCatalog).length !== 1 ||
+    !hasMessageShape(messages.betty, privateBetty)
+  ) {
+    throw new Error("Betty private messages do not match the public placeholder keys");
+  }
+
+  return privateBetty as Messages;
+}
+
+function hasMessageShape(template: unknown, candidate: unknown): boolean {
+  if (template === null || typeof template !== "object")
+    return candidate === null || typeof candidate === typeof template;
+  if (Array.isArray(template)) {
+    return (
+      Array.isArray(candidate) &&
+      template.length === candidate.length &&
+      template.every((value, index) => hasMessageShape(value, candidate[index]))
+    );
+  }
+  if (
+    !candidate ||
+    typeof candidate !== "object" ||
+    Array.isArray(candidate)
+  )
+    return false;
+
+  const expected = Object.keys(template);
+  const actual = Object.keys(candidate);
+  return (
+    expected.length === actual.length &&
+    expected.every((key) => key in candidate && hasMessageShape(
+      (template as Record<string, unknown>)[key],
+      (candidate as Record<string, unknown>)[key],
+    ))
+  );
 }

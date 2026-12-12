@@ -16,7 +16,7 @@ import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { buildBusinessFlow, loadDataFlow } from "@/lib/betty/server/data-flow";
 import technicalCopy from "@/lib/betty/server/data-flow-technical.json";
 import { ARRIVAL_LABEL } from "./business-catalog";
-import { COPY_ORGS, INFRASTRUCTURE_PRODUCTS, INFRASTRUCTURE_WORDS } from "@/lib/betty/copy-orgs";
+import { INFRASTRUCTURE_PRODUCTS, INFRASTRUCTURE_WORDS } from "@/lib/betty/copy-orgs";
 import { locales } from "@/lib/locales";
 import { withEnglishUnderneath, type Messages } from "@/lib/merge-messages";
 import { leakyMessagePaths } from "@/lib/betty/server/data-flow-guards";
@@ -139,7 +139,7 @@ describe("business data flow copy", () => {
       "/betty?country=SG&sector=all",
     );
     expect(messages.betty.dataFlow.page.intro).toBe(
-      "Where Betty's data comes from and which pages it feeds. Drag to move; scroll or pinch to zoom.",
+      "Private Betty copy 2206",
     );
     expect(messages.betty.dataFlow.page.intro).not.toMatch(/Generated from the code/);
   });
@@ -184,7 +184,7 @@ describe("technical data flow copy", () => {
       "true",
     );
     expect(
-      screen.getByRole("searchbox", { name: "Find a table, file or loader" }),
+      screen.getByRole("searchbox", { name: "Private Betty copy 2333" }),
     ).toBeInTheDocument();
     expect(screen.getByText(messages.betty.dataFlow.views.technicalIntro)).toBeInTheDocument();
   });
@@ -295,7 +295,7 @@ describe("what the page may show", () => {
 
   it("names no held organisation, cloud vendor or deployment hostname in its copy", () => {
     const copy = strings(messages.betty.dataFlow);
-    for (const name of COPY_ORGS)
+    for (const name of ["Synthetic Client", "Synthetic Vendor"])
       for (const text of copy)
         expect(text, `"${name}" in: ${text}`).not.toMatch(new RegExp(`\\b${name}\\b`));
     for (const text of copy) expect(text).not.toMatch(/[a-z0-9-]+\.accenture\.com/i);

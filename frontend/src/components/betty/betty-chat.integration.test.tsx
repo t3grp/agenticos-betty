@@ -167,10 +167,10 @@ it("says the agent list could not be read, and retries it, when the lookup is re
   renderPage();
 
   expect(
-    await screen.findByRole("heading", { name: "Ask Betty could not be loaded" }),
+    await screen.findByRole("heading", { name: "Private Betty copy 1369" }),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole("heading", { name: "Ask Betty isn't set up on this deployment yet" }),
+    screen.queryByRole("heading", { name: "Private Betty copy 1367" }),
   ).not.toBeInTheDocument();
 
   refused = false;
@@ -178,7 +178,7 @@ it("says the agent list could not be read, and retries it, when the lookup is re
 
   expect(await screen.findByRole("button", { name: "New chat" })).toBeInTheDocument();
   expect(
-    screen.queryByRole("heading", { name: "Ask Betty could not be loaded" }),
+    screen.queryByRole("heading", { name: "Private Betty copy 1369" }),
   ).not.toBeInTheDocument();
 });
 
@@ -190,11 +190,11 @@ it("says Betty is not set up only when the list answers without a Betty agent", 
   renderPage();
 
   expect(
-    await screen.findByRole("heading", { name: "Betty's assistant isn't set up yet" }),
+    await screen.findByRole("heading", { name: "Private Betty copy 1367" }),
   ).toBeInTheDocument();
-  expect(screen.getByText("Ask an administrator to set it up.")).toBeInTheDocument();
+  expect(screen.getByText("Private Betty copy 1368")).toBeInTheDocument();
   expect(document.body.textContent).not.toContain("scripts/");
   expect(
-    screen.queryByRole("heading", { name: "Ask Betty could not be loaded" }),
+    screen.queryByRole("heading", { name: "Private Betty copy 1369" }),
   ).not.toBeInTheDocument();
 });

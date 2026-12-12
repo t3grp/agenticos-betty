@@ -1,9 +1,8 @@
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 import { landscapeCount, type LandscapeData, type LandscapePoint } from "./landscape";
 
-// Pyramid overlay (source: landscape-pyramid-overlay.tsx)
-// Market demand vs internal census by role family, from
-// dashboard_role_family_comparison_rollup. Market postings exist only for
+// Role-family overlay from dashboard_role_family_comparison_rollup.
+// Market postings exist only for
 // some countries; zero demand everywhere means no market data, not zero
 // market demand.
 
