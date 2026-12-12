@@ -7,8 +7,8 @@ import { heldNames, loadHeldCopy, wholeWord } from "@/lib/betty/account-vision-h
 import { ACCOUNT_VISION_ROWS_ENV } from "@/lib/betty/account-vision-rows";
 import { BettyWhatsNew } from "./betty-whats-new";
 
-vi.mock("next-intl/server", () => ({
-  getTranslations: async (namespace: string) =>
+vi.mock("@/lib/betty/server-translations", () => ({
+  getBettyTranslator: async (namespace: string) =>
     createTranslator({ locale: "en", messages, namespace: namespace as "betty.whatsNew" }),
 }));
 
