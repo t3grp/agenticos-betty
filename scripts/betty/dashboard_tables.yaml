@@ -54,12 +54,20 @@ tables:
   - name: dashboard_workforce_scope_rollup
     key: [country_code]
     query: |
+      with scope_rows as (
+        select country_code, country, default_scope_mode, scope_basis,
+               source_headcount, scoped_headcount, excluded_headcount, refreshed_at,
+               (source_headcount between 1 and 4
+                 or scoped_headcount between 1 and 4
+                 or excluded_headcount between 1 and 4) as suppress_headcounts
+          from betty_workforce.dashboard_workforce_scope_rollup
+      )
       select country_code, country, default_scope_mode, scope_basis,
-             case when source_headcount >= 5 then source_headcount end as source_headcount,
-             case when scoped_headcount >= 5 then scoped_headcount end as scoped_headcount,
-             case when excluded_headcount >= 5 then excluded_headcount end as excluded_headcount,
+             case when suppress_headcounts then null else source_headcount end as source_headcount,
+             case when suppress_headcounts then null else scoped_headcount end as scoped_headcount,
+             case when suppress_headcounts then null else excluded_headcount end as excluded_headcount,
              refreshed_at
-        from betty_workforce.dashboard_workforce_scope_rollup
+        from scope_rows
   - {name: data_quality_checks, key: [data_quality_check_id]}
   - {name: ddss_demand_acceptance_matrix, mode: replace}
   - {name: demand_roles, key: [role_id]}
