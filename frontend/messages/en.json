@@ -4444,7 +4444,7 @@
       "targetFte": "Target {value} FTE",
       "actions": {
         "reskill": "Build priority skills",
-        "hire": "Hire for remaining demand",
+        "hire": "Hiring decision milestone",
         "borrow": "Bridge with temporary capacity",
         "gap": "Close the residual gap"
       },
