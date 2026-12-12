@@ -1,10 +1,10 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyPlanning } from "@/hooks/use-betty-planning";
-import { marketNumber } from "@/lib/betty/market";
-import { planningMix, type PlanningModule } from "@/lib/betty/planning";
+import { marketNumber, type MarketRow } from "@/lib/betty/market";
+import { planningMix, type PlanningData, type PlanningModule } from "@/lib/betty/planning";
 import { PLANNING_PANELS, PLANNING_TABS } from "@/lib/betty/planning-panels";
 import { parseBettyScope } from "@/lib/betty/scope";
 import { BettyPlanningMetrics } from "./betty-planning-metrics";
@@ -21,9 +21,17 @@ export type PlanningSimulatorState = {
   assumptions: ScenarioAssumptions;
 };
 
+export type PlanningPanelRenderer = (
+  panel: (typeof PLANNING_PANELS)[PlanningModule][number],
+  rows: MarketRow[],
+  data: PlanningData,
+  simulator: PlanningSimulatorState,
+) => ReactNode | undefined;
+
 export function BettyPlanning({
   moduleId,
   children,
+  panelRenderer,
 }: {
   moduleId: PlanningModule;
   /**
@@ -32,6 +40,8 @@ export function BettyPlanning({
    * saves what the user edited and not the imported starting point.
    */
   children?: ReactNode | ((simulator: PlanningSimulatorState) => ReactNode);
+  /** Replace selected generic tables with module-specific aggregate panels. */
+  panelRenderer?: PlanningPanelRenderer;
 }) {
   const t = useTranslations("betty.planning");
   const search = useSearchParams();
@@ -153,21 +163,27 @@ export function BettyPlanning({
         <p role="status">{t("empty")}</p>
       )}
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        {panels.map((panel) => (
-          <BettyPlanningPanel
-            key={panel.id}
-            panel={panel}
-            rows={(data.slices[panel.slice] ?? []).filter(
-              (row) =>
-                (moduleId !== "jtbd" ||
-                  (panel.slice === "themeMap"
-                    ? row.values.label === active
-                    : panel.slice !== "pipelineThemes" || row.values.section === active)) &&
-                (!panel.metric || row.values.metric === panel.metric) &&
-                (!panel.period || row.values.period === panel.period),
-            )}
-          />
-        ))}
+        {panels.map((panel) => {
+          const rows = (data.slices[panel.slice] ?? []).filter(
+            (row) =>
+              (moduleId !== "jtbd" ||
+                (panel.slice === "themeMap"
+                  ? row.values.label === active
+                  : panel.slice !== "pipelineThemes" || row.values.section === active)) &&
+              (!panel.metric || row.values.metric === panel.metric) &&
+              (!panel.period || row.values.period === panel.period),
+          );
+          const customPanel = panelRenderer?.(panel, rows, data, {
+            mix: currentMix,
+            joiners: currentJoiners,
+            assumptions: effectiveAssumptions,
+          });
+          return customPanel === undefined ? (
+            <BettyPlanningPanel key={panel.id} panel={panel} rows={rows} />
+          ) : (
+            <Fragment key={panel.id}>{customPanel}</Fragment>
+          );
+        })}
       </div>
       {typeof children === "function"
         ? children({ mix: currentMix, joiners: currentJoiners, assumptions: effectiveAssumptions })
