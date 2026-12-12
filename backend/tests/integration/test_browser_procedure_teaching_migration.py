@@ -111,8 +111,8 @@ async def test_procedure_teaching_follows_the_published_t3_teaching_chain():
         "0326_provider_account_pools",
     )
     assert scripts.get_revision("0336_merge_core_v1761").down_revision == "0331_merge_core_accounts"
-    # The Betty fork and upstream T3 currently end at separate heads.
-    assert sorted(scripts.get_heads()) == ['0415_merge_t3_v11110', '0435_react_artifact_versions']
+    # The Betty fork and upstream T3 converge at the explicit merge head.
+    assert sorted(scripts.get_heads()) == ["0436_merge_t3_v11200"]
 
 
 async def test_upgrade_downgrade_preserves_existing_proposals_and_matches_every_model_column(
