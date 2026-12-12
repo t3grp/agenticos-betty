@@ -10,7 +10,9 @@ import { ErrorState } from "@/components/states";
 import {
   InviteLinkDialog,
   InviteMemberDialog,
+  OrgAgentsPerChat,
   OrgApprovalWaiver,
+  OrgRoutineTrust,
   OrgAssistant,
   OrgPublicAttribution,
   OrgPublicLiveData,
@@ -19,6 +21,7 @@ import {
   OrgSpendingLimit,
   OrgVoiceSettings,
 } from "@/components/teams";
+import { useTenantId } from "@/hooks/use-organizations";
 import { useOrganizationSettings } from "@/components/orgs/organization-settings-layout";
 import { MemberDetails, MemberRole, MemberRoleBadge } from "@/components/orgs/member-details";
 import {
@@ -52,12 +55,14 @@ import {
 import { Perm } from "@/types/permissions";
 import type { OrganizationMember } from "@/types";
 import { formatDate } from "@/lib/utils";
+import { OrgAttachmentReader } from "@/components/teams/org-attachment-reader";
 import { OrgChatHomeSettings } from "@/components/teams/org-chat-home-settings";
 import { OrgCurrency } from "@/components/teams/org-currency";
 import { BrowserTeachingPolicy } from "@/components/browser/browser-teaching-policy";
 import { MfaStatusBadge } from "@/components/settings/mfa-status-badge";
 import { OrgMfaPolicy } from "@/components/teams/org-mfa-policy";
 import { MemberAccountActivitySection } from "@/components/settings/account-activity";
+import { ContentReportsSection } from "@/components/orgs/content-reports-section";
 import { SectionCard } from "@/components/settings/settings-section";
 import { SettingsDrafts } from "@/components/settings/settings-drafts";
 
@@ -105,6 +110,8 @@ export default function OrgMembersPage({ params }: PageProps) {
   // so adding a role that may manage members needs no change here.
   const canManage = can(Perm.membersManage);
   const canSettings = can(Perm.orgSettings);
+  const tenantId = useTenantId();
+  const canSeeMemberActivity = tenantId === id && can(Perm.auditRead);
   const { org, tab, tabParam, canConfigureAssistant, canSystemServices } =
     useOrganizationSettings();
   const visibleMembers = members.filter((member) => {
@@ -407,7 +414,6 @@ export default function OrgMembersPage({ params }: PageProps) {
             </ul>
           </SectionCard>
         )}
-        {can(Perm.orgDelete) && <MemberAccountActivitySection organizationId={id} />}
       </section>
       <section
         data-tour="org-governance"
@@ -418,16 +424,17 @@ export default function OrgMembersPage({ params }: PageProps) {
           {org && <OrgCurrency org={org} />}
           {org && <OrgSpendingLimit org={org} />}
           {org && <OrgApprovalWaiver org={org} />}
+          {org && <OrgAgentsPerChat org={org} />}
+          {org && <OrgAttachmentReader org={org} />}
+          {org && <OrgRoutineTrust org={org} />}
           {org && <OrgPublicAttribution org={org} />}
           {org && <OrgPublicLiveData org={org} />}
           {org && <BrowserTeachingPolicy />}
         </SettingsDrafts>
       </section>
-      {tab === "security" && org && canSettings && (
-        <section className="space-y-4">
-          <OrgMfaPolicy org={org} />
-        </section>
-      )}
+      {tab === "security" && org && canSettings && <OrgMfaPolicy org={org} />}
+      {tab === "reports" && <ContentReportsSection key={id} />}
+      {tab === "account-activity" && <MemberAccountActivitySection key={id} organizationId={id} />}
       <section
         hidden={tab !== "assistant"}
         aria-label={t("tabAssistant")}
@@ -463,6 +470,7 @@ export default function OrgMembersPage({ params }: PageProps) {
           self={memberDetails.user_id === user?.id}
           canManage={canManage}
           showMfa={showMfaStatus}
+          activityOrganizationId={canSeeMemberActivity ? id : undefined}
           roles={assignable}
           onClose={() => setSelectedId(null)}
           onRoleChange={(role) => changeRole(memberDetails.user_id, role)}

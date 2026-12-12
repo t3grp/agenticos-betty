@@ -34,6 +34,7 @@ from app.agents.capabilities import (
     load_builtins,
     register,
 )
+from app.agents.capabilities._registry import DISCOVERED_CAPABILITY_IDS
 from app.agents.capabilities.channel_tools import CHANNEL_DIRECTORY_RESOURCE
 from app.agents.capabilities.charts import Charts
 from app.agents.capabilities.clock import Clock
@@ -47,6 +48,7 @@ from app.agents.capabilities.mirage import (
 from app.agents.capabilities.skills import SAFE_SKILL_TOOLS, Skills
 from app.agents.capabilities.web_research import WebResearch, WebResearchConfig
 from app.agents.hand_off import HAND_OFF_TOOL
+from app.agents.pass_turn import PASS_TURN
 from app.agents.subagent_runtime import (
     SUBAGENT_RUNTIME_RESOURCE,
     DynamicSpecialists,
@@ -560,7 +562,7 @@ class TestEffectiveTools:
 
     def test_a_rename_keeps_the_id_and_the_declared_description(self):
         """Half an override is an override: the other half falls back to code."""
-        (tool,) = get("knowledge").effective_tools(
+        tool, _picture = get("knowledge").effective_tools(
             {"search_documents": ToolOverride(name="search_refund_policy")}
         )
 
@@ -580,7 +582,7 @@ class TestEffectiveTools:
         assert shared.always_requires_approval
 
     def test_a_reworded_description_keeps_the_declared_name(self):
-        (tool,) = get("knowledge").effective_tools(
+        tool, _picture = get("knowledge").effective_tools(
             {"search_documents": ToolOverride(description="Look up the refund policy.")}
         )
 
@@ -608,6 +610,60 @@ class TestReadOnlyDeclarations:
     WRITES = frozenset(
         {
             ("babysit_pr", "babysit_pr_stop"),
+            ("gmail", "gmail_create_draft"),
+            ("gmail", "gmail_send_message"),
+            ("gmail", "gmail_modify_labels"),
+            ("google_calendar", "google_calendar_create_event"),
+            ("google_calendar", "google_calendar_update_event"),
+            ("google_drive", "google_drive_copy_file"),
+            ("google_drive", "google_drive_upload_file"),
+            ("google_docs", "google_docs_create"),
+            ("google_docs", "google_docs_batch_update"),
+            ("google_sheets", "google_sheets_create"),
+            ("google_sheets", "google_sheets_batch_update"),
+            ("google_sheets", "google_sheets_append_rows"),
+            ("google_sheets", "google_sheets_update_cells"),
+            ("google_slides", "google_slides_create"),
+            ("google_slides", "google_slides_batch_update"),
+            ("outlook_mail", "outlook_mail_create_draft"),
+            ("outlook_mail", "outlook_mail_send_mail"),
+            ("outlook_calendar", "outlook_calendar_create_event"),
+            ("outlook_calendar", "outlook_calendar_update_event"),
+            ("microsoft_files", "microsoft_files_upload_file"),
+            ("excel", "excel_append_rows"),
+            ("teams", "teams_post_message"),
+            ("teams", "teams_post_channel"),
+            ("slack", "slack_post_message"),
+            ("slack", "slack_open_dm"),
+            ("slack", "slack_react"),
+            ("word", "word_write_document"),
+            ("odoo_contacts", "odoo_contacts_create_contacts"),
+            ("odoo_contacts", "odoo_contacts_update_contacts"),
+            ("odoo_crm", "odoo_crm_create_leads"),
+            ("odoo_crm", "odoo_crm_update_leads"),
+            ("odoo_sales", "odoo_sales_create_orders"),
+            ("odoo_sales", "odoo_sales_update_orders"),
+            ("odoo_sales", "odoo_sales_create_order_lines"),
+            ("odoo_sales", "odoo_sales_update_order_lines"),
+            ("odoo_sales", "odoo_sales_confirm_orders"),
+            ("odoo_accounting", "odoo_accounting_create_invoices"),
+            ("odoo_accounting", "odoo_accounting_update_invoices"),
+            ("odoo_accounting", "odoo_accounting_create_invoice_lines"),
+            ("odoo_accounting", "odoo_accounting_update_invoice_lines"),
+            ("odoo_accounting", "odoo_accounting_post_invoices"),
+            ("odoo_inventory", "odoo_inventory_create_products"),
+            ("odoo_inventory", "odoo_inventory_update_products"),
+            ("odoo_inventory", "odoo_inventory_create_transfers"),
+            ("odoo_inventory", "odoo_inventory_update_transfers"),
+            ("odoo_inventory", "odoo_inventory_create_moves"),
+            ("odoo_inventory", "odoo_inventory_update_moves"),
+            ("odoo_inventory", "odoo_inventory_confirm_transfers"),
+            ("odoo_inventory", "odoo_inventory_reserve_transfers"),
+            ("odoo_inventory", "odoo_inventory_validate_transfers"),
+            ("odoo_projects", "odoo_projects_create_projects"),
+            ("odoo_projects", "odoo_projects_update_projects"),
+            ("odoo_projects", "odoo_projects_create_tasks"),
+            ("odoo_projects", "odoo_projects_update_tasks"),
             ("background_tasks", "list_background_tasks"),
             ("background_tasks", "start_background_task"),
             ("background_tasks", "stop_background_task"),
@@ -1095,7 +1151,7 @@ class TestBuilding:
         capability = built[0]
         assert isinstance(capability, Knowledge)
         assert capability.default_top_k == 9
-        assert list(capability.get_toolset().tools) == ["search_documents"]
+        assert list(capability.get_toolset().tools) == ["search_documents", "view_picture"]
 
     def test_sandbox_limits_reach_the_capability_and_default_when_absent(self):
         """Both halves of the config contract: a stated limit is carried, and a
@@ -1173,7 +1229,7 @@ class TestToolsets:
         assert list(WebResearch().get_toolset().tools) == ["web_search"]
 
     def test_knowledge_default_tool_name(self):
-        assert list(Knowledge().get_toolset().tools) == ["search_documents"]
+        assert list(Knowledge().get_toolset().tools) == ["search_documents", "view_picture"]
 
     def test_toolsets_are_built_once_per_instance(self):
         capability = Clock()
@@ -1234,7 +1290,7 @@ ART_DIR = (
 
 
 def _capabilities_with_art() -> frozenset[str]:
-    """The capability ids the Toolbox has a scene for, read out of the two art tables.
+    """The capability ids the Toolbox has a scene for, read out of the scene tables and product-mark map.
 
     `art.generated.ts` is the design canvas's export, one key per scene at two
     spaces; `art.drawn.ts` holds the scenes drawn by hand since, in `DRAWN_ART`.
@@ -1242,16 +1298,25 @@ def _capabilities_with_art() -> frozenset[str]:
     generated = (ART_DIR / "art.generated.ts").read_text(encoding="utf-8")
     drawn = (ART_DIR / "art.drawn.ts").read_text(encoding="utf-8")
     table = drawn[drawn.index("export const DRAWN_ART") :]
-    return frozenset(
-        re.findall(r"^  ([a-z0-9_]+):\n    '<svg", generated, re.MULTILINE)
-    ) | frozenset(re.findall(r"^  ([a-z0-9_]+): [A-Z0-9_]+,$", table, re.MULTILINE))
+    integrations = (ART_DIR / "integration-art.tsx").read_text(encoding="utf-8")
+    return (
+        frozenset(re.findall(r"^  ([a-z0-9_]+):\n    '<svg", generated, re.MULTILINE))
+        | frozenset(re.findall(r"^  ([a-z0-9_]+): [A-Z0-9_]+,$", table, re.MULTILINE))
+        | frozenset(re.findall(r'^  ([a-z0-9_]+): "[a-z0-9_]+",$', integrations, re.MULTILINE))
+    )
 
 
 class TestToolboxArt:
     def test_every_capability_has_a_scene_and_every_scene_a_capability(self):
         """A capability with no scene shows a lone initial among the dioramas -
         `background_tools` did, unnoticed, because nothing compared the two."""
-        registered = frozenset(definition.id for definition in all_capabilities())
+        # Discovered capabilities (#217) ship no scene with this repository;
+        # they are exempt from its snapshots, here and below.
+        registered = frozenset(
+            definition.id
+            for definition in all_capabilities()
+            if definition.id not in DISCOVERED_CAPABILITY_IDS
+        )
         drawn = _capabilities_with_art()
 
         assert sorted(registered - drawn) == [], (
@@ -1278,12 +1343,18 @@ class TestFrontendToolCatalog:
 
     A name arriving from somewhere other than the registry - an MCP tool, or one a
     binding renamed - is not in scope for either direction: it has no row, falls back
-    to the generic renderer, and that is the honest answer for it.
+    to the generic renderer, and that is the honest answer for it. A discovered
+    capability's tools (`EXTRA_CAPABILITY_PACKAGES`, #217) are the same case: the
+    catalog is a snapshot of what this repository ships, so they are exempt here
+    and render generically until a fork adds its own rows.
     """
 
     def test_the_frontend_catalog_matches_the_registry_exactly(self):
         registered = frozenset(
-            tool.id for definition in all_capabilities() for tool in definition.tools
+            tool.id
+            for definition in all_capabilities()
+            if definition.id not in DISCOVERED_CAPABILITY_IDS
+            for tool in definition.tools
         )
         listed = _frontend_tool_ids()
 
@@ -1302,6 +1373,13 @@ class TestFrontendToolCatalog:
         start = source.index("export const CALL_TOOLS")
         body = source[source.index("{", start) : source.index("\n};", start)]
         assert re.findall(r"^  ([a-z][a-z0-9_]*): \{", body, flags=re.MULTILINE) == [HAND_OFF_TOOL]
+
+    def test_the_tool_a_chat_with_several_agents_adds_has_its_own_row(self):
+        """`pass_turn` is no capability's either, so it is checked by name too."""
+        source = CATALOG_PATH.read_text(encoding="utf-8")
+        start = source.index("export const CHAT_TOOLS")
+        body = source[source.index("{", start) : source.index("\n};", start)]
+        assert re.findall(r"^  ([a-z][a-z0-9_]*): \{", body, flags=re.MULTILINE) == [PASS_TURN]
 
 
 def test_exactly_the_capabilities_a_call_cannot_run_live_say_so():
@@ -1358,6 +1436,11 @@ class TestCapabilitySettingsCopy:
     def _schema_copy() -> dict[str, dict[str, dict[str, str]]]:
         copy: dict[str, dict[str, dict[str, str]]] = {}
         for definition in all_capabilities():
+            if definition.id in DISCOVERED_CAPABILITY_IDS:
+                # No catalog entry ships with this repository for a discovered
+                # capability (#217); its form reads the schema's own titles,
+                # which the title test below still requires of it.
+                continue
             schema = definition.config_json_schema()
             if schema is None:
                 continue
@@ -1403,14 +1486,24 @@ class TestConsoleCapabilityGuide:
         return catalog["capabilityGuide"]
 
     def test_every_capability_has_an_entry_and_no_entry_is_orphaned(self):
-        registered = sorted(definition.id for definition in all_capabilities())
+        # A discovered capability (#217) has no entry and shows the registry's
+        # own name and description, which the guide hook already falls back to.
+        registered = sorted(
+            definition.id
+            for definition in all_capabilities()
+            if definition.id not in DISCOVERED_CAPABILITY_IDS
+        )
 
         assert sorted(self._guide("en")) == registered
 
     def test_the_english_name_is_the_registry_name(self):
         guide = self._guide("en")
 
-        assert {d.id: d.name for d in all_capabilities()} == {
+        assert {
+            d.id: d.name
+            for d in all_capabilities()
+            if d.id not in DISCOVERED_CAPABILITY_IDS
+        } == {
             cap_id: entry["name"] for cap_id, entry in guide.items()
         }
 

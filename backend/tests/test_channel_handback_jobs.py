@@ -63,9 +63,10 @@ async def test_each_notice_is_queued_in_the_callers_transaction_with_independent
     db.commit.assert_not_called()
 
 
+@pytest.mark.parametrize("as_agent", [True, False])
 @pytest.mark.parametrize("cancelled", [True, False])
 async def test_segment_snapshot_includes_inherited_results_and_never_commits_itself(
-    cancelled: bool,
+    cancelled: bool, as_agent: bool
 ) -> None:
     db = MagicMock()
     job = _job()
@@ -79,6 +80,7 @@ async def test_segment_snapshot_includes_inherited_results_and_never_commits_its
         id=job.run_id,
         organization_id=job.organization_id,
         status="cancelled" if cancelled else "completed",
+        runs_as_agent=as_agent,
     )
     segment = RunSegment(
         output="" if cancelled else "Sent",
@@ -94,7 +96,8 @@ async def test_segment_snapshot_includes_inherited_results_and_never_commits_its
         await persist(segment)
     saved = enqueue.await_args.args[2]
     assert DELIVER_CHANNEL_HANDBACK.load(DELIVER_CHANNEL_HANDBACK.dump(saved)) == saved
-    assert saved.output == ("This run was stopped from the console." if cancelled else "Sent")
+    stopped = "This request was stopped." if as_agent else "This run was stopped from the console."
+    assert saved.output == (stopped if cancelled else "Sent")
     assert saved.tool_calls[0].result == "OK"
     assert saved.generated_files == job.generated_files
     assert saved.message_id == "source-post"
@@ -164,6 +167,21 @@ async def test_a_notice_that_arrived_in_part_is_not_retried() -> None:
         patch("app.worker.tasks.channel_tasks.send_notice", new=AsyncMock(side_effect=partly)),
     ):
         await deliver_handback(_job(notice=True))
+
+
+async def test_a_deferred_answer_reports_deferred_for_its_successor_job() -> None:
+    """A definite pre-write pacing refusal was saved for a later attempt, so
+    the handback reports "deferred" instead of failing or retrying inline."""
+    from app.services.channels.exceptions import ReplyDeferred
+
+    with (
+        patch("app.worker.tasks.channel_tasks.ensure_channel_adapters"),
+        patch(
+            "app.worker.tasks.channel_tasks.deliver_in_chat",
+            new=AsyncMock(side_effect=ReplyDeferred()),
+        ),
+    ):
+        assert await deliver_handback(_job(notice=False)) == "deferred"
 
 
 async def test_a_resumed_answer_that_arrived_in_part_is_not_retried() -> None:

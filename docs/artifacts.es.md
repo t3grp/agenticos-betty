@@ -1,9 +1,6 @@
 ---
-source_sha: "e00711061de9"
+source_sha: "f71341592e95"
 ---
-
----
-source_sha: "0e45d831dac3"---
 
 # Aplicaciones { #artifacts }
 
@@ -598,7 +595,8 @@ de workflow admitido por una puerta pública ni nada en la cadena de ese run.
 
 ## Acciones { #actions }
 
-Una página puede iniciar un [workflow](workflows.md), pero solo cuando una persona está de acuerdo.
+Una página puede iniciar un [workflow](workflows.md), o pedir algo a un agent existente
+([un agent como acción](#agent-actions)), pero solo cuando una persona está de acuerdo.
 La página no actúa: pide, la consola le muestra a la persona qué ocurriría, y el run es suyo.
 Así una página se convierte en una pequeña app - un formulario que presenta una solicitud, un
 botón que aprueba una factura - sin que la página tenga ningún poder propio.
@@ -612,6 +610,9 @@ exacto) y una **label**, la palabra con la que la página lo nombra.
 ```json
 {"actions": [{"workflow": "Approve invoice", "label": "Approve"}]}
 ```
+
+Una entrada puede nombrar en su lugar un agent, con `agent`; consulta
+[un agent como acción](#agent-actions).
 
 Un workflow puede ser una acción solo si se cumple todo esto:
 
@@ -639,8 +640,8 @@ abre la página y de nuevo cuando se inicia un run.
 Cuando la consola abre una página, lista las acciones que declara la **versión servida** y que
 este lector puede ejecutar ahora: cada una con el nombre real del workflow, la label de la página
 y los campos que pide su trigger. Una que el lector no puede ejecutar se omite. La franja del
-visor muestra **This page can run: ...**, con los nombres de los workflows, cada uno un enlace a los
-runs de ese workflow. Sin ninguna, no se muestra nada.
+visor incluye un menú **Workflows** con enlaces a las ejecuciones de cada flujo; una
+página que también ejecuta agents lo llama **Run** y enlaza la página de cada agent.
 
 Una página no recibe acciones, y su llamada `run` se rechaza de inmediato, cuando se muestra:
 
@@ -702,6 +703,7 @@ redacte su propio texto:
 | `not_found`, `unavailable` | La acción ya no existe, ya no se puede iniciar a mano o está archivada, o la página no puede ejecutar acciones aquí en absoluto (un enlace público, un embed, una vista previa, el historial, un lector sin ninguna acción ejecutable) |
 | `failed` | No se pudo iniciar o seguir el run |
 | `page_changed` | La página se reemplazó mientras la pregunta estaba abierta |
+| `no_task` | La entrada nombra un archivo, y no hay abierta ninguna [tarea](#app-tasks) que la persona pueda continuar |
 
 ### Qué es el run { #what-the-run-is }
 
@@ -715,13 +717,135 @@ una línea con **Open run**.
 A la página nunca se le entrega el run entero. Lee una proyección: el estado, el texto de la
 respuesta, la respuesta estructurada sin referencias a archivos, la primera línea de un error
 (como máximo 200 caracteres) y, mientras el run espera a alguien, la ruta hasta él en la consola.
-Solo puede leerlo la persona que inició el run, y solo a través de la página que lo inició.
+Solo puede leerlo la persona que inició el run, y solo a través de la página que lo inició. Un
+run en una [tarea](#app-tasks) lleva además su `task_id`, los archivos que entregó con nombre e
+id, nunca sus bytes ni dónde se guardan, y `delivering` mientras aún se están guardando.
 
 La consola lee el run con un retardo creciente y envía cada cambio a la página. Un run que espera
 a alguien se lee durante diez minutos con la pestaña visible. Pasado ese tiempo la promesa de la
 página se resuelve con el último estado, `paused: true` y sin `finished`, y la página no oye nada
 más; la línea del visor es el camino hasta el run. A una página que se recarga o se cierra no se le
 dice nada.
+
+### Un agent como acción { #agent-actions }
+
+Una acción puede nombrar un agent existente en lugar de un workflow, de modo que una
+página pasa una petición a un agent en el que la organización ya confía:
+
+```json
+{"actions": [{"agent": "Contract reviewer", "label": "Review"}]}
+```
+
+El agent debe ser uno de los [subagents](reference/capabilities.md#delegation) del agent
+que publica la página - lo que revisó su autor -, y la persona detrás del run de
+publicación debe poder ejecutarlo. A un lector solo se le ofrece si puede ejecutarlo él
+mismo; una restauración lo vuelve a comprobar, como a un workflow.
+
+Una acción de agent tiene dos campos: `prompt`, la petición en palabras (obligatorio, como
+mucho 500.000 caracteres), y `files`, de 1 a 20 ids de las entradas actuales de la
+[tarea](#app-tasks) abierta. Cada archivo llega al agent como adjunto de chat propio de la
+persona y se lee como [cualquier adjunto](file-processing.md#who-reads-an-attachment). Los
+archivos necesitan una tarea.
+
+El run es del **lector**: entra en la cola como un run del agent por API, con sus
+permisos, aprobaciones y budget, y se audita como `artifact.action_started` con el agent y
+la solicitud de run. En una tarea, cada run del agent continúa una sola conversación, en
+el Proyecto de la tarea, propiedad de quien ejecutó el primero; otro miembro que ejecute
+el agent en esa tarea recibe un rechazo, porque la conversación no es suya. La barra de la
+tarea la enlaza.
+
+Cuando el agent hace una pregunta, el run espera (`awaiting_answer`). Una tarjeta sobre la
+página muestra las preguntas, y responder ahí continúa **el mismo run** por la ruta de
+respuestas del propio run (`POST /runs/{id}/answers`). Un run que espera una aprobación
+enlaza su conversación, donde se aprueba. La tarjeta lista los archivos que el agent
+presentó con `present_file`, con **Open** y **Download**: cada uno se abre donde está
+guardado, con el acceso propio del lector, y nada se copia ni se vuelve a generar.
+
+La página lee la misma proyección que da el run de un workflow, más `questions` (el texto,
+el encabezado y las opciones de cada pregunta, y si se pueden elegir varias) y `results`
+(el id de cada archivo presentado dentro del run, su nombre y su tamaño), nunca dónde se
+guarda un archivo.
+
+### Trabajar en una tarea { #app-tasks }
+
+Un run iniciado desde una página termina, y el siguiente no recuerda nada. Cuando el
+trabajo necesita archivos o más de una sesión - un contrato que revisar, un lote de
+facturas -, la persona trabaja en una **tarea de App**: un trabajo a través de una App,
+con sus respuestas, los archivos que recibió, sus runs y lo que entregaron.
+
+La barra sobre una página con acciones nombra la tarea abierta. Su selector muestra las
+tareas con actividad más reciente, cada una con su estado, y encuentra cualquier otra por
+su nombre. **New task**
+pide su nombre y dónde se guardan sus archivos, y no supone nada:
+
+- **En un proyecto.** Sus archivos van a una carpeta de un proyecto que la persona puede
+  usar, por defecto `<App>/<task>`: los originales a `inputs/`, lo que entregan los runs a
+  `results/`, nunca sobre un archivo existente. Quien puede ver el proyecto lee la tarea;
+  quien puede usarlo la continúa, cada uno como sí mismo. El proyecto la muestra en su
+  pestaña [Workflow runs](projects.md#workflow-runs).
+- **Personal.** La tarea guarda sus archivos ella misma, y solo su creador la ve.
+
+**Resultados** muestra los archivos entregados y dónde se guardan.
+
+La tarea está en la dirección (`?task=`), así que una recarga o un enlace desde el proyecto
+abre la misma. Compartir la App o su workflow no concede nada sobre una tarea.
+
+Los runs de una tarea se leen como los runs de un agent. Un run hecho para una tarea, su
+reintento y un workflow que llama los lee quien tiene `runs:view` (por defecto Builder,
+Operator, Admin y Owner) y quien puede ver la tarea: quien puede ver el proyecto, o en una
+tarea personal la persona que inició el run. Un miembro que solo puede ver el workflow no
+lee ninguno de ellos ni las líneas que escribieron sus
+[Quick Logs](workflows.md#the-logs-page). Siguen así después de borrar la tarea.
+
+La página trabaja con la tarea a través de la consola, con el mismo nonce que un run, y
+nunca tiene una ruta, una clave de almacenamiento ni credenciales:
+
+| Llamada (`AO.` en el kit) | Qué hace |
+|---|---|
+| `agenticos.onTask(fn)` | Llama a `fn` con la tarea abierta, o con `null` si no hay ninguna, ahora y en cada cambio: su título, estado, destino, respuestas guardadas, `can_continue`, sus entradas actuales por campo y los archivos que entregaron sus runs, cada uno con nombre e id |
+| `agenticos.saveTask(state, {confirmed})` | Guarda las respuestas de la página (un objeto, como máximo 64 KB) frente a la última versión leída; un guardado más reciente de otra persona es `conflict` y nunca se sobrescribe |
+| `agenticos.chooseFiles(field, {multiple})` | Pide a la persona archivos para un campo `file` o `files` que declaran las acciones de la página, desde su equipo o desde el proyecto de la tarea, y resuelve con los archivos añadidos |
+| `agenticos.removeFile(id)` | Quita de la tarea una entrada actual |
+| `agenticos.openFile(id, {download})` | Abre una entrada o un resultado en el visor de la consola, o lo descarga |
+
+Cada una se rechaza con un código: `no_task`, `read_only` (la persona solo puede leer esta
+tarea), `cancelled`, `busy`, `unknown_file`, `conflict`, `too_large`, `invalid` o `failed`.
+
+Un workflow recibe archivos mediante los campos de entrada **file** y **files** de su
+trigger Manual o API. En `agenticos.run`, el valor de un campo así es el id de una de las
+entradas actuales de la tarea, o un array de 1 a 20 ids distintos; cualquier otra cosa, o
+un archivo sin tarea abierta, se rechaza antes de que exista el run. La consola muestra el
+nombre de cada archivo en el diálogo de confirmación, junto con dónde guarda la tarea sus
+archivos, e inicia el run en la tarea con una sola clave, así que un doble clic inicia un
+solo run.
+
+El run recibe su propia copia de cada archivo, así que la retención de runs nunca
+se lleva los de la tarea; un reintento y un workflow al que llama el run reciben los mismos
+archivos.
+
+Cuando el run termina bien, un trabajo en segundo plano entrega sus archivos de salida como
+el propio principal del run: en la carpeta del proyecto o en la tarea personal. Un
+principal que ya no puede escribir allí no entrega nada, y el historial de la tarea lo dice.
+Lo mismo ocurre con una entrega que el trabajo en segundo plano abandona tras su último
+intento, sea lo que sea lo que la detuvo. La promesa de la página se resuelve cuando termina
+la entrega, con los archivos en el resultado o el motivo por el que no llegaron.
+
+Una entrega que falla se muestra en los resultados de la tarea y en la pestaña de runs del
+proyecto, con el motivo. **Save again** vuelve a guardar los archivos del run como la
+persona que lo pulsa, si puede continuar la tarea; el run no se vuelve a ejecutar, y
+funciona mientras se conserven los archivos del run. Una entrega repetida tras un fallo
+encuentra el archivo que ya escribió, byte a byte, y no escribe una segunda copia.
+
+Los resultados de una tarea personal se abren en el visor de la consola uno junto a otro,
+así que un resultado HTML que carga una hoja de estilos o una imagen por una dirección
+relativa encuentra el archivo que el mismo run entregó con ese nombre.
+
+Las respuestas, el historial, los archivos entregados y las propias copias de las entradas
+de la tarea se conservan hasta que se borra la tarea. Un operador que quiera eliminar las
+copias sin uso define `APP_TASK_SCRATCH_DAYS`: las copias de una tarea que nadie tocó
+durante esos días se eliminan entonces, y volver a añadir un archivo la reanuda. Borrar una
+tarea elimina su historial y sus propias copias, nunca los archivos del proyecto. Borrar el
+proyecto o la App borra sus tareas.
 
 ### Límites y auditoría { #limits-and-audit }
 
@@ -734,7 +858,7 @@ dice nada.
 | Trabajo pendiente | la cuota de admisión propia de los runs de workflow, que también responde `rate_limited` |
 
 Pasado un límite, la persona ve un mensaje y la página recibe `rate_limited`. Cada inicio se
-audita como `artifact.action_started` con la página, la versión, el workflow y el run - nunca la
+audita como `artifact.action_started` con la página, la versión, el workflow o el agent y el run - nunca la
 entrada, que es de la persona y está en el propio run. Consulta [gobernanza](governance.md#audit) y
 [la página de seguridad](security.md#a-page-that-starts-workflows).
 
@@ -819,7 +943,7 @@ contenido a otro origen:
 | `lib/d3-7.9.0.min.js` | d3 7.9.0, como `window.d3` |
 | `lib/lucide-1.46.0.min.js` | Iconos de Lucide 1.46.0, como `window.lucide` - el mismo conjunto que usa la consola |
 | `lib/agenticos-4.css` | El kit de páginas: el aspecto de la consola para páginas, claro y oscuro, y los componentes `ao-` con los que se construye una página |
-| `lib/agenticos-4.js` | `window.AO`: Chart.js con el estilo de la consola, formato de números en el idioma de la página, iconos, pestañas, `AO.onData`, `AO.records`, y `AO.run` y `AO.onRun` para las [acciones](#actions) |
+| `lib/agenticos-4.js` | `window.AO`: Chart.js con el estilo de la consola, formato de números en el idioma de la página, iconos, pestañas, `AO.onData`, `AO.records`, y `AO.run` y `AO.onRun` para las [acciones](#actions), y `AO.onTask`, `AO.saveTask`, `AO.chooseFiles`, `AO.removeFile` y `AO.openFile` para las [tareas](#app-tasks) |
 | `lib/agenticos-3.css`, `lib/agenticos-3.js`, `lib/agenticos-2.css`, `lib/agenticos-2.js` | Versiones anteriores del kit, conservada para las páginas publicadas con ella |
 | `lib/agenticos-1.css` | La primera versión del aspecto, conservada para las páginas publicadas con ella |
 | `lib/three-0.186.0/three.module.js` | three.js 0.186.0 como módulo ES, con `addons/controls/OrbitControls.js` al lado - asigne `three` y `three/addons/` con un import map |
@@ -886,7 +1010,7 @@ caso. Las comprobaciones:
   versión del kit que carga la página ni tampoco su propio `<style>`;
 - una tabla sin `<thead>`, o sin la clase `ao-table`;
 - iconos `data-lucide` sin `lib/lucide-1.46.0.min.js`;
-- `AO.onData`, `AO.records`, `AO.run` o `AO.onRun` en una página que no carga `lib/agenticos-3.js`;
+- `AO.onData`, `AO.records`, `AO.run`, `AO.onRun` o una de las llamadas de [tarea](#app-tasks) en una página que no carga `lib/agenticos-3.js`;
 - una página vinculada cuyo script nunca llama a `agenticos.onData` ni lee
   `agenticos.data`, así que no muestra ningún registro.
 

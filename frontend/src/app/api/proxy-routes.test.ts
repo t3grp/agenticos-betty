@@ -24,15 +24,20 @@ import * as apiKeys from "./api-keys/[[...path]]/route";
 import * as assistant from "./assistant/[[...path]]/route";
 import * as approvals from "./approvals/[[...path]]/route";
 import * as apps from "./apps/[[...path]]/route";
+import * as appTasks from "./app-tasks/[[...path]]/route";
 import * as audit from "./audit/[[...path]]/route";
 import * as catalog from "./catalog/[[...path]]/route";
 import * as phone from "./phone/[[...path]]/route";
 import * as channels from "./channels/[[...path]]/route";
+import * as contentReports from "./content-reports/[[...path]]/route";
+import * as myBlocks from "./users/me/blocks/[[...path]]/route";
+import * as myAiProcessing from "./users/me/ai-processing/[[...path]]/route";
 import * as personalModelKeys from "./personal-model-keys/[[...path]]/route";
 import * as codingAccounts from "./coding-accounts/[[...path]]/route";
 import * as subscriptionAccounts from "./subscription-accounts/[[...path]]/route";
 import * as context from "./context/[[...path]]/route";
 import * as conversations from "./conversations/[[...path]]/route";
+import * as fileInfo from "./files/[id]/info/route";
 import * as datasets from "./datasets/[[...path]]/route";
 import * as authoring from "./authoring/[[...path]]/route";
 import * as evalRuns from "./eval-runs/[[...path]]/route";
@@ -44,6 +49,8 @@ import * as improvements from "./improvements/[[...path]]/route";
 import * as kb from "./kb/[[...path]]/route";
 import * as knowledgeGaps from "./knowledge-gaps/[[...path]]/route";
 import * as serviceConnections from "./service-connections/[[...path]]/route";
+import * as connectedAccounts from "./connected-accounts/[[...path]]/route";
+import * as myConnectedAccounts from "./me/connected-accounts/[[...path]]/route";
 import * as mcpConnections from "./mcp-connections/[[...path]]/route";
 import * as mcpOauth from "./mcp-oauth/[[...path]]/route";
 import * as memory from "./memory/[[...path]]/route";
@@ -156,6 +163,7 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["assistant", assistant],
   ["approvals", approvals],
   ["apps", apps],
+  ["app-tasks", appTasks],
   ["audit", audit],
   ["browser-sign-ins", browserSignIns],
   ["browser-teachings", browserTeachings],
@@ -163,6 +171,9 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["browser-teaching-policy", browserTeachingPolicy],
   ["catalog", catalog],
   ["channels", channels],
+  ["content-reports", contentReports],
+  ["users/me/blocks", myBlocks],
+  ["users/me/ai-processing", myAiProcessing],
   ["context", context],
   ["conversations", conversations],
   ["datasets", datasets],
@@ -275,6 +286,13 @@ describe("the proxied route mounts", () => {
     );
     expect(response.status).toBe(401);
   });
+  it("limits an attachment's state to session-authenticated reads", async () => {
+    const { NextRequest } = await import("next/server");
+    expect(Object.keys(fileInfo)).toEqual(["GET"]);
+    const response = await fileInfo.GET(new NextRequest("http://localhost/api/files/f1/info"));
+    expect(response.status).toBe(401);
+  });
+
   it("limits organization currency to session-authenticated reads", async () => {
     const { NextRequest } = await import("next/server");
     expect(Object.keys(orgCurrency)).toEqual(["GET"]);
@@ -358,6 +376,18 @@ it("coding accounts forwards only credential operations and requires a session",
   expect(Object.keys(codingAccounts).sort()).toEqual(["DELETE", "GET", "PATCH", "POST"]);
   const response = await codingAccounts.GET(
     new NextRequest("http://localhost:3000/api/coding-accounts"),
+  );
+  expect(response.status).toBe(401);
+});
+
+it.each([
+  ["connected-accounts", connectedAccounts],
+  ["me/connected-accounts", myConnectedAccounts],
+] as const)("mounts the account wizard and lifecycle proxy at %s", async (name, route) => {
+  const { NextRequest } = await import("next/server");
+  expect(Object.keys(route).sort()).toEqual(["DELETE", "GET", "POST"]);
+  const response = await route.GET(
+    new NextRequest(`http://localhost:3000/api/${name}/setup/google`),
   );
   expect(response.status).toBe(401);
 });

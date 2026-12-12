@@ -26,9 +26,19 @@ Quick add sits directly after the loaded rows in their scroll area. The console'
 
 In a Markdown document, type `/` at the beginning of a line to search for a block: to-do, heading, list, quote, code, divider, table, image, video or link. Arrow keys and Enter choose a block; Escape closes the menu. Paste copied images directly into the editor. PNG, JPEG, GIF and WebP images up to 5 MiB are stored with the table, count against its storage quota and follow its current access grants. Images remain available when the table is archived, including references retained in record history.
 
+A knowledge base picture an agent or a workflow writes as `![caption](picture:<id>)` is copied into the table on save, under the writer's access to the knowledge base, and is then shown to the table's readers like a pasted image; a picture the writer cannot read refuses the record as `INVALID_RECORD`. One write copies at most 20 pictures, each read once however many records and cells name it. The workflow step `convert.markdown_to_email` turns such a cell into an email body with its images attached inline, for an Outlook send.
+
 The `user` and `agent` column types reference one organization member or accessible AI agent; `multi_user` and `multi_agent` reference up to 100 distinct identities. Choose by name from suggestions with avatars. Stored values are stable UUIDs, and membership or agent visibility is checked on writes and defaults. Single references support `eq`, `ne`, `in` and `is_null`; multiple references support `contains` and `is_null`. Identity columns are not sortable.
 
 **Document templates** in a Markdown field opens that column's reusable library. Save the current document, customize a starter, edit or delete named templates and choose a default. A selected default supplies new records automatically; editing it never rewrites existing documents. Each column holds up to 10 templates with at most 100,000 characters in total. Ordinary record properties stay above document bodies in the record panel.
+
+Every record also has a **page**: free-form Markdown below its fields, in
+every table, without adding a column. It uses the same editor, slash blocks
+and paste-image upload as a rich-text field, follows the record's own access
+(including row grants), and keeps its own revision, so editing a page never
+moves the record's revision or fires its triggers. Pages are not part of
+list, search or export payloads; read and write one through
+`GET`/`PUT /tables/{table_id}/records/{record_id}/body`.
 
 Selecting records shows a floating bar at the bottom of the grid, without shifting it: how many records are selected, a control that clears the selection, and **Delete**. Escape clears the selection too, unless a menu, dialog or field being typed in takes it first.
 

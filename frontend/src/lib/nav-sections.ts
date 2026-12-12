@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   MessagesSquare,
   Plug,
+  Settings,
   ShieldCheck,
   UsersRound,
   type LucideIcon,
@@ -87,8 +88,7 @@ export type NavGroup = {
 };
 
 export const NAV_GROUPS: NavGroup[] = [
-  // The fixed group: always shown, never pinned or unpinned. Everything below
-  // it is reached through a person's pins or the More panel.
+  // The first group has no heading in the sidebar or More panel.
   {
     labelKey: null,
     domain: "use",
@@ -120,6 +120,12 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         labelKey: "allApps",
         href: ROUTES.ARTIFACTS,
+        icon: PanelsTopLeft,
+        permission: Perm.artifactsView,
+      },
+      {
+        labelKey: "marketplace",
+        href: ROUTES.MARKETPLACE,
         icon: PanelsTopLeft,
         permission: Perm.artifactsView,
       },
@@ -223,7 +229,10 @@ export const NAV_GROUPS: NavGroup[] = [
   // What the organization is connected to, in one place: the apps agents use,
   // with the lower-level channels, remote agents, vault and sandboxes behind an
   // Advanced tab (#connectors). Set up once, revisited rarely, so it lives in More
-  // until pinned.
+  // until pinned. Upstream 1.112 lists channels, remote agents, vault and
+  // sandboxes as entries of their own; the fork keeps the one entry, so a
+  // sub-page such as /connectors/vault stays a sub-page of Connectors and the
+  // backend navigation vocabulary stays aligned with this table.
   {
     labelKey: "connections",
     domain: "workspace",
@@ -255,6 +264,18 @@ export const NAV_GROUPS: NavGroup[] = [
     domain: "admin",
     adminOnly: true,
     items: [{ labelKey: "adminOverview", href: ROUTES.ADMIN, icon: ShieldCheck, tabbed: true }],
+  },
+];
+
+export const SETTINGS_NAVIGATION_ENTRY = "settings";
+
+/** Search Settings belongs to the role and deployment editors, outside the sidebar. */
+export const CONFIGURABLE_NAVIGATION_GROUPS: NavGroup[] = [
+  ...NAV_GROUPS.filter((group) => !group.adminOnly && !group.switcherOnly),
+  {
+    labelKey: "search",
+    domain: "use",
+    items: [{ labelKey: SETTINGS_NAVIGATION_ENTRY, href: ROUTES.SETTINGS_PROFILE, icon: Settings }],
   },
 ];
 

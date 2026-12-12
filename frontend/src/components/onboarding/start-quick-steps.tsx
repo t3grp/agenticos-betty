@@ -1,16 +1,12 @@
 "use client";
 
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
-  ArrowRight,
   ArrowUp,
   Check,
-  FileText,
   LayoutDashboard,
-  ListChecks,
   MessagesSquare,
-  Scale,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -23,12 +19,14 @@ import { roleNavigation, type QuickRole } from "@/lib/onboarding/quick-start";
 import { cn } from "@/lib/utils";
 import {
   AgentTurn,
+  Answers,
   Choices,
-  Dock,
+  Composer,
   PersonTurn,
   ThinkingTurn,
   useNumberKeys,
   type ChoiceOption,
+  type Sent,
 } from "./start-quick-chat";
 import styles from "./start-quick-setup.module.css";
 
@@ -42,11 +40,6 @@ const ROLE_ICONS: Record<QuickRole, LucideIcon> = {
   use: MessagesSquare,
   build: Wrench,
   administer: LayoutDashboard,
-};
-const GOAL_ICONS: Record<StartGoal, LucideIcon> = {
-  meeting: ListChecks,
-  document: FileText,
-  compare: Scale,
 };
 /** How much of a refused answer the thread shows back. */
 const ECHO_LIMIT = 140;
@@ -84,6 +77,8 @@ export function TypedAnswer({
   save,
   onSent,
   onDone,
+  multiline = false,
+  onSkip,
 }: {
   copy: {
     label: string;
@@ -100,16 +95,27 @@ export function TypedAnswer({
   check: (text: string) => TypedCheck;
   /** Keeps the answer; whatever it throws becomes the agent's reply. */
   save: (value: string) => Promise<void>;
-  onSent: () => void;
+  onSent: Sent;
   onDone: () => void;
+  /** A few sentences rather than a name: Enter sends, Shift+Enter starts a new line. */
+  multiline?: boolean;
+  /** Offered when the question may go unanswered; the thread shows it as skipped. */
+  onSkip?: () => void;
 }) {
   const errors = useTranslations("errors");
+  const quick = useTranslations("start.quick");
   const [text, setText] = useState("");
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [pending, setPending] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const id = useId();
   const length = [...text.trim()].length;
+  // The composer arrives once the question is written, after this mounts:
+  // it takes the keyboard as it appears, and again after each refused attempt.
+  const field = useCallback((element: HTMLInputElement | HTMLTextAreaElement | null) => {
+    input.current = element;
+    if (element && !touchKeyboard()) element.focus({ preventScroll: true });
+  }, []);
   useEffect(() => {
     if (pending === null && !touchKeyboard()) input.current?.focus({ preventScroll: true });
   }, [attempts.length, pending]);
@@ -117,8 +123,8 @@ export function TypedAnswer({
     setAttempts((previous) => [...previous, { id: previous.length, text: answer, reply }]);
     onSent();
   };
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
+  async function submit(event?: React.FormEvent) {
+    event?.preventDefault();
     if (pending !== null || !text.trim()) return;
     const checked = check(text);
     setText("");
@@ -127,7 +133,7 @@ export function TypedAnswer({
       return;
     }
     setPending(checked.value);
-    onSent();
+    onSent(true);
     try {
       await save(checked.value);
       onDone();
@@ -152,24 +158,45 @@ export function TypedAnswer({
           <ThinkingTurn />
         </>
       )}
-      <Dock>
+      <Composer>
         <form onSubmit={submit} noValidate>
           <div className={cn("panel composer-box", styles.composer)}>
             <label htmlFor={`${id}-answer`} className="sr-only">
               {copy.label}
             </label>
-            <input
-              ref={input}
-              id={`${id}-answer`}
-              className={styles.composerInput}
-              autoComplete={autoComplete}
-              enterKeyHint="send"
-              value={text}
-              placeholder={copy.placeholder}
-              aria-describedby={`${id}-hint`}
-              disabled={pending !== null}
-              onChange={(event) => setText(event.target.value)}
-            />
+            {multiline ? (
+              <textarea
+                ref={field}
+                id={`${id}-answer`}
+                className={cn(styles.composerInput, styles.composerArea)}
+                rows={1}
+                enterKeyHint="send"
+                value={text}
+                placeholder={copy.placeholder}
+                aria-describedby={`${id}-hint`}
+                disabled={pending !== null}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
+                    return;
+                  event.preventDefault();
+                  void submit();
+                }}
+              />
+            ) : (
+              <input
+                ref={field}
+                id={`${id}-answer`}
+                className={styles.composerInput}
+                autoComplete={autoComplete}
+                enterKeyHint="send"
+                value={text}
+                placeholder={copy.placeholder}
+                aria-describedby={`${id}-hint`}
+                disabled={pending !== null}
+                onChange={(event) => setText(event.target.value)}
+              />
+            )}
             <button
               type="submit"
               className={styles.send}
@@ -180,14 +207,26 @@ export function TypedAnswer({
               <ArrowUp className="size-4 stroke-[2.5]" aria-hidden />
             </button>
           </div>
-          <p id={`${id}-hint`} className={styles.dockHint}>
-            <span>{copy.enter}</span>
-            {length > max - 28 && (
-              <span data-over={length > max || undefined}>{copy.count(length)}</span>
+          <div className={styles.dockHint}>
+            <p id={`${id}-hint`}>
+              <span>{copy.enter}</span>
+              {length > max - 28 && (
+                <span data-over={length > max || undefined}>{copy.count(length)}</span>
+              )}
+            </p>
+            {onSkip && (
+              <button
+                type="button"
+                className={styles.skip}
+                disabled={pending !== null}
+                onClick={onSkip}
+              >
+                {quick("skipQuestion")}
+              </button>
             )}
-          </p>
+          </div>
         </form>
-      </Dock>
+      </Composer>
     </>
   );
 }
@@ -223,7 +262,7 @@ export function LanguageStep({
   };
   useNumberKeys(locales, pick);
   return (
-    <Dock>
+    <Answers>
       <div className={`panel composer-box ${styles.languagePanel}`}>
         <ul className={styles.languages} aria-label={t("label")}>
           {locales.map((option, index) => {
@@ -261,7 +300,7 @@ export function LanguageStep({
           {quick("keys", { last: locales.length })}
         </p>
       </div>
-    </Dock>
+    </Answers>
   );
 }
 
@@ -299,7 +338,7 @@ export function RoleStep({ roles, onDone }: { roles: readonly QuickRole[]; onDon
           <p>{t("saveFailed", { reason: failure })}</p>
         </AgentTurn>
       )}
-      <Dock>
+      <Answers>
         <Choices
           label={t("role.label")}
           options={options}
@@ -307,53 +346,7 @@ export function RoleStep({ roles, onDone }: { roles: readonly QuickRole[]; onDon
           waiting={!presentation}
           onChoose={(role) => void choose(role)}
         />
-      </Dock>
+      </Answers>
     </>
-  );
-}
-
-/**
- * The first task's examples, each opening in the chat. `opening` is the one
- * on its way there; `preparing` says the agent behind them is still being set
- * up, which disables none of them by itself.
- */
-export function ExampleTasks({
-  disabled,
-  opening,
-  preparing = false,
-  onOpen,
-}: {
-  disabled: boolean;
-  opening: string | null;
-  preparing?: boolean;
-  onOpen: (goal: StartGoal) => void;
-}) {
-  const t = useTranslations("start.quick.task");
-  const examples = useTranslations("start.examples");
-  return (
-    <ul className={styles.examples} aria-label={t("label")}>
-      {START_GOALS.map((goal) => {
-        const Icon = GOAL_ICONS[goal];
-        return (
-          <li key={goal}>
-            <button
-              type="button"
-              className={`panel-card ${styles.example}`}
-              disabled={disabled || opening !== null}
-              aria-busy={opening === goal || undefined}
-              onClick={() => onOpen(goal)}
-            >
-              <Icon className={styles.exampleIcon} aria-hidden />
-              <span className={styles.exampleTitle}>{examples(`${goal}.title`)}</span>
-              <span className={styles.exampleHint}>{examples(`${goal}.description`)}</span>
-              <span className={styles.exampleGo}>
-                {preparing ? t("preparing") : t("open")}
-                <ArrowRight className="size-3.5" aria-hidden />
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
   );
 }

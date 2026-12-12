@@ -126,6 +126,7 @@ _APPROVALS_HEADER = [
     "created_at",
     "asked_in_chat_platform",
     "asked_in_chat_account",
+    "asked_in_chat_handle",
     "asked_in_chat_bot",
 ]
 
@@ -372,6 +373,7 @@ def _approval_row(row: ApprovalRow) -> list[object]:
         row.created_at,
         asker.platform if asker else None,
         asker.name if asker else None,
+        asker.handle if asker else None,
         asker.bot_name if asker else None,
     ]
 
@@ -433,5 +435,7 @@ def _applied_approval_filters(filters: ApprovalFilters) -> list[str]:
     named = {
         "statuses": bool(filters.statuses),
         "triggered_by_user_id": filters.triggered_by_user_id is not None,
+        "agent_id": filters.agent_id is not None,
+        "tool": filters.tool is not None,
     }
     return sorted(name for name, present in named.items() if present)

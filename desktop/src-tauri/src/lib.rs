@@ -79,6 +79,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Theme, Url, WebviewUrl, WebviewWindow, WindowEvent, Wry};
 use tauri_plugin_deep_link::DeepLinkExt;
+#[cfg(not(target_os = "macos"))]
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -107,7 +108,7 @@ const ZOOM_STEPS: [f64; 11] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1
 const FORWARD: &str = "forward";
 const DOCUMENTATION: &str = "documentation";
 const EXPORT_DIAGNOSTICS: &str = "export-diagnostics";
-const DOCUMENTATION_URL: &str = "https://vstorm-co.github.io/agenticos/desktop/";
+const DOCUMENTATION_URL: &str = "https://os.t3.group/help/desktop/";
 /// Review this server connection and any missing account or macOS setup.
 const CONNECTION_SETUP: &str = "desktop/readiness?connection=1";
 const LOCAL_START: &str = "local-start";
@@ -1868,9 +1869,16 @@ pub fn run() {
             device::start(handle);
             open_window(handle, start)?;
             shortcuts::register_all(handle, &settings.shortcuts);
-            let actions = handle.clone();
-            app.notification()
-                .on_action(move |performed| notify::on_action(&actions, performed))?;
+            // macOS delivers and answers notifications through
+            // UserNotifications itself; the plugin's legacy path is refused there.
+            #[cfg(target_os = "macos")]
+            notify::install(handle);
+            #[cfg(not(target_os = "macos"))]
+            {
+                let actions = handle.clone();
+                app.notification()
+                    .on_action(move |performed| notify::on_action(&actions, performed))?;
+            }
             // The return leg. A deep link is something any process on this
             // machine can fire, so all it is allowed to do is send the console
             // to one path on the server the user already chose.
