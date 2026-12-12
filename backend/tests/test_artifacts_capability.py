@@ -34,6 +34,7 @@ from app.agents.capabilities.artifacts._toolset import (
     PublishedArtifactResult,
     apply_edits,
     build_artifacts_toolset,
+    page_contract,
     parse_published_artifact,
 )
 from app.agents.capabilities.workflows import workflow_ids_of
@@ -431,6 +432,18 @@ class TestRefusals:
         publish.assert_not_awaited()
         assert "no saved agent" in result
 
+    @pytest.mark.security
+    async def test_an_agent_run_does_not_publish_a_page(self) -> None:
+        with patch(PUBLISH, new=AsyncMock()) as publish:
+            result = await _tool()(
+                _ctx(_deps(user_id=None, acts_as_agent=True)),
+                name="r",
+                title="R",
+                content="<p>x</p>",
+            )
+        publish.assert_not_awaited()
+        assert result == "Pages cannot be published from this conversation."
+
     async def test_a_refused_read_is_a_result_not_a_retry(self) -> None:
         workspace = _workspace(PermissionError("secrets/ is not readable"))
         with patch(PUBLISH, new=AsyncMock()) as publish:
@@ -560,6 +573,22 @@ class TestThePageContract:
         assert f"`{PAGES_GUIDE}` guide's class table" in PAGE_CONTRACT
         assert "never one outside the kit" in PAGE_CONTRACT
 
+    def test_guidance_voices_agree_react_default_no_custom_css(self) -> None:
+        """Contract, publish docstring and skill state one rule (slice 4, #411)."""
+        from app.services import skill_library
+
+        guide = skill_library.get(PAGES_GUIDE)
+        assert guide is not None
+        tool = build_artifacts_toolset(table_grants={}).tools["publish_artifact"]
+        voices = [page_contract(react_builder_enabled=True), tool.description or "", guide.content]
+        for voice in voices:
+            assert "React" in voice
+            assert "custom CSS" in voice.lower() or "Custom CSS" in voice
+            assert "brand" in voice.lower()
+        assert "Custom CSS, palettes" not in (tool.description or "")
+        assert "React is the default path" in guide.content
+        assert "deprecated for new work" in guide.content
+
     def test_every_file_it_loads_is_one_the_deployment_serves(self) -> None:
         loaded = set(re.findall(r"lib/([\w.-]+\.(?:js|css))", PAGE_CONTRACT))
         assert loaded == {
@@ -593,6 +622,80 @@ class TestThePageContract:
         added = {"ao-stack", "ao-row", "ao-stat-tile", "ao-tabs-line", "ao-chip"}
         named = set(re.findall(r"(?<![\w-])ao-[a-z0-9]+(?:-[a-z0-9]+)*", PAGE_CONTRACT))
         assert added <= named
+
+
+class TestReactDefault:
+    """Slice 5 (#411): flag on steers new artifacts to React; flag off is HTML."""
+
+    def test_contract_follows_the_flag(self) -> None:
+        on = page_contract(react_builder_enabled=True)
+        off = page_contract(react_builder_enabled=False)
+        assert "React apps by default" in on
+        assert 'format="html"' in on
+        assert "React" not in off
+        assert off == PAGE_CONTRACT
+        assert len(on) < 2600 and len(off) < 2600
+
+    async def test_new_html_without_explicit_format_is_steered_to_react(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", True)
+        with (
+            patch(
+                "app.services.artifact.current_format",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(PUBLISH, new=AsyncMock()) as publish,
+            pytest.raises(ModelRetry, match="React apps by default"),
+        ):
+            await _tool()(_ctx(_deps()), name="new-page", content=_page("<p>hi</p>"))
+        publish.assert_not_awaited()
+
+    async def test_explicit_html_fallback_publishes(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", True)
+        with (
+            patch(
+                "app.services.artifact.current_format",
+                new=AsyncMock(return_value=None),
+            ) as current,
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(
+                _ctx(_deps()), name="new-page", content=_page("<p>hi</p>"), format="html"
+            )
+        current.assert_not_awaited()
+        publish.assert_awaited_once()
+
+    async def test_updating_existing_html_stays_html(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", True)
+        with (
+            patch(
+                "app.services.artifact.current_format",
+                new=AsyncMock(return_value=ArtifactMediaType.HTML),
+            ),
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(_ctx(_deps()), name="weekly-report", content=_page("<p>hi</p>"))
+        publish.assert_awaited_once()
+
+    async def test_flag_off_html_path_is_unchanged(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", False)
+        with (
+            patch(
+                "app.services.artifact.current_format",
+                new=AsyncMock(return_value=None),
+            ) as current,
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(_ctx(_deps()), name="new-page", content=_page("<p>hi</p>"))
+        current.assert_not_awaited()
+        publish.assert_awaited_once()
 
 
 def _guide(*, loaded: bool = False, deferred: bool = True) -> dict[str, Any]:
@@ -1384,3 +1487,86 @@ class TestSharing:
         assert "public" not in tool.function_schema.json_schema["properties"]
         (info,) = [info for info in registry.get("artifacts").tools if info.id == "share_artifact"]
         assert info.side_effecting is False
+
+
+class TestPublishingReact:
+    """Slice 3 of #411: a project builds first, and only a built envelope publishes."""
+
+    _FILES = {
+        "artifact.json": '{"title": "Sales app", "template": "react-shadcn@1"}',
+        "src/App.tsx": "export default function App() { return <main>Hi</main>; }",
+    }
+    _ENVELOPE = json.dumps(
+        {
+            "format": "react-app/1",
+            "template": "react-shadcn@1",
+            "files": _FILES,
+            "built_html": "<!doctype html><html><body>Hi</body></html>",
+            "build": {"cache_key": "abc", "builder_version": "1", "js_bytes": 1, "css_bytes": 1},
+        },
+        sort_keys=True,
+    ).encode()
+
+    async def test_a_project_builds_and_publishes_the_envelope(self) -> None:
+        with (
+            patch(
+                "app.agents.capabilities.artifacts._toolset.artifact_react.build_envelope",
+                new=AsyncMock(return_value=self._ENVELOPE),
+            ) as build,
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(_ctx(_deps()), name="sales-app", project=self._FILES)
+        build.assert_awaited_once_with(self._FILES)
+        kwargs = publish.await_args.kwargs
+        assert kwargs["media_type"] is ArtifactMediaType.REACT
+        assert kwargs["data"] == self._ENVELOPE
+        # No title passed: the manifest's is taken.
+        assert kwargs["title"] == "Sales app"
+
+    async def test_a_failed_build_publishes_nothing_and_steers_with_errors(self) -> None:
+        from app.services.artifact_builder import BuildError
+
+        errors = (BuildError("build", "Syntax Error", "src/App.tsx", 1, 51),)
+        with (
+            patch(
+                "app.agents.capabilities.artifacts._toolset.artifact_react.build_envelope",
+                new=AsyncMock(return_value=errors),
+            ),
+            patch(PUBLISH, new=AsyncMock()) as publish,
+            pytest.raises(ModelRetry, match=r"\[build\] src/App\.tsx:1:51"),
+        ):
+            await _tool()(_ctx(_deps()), name="sales-app", project=self._FILES)
+        publish.assert_not_awaited()
+
+    async def test_project_json_in_content_with_react_format(self) -> None:
+        with (
+            patch(
+                "app.agents.capabilities.artifacts._toolset.artifact_react.build_envelope",
+                new=AsyncMock(return_value=self._ENVELOPE),
+            ) as build,
+            patch(PUBLISH, new=AsyncMock(return_value=_published())),
+        ):
+            await _tool()(
+                _ctx(_deps()),
+                name="sales-app",
+                content=json.dumps({"files": self._FILES}),
+                format="react",
+            )
+        build.assert_awaited_once_with(self._FILES)
+
+    async def test_two_sources_steer(self) -> None:
+        with pytest.raises(ModelRetry, match="exactly one"):
+            await _tool()(
+                _ctx(_deps()), name="sales-app", project=self._FILES, content="<p>x</p>"
+            )
+
+
+class TestMergedDraws:
+    def test_findings_union_and_first_picture_kept(self) -> None:
+        desktop = Rendered(image=b"a", width=1280, shown_height=800, errors=["boom"])
+        phone = Rendered(image=b"b", width=390, shown_height=700, errors=["boom", "small"])
+        merged = _toolset._merged_draws([desktop, phone])
+        assert merged.image == b"a"
+        assert merged.width == 1280
+        assert merged.errors == ["boom", "small"]
+        assert merged.timed_out is False

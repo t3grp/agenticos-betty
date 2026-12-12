@@ -16,7 +16,18 @@ import { ErrorState } from "@/components/states";
 import { Spinner } from "@/components/ui";
 import { useTranslations } from "next-intl";
 
-export function AuthGuard({ children }: { children: React.ReactNode }) {
+export function AuthGuard({
+  children,
+  pending,
+}: {
+  children: React.ReactNode;
+  /**
+   * Drawn while the session is checked, in place of the spinner: a page with
+   * a loading view of its own shape keeps it on screen from the first paint
+   * instead of swapping a spinner for it a moment later.
+   */
+  pending?: React.ReactNode;
+}) {
   const t = useTranslations("layout");
   const auth = useTranslations("auth");
   const invitationFailure = useTranslations("invitations.failure");
@@ -43,21 +54,22 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   // stage it, so the page asks for a new one instead of offering a retry (#3730).
   const [refusedLink, setRefusedLink] = useState(false);
 
-  // Exchange the token for an httpOnly-cookie handle before the sign-in detour, so
+  // Exchange the token for an httpOnly-cookie handle before the registration detour, so
   // it never rides `returnTo`, browser history or `sessionStorage` (#1414). The
   // landing carries only the flow id. A link the server refused is said to be dead
   // here, with sign-in offered for someone who already joined; a server that did not
   // answer - unreachable, or rate limiting - keeps the invitee here to try again
-  // rather than sending them to sign in with nothing staged to come back to.
+  // rather than sending them onward with nothing staged to come back to.
   //
-  // The sign-in page offers registration with the same staged return address.
+  // The register page carries the staged return address into onboarding and offers
+  // sign-in with the same address for invitees who already have an account.
   const stageAndGo = useCallback(
     async (token: string) => {
       const staging = await stageInvitation(token);
       if (staging.status === "staged") {
         setUnstagedToken(null);
         router.replace(
-          `${ROUTES.LOGIN}?returnTo=${encodeURIComponent(pendingLandingFor(staging.flow))}`,
+          `${ROUTES.REGISTER}?returnTo=${encodeURIComponent(pendingLandingFor(staging.flow))}`,
         );
       } else if (staging.status === "refused") {
         setUnstagedToken(null);
@@ -163,6 +175,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     (!isAuthenticated && !hasOfflineView && !unavailable && !unstagedToken && !refusedLink) ||
     (checking && needsProof)
   ) {
+    if (pending !== undefined && !needsProof) return pending;
     return (
       <div className="flex h-dvh items-center justify-center" role="status" aria-live="polite">
         <Spinner className="text-muted-foreground h-6 w-6" />

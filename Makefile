@@ -1,4 +1,4 @@
-.PHONY: ci-diagnostics ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio ci-minio-up ci-minio-down install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom
+.PHONY: ci-diagnostics ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio ci-minio-up ci-minio-down install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom ci-media-inspector ci-browser-runtime-check test-backend-jobs-check test-backend-reports-check test-backend-merge test-backend-partition-check backend-file-times test-deployment build-frontend-unpack frontend-help test-backend-shard subscription-gateway-token
 
 # === Environments ===========================================================
 # Three. The images are published to GHCR by `.github/workflows/images.yml`
@@ -282,6 +282,7 @@ install:
 		echo "   Run 'git init && make install' to set up pre-commit hooks"; \
 	fi
 	cd frontend && bun install --frozen-lockfile
+	$(MAKE) frontend-help
 	cd desktop && bun install --frozen-lockfile
 	cd mobile && bun install --frozen-lockfile
 	@echo ""
@@ -526,27 +527,82 @@ ci-test-db-configure:
 # is slower than serial, all of it worker startup. pytest-cov combines the
 # per-worker data, so the 100% gate holds unchanged. A scoped `pytest <file>`
 # stays serial: worker startup is not worth paying for one file.
+#
+# `--dist=worksteal`, not the default `load`: load chunk-assigns tests to
+# workers up front and never moves them, so the shard holding
+# `tests/test_migrations.py` - 110 cases, ~1,900 s of case time, half a
+# shard's weight - ran that file effectively serially on one worker while the
+# other three idled: 95% of the shard done in minutes, then a ~17-minute tail
+# with no test over 32 s, and the job at or past its 45-minute limit three
+# runs in a row (48803802047, 48813998211, 48824162262). Work stealing lets an
+# idle worker take pending tests from a busy one's queue, so a heavy file
+# spreads over every worker. Workers are already isolated per process (the
+# test database name carries the pid), so stealing changes scheduling only.
 test:
 	$(TEST_DB_START)
-	@status=0; \
-	$(TEST_DB_ENV) uv run --directory backend pytest tests/ -v --cov=app --cov-report= --cov-fail-under=0 -n auto --maxprocesses 4 || status=$$?; \
-	$(if $(findstring xml,$(COV_REPORT)),uv run --directory backend coverage xml -q --fail-under=0 --include="$(PLATFORM_COVERAGE)" || status=1;) \
-	uv run --directory backend coverage report --include="$(PLATFORM_COVERAGE)" || [ $$status -ne 0 ] || status=2; \
+	@status=0; paths=tests/; \
+	$(if $(BACKEND_SHARD),paths=$$(uv run --quiet --directory backend python ../scripts/ci_backend_shard.py $(BACKEND_SHARD) tests) || exit 1; printf '%s\n' $$paths > backend/.shard$(BACKEND_SHARD_INDEX)-files.txt;) \
+	$(TEST_DB_ENV) $(if $(BACKEND_SHARD),COVERAGE_FILE=.coverage.shard$(BACKEND_SHARD_INDEX)) uv run --directory backend pytest $$paths -v --cov=app --cov-report= --cov-fail-under=0 -n auto --maxprocesses 4 --dist=worksteal $(if $(BACKEND_SHARD),--junitxml=junit-shard$(BACKEND_SHARD_INDEX).xml) || status=$$?; \
+	$(if $(BACKEND_SHARD),test -s backend/.coverage.shard$(BACKEND_SHARD_INDEX) || status=1;,$(TEST_GATE)) \
+	exit $$status
+
+# The aggregate `test` job in CI: every shard must have succeeded, every shard's
+# coverage data must be present, and the gate then runs once over their union.
+test-backend-jobs-check:
+	@test "$(TESTS)" = success
+
+# The aggregate `test` job also requires the bridge's mocked-socket suite.
+.PHONY: test-whatsapp-bridge-check
+test-whatsapp-bridge-check:
+	@test "$(BRIDGE_TESTS)" = success
+
+# The ownership proof creates a root-owned fixture on CI's disposable runner.
+.PHONY: ci-whatsapp-ownership
+ci-whatsapp-ownership:
+	bash scripts/ci-whatsapp-ownership.sh
+
+test-backend-reports-check:
+	@for shard in $$(seq 1 $(BACKEND_SHARDS)); do test -s "backend/.coverage.shard$$shard" || exit 1; done
+	@test "$$(find backend -maxdepth 1 -name ".coverage.shard*" -type f | wc -l | tr -d " ")" = $(BACKEND_SHARDS)
+
+# `unset COVERAGE_FILE`: combined into a file named by an inherited COVERAGE_FILE,
+# such as a shard's own data file, `combine` erased that shard's data first.
+# The shards' file lists must partition the suite: every test file in exactly one
+# shard. `ci_backend_shard.py` splits by recorded times, which are a second input,
+# so this proves the split rather than trusting it.
+test-backend-partition-check:
+	uv run --quiet --directory backend python ../scripts/ci_backend_shard.py verify tests \
+		$(foreach shard,$(shell seq 1 $(BACKEND_SHARDS)),.shard$(shard)-files.txt)
+
+# Seconds per backend test file from the shards' JUnit reports. The next run's
+# `changes` job fetches this from the last green full run to balance the shards.
+# The record this run split on (`.shard-times/`, downloaded by the aggregate
+# job) is merged under the new one, so a shard cancelled at its job limit does
+# not drop its files out of the record and unbalance the next split.
+backend-file-times:
+	cd backend && uv run --quiet python ../scripts/ci_backend_shard.py times \
+		$(if $(wildcard backend/.shard-times/backend-file-times.json),--previous .shard-times/backend-file-times.json) \
+		junit-shard*.xml > backend-file-times.json
+
+test-backend-merge:
+	@status=0; unset COVERAGE_FILE; \
+	(cd backend && uv run coverage combine -q .coverage.shard*) || exit 1; \
+	$(TEST_GATE) \
 	exit $$status
 
 # Fast loop while writing code — no coverage, no gate.
 test-fast:
 	$(TEST_DB_START)
-	$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --no-cov -n auto --maxprocesses 4
+	$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --no-cov -n auto --maxprocesses 4 --dist=worksteal
 
 # Integration tests only. These talk to a real database: the throwaway one above.
 test-integration:
 	$(TEST_DB_START)
-	$(TEST_DB_ENV) uv run --directory backend pytest tests/integration -v --no-cov -n auto --maxprocesses 4
+	$(TEST_DB_ENV) uv run --directory backend pytest tests/integration -v --no-cov -n auto --maxprocesses 4 --dist=worksteal
 
 test-cov:
 	$(TEST_DB_START)
-	$(TEST_DB_ENV) uv run --directory backend pytest tests/ --cov --cov-report=html --cov-report=term-missing -n auto --maxprocesses 4
+	$(TEST_DB_ENV) uv run --directory backend pytest tests/ --cov --cov-report=html --cov-report=term-missing -n auto --maxprocesses 4 --dist=worksteal
 	@echo "Open backend/htmlcov/index.html"
 
 # Just the refusal tests, by the `security` marker. This is a report, not a gate:
@@ -586,7 +642,7 @@ security-report:
 # the suite again, which is what CI does: two full runs no longer fit its job.
 coverage-all:
 	$(TEST_DB_START)
-	$(if $(REUSE_COVERAGE),,$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --cov=app --cov-report= --cov-fail-under=0 -n auto --maxprocesses 4)
+	$(if $(REUSE_COVERAGE),,$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --cov=app --cov-report= --cov-fail-under=0 -n auto --maxprocesses 4 --dist=worksteal)
 	uv run --directory backend coverage report --fail-under=0
 
 test-frontend:
@@ -598,8 +654,18 @@ test-frontend-cov:
 test-frontend-jobs-check:
 	@test "$(LINT)" = success && test "$(BUILD)" = success && test "$(TESTS)" = success
 
+frontend-help:
+	cd frontend && bun run help:build
+
 build-frontend-pack:
-	tar --exclude='.next/cache' -czf "$(RUNNER_TEMP)/frontend-build.tar.gz" -C frontend .next
+	@test -s frontend/.next/BUILD_ID
+	cd frontend && bun run help:check
+	tar --exclude='.next/cache' -czf "$(RUNNER_TEMP)/frontend-build.tar.gz" -C frontend .next public/help
+
+build-frontend-unpack:
+	tar -xzf "$(FRONTEND_BUILD_ARCHIVE)" -C frontend
+	@test -s frontend/.next/BUILD_ID
+	cd frontend && bun run help:check
 
 test-frontend-reports-check:
 	@for shard in 1 2 3 4; do test -s "frontend/.vitest-reports/blob-$$shard-4.json" || exit 1; done
@@ -666,11 +732,22 @@ mobile-check:
 # the whole of it; the script's own 0/1/75 is for callers that invoke it directly.
 AUDIT_ATTEMPTS ?= 3
 AUDIT_TIMEOUT ?= 30
+# The backend case of the frontend's AUDIT_IGNORE below: a finding with no
+# fixed release anywhere in its chain is named here, with the condition that
+# removes it, and the audit ignores that advisory only.
+#   PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405, PYSEC-2026-4406:
+#   orjson 3.13.0 is the latest release and pip-audit reports no fix for any
+#   of the four, so there is nothing to bump to. Sherman decided on
+#   2026-12-11 to suppress these four advisories rather than leave the
+#   required Security Scan red on a finding nobody can act on. Remove this
+#   entry once a fixed orjson releases and the lockfile takes it.
+AUDIT_IGNORE_VULNS ?= PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
 
 audit:
 	cd backend && uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
 	uv run --directory backend python3 ../scripts/audit_dependencies.py requirements-audit.txt \
-		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT)
+		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT) \
+		-- $(addprefix --ignore-vuln ,$(AUDIT_IGNORE_VULNS))
 
 # The frontend half of the same job. `make audit` reads `backend/uv.lock`; this
 # reads `frontend/bun.lock`, which nothing checked until #1415 - `bun audit` was
@@ -879,6 +956,7 @@ docs:
 # would otherwise ship.
 docs-build:
 	uv run --directory backend --group docs mkdocs build -f ../mkdocs.yml --strict
+	uv run --directory backend --group docs python ../scripts/check_help_links.py ../site --flat-aliases --report ../build/help-links.json
 
 # The translation guard carries its own copy of the `toc` extension's slug rule,
 # because it runs under the system interpreter with no virtualenv. A copy that

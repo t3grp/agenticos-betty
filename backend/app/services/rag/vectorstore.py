@@ -1,6 +1,6 @@
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,7 @@ from app.db.vector_tables import (
 from app.repositories import collection_teardown_repo, knowledge_base_repo, rag_document_repo
 from app.schemas.rag import RAGDocumentItem, RAGDocumentList
 from app.schemas.token_pricing import TokenPricing
+from app.services.rag._embedding_text import EMBEDDING_TEXT_VERSION, embedding_text
 from app.services.rag.filters import AppScope, RetrievalQuery, RetrievalScope, TenantScope
 from app.services.rag.models import (
     CollectionInfo,
@@ -178,6 +179,26 @@ class BaseVectorStore(ABC):
         `unfiled_of` also takes those documents' unfiled chunks within its tenant:
         the unfiled document rows the base took went with it, when no other base
         on the name takes them (#2560). It has no effect without the ids.
+        """
+
+    @abstractmethod
+    async def set_source_revision(
+        self, collection_name: str, *, document_id: str, revision: str, scope: VectorScope
+    ) -> None:
+        """Set `source_revision` on every chunk of one document, within `scope`.
+
+        A document outside the scope, or a missing collection, is left alone.
+        """
+
+    @abstractmethod
+    async def set_filenames(
+        self, collection_name: str, *, names: Mapping[str, str], scope: VectorScope
+    ) -> None:
+        """Set `filename` on every chunk of each document in `names`, within `scope`.
+
+        `names` maps a document id to its name. One statement for the lot; chunks
+        already carrying the name are not rewritten. A document outside the scope,
+        or a missing collection, is left alone.
         """
 
     @abstractmethod
@@ -433,6 +454,9 @@ class BaseVectorStore(ABC):
         if scope.knowledge_base_id is not None:
             metadata["knowledge_base_id"] = str(scope.knowledge_base_id)
         metadata["writer_kind"] = writer_kind or document.metadata.writer_kind
+        # The rules the chunk was embedded under, so the probe rebuilds the same text.
+        if chunk.dialect == "markdown":
+            metadata["embedding_text"] = EMBEDDING_TEXT_VERSION
         return metadata
 
     def _sanitize_id(self, document_id: str) -> str:
@@ -453,6 +477,7 @@ class BaseVectorStore(ABC):
                     "additional_info": {
                         "source_path": metadata.get("source_path", ""),
                         "content_hash": metadata.get("content_hash", ""),
+                        "source_revision": metadata.get("source_revision", ""),
                         **(metadata.get("additional_info") or {}),
                     },
                     "chunk_count": 0,
@@ -1058,7 +1083,9 @@ class PgVectorStore(BaseVectorStore):
                     "The embedding model changed since the knowledge check was confirmed"
                 )
             vectors = await run_blocking_settled(
-                embedder.embed_query_and_chunks, query, [doc.content for doc in documents]
+                embedder.embed_query_and_chunks,
+                query,
+                [embedding_text(doc.content, EMBEDDING_TEXT_VERSION) for doc in documents],
             )
             if len(vectors) != len(documents) + 1 or any(len(vector) != dim for vector in vectors):
                 assert overlay is not None
@@ -1332,6 +1359,65 @@ class PgVectorStore(BaseVectorStore):
             )
             await session.commit()
 
+    async def set_source_revision(
+        self, collection_name: str, *, document_id: str, revision: str, scope: VectorScope
+    ) -> None:
+        """Stamp one document's chunks with the source's revision, in the scope's rows only.
+
+        The scope conjunct keeps a collection name shared across tenants or bases
+        from letting one write another's chunks. Every value is bound; `_table`
+        validates the only interpolated token. A missing table is a no-op.
+        """
+        if not await self._collection_exists(collection_name):
+            return
+        table = self._table(collection_name)
+        org_clause, org_params = _vector_scope_clause(scope)
+        async with self.async_session() as session:
+            await session.execute(
+                text(
+                    f"UPDATE {table} SET metadata = jsonb_set("
+                    "metadata, '{source_revision}', to_jsonb(CAST(:rev AS text)), true) "
+                    f"WHERE parent_doc_id = :doc AND {org_clause}"
+                ),
+                {"rev": revision, "doc": self._sanitize_id(document_id), **org_params},
+            )
+            await session.commit()
+
+    async def set_filenames(
+        self, collection_name: str, *, names: Mapping[str, str], scope: VectorScope
+    ) -> None:
+        """Name many documents' chunks in one update, in the scope's rows only.
+
+        The pairs travel as two bound arrays unnested into a relation, so the
+        statement's parameter count does not grow with the number of documents;
+        the scope conjunct is the one `set_source_revision` uses. A chunk already
+        under its name is not rewritten. Nothing to name, or a missing table, is
+        a no-op.
+        """
+        if not names or not await self._collection_exists(collection_name):
+            return
+        table = self._table(collection_name)
+        org_clause, org_params = _vector_scope_clause(scope)
+        pairs = sorted((self._sanitize_id(doc), name) for doc, name in names.items())
+        async with self.async_session() as session:
+            await session.execute(
+                text(
+                    f"UPDATE {table} SET metadata = jsonb_set("
+                    "metadata, '{filename}', to_jsonb(renamed.name), true) "
+                    "FROM unnest(CAST(:docs AS text[]), CAST(:names AS text[])) "
+                    "AS renamed(doc, name) "
+                    "WHERE parent_doc_id = renamed.doc "
+                    "AND (metadata->>'filename') IS DISTINCT FROM renamed.name "
+                    f"AND {org_clause}"
+                ),
+                {
+                    "docs": [doc for doc, _ in pairs],
+                    "names": [name for _, name in pairs],
+                    **org_params,
+                },
+            )
+            await session.commit()
+
     async def get_documents(self, collection_name: str, scope: VectorScope) -> list[DocumentInfo]:
         # Return an empty list for non-existent collections instead of silently
         # creating them via _ensure_collection. `get_collection_info` answers the
@@ -1595,7 +1681,8 @@ class PgVectorStore(BaseVectorStore):
         # Built from literals only; every value is bound. The vector is read back as
         # text (`[0.1,0.2]`, which is JSON) because it is compared in Python.
         scoped = (
-            f"SELECT id, content, embedding::text AS vector FROM {table} "
+            f"SELECT id, content, embedding::text AS vector, "
+            f"(metadata->>'embedding_text')::int AS embedding_text FROM {table} "
             f"WHERE {clause} AND content IS NOT NULL AND content <> '' "
             "AND embedding IS NOT NULL"
         )
@@ -1607,13 +1694,16 @@ class PgVectorStore(BaseVectorStore):
                     "ORDER BY char_length(content), id LIMIT :shortest), "
                     "longest AS (SELECT * FROM scoped "
                     "ORDER BY char_length(content) DESC, id LIMIT 1) "
-                    "SELECT content, vector FROM (SELECT * FROM short UNION SELECT * FROM longest) "
+                    "SELECT content, vector, embedding_text FROM (SELECT * FROM short UNION SELECT * FROM longest) "
                     "AS picked ORDER BY char_length(content), id"
                 ),
                 {**params, "min_len": min_length, "shortest": shortest},
             )
             rows = result.fetchall()
-        return [StoredChunk(content=row[0], embedding=json.loads(row[1])) for row in rows]
+        return [
+            StoredChunk(content=row[0], embedding=json.loads(row[1]), embedding_text=row[2])
+            for row in rows
+        ]
 
     async def get_chunks_around(
         self,

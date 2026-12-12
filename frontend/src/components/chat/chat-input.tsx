@@ -17,7 +17,7 @@ import { Button, Spinner } from "@/components/ui";
 import { ArrowUp, Mic, MicOff } from "lucide-react";
 import { toast } from "sonner";
 
-import { uploadFile, type FileUploadResponse } from "@/lib/file-api";
+import { getFileInfo, READ_POLL_MS, uploadFile, type FileUploadResponse } from "@/lib/file-api";
 import { CHAT_FILE_ACCEPT } from "@/lib/chat-file-accept";
 import { usePublicConfig } from "@/components/public-config/public-config-provider";
 import { createPortal } from "react-dom";
@@ -163,6 +163,7 @@ interface ChatInputProps {
   /** A live or parked run can be stopped even while the composer is disabled. */
   canStop?: boolean;
   stopDisabled?: boolean;
+  isFollowingOtherTurn?: boolean;
   /** When set, a stop control replaces the send button for a stoppable run. */
   onStop?: () => void;
   /** Local actions for slash commands. Wire from <ChatContainer>. */
@@ -258,6 +259,11 @@ interface ChatInputProps {
    */
   people?: Mentionable[];
   /**
+   * Other agents `@` can bring into the chat: the first one named answers the
+   * message instead of the picked agent, and the others after it.
+   */
+  participants?: Mentionable[];
+  /**
    * Asked before a message naming people goes out. Answers the mentions to send,
    * with the shares the author chose for whoever cannot open the chat, or null to
    * keep the message in the box unsent.
@@ -294,6 +300,7 @@ export function ChatInput({
   isProcessing,
   canStop = isProcessing,
   stopDisabled = false,
+  isFollowingOtherTurn = false,
   onStop,
   slashContext,
   commands,
@@ -321,6 +328,7 @@ export function ChatInput({
   onTextDraftChange,
   projects,
   people,
+  participants,
   confirmMentions,
   onPickProject,
 }: ChatInputProps) {
@@ -344,7 +352,6 @@ export function ChatInput({
   useEffect(() => {
     composerDraft?.consume();
   }, [composerDraft]);
-  const [editing, setEditing] = useState(false);
   const [confirmingMentions, setConfirmingMentions] = useState(false);
   const pendingMentionSubmission = useRef(false);
   const drafting = message.length > 0;
@@ -363,6 +370,47 @@ export function ChatInput({
     };
   }, []);
   const isUploading = pending.length > 0;
+  // A document parser connection reads in the background; the turn would only
+  // wait for it on the server, so Send waits here, where the chip says why.
+  const readingIds = attachedFiles
+    .filter((attachment) => attachment.file.read_status === "pending")
+    .map((attachment) => attachment.file.id)
+    .join(",");
+  const isReading = readingIds !== "";
+  useEffect(() => {
+    if (readingIds === "") return;
+    let cancelled = false;
+    const ask = () => {
+      for (const id of readingIds.split(",")) {
+        getFileInfo(id)
+          .then((info) => {
+            if (cancelled || info.read_status === "pending") return;
+            setAttachedFiles((prev) =>
+              prev.map((attachment) =>
+                attachment.file.id === id
+                  ? {
+                      ...attachment,
+                      file: {
+                        ...attachment.file,
+                        read_status: info.read_status,
+                        read_error: info.read_error ?? null,
+                        preview: info.preview,
+                      },
+                    }
+                  : attachment,
+              ),
+            );
+          })
+          // A failed look is asked again on the next tick; the chip keeps saying "reading".
+          .catch(() => undefined);
+      }
+    };
+    const timer = setInterval(ask, READ_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [readingIds]);
   // Slash-command palette state. Open while message starts with "/" and the
   // caller wired a context - without one, commands have nothing to do.
   const [paletteIndex, setPaletteIndex] = useState(0);
@@ -501,16 +549,19 @@ export function ChatInput({
   const [mentionIndex, setMentionIndex] = useState(0);
   const mentionOpen = mentionQuery !== null && agentId !== null && !showPalette;
   const offered = useMentionables(agentId, mentionsFromDraft);
-  const mentionOffer = useMemo(
-    () =>
-      mentionOpen && mentionQuery
-        ? shortlisted(
-            [...offered.items, ...(people ?? []), ...(projects ?? [])],
-            mentionQuery.query,
-          )
-        : { items: [], more: {} },
-    [mentionOpen, mentionQuery, offered.items, people, projects],
-  );
+  const mentionOffer = useMemo(() => {
+    if (!mentionOpen || !mentionQuery) return { items: [], more: {} };
+    // An agent the person can bring in is offered once, as somebody to answer:
+    // naming it hands it the message rather than a task.
+    const joining = new Set((participants ?? []).map((agent) => agent.id));
+    const reachable = offered.items.filter(
+      (item) => item.kind !== "agent" || !joining.has(item.id),
+    );
+    return shortlisted(
+      [...reachable, ...(participants ?? []), ...(people ?? []), ...(projects ?? [])],
+      mentionQuery.query,
+    );
+  }, [mentionOpen, mentionQuery, offered.items, participants, people, projects]);
   const mentionMatches = mentionOffer.items;
   if (useChanged(`${mentionMatches.length}|${mentionQuery?.query ?? ""}`)) setMentionIndex(0);
   // Another agent's servers and knowledge are not this one's, so a switch drops
@@ -626,7 +677,7 @@ export function ChatInput({
     const trimmed =
       minimal && isListening ? message.replaceAll("\u200B", "").trim() : message.trim();
     if (!trimmed && attachedFiles.length === 0) return;
-    if (disabled || isUploading) return;
+    if (disabled || isUploading || isReading) return;
 
     stopBrowserDictationForDraft();
     const files = attachedFiles.length > 0 ? attachedFiles.map((a) => a.file) : undefined;
@@ -900,9 +951,15 @@ export function ChatInput({
       });
       setPending((prev) => [...prev, ...queued]);
 
+      // An agent brought in with `@` answers this message, so its reader reads the
+      // files; it is a published agent, never the draft under test (Codex on #3991).
+      const answering = mentions.find((mention) => mention.kind === "participant");
+      const readerAgentId = answering?.id ?? agentId;
+      const readerDraft = answering ? false : mentionsFromDraft;
+
       for (const [i, file] of accepted.entries()) {
         try {
-          const result = await uploadFile(file);
+          const result = await uploadFile(file, readerAgentId, readerDraft);
           setAttachedFiles((prev) => [...prev, { file: result, pasted }]);
         } catch (err) {
           toast.error(`${file.name}: ${getErrorMessage(err, tErrors, t("uploadFailed"))}`);
@@ -917,7 +974,7 @@ export function ChatInput({
         }
       }
     },
-    [chatMaxUploadSizeMb, t, tErrors],
+    [agentId, mentions, mentionsFromDraft, chatMaxUploadSizeMb, t, tErrors],
   );
 
   const attachedIncoming = useRef<number | null>(null);
@@ -1042,9 +1099,20 @@ export function ChatInput({
   const showDictate = mainChat && (showCall || primary === "send");
   const toggleDictation = server ? startDictation : toggleMic;
   const micLabel = isListening ? t("stopRecording") : t("voiceInput");
+  const stopLabel = stopDisabled
+    ? t("stopping")
+    : isFollowingOtherTurn
+      ? t("stopFollowing")
+      : t("stopGenerating");
   const primaryLabel =
-    primary === "mic" ? micLabel : primary === "stop" ? t("stopGenerating") : t("send");
-  const sendDisabled = disabled || isUploading || confirmingMentions || !hasDraft;
+    primary === "mic"
+      ? micLabel
+      : primary === "stop"
+        ? stopLabel
+        : isReading
+          ? t("waitingForAttachments")
+          : t("send");
+  const sendDisabled = disabled || isUploading || isReading || confirmingMentions || !hasDraft;
 
   const stopButtonRef = useRef<HTMLButtonElement>(null);
   const sendHadFocus = useRef(false);
@@ -1075,22 +1143,7 @@ export function ChatInput({
       }}
       className="chat-input-form relative min-w-0"
       data-main-composer={mainChat || undefined}
-      data-editing={editing || undefined}
       data-drafting={drafting || undefined}
-      onFocusCapture={(event) => {
-        if (
-          event.target instanceof HTMLElement &&
-          event.target.getAttribute("contenteditable") === "true"
-        )
-          setEditing(true);
-      }}
-      onBlurCapture={(event) => {
-        if (
-          !(event.relatedTarget instanceof Node) ||
-          !event.currentTarget.contains(event.relatedTarget)
-        )
-          setEditing(false);
-      }}
     >
       <span role="status" aria-live="polite" className="sr-only">
         {announcement}
@@ -1303,8 +1356,12 @@ export function ChatInput({
                 <span className="composer-action-icon" data-active={primary === "send"}>
                   <ArrowUp className="composer-primary-glyph stroke-[2.5]" />
                 </span>
-                {primary === "stop" && <span className="size-3 rounded-[3px] bg-current" />}
-                {primary === "busy" && <Spinner className="size-4" />}
+                {primary === "stop" && !stopDisabled && (
+                  <span className="size-3 rounded-[3px] bg-current" />
+                )}
+                {(primary === "busy" || (primary === "stop" && stopDisabled)) && (
+                  <Spinner className="size-4" />
+                )}
               </span>
             </Button>
           ) : (
@@ -1337,12 +1394,16 @@ export function ChatInput({
                   disabled={stopDisabled}
                   variant="ghost"
                   className="chat-input-primary group h-9 w-9 shrink-0 rounded-lg hover:bg-transparent active:bg-transparent"
-                  title={t("stopGenerating")}
+                  title={stopLabel}
                 >
                   <span className={PRIMARY_ACTION_FACE} aria-hidden>
-                    <span className="size-3 rounded-[3px] bg-current" />
+                    {stopDisabled ? (
+                      <Spinner className="size-4" />
+                    ) : (
+                      <span className="size-3 rounded-[3px] bg-current" />
+                    )}
                   </span>
-                  <span className="sr-only">{t("stopGenerating")}</span>
+                  <span className="sr-only">{stopLabel}</span>
                 </Button>
               ) : idleSlot && !isProcessing && !message.trim() && attachedFiles.length === 0 ? (
                 idleSlot
@@ -1354,6 +1415,7 @@ export function ChatInput({
                   variant="ghost"
                   className="chat-input-primary group shrink-0 hover:bg-transparent active:bg-transparent"
                   disabled={sendDisabled}
+                  title={isReading ? t("waitingForAttachments") : undefined}
                 >
                   <span className={PRIMARY_ACTION_FACE} aria-hidden>
                     {isProcessing ? (
@@ -1362,7 +1424,9 @@ export function ChatInput({
                       <ArrowUp className="composer-primary-glyph stroke-[2.5]" />
                     )}
                   </span>
-                  <span className="sr-only">{t("send")}</span>
+                  <span className="sr-only">
+                    {isReading ? t("waitingForAttachments") : t("send")}
+                  </span>
                 </Button>
               )}
             </>

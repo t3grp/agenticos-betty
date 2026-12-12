@@ -9,7 +9,8 @@ from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.tools import AgentDepsT
 from pydantic_ai.toolsets import AbstractToolset
 
-from app.agents.capabilities.artifacts._toolset import PAGE_CONTRACT, build_artifacts_toolset
+from app.agents.capabilities.artifacts._toolset import build_artifacts_toolset, page_contract
+from app.core.config import settings
 
 
 @dataclass
@@ -22,6 +23,8 @@ class Artifacts(AbstractCapability[AgentDepsT]):
 
     table_grants: Mapping[UUID, frozenset[str]]
     workflow_ids: frozenset[UUID] = frozenset()
+    agent_ids: frozenset[UUID] = frozenset()
+    """The subagents a page this agent publishes may run (#3898)."""
     screenshot: bool = True
     _toolset: AbstractToolset[Any] | None = field(
         default=None, init=False, repr=False, compare=False
@@ -32,15 +35,17 @@ class Artifacts(AbstractCapability[AgentDepsT]):
 
         The tool text alone reached a model that skipped the `artifact-pages` skill,
         and every page it wrote looked broken; this reaches it whether or not the
-        skill is bound. Static, so the cached prompt prefix keeps it.
+        skill is bound. Deployment-static (the builder flag does not change
+        mid-run), so the cached prompt prefix keeps it either way.
         """
-        return PAGE_CONTRACT
+        return page_contract(react_builder_enabled=settings.ARTIFACT_REACT_BUILDER_ENABLED)
 
     def get_toolset(self) -> AbstractToolset[Any]:
         if self._toolset is None:
             self._toolset = build_artifacts_toolset(
                 table_grants=self.table_grants,
                 workflow_ids=self.workflow_ids,
+                agent_ids=self.agent_ids,
                 screenshot=self.screenshot,
             )
         return self._toolset

@@ -9,6 +9,7 @@ import { useMoney } from "@/components/providers/currency-provider";
 import { NATIVE_CHOICE } from "@/components/ui/control-styles";
 
 import { canonicalJson, sameJson } from "@/lib/canonical-json";
+import { AttachmentReaderSection } from "@/components/agents/attachment-reader-section";
 import { BuildSection } from "@/components/agents/build-section";
 import { MoreOptions } from "@/components/ui/more-options";
 import { SectionPicker } from "@/components/ui/section-picker";
@@ -18,6 +19,7 @@ import { useResourceCreation, mergeResourceChoices } from "@/components/agents/r
 import { use, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useMcpOAuthOutcome } from "@/hooks/use-mcp-oauth-outcome";
 import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
 import {
   Bug,
@@ -26,6 +28,8 @@ import {
   ShieldCheck,
   Archive,
   ArchiveRestore,
+  Pause,
+  Play,
   Copy,
   Download,
   Pencil,
@@ -38,6 +42,7 @@ import {
   TrendingUp,
   Upload,
   Radio,
+  CalendarClock,
   RotateCcw,
   SearchX,
   UserPlus,
@@ -90,6 +95,7 @@ import { A2aPanel } from "@/components/agents/a2a-panel";
 import { EmbedsPanel } from "@/components/agents/embeds-panel";
 import { ExposuresPanel } from "@/components/agents/exposures-panel";
 import { TriggersPanel } from "@/components/triggers/triggers-panel";
+import { BackgroundWork } from "@/components/agents/background-work";
 import type { McpCatalogEntry } from "@/types/mcp";
 import {
   ConnectOwnServerDialog,
@@ -175,6 +181,7 @@ import {
   useDraftBase,
   useCapabilityCatalog,
   usePromptVariables,
+  useAgentCallers,
   useDelegationTree,
   useEmbeds,
   useExposures,
@@ -261,6 +268,7 @@ function toolChoice(
 
 export default function AgentPage({ params }: PageProps) {
   const { id } = use(params);
+  useMcpOAuthOutcome();
   return (
     <AgentAccessPage agentId={id}>
       <AgentBuilderPage params={params} />
@@ -310,7 +318,7 @@ function AgentBuilderPage({ params }: PageProps) {
   } = useAgent(id);
   const { environments } = useAgentEnvironments(id);
   const promotion = useGuardedPromotion(id, environments);
-  const { agents, clone, archive, unarchive, remove } = useAgents();
+  const { agents, clone, archive, unarchive, pause, resume, remove } = useAgents();
   const { capabilities } = useCapabilityCatalog();
   const { variables: promptVariables } = usePromptVariables();
   const instructionsBox = useRef<HTMLTextAreaElement>(null);
@@ -393,7 +401,8 @@ function AgentBuilderPage({ params }: PageProps) {
   const [configProblems, setConfigProblems] = useState<FieldProblem[]>([]);
   const [fixes, setFixes] = useState<SpecFix[]>([]);
   const [fixing, setFixing] = useState(false);
-  const [confirming, setConfirming] = useState<"archive" | "delete" | null>(null);
+  const [confirming, setConfirming] = useState<"archive" | "delete" | "pause" | null>(null);
+  const [pauseReason, setPauseReason] = useState("");
   const [publishOpen, setPublishOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const tPortability = useTranslations("portability");
@@ -511,6 +520,13 @@ function AgentBuilderPage({ params }: PageProps) {
   const { runs: publishTests } = useDraftEvalRuns(canViewRuns && !isSystem ? id : null, {
     enabled: publishOpen,
   });
+  // Fetched when the dialog opens: who pins this agent is only asked at publish.
+  const { callers: publishCallers, failed: publishCallersFailed } = useAgentCallers(
+    isSystem ? null : id,
+    {
+      enabled: publishOpen,
+    },
+  );
   const { suites: publishSuites } = useAgentEvalSuites(id, {
     enabled:
       publishOpen &&
@@ -525,6 +541,7 @@ function AgentBuilderPage({ params }: PageProps) {
     "toolbox",
     "mcp",
     "availability",
+    "background",
     "limits",
     "evals",
     ...(canViewRuns ? ["gaps"] : []),
@@ -1220,6 +1237,7 @@ function AgentBuilderPage({ params }: PageProps) {
     { id: "mcp", label: t("mcpServers"), icon: Plug },
     { id: "limits", label: t("limits"), icon: ShieldCheck },
     { id: "availability", label: t("availability"), icon: Radio },
+    { id: "background", label: t("background"), icon: CalendarClock },
     ...(canViewRuns || tab === "evals"
       ? [{ id: "evals", label: t("evals"), icon: FlaskConical, attention: evalsReason }]
       : []),
@@ -1438,6 +1456,21 @@ function AgentBuilderPage({ params }: PageProps) {
                 />
               ),
             },
+            canEdit &&
+              agent.status !== "archived" &&
+              (agent.paused_at
+                ? {
+                    kind: "item",
+                    label: t("resumeAgent"),
+                    icon: Play,
+                    onSelect: () => resume.mutate(id),
+                  }
+                : {
+                    kind: "item",
+                    label: t("pauseAgent"),
+                    icon: Pause,
+                    onSelect: () => setConfirming("pause"),
+                  }),
             // A seeded system agent is the platform's own: archiving or deleting
             // it is refused, whatever the caller holds.
             canEdit && !agent.system_key && { kind: "separator" },
@@ -1489,6 +1522,22 @@ function AgentBuilderPage({ params }: PageProps) {
               <Button size="sm" onClick={() => void reloadDraft()}>
                 {t("reloadDraft")}
               </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+        {agent.paused_at && (
+          <Alert variant="warning" role="alert">
+            <AlertDescription className="flex flex-wrap items-center gap-3">
+              <span className="min-w-0 flex-1">
+                {agent.pause_reason
+                  ? t("pausedBannerReason", { reason: agent.pause_reason })
+                  : t("pausedBanner")}
+              </span>
+              {canEdit && (
+                <Button size="sm" disabled={resume.isPending} onClick={() => resume.mutate(id)}>
+                  {t("resumeAgent")}
+                </Button>
+              )}
             </AlertDescription>
           </Alert>
         )}
@@ -1676,9 +1725,16 @@ function AgentBuilderPage({ params }: PageProps) {
                 }
               : undefined
           }
-          onConfirm={async () => {
+          callers={
+            isSystem
+              ? undefined
+              : publishCallers !== null
+                ? { status: "ready", list: publishCallers }
+                : { status: publishCallersFailed ? "failed" : "loading" }
+          }
+          onConfirm={async (updateCallers) => {
             try {
-              await publish.mutateAsync(null);
+              await publish.mutateAsync({ updateCallers });
               setPublishOpen(false);
               if (nextVersion === 1) setFirstPublished(true);
             } catch {
@@ -1712,6 +1768,35 @@ function AgentBuilderPage({ params }: PageProps) {
             destructive
             onConfirm={discard}
           />
+        )}
+
+        {confirming === "pause" && (
+          <ConfirmDialog
+            open
+            onOpenChange={() => setConfirming(null)}
+            title={t("pauseNamedConfirm", { name: agent.name })}
+            description={t("pauseDescription")}
+            confirmLabel={t("pauseAgent")}
+            loading={pause.isPending}
+            onConfirm={async () => {
+              await pause.mutateAsync({ id, reason: pauseReason.trim() || null });
+              setPauseReason("");
+              setConfirming(null);
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="pause-reason" className="text-muted-foreground text-xs">
+                {t("pauseReasonLabel")}
+              </Label>
+              <Textarea
+                id="pause-reason"
+                value={pauseReason}
+                maxLength={500}
+                placeholder={t("pauseReasonPlaceholder")}
+                onChange={(event) => setPauseReason(event.target.value)}
+              />
+            </div>
+          </ConfirmDialog>
         )}
 
         {confirming === "archive" && (
@@ -1859,6 +1944,10 @@ function AgentBuilderPage({ params }: PageProps) {
                 {t("availability")}
               </TabsTrigger>
             }
+            <TabsTrigger value="background" data-tour="agent-tab-background">
+              <CalendarClock className="size-4 shrink-0" aria-hidden />
+              {t("background")}
+            </TabsTrigger>
             {(canViewRuns || tab === "evals") && (
               <TabsTrigger
                 value="evals"
@@ -2081,6 +2170,11 @@ function AgentBuilderPage({ params }: PageProps) {
                     (binding) => binding.id === "guardrails" && binding.enabled !== false,
                   ),
                 }}
+                disabled={!canEdit}
+              />
+              <AttachmentReaderSection
+                value={spec.attachment_reader}
+                onChange={(attachment_reader) => update({ attachment_reader })}
                 disabled={!canEdit}
               />
               <StartersPanel
@@ -2369,18 +2463,25 @@ function AgentBuilderPage({ params }: PageProps) {
               )}
             />
             <A2aPanel agent={agent} canManage={canPublish} />
-            {/* Managing a trigger is the same floor as running the agent, not
-              publishing it - the server resolves `agents:run` per row. */}
-            <TriggersPanel
-              agentId={id}
-              canCreate={agent.can_run && spec.model_credential_mode !== "personal"}
-              reachesPersonal={
-                spec.capabilities.some(
-                  (binding) =>
-                    PERSONAL_CAPABILITIES.includes(binding.id) && binding.enabled !== false,
-                ) || spec.mcp_servers.some((server) => server.account === "personal")
-              }
-            />
+          </TabsContent>
+
+          {/* What it does with nobody at the keyboard: what needs a person
+              first, its routines and watches, then what they last did. */}
+          <TabsContent value="background" className="mt-4 space-y-4">
+            <BackgroundWork agentId={id} canViewRuns={canViewRuns}>
+              {/* Managing a trigger is the same floor as running the agent, not
+                publishing it - the server resolves `agents:run` per row. */}
+              <TriggersPanel
+                agentId={id}
+                canCreate={agent.can_run && spec.model_credential_mode !== "personal"}
+                reachesPersonal={
+                  spec.capabilities.some(
+                    (binding) =>
+                      PERSONAL_CAPABILITIES.includes(binding.id) && binding.enabled !== false,
+                  ) || spec.mcp_servers.some((server) => server.account === "personal")
+                }
+              />
+            </BackgroundWork>
           </TabsContent>
 
           <TabsContent value="history" className="mt-4 space-y-4">
@@ -2578,12 +2679,14 @@ function BuilderSkeleton({ tab }: { tab: string }) {
           Keyed by position rather than by the width class: the classes repeat,
           which React reported as duplicate keys on every load of this page. */}
       <div className="border-border touch:min-h-10 flex h-9 max-w-full min-w-0 items-center gap-3 overflow-hidden border-b px-2">
-        {["w-12", "w-20", "w-28", "w-16", "w-24", "w-16", "w-28", "w-16"].map((width, index) => (
-          <div
-            key={index}
-            className={cn("bg-foreground/10 h-4 shrink-0 animate-pulse rounded-md", width)}
-          />
-        ))}
+        {["w-12", "w-20", "w-28", "w-16", "w-24", "w-24", "w-16", "w-28", "w-16"].map(
+          (width, index) => (
+            <div
+              key={index}
+              className={cn("bg-foreground/10 h-4 shrink-0 animate-pulse rounded-md", width)}
+            />
+          ),
+        )}
       </div>
 
       {tab === "build" ? (

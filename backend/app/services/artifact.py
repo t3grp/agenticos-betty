@@ -39,6 +39,7 @@ from markdown_it import MarkdownIt
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.spec import AgentSpec
 from app.core.audit import record_audit
 from app.core.background import spawn_after_commit
 from app.core.config import settings
@@ -92,6 +93,7 @@ from app.repositories import (
     user_repo,
     virtual_table_repo,
 )
+from app.repositories import app_task as app_task_repo
 from app.schemas.artifact import (
     ActionDisclosure,
     ActionRequest,
@@ -130,7 +132,7 @@ from app.schemas.artifact import (
     WorkflowLogParts,
     stored_binding,
 )
-from app.services import artifact_actions, rate_limit
+from app.services import app_agent_actions, artifact_actions, artifact_react, rate_limit
 from app.services.access import (
     ARTIFACT,
     accessible_ids,
@@ -138,6 +140,7 @@ from app.services.access import (
     resolve_access,
     visible_resource_ids,
 )
+from app.services.app_task import AppTaskService
 from app.services.artifact_bindings import (
     KEPT,
     BindingRows,
@@ -203,7 +206,7 @@ from app.services.artifact_requests import (
     void_all,
     widens,
 )
-from app.services.file_storage import get_file_storage
+from app.services.file_storage import delete_files_best_effort, get_file_storage
 from app.services.notifications import NotificationService
 from app.services.project import ProjectService
 from app.services.resource_usage import groups_sharing, shared_with_group
@@ -270,6 +273,7 @@ _PUBLIC_KEY_BYTES = 24
 _EXTENSIONS: dict[ArtifactMediaType, str] = {
     ArtifactMediaType.HTML: "html",
     ArtifactMediaType.MARKDOWN: "md",
+    ArtifactMediaType.REACT: "json",
 }
 
 _MARKDOWN = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
@@ -566,7 +570,9 @@ def tile_source() -> str:
     return f"{_content_origin()}{settings.API_V1_STR}/artifact-content/tiles/"
 
 
-def content_security_policy(*, embed_origins: Sequence[str] = (), modals: bool = True) -> str:
+def content_security_policy(
+    *, embed_origins: Sequence[str] = (), modals: bool = True, map_tiles: bool = True
+) -> str:
     """The policy every content response carries.
 
     Args:
@@ -577,12 +583,13 @@ def content_security_policy(*, embed_origins: Sequence[str] = (), modals: bool =
         modals: Whether the page may open native dialogs. Off for a third
             party's page: a `prompt()` is labelled with this deployment's content
             origin, so one asking for a password would look like it came from us.
+        map_tiles: Whether the deployment's tile proxy may serve images to the page.
     """
     frame_ancestors = [settings.FRONTEND_URL.rstrip("/")]
     if embed_origins:
         frame_ancestors = [*frame_ancestors, _content_origin(), *embed_origins]
     library = _library_source()
-    tiles = settings.map_tiles()
+    tiles = settings.map_tiles() if map_tiles else None
     return "; ".join(
         [
             # No `allow-same-origin`: the page gets an opaque origin, so it can read
@@ -723,6 +730,8 @@ def publish_problem(*, name: str, media_type: ArtifactMediaType, data: bytes) ->
         data.decode("utf-8")
     except UnicodeDecodeError:
         return f"The {_EXTENSIONS[media_type]} content is not valid UTF-8 text."
+    if media_type == ArtifactMediaType.REACT:
+        return artifact_react.envelope_problem(data)
     return None
 
 
@@ -879,6 +888,7 @@ async def publish(
     table_grants: Mapping[UUID, frozenset[str]] | None = None,
     actions: Sequence[ActionRequest] | None = None,
     workflow_ids: Collection[UUID] = (),
+    agent_ids: Collection[UUID] = (),
 ) -> PublishedArtifact:
     """Publish from a run, on a short-lived session of its own. See :func:`publish_with`."""
     async with get_db_context() as db:
@@ -899,6 +909,7 @@ async def publish(
             table_grants=table_grants,
             actions=actions,
             workflow_ids=workflow_ids,
+            agent_ids=agent_ids,
         )
 
 
@@ -920,6 +931,7 @@ async def publish_with(
     table_grants: Mapping[UUID, frozenset[str]] | None = None,
     actions: Sequence[ActionRequest] | None = None,
     workflow_ids: Collection[UUID] = (),
+    agent_ids: Collection[UUID] = (),
 ) -> PublishedArtifact:
     """Publish a page as a new version of the agent's artifact of this name.
 
@@ -974,6 +986,7 @@ async def publish_with(
             actions is, like one with bindings, changed only by a run acting for a
             member.
         workflow_ids: The workflows the agent's spec binds.
+        agent_ids: The subagents the agent's spec names: the agents an action may run.
 
     Raises:
         AuthorizationError: The name belongs to an artifact this run's person
@@ -987,6 +1000,12 @@ async def publish_with(
     """
     if len(data) > settings.ARTIFACT_MAX_BYTES:
         raise ValueError("artifact content over ARTIFACT_MAX_BYTES reached publish_with()")
+    if media_type == ArtifactMediaType.REACT:
+        # The tool builds before it publishes; bytes that are not a built
+        # envelope must not reach storage under the React media type.
+        problem = artifact_react.envelope_problem(data)
+        if problem is not None:
+            raise BadRequestError(message=problem, details={"name": name})
     sha256 = hashlib.sha256(data).hexdigest()
     environment_id = await _environment_of_run(
         db, run_id=run_id, organization_id=organization_id, agent_id=agent_id
@@ -1038,6 +1057,7 @@ async def publish_with(
         person=person,
         organization_id=organization_id,
         allowed=workflow_ids,
+        allowed_agents=agent_ids,
         same_bytes=same_bytes,
     )
     checks = await check_bindings(
@@ -1134,7 +1154,8 @@ async def publish_with(
             "version": version.number,
             "agent_id": str(agent_id),
             "query_fingerprint": digest,
-            "actions": [a["workflow_id"] for a in canonical_actions],
+            "actions": [a["workflow_id"] for a in canonical_actions if "workflow_id" in a],
+            **_agent_actions_audited(canonical_actions),
         },
     )
     await _audit_automatic_consent(
@@ -1161,6 +1182,7 @@ async def _checked_actions(
     person: AuthContext | None,
     organization_id: UUID,
     allowed: Collection[UUID],
+    allowed_agents: Collection[UUID],
     same_bytes: bool,
 ) -> artifact_actions.ActionsChecked:
     """The actions a publish declares, checked; the empty outcome when it keeps them.
@@ -1179,7 +1201,12 @@ async def _checked_actions(
     if requested is None:
         return artifact_actions.ActionsChecked()
     checked = await artifact_actions.check_actions(
-        db, organization_id=organization_id, requested=requested, person=person, allowed=allowed
+        db,
+        organization_id=organization_id,
+        requested=requested,
+        person=person,
+        allowed=allowed,
+        allowed_agents=allowed_agents,
     )
     if checked.problems:
         raise BadRequestError(message=" ".join(checked.problems), details={"name": name})
@@ -1478,6 +1505,43 @@ async def _notify_followers(
     )
 
 
+async def current_format(
+    *,
+    organization_id: UUID,
+    agent_id: UUID,
+    reader_user_id: UUID | None,
+    run_id: UUID | None,
+    name: str,
+) -> ArtifactMediaType | None:
+    """The format of the version this run is served under `name`, or None.
+
+    The cheap existence check behind the React-default steer (#411 slice 5):
+    same identity and serving rules as :func:`read_source`, without loading
+    the version's bytes. None covers no such artifact, an archived one, one
+    this person may not open, and one with no version served to them yet -
+    the publish that follows refuses those on its own terms.
+    """
+    async with get_db_context() as db:
+        environment_id = await _environment_of_run(
+            db, run_id=run_id, organization_id=organization_id, agent_id=agent_id
+        )
+        artifact = await artifact_repo.get_by_identity(
+            db,
+            organization_id=organization_id,
+            agent_id=agent_id,
+            environment_id=environment_id,
+            name=name,
+        )
+        if (
+            artifact is None
+            or artifact.archived_at is not None
+            or not await _may(db, artifact, reader_user_id, Perm.ARTIFACTS_VIEW)
+        ):
+            return None
+        version = (await _served_to(db, artifact, reader_user_id, room=False)).version
+    return ArtifactMediaType(version.media_type) if version is not None else None
+
+
 async def read_source(
     *,
     organization_id: UUID,
@@ -1505,12 +1569,21 @@ async def read_source(
             name=name,
             room=room,
         )
+    media_type = ArtifactMediaType(version.media_type)
+    # A React version hands back its source project, not the envelope with
+    # the built document in it: the project is what an edit revises, and
+    # republishing it rebuilds.
+    text = (
+        artifact_react.project_text(artifact_react.decode(data).files)
+        if media_type == ArtifactMediaType.REACT
+        else data.decode("utf-8")
+    )
     return ArtifactSource(
         name=artifact.name,
         title=artifact.title,
         version_number=version.number,
-        media_type=ArtifactMediaType(version.media_type),
-        text=data.decode("utf-8"),
+        media_type=media_type,
+        text=text,
     )
 
 
@@ -1594,12 +1667,18 @@ async def preview_source(
     nonce = secrets.token_urlsafe(16)
     live = bool(version.bindings)
     names = [binding["name"] for binding in version.bindings]
+    media_type = ArtifactMediaType(version.media_type)
+    source = (
+        artifact_react.project_text(artifact_react.decode(data).files).encode("utf-8")
+        if media_type == ArtifactMediaType.REACT
+        else data
+    )
     return ArtifactPreview(
         name=artifact.name,
         title=artifact.title,
         version_number=version.number,
-        media_type=ArtifactMediaType(version.media_type),
-        source=data,
+        media_type=media_type,
+        source=source,
         document=render(version, data, title=artifact.title, nonce=nonce, live=live),
         nonce=nonce,
         injected_lines=platform_script(nonce=nonce, live=live, names=names).count("\n"),
@@ -2234,11 +2313,14 @@ def render(
     initial: Mapping[str, AnyBindingData] | None = None,
     actions: bool = False,
 ) -> bytes:
-    """The document a frame shows: HTML as written, Markdown rendered into a page.
+    """The document a frame shows: HTML as written, Markdown rendered into a page,
+    a React version as the document built from its project at publish.
 
     Either way behind :func:`platform_script`, which names the version's bindings
     and, with `initial`, carries their data.
     """
+    if version.media_type == ArtifactMediaType.REACT:
+        data = artifact_react.decode(data).built_html.encode("utf-8")
     if version.media_type == ArtifactMediaType.MARKDOWN:
         body = _MARKDOWN.render(data.decode("utf-8"))
         data = _MARKDOWN_PAGE.format(title=escape(title), body=body).encode("utf-8")
@@ -2327,6 +2409,13 @@ iframe {{ border: 0; width: 100%; height: 100%; display: block; }}
 }})();</script>
 </body></html>
 """.encode()
+
+
+def _agent_actions_audited(actions: Sequence[dict[str, str]]) -> dict[str, list[str]]:
+    """The agents a published version may run (#3898), when it declares any: kept apart
+    from `actions`, which has only ever listed workflow ids."""
+    agents = [a["agent_id"] for a in actions if "agent_id" in a]
+    return {"agent_actions": agents} if agents else {}
 
 
 def _refuse_key(ctx: AuthContext) -> None:
@@ -2898,12 +2987,14 @@ class ArtifactService:
         """
         if not stored:
             return
-        allowed = await self._allowed_workflows(artifact)
-        if allowed is None:
+        from app.agents.capabilities.workflows import workflow_ids_of
+
+        spec = await self._publishing_spec(artifact)
+        if spec is None:
             raise AuthorizationError(
                 message=(
-                    "This version runs workflows, but the page's agent is gone, so it can't be "
-                    "restored."
+                    "This version runs workflows or agents, but the page's agent is gone, so "
+                    "it can't be restored."
                 ),
                 details={"artifact_id": artifact.id},
             )
@@ -2912,7 +3003,8 @@ class ArtifactService:
             stored,
             organization_id=artifact.organization_id,
             person=ctx,
-            allowed=allowed,
+            allowed=frozenset(workflow_ids_of(spec)),
+            allowed_agents=app_agent_actions.subagent_ids(spec),
         )
         if problems:
             raise AuthorizationError(
@@ -2925,8 +3017,13 @@ class ArtifactService:
         runs now, in the page's environment; `None` when that agent or spec is gone."""
         # Function-local: the capability package reaches the services through the factory.
         from app.agents.capabilities.workflows import workflow_ids_of
-        from app.agents.spec import AgentSpec
 
+        spec = await self._publishing_spec(artifact)
+        return None if spec is None else frozenset(workflow_ids_of(spec))
+
+    async def _publishing_spec(self, artifact: Artifact) -> AgentSpec | None:
+        """The spec the page's agent runs now, in the page's environment; `None` when
+        that agent or spec is gone."""
         if artifact.agent_id is None:
             return None
         agent = await agent_repo.get(
@@ -2947,7 +3044,7 @@ class ArtifactService:
         )
         if version is None:
             return None
-        return frozenset(workflow_ids_of(AgentSpec.model_validate(version.spec)))
+        return AgentSpec.model_validate(version.spec)
 
     async def _reresolved(
         self, ctx: AuthContext, artifact: Artifact, stored: list[StoredBinding]
@@ -3251,7 +3348,12 @@ class ArtifactService:
             resource_id=artifact.id,
         )
         prefix = _prefix(artifact.organization_id, artifact.id)
+        # Its App tasks go with it, and with them the copies they keep; Project files stay.
+        task_files = await app_task_repo.storage_paths(
+            self.db, await app_task_repo.task_ids_of(self.db, artifact_id=artifact.id)
+        )
         await artifact_repo.delete_artifact(self.db, artifact)
+        spawn_after_commit(self.db, delete_files_best_effort(task_files), name="app-task-files")
         await record_audit(
             self.db,
             actor_user_id=ctx.subject_id,
@@ -3798,9 +3900,74 @@ class ArtifactService:
                 message="This version of the app is not the one being served",
                 details={"artifact_id": str(artifact_id), "version_id": str(version_id)},
             )
+        if data.task_id is not None:
+            return await AppTaskService(self.db).submit(
+                ctx,
+                artifact,
+                view.version,
+                workflow_id,
+                data.input,
+                task_id=data.task_id,
+                idempotency_key=data.idempotency_key,
+            )
         return await artifact_actions.start_action(
             self.db, ctx, artifact, view.version, workflow_id, data.input
         )
+
+    async def start_agent_action(
+        self,
+        ctx: AuthContext,
+        artifact_id: UUID,
+        version_id: UUID,
+        agent_id: UUID,
+        data: ArtifactActionRunCreate,
+    ) -> ArtifactActionRunStarted:
+        """Queue a run of an agent the version declares, as the caller, from the page (#3898).
+
+        As :meth:`start_action`, for an agent: its input is a `prompt` and the task's
+        `files`, and it answers the run request the page reads the run by.
+
+        Raises:
+            NotFoundError: As for :meth:`start_action`, or a task not of this App.
+            AuthorizationError: Not a member acting as themselves, a task the caller may
+                only read, or one whose conversation another member opened.
+            BadRequestError: The input is not a prompt and the task's files.
+            RateLimitError: Too many runs started from this page in the last minute.
+        """
+        artifact = await self.get(ctx, artifact_id)
+        view = await self._served(ctx, artifact)
+        if view.version is None or view.version.id != version_id:
+            raise NotFoundError(
+                message="This version of the app is not the one being served",
+                details={"artifact_id": str(artifact_id), "version_id": str(version_id)},
+            )
+        task = (
+            await AppTaskService(self.db).for_agent_action(ctx, data.task_id, artifact)
+            if data.task_id is not None
+            else None
+        )
+        return await app_agent_actions.start(
+            self.db,
+            ctx,
+            artifact,
+            view.version,
+            agent_id,
+            data.input,
+            task=task,
+            idempotency_key=data.idempotency_key,
+        )
+
+    async def agent_action_run(
+        self, ctx: AuthContext, artifact_id: UUID, request_id: UUID
+    ) -> ArtifactActionRun:
+        """How an agent run this page queued for the caller stands (#3898).
+
+        Raises:
+            NotFoundError: The artifact is not the caller's to open, or the run is not one
+                this page queued for them.
+        """
+        artifact = await self.get(ctx, artifact_id)
+        return await app_agent_actions.state(self.db, ctx, artifact, request_id)
 
     async def action_run(
         self, ctx: AuthContext, artifact_id: UUID, run_id: UUID

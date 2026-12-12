@@ -1,7 +1,7 @@
 """Schemas for published artifacts."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -14,9 +14,13 @@ from pydantic import (
     StringConstraints,
     Tag,
     TypeAdapter,
+    model_validator,
 )
 
+from app.schemas.agent import ParkedQuestion
+from app.schemas.app_task import AppTaskDeliverable
 from app.schemas.base import BaseSchema
+from app.schemas.presented_file import PresentedFile
 from app.schemas.virtual_table import (
     MAX_FILTERS,
     Aggregate,
@@ -29,7 +33,9 @@ from app.schemas.virtual_table import (
 )
 from app.schemas.workflow_log_entry import LOG_SUMMARY_DAYS
 
-ArtifactMediaTypeLiteral = Literal["text/html", "text/markdown"]
+ArtifactMediaTypeLiteral = Literal[
+    "text/html", "text/markdown", "application/vnd.agenticos.react-app+json"
+]
 ConsentStateLiteral = Literal["not_needed", "pending", "consented", "declined", "withdrawn"]
 
 
@@ -241,21 +247,42 @@ def stored_binding(raw: object) -> StoredBinding:
 
 
 class ActionRequest(BaseSchema):
-    """A workflow a page may start, as the model asks for it, before resolution."""
+    """A workflow or an agent a page may start, as the model asks for it, before resolution."""
 
     model_config = ConfigDict(extra="forbid")
 
-    workflow: UUID | str = Field(description="A workflow's id, or its exact name")
-    label: str | None = Field(
-        default=None, description="What the page's button is called; the workflow's name when empty"
+    workflow: UUID | str | None = Field(
+        default=None, description="A workflow's id, or its exact name; or name an `agent`"
     )
+    agent: UUID | str | None = Field(
+        default=None,
+        description="One of this agent's subagents, by id or exact name, to run with the "
+        "person's prompt and files; or name a `workflow`",
+    )
+    label: str | None = Field(
+        default=None,
+        description="What the page's button is called; the workflow's or agent's name when empty",
+    )
+
+    @model_validator(mode="after")
+    def names_one(self) -> Self:
+        if (self.workflow is None) == (self.agent is None):
+            raise ValueError("An action names either a workflow or an agent")
+        return self
 
 
 class ArtifactAction(BaseSchema):
-    """A workflow a version declares, as the version stores it."""
+    """A workflow or an agent a version declares, as the version stores it."""
 
-    workflow_id: UUID
+    workflow_id: UUID | None = None
+    agent_id: UUID | None = None
     label: str
+
+    @model_validator(mode="after")
+    def names_one(self) -> Self:
+        if (self.workflow_id is None) == (self.agent_id is None):
+            raise ValueError("An action names either a workflow or an agent")
+        return self
 
 
 class ArtifactActionField(BaseSchema):
@@ -272,8 +299,10 @@ class ArtifactActionField(BaseSchema):
 class ArtifactActionView(BaseSchema):
     """A declared action the viewer may run now, as the console offers it."""
 
-    workflow_id: UUID
-    name: str = Field(description="The workflow's own name, never the page's wording")
+    kind: Literal["workflow", "agent"] = "workflow"
+    workflow_id: UUID | None = Field(default=None, description="Set for a workflow action")
+    agent_id: UUID | None = Field(default=None, description="Set for an agent action")
+    name: str = Field(description="The workflow's or agent's own name, never the page's wording")
     label: str = Field(description="What the page calls it, as stored; page copy, not a name")
     fields: list[ArtifactActionField] = Field(description="What the run asks for")
 
@@ -282,6 +311,16 @@ class ArtifactActionRunCreate(BaseSchema):
     """What a viewer starts an action with."""
 
     input: dict[str, Any] = Field(default_factory=dict, description="The workflow's declared input")
+    task_id: UUID | None = Field(
+        default=None,
+        description="The App task to start it for: its file fields then name the task's inputs",
+    )
+    idempotency_key: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        description="The same key on the same task answers the run it already started",
+    )
 
 
 class ArtifactActionRunStarted(BaseSchema):
@@ -303,12 +342,48 @@ class ArtifactActionRun(BaseSchema):
     output_text: str | None = None
     output_structured: dict[str, Any] | None = None
     error_message: str | None = None
+    task_id: UUID | None = Field(
+        default=None, description="The App task the run was submitted for, if any"
+    )
+    files: list[AppTaskDeliverable] = Field(
+        default_factory=list,
+        description="The files the run delivered to its task: the page opens or downloads "
+        "them through the console by id, and never learns where they are kept",
+    )
+    delivering: bool = Field(
+        default=False,
+        description="The run succeeded and its files are still being saved to its task",
+    )
+    delivery_error: str | None = Field(
+        default=None, description="Why the run's files could not be saved to its task"
+    )
+    questions: list[ParkedQuestion] = Field(
+        default_factory=list,
+        description="An agent run's questions to the person, while it waits for their answers",
+    )
+    agent_run_id: UUID | None = Field(
+        default=None,
+        description="The agent run, once it started: what the answers to its questions name",
+    )
+    conversation_id: UUID | None = Field(
+        default=None, description="The conversation an agent run belongs to"
+    )
+    results: list[PresentedFile] = Field(
+        default_factory=list,
+        description="The existing files an agent run presented, for the console to open or "
+        "download through their own routes; the page is told only their names",
+    )
 
 
 class ActionDisclosure(BaseSchema):
     """A declared action in words, for the publishing agent to check what it declared."""
 
-    workflow: str = Field(description="The workflow's name")
+    workflow: str | None = Field(
+        default=None, exclude_if=lambda name: name is None, description="The workflow's name"
+    )
+    agent: str | None = Field(
+        default=None, exclude_if=lambda name: name is None, description="The agent's name"
+    )
     label: str = Field(description="What the page calls it")
 
 

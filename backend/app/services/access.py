@@ -11,7 +11,7 @@ Builder's org-wide view is not taken away by the absence of a grant.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import UUID
 
@@ -21,7 +21,14 @@ from app.core.permissions import AuthContext, OrgRoleName, Perm, Scope
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.resource_grant import GRANT_ORDER, GrantLevel, Visibility
 from app.db.models.skill import Skill
-from app.repositories import member_repo, resource_grant_repo, user_repo
+from app.db.models.workflow_run import WorkflowRun
+from app.repositories import (
+    member_repo,
+    organization_assistant_repo,
+    resource_grant_repo,
+    user_repo,
+)
+from app.repositories import project as project_repo
 
 
 class OwnedResource(Protocol):
@@ -154,6 +161,56 @@ def _scope_allows(scope: Scope, resource: OwnedResource, user_id: UUID) -> bool:
     return False
 
 
+ARCHITECT_TEMPLATE_KEY = "general/platform-assistant"
+"""The shipped template the organization's AI Architect is installed from."""
+
+
+def may_access_architect(ctx: AuthContext) -> bool:
+    """Whether this caller is an authorized operator for the AI Architect (#359).
+
+    The Architect is an internal agent: it holds the platform's own MCP
+    server, so client users must not reach it even though it is installed
+    organization-visible. "Operator" is read from the existing catalog, not
+    a new role or permission: `approvals:decide` at `Scope.ALL` is held by
+    exactly the owner, admin and operator presets (and an app admin), while
+    builder and member hold it only at `OWN` for their own runs and viewer
+    not at all. A grant or org visibility never widens this - see
+    :func:`_architect_denied`. A publisher standing in for an anonymous
+    visitor is not an operator however senior the publisher is, so an
+    exposure, embed or channel binding cannot lend the Architect out; a
+    routine firing for its operator creator still runs for that member.
+    """
+    return ctx.runs_for_member and ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL
+
+
+def is_architect_agent(resource: OwnedResource) -> bool:
+    """Whether a row carries the Architect template's provenance stamp."""
+    shipped = getattr(resource, "shipped_template", None)
+    return isinstance(shipped, dict) and shipped.get("key") == ARCHITECT_TEMPLATE_KEY
+
+
+async def _architect_denied(
+    db: AsyncSession, ctx: AuthContext, resource: OwnedResource, resource_type: ResourceType
+) -> bool:
+    """Whether the Architect gate refuses this caller this agent, whatever else allows it.
+
+    The stamp alone is not the whole identity: an assistant installed before
+    stamps, or edited past recognition, is still the row
+    `organization_assistants` names, so a non-operator's agent check also
+    reads that one primary-key row. Operators skip both reads.
+    """
+    if resource_type is not AGENT or may_access_architect(ctx):
+        return False
+    if is_architect_agent(resource):
+        return True
+    if ctx.user_id is None:
+        # A subject-less context reaches an agent only through an agent
+        # principal's own grants; the stamp above is its Architect check.
+        return False
+    assistant = await organization_assistant_repo.get(db, ctx.organization_id)
+    return assistant is not None and assistant.agent_id == resource.id
+
+
 def platform_skill_write_allowed(ctx: AuthContext, name: str) -> bool:
     """Bundled instructions are part of the shipped assistants' authority boundary."""
     from app.services import skill_library
@@ -163,6 +220,29 @@ def platform_skill_write_allowed(ctx: AuthContext, name: str) -> bool:
         or name in skill_library.architect_names()
     )
     return not protected or ctx.scope_for(Perm.AGENTS_EDIT) is Scope.ALL
+
+
+def _agent_allows(
+    ctx: AuthContext, resource: OwnedResource, perm: Perm, resource_type: ResourceType
+) -> bool:
+    """Whether an agent principal's grants reach this row at the level `perm` needs.
+
+    Everything else with no subject is refused: only a context built by
+    :func:`agent_context` carries `principal_agent_id`, and its grants are matched
+    on the resource type as well as the id, so a grant on one kind of row never
+    reaches another kind that happens to share the id. A role is never consulted.
+    """
+    if ctx.principal_agent_id is None or resource.organization_id != ctx.organization_id:
+        return False
+    required = _PERM_MIN_GRANT.get(perm)
+    if required is None:
+        return False
+    return any(
+        kind == resource_type.key
+        and resource_id == resource.id
+        and GRANT_ORDER[GrantLevel(level)] >= GRANT_ORDER[required]
+        for kind, resource_id, level in ctx.agent_grants
+    )
 
 
 async def resolve_access(
@@ -181,16 +261,21 @@ async def resolve_access(
     a resource from another tenant is refused before either check runs.
 
     A context with no subject reaches nothing at all, and is refused before the
-    grant table is consulted. Both halves matter. Scopes and grants are answers
+    grant table is consulted - except an agent principal, which reaches the rows in
+    its own grants (:func:`_agent_allows`) and still never touches the table.
+    Both halves matter. Scopes and grants are answers
     to "what may *this person* do", and there is no person here - an anonymous
     visitor's access comes from the exposure that admitted them, not from this
     function. And a lookup keyed on a `NULL` subject asks the database a
     question whose answer depends on what rows happen to exist rather than on
     the invariant, so it is never asked.
     """
+    if await _architect_denied(db, ctx, resource, resource_type):
+        return False
+
     subject = ctx.user_id
     if subject is None:
-        return False
+        return _agent_allows(ctx, resource, perm, resource_type)
 
     if resource.organization_id != ctx.organization_id:
         return False
@@ -245,6 +330,22 @@ def _personal_secret_allows(ctx: AuthContext, resource: OwnedResource) -> bool:
     return person is not None and resource.owner_user_id == person
 
 
+async def can_read_workflow_task(db: AsyncSession, ctx: AuthContext, run: WorkflowRun) -> bool:
+    """Apply the App task's access rules after checking access to the workflow."""
+    if not run.for_app_task:
+        return True
+    if ctx.api_key_id is not None and not run.public_origin:
+        return False
+    if ctx.has(Perm.RUNS_VIEW):
+        return True
+    if run.project_id is None:
+        return ctx.user_id is not None and run.execution_principal_user_id == ctx.user_id
+    project = await project_repo.get(db, run.project_id, organization_id=ctx.organization_id)
+    return project is not None and await resolve_access(
+        db, ctx, project, Perm.PROJECTS_VIEW, resource_type=PROJECT
+    )
+
+
 async def accessible_ids(
     db: AsyncSession,
     ctx: AuthContext,
@@ -265,7 +366,8 @@ async def accessible_ids(
     lookup answers `None` and no query is issued at all.
 
     A context with no subject reaches nothing, the same as `resolve_access`, and
-    is answered with the empty set before any lookup. An empty `resources` is
+    is answered with the empty set before any lookup - except an agent principal,
+    answered row by row from its own grants. An empty `resources` is
     answered the same way, because there is nothing to admit and no reason to pay
     for a grant query to prove it.
 
@@ -275,9 +377,25 @@ async def accessible_ids(
     the input can never be returned.
     """
     subject = ctx.user_id
-    if subject is None:
-        return set()
     resources = list(resources)
+    if resource_type is AGENT and resources and not may_access_architect(ctx):
+        assistant = (
+            await organization_assistant_repo.get(db, ctx.organization_id)
+            if subject is not None
+            else None
+        )
+        resources = [
+            resource
+            for resource in resources
+            if not is_architect_agent(resource)
+            and (assistant is None or assistant.agent_id != resource.id)
+        ]
+    if subject is None:
+        return {
+            resource.id
+            for resource in resources
+            if _agent_allows(ctx, resource, perm, resource_type)
+        }
     if not resources:
         return set()
 
@@ -470,4 +588,37 @@ async def publisher_context(
         # `user_id` is the publisher standing in for an asker nobody signed in as, so
         # per-user memory must refuse rather than attribute their note to the owner (#788).
         subject_is_publisher_fallback=True,
+    )
+
+
+def agent_context(
+    *,
+    organization_id: UUID,
+    agent_id: UUID,
+    channel_identity_id: UUID | None = None,
+    grants: Iterable[tuple[ResourceType, UUID, GrantLevel]] = (),
+) -> AuthContext:
+    """A context for a run that is the agent itself, acting as no member.
+
+    It has no subject and no role, so it holds no permission: it reaches exactly
+    the rows in `grants`, plus `use` on its own agent so the agent can be run. A
+    run that answers somebody with no account of their own takes this rather than
+    a member's standing, so the person's turn never borrows a role the publisher
+    holds.
+
+    Synchronous and reads nothing: the caller names the grants, typically the
+    tables the agent's spec lists. `channel_identity_id` is passed through to
+    record who asked and decides nothing, as in :func:`publisher_context`.
+    """
+    held = {(AGENT.key, agent_id, GrantLevel.USE.value)}
+    held.update(
+        (resource_type.key, resource_id, level.value)
+        for resource_type, resource_id, level in grants
+    )
+    return replace(
+        AuthContext.anonymous(organization_id),
+        channel_identity_id=channel_identity_id,
+        subject_is_publisher_fallback=True,
+        principal_agent_id=agent_id,
+        agent_grants=frozenset(held),
     )

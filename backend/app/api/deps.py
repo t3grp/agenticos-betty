@@ -419,6 +419,17 @@ def get_sms_media_service(redis: Redis) -> SmsMediaService:
 SmsMediaSvc = Annotated[SmsMediaService, Depends(get_sms_media_service)]
 
 
+from app.services.channels.whatsapp_inbound import WhatsAppInbound
+
+
+def get_whatsapp_inbound_service(db: DBSession) -> WhatsAppInbound:
+    """Record a verified WhatsApp batch's customers in the webhook request's transaction."""
+    return WhatsAppInbound(db)
+
+
+WhatsAppInboundSvc = Annotated[WhatsAppInbound, Depends(get_whatsapp_inbound_service)]
+
+
 from app.services.channels.feedback import ChannelFeedback
 
 
@@ -687,6 +698,15 @@ def get_agent_message_service(db: DBSession) -> AgentMessageService:
 
 
 AgentMessageSvc = Annotated[AgentMessageService, Depends(get_agent_message_service)]
+from app.services.app_task import AppTaskService
+
+
+def get_app_task_service(db: DBSession) -> AppTaskService:
+    return AppTaskService(db)
+
+
+AppTaskSvc = Annotated[AppTaskService, Depends(get_app_task_service)]
+
 from app.services.project_execution_readiness import ProjectExecutionReadinessService
 
 
@@ -1071,6 +1091,7 @@ def get_model_profile_service(db: DBSession) -> ModelProfileService:
 
 ModelProfileSvc = Annotated[ModelProfileService, Depends(get_model_profile_service)]
 
+from app.services.agent_presence import AgentPresenceService
 from app.services.agent_registry import AgentRegistryService
 
 
@@ -1080,6 +1101,14 @@ def get_agent_registry_service(db: DBSession) -> AgentRegistryService:
 
 
 AgentRegistrySvc = Annotated[AgentRegistryService, Depends(get_agent_registry_service)]
+
+
+def get_agent_presence_service(db: DBSession) -> AgentPresenceService:
+    """Create AgentPresenceService instance with database session."""
+    return AgentPresenceService(db)
+
+
+AgentPresenceSvc = Annotated[AgentPresenceService, Depends(get_agent_presence_service)]
 
 from app.services.portability import PortabilityService, PortableTransferService
 
@@ -1127,6 +1156,28 @@ def get_agent_exposure_service(db: DBSession) -> AgentExposureService:
 
 
 AgentExposureSvc = Annotated[AgentExposureService, Depends(get_agent_exposure_service)]
+
+from app.services.channel_binding_requests import ChannelBindingRequestService
+
+
+def get_channel_binding_request_service(db: DBSession) -> ChannelBindingRequestService:
+    """Create ChannelBindingRequestService instance with database session."""
+    return ChannelBindingRequestService(db)
+
+
+ChannelBindingRequestSvc = Annotated[
+    ChannelBindingRequestService, Depends(get_channel_binding_request_service)
+]
+
+from app.services.content_reports import ContentReportService
+
+
+def get_content_report_service(db: DBSession) -> ContentReportService:
+    """Create ContentReportService instance with database session."""
+    return ContentReportService(db)
+
+
+ContentReportSvc = Annotated[ContentReportService, Depends(get_content_report_service)]
 
 from app.services.agent_trigger import AgentTriggerService
 
@@ -2027,6 +2078,24 @@ async def limit_agent_eval_run(ctx: Auth) -> None:
     _refuse_if_over(decision, "Too many agent eval runs in the last minute. Wait and try again.")
 
 
+async def limit_connection_test(ctx: Auth) -> None:
+    """Refuse a member testing service connections faster than the ML services allow.
+
+    A Test calls an address the tester chose, from the API process, and waits on
+    it; the cap on what it reads bounds one, this bounds how many.
+
+    Usage::
+
+        @router.post("/test", dependencies=[Depends(limit_connection_test)])
+    """
+    decision = await rate_limit.consume(
+        surface="connection_test",
+        caller=_limit_caller(ctx),
+        limit=rate_limit.ml_limit(),
+    )
+    _refuse_if_over(decision, "Too many connection tests in the last minute. Wait and try again.")
+
+
 async def limit_ml_call(ctx: Auth) -> None:
     """Refuse a caller asking the ML services for more than their share.
 
@@ -2892,6 +2961,17 @@ def get_openai_codex_service(db: DBSession, redis: Redis) -> OpenAICodexService:
 
 
 OpenAICodexSvc = Annotated[OpenAICodexService, Depends(get_openai_codex_service)]
+from app.services.dropbox_authorization import DropboxAuthorizationService
+
+
+def get_dropbox_authorization_service(db: DBSession, redis: Redis) -> DropboxAuthorizationService:
+    """Create DropboxAuthorizationService with the session and the Redis its state waits in."""
+    return DropboxAuthorizationService(db, redis)
+
+
+DropboxAuthorizationSvc = Annotated[
+    DropboxAuthorizationService, Depends(get_dropbox_authorization_service)
+]
 from app.services.audit import AuditService
 
 
@@ -3181,6 +3261,16 @@ def get_solution_service(db: DBSession) -> SolutionService:
 
 
 SolutionSvc = Annotated[SolutionService, Depends(get_solution_service)]
+
+
+from app.services.marketplace.install import MarketplaceService
+
+
+def get_marketplace_service(db: DBSession) -> MarketplaceService:
+    return MarketplaceService(db)
+
+
+MarketplaceSvc = Annotated[MarketplaceService, Depends(get_marketplace_service)]
 
 
 from app.services.console_experience import ConsoleExperienceService
