@@ -11,8 +11,47 @@ export const CLIENT_AGGREGATE_SLICES = [
   "companySectorSplit",
   "sectorPulse",
 ] as const;
+const MARKET_ROW_COLUMNS = [
+  "country_code",
+  "sector_scope",
+  "slice_key",
+  "row_key",
+  "payload",
+  "withheld",
+  "snapshot_at",
+  "scope_marker",
+];
 const payloadSchema = z.record(z.string(), z.unknown());
 export const emptyMarket = (): MarketData => ({ slices: {}, snapshot: null });
+
+async function readCompetitorRows(country: string): Promise<BettyRow[]> {
+  try {
+    const rows: BettyRow[] = [];
+    for (let skip = 0; skip <= 10_000; skip += 100) {
+      const page = await readBettyRows("agg_market_native", {
+        columns: MARKET_ROW_COLUMNS,
+        filters: [
+          { column: "country_code", op: "eq", value: country },
+          { column: "sector_scope", op: "eq", value: "all" },
+          { column: "slice_key", op: "eq", value: "competitorWatch" },
+        ],
+        limit: 100,
+        skip,
+      });
+      rows.push(...page);
+      if (page.length < 100) return rows;
+    }
+  } catch (error) {
+    if (
+      error instanceof BettyTableError &&
+      /is not in AgenticOS Tables|has no column/.test(error.message)
+    )
+      return [];
+    throw error;
+  }
+  // i18n-exempt: diagnostic exception displayed through the translated loading error.
+  throw new BettyTableError("Competitor aggregate exceeds Tables paging bound");
+}
 
 /** Scope markers remove records retained by keyed imports, including an empty new snapshot. */
 export function buildMarketData(rows: BettyRow[], country: string): MarketData {
@@ -31,6 +70,25 @@ export function buildMarketData(rows: BettyRow[], country: string): MarketData {
       key: String(row.row_key),
       values,
       withheld: row.withheld === true,
+    });
+  }
+  if (data.slices.competitorWatch) {
+    data.slices.competitorWatch = data.slices.competitorWatch.map((row) => {
+      if (marketNumber(row, "demand_overlap_count", true) !== null) return row;
+      const withheldFields = Array.isArray(row.values._withheld_fields)
+        ? row.values._withheld_fields.filter(
+            (field): field is string => typeof field === "string",
+          )
+        : [];
+      return {
+        ...row,
+        values: {
+          ...row.values,
+          _withheld_fields: [
+            ...new Set([...withheldFields, "demand_overlap_count", "talent_flow_share"]),
+          ],
+        },
+      };
     });
   }
   if (data.slices.glassdoorSegments)
@@ -181,7 +239,15 @@ export async function fetchBettyMarket(
       },
     );
     rows.push(...page);
-    if (page.length < 100) return buildScopedMarketData(rows, scope.country, moduleId);
+    if (page.length < 100) {
+      const data = buildScopedMarketData(rows, scope.country, moduleId);
+      if (moduleId === "ddss-sea") {
+        const competitorRows = await readCompetitorRows(scope.country);
+        data.slices.competitorWatch =
+          buildMarketData(competitorRows, scope.country).slices.competitorWatch ?? [];
+      }
+      return data;
+    }
   }
   // i18n-exempt: diagnostic exception displayed through the translated loading error.
   throw new BettyTableError("Market aggregate exceeds Tables paging bound");

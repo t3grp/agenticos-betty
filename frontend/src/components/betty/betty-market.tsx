@@ -1,11 +1,12 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyMarket } from "@/hooks/use-betty-market";
-import type { MarketModule } from "@/lib/betty/market";
+import { marketNumber, type MarketModule } from "@/lib/betty/market";
 import { marketPanels, MARKET_TABS, DDSS_TABS } from "@/lib/betty/market-panels";
 import { parseBettyScope } from "@/lib/betty/scope";
+import { BettyDdssRoleFilters } from "./betty-ddss-role-filters";
 import { BettyMarketDepth } from "./betty-market-depth";
 import { BettyMarketPanel } from "./betty-market-panel";
 
@@ -35,6 +36,12 @@ export function BettyMarket({
   const urlTab = search.get("tab");
   const [chosen, setChosen] = useState<string | null>(null);
   const [lastUrl, setLastUrl] = useState(urlTab);
+  const [roleStatus, setRoleStatus] = useState("all");
+  const [rolePriority, setRolePriority] = useState("all");
+  useEffect(() => {
+    setRoleStatus("all");
+    setRolePriority("all");
+  }, [scope.country]);
   if (lastUrl !== urlTab) {
     setLastUrl(urlTab);
     setChosen(null);
@@ -90,13 +97,38 @@ export function BettyMarket({
           </button>
         ))}
       </div>
+      {moduleId === "ddss-sea" && (
+        <BettyDdssRoleFilters
+          data={query.data}
+          roleStatus={roleStatus}
+          rolePriority={rolePriority}
+          onRoleStatusChange={setRoleStatus}
+          onRolePriorityChange={setRolePriority}
+        />
+      )}
       {Object.values(query.data.slices).every((rows) => rows.length === 0) && (
         <p role="status">{t("empty")}</p>
       )}
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         {panels.map((panel) => {
           const rows = (query.data.slices[panel.slice] ?? []).filter(
-            (row) => !panel.filter || row.values[panel.filter.field] === panel.filter.value,
+            (row) => {
+              if (panel.filter && row.values[panel.filter.field] !== panel.filter.value) return false;
+              if (moduleId !== "ddss-sea") return true;
+              if (
+                roleStatus !== "all" &&
+                panel.labels.includes("role_status") &&
+                row.values.role_status !== roleStatus
+              )
+                return false;
+              if (
+                rolePriority !== "all" &&
+                panel.labels.includes("priority") &&
+                row.values.priority !== rolePriority
+              )
+                return false;
+              return true;
+            },
           );
           return <BettyMarketPanel key={panel.id} panel={panel} rows={rows} />;
         })}
