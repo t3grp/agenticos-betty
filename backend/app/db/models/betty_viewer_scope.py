@@ -54,7 +54,7 @@ class BettyViewerScope(Base, TimestampMixin):
         ),
         CheckConstraint("role_code IN ('viewer', 'admin')", name="role_code"),
         CheckConstraint(
-            "field_redaction_policy IN ('admin', 'aggregate_only', 'default_deny')",
+            "field_redaction_policy IN ('admin', 'aggregate_only', 'default_deny', 'scoped_detail')",
             name="field_redaction_policy",
         ),
         CheckConstraint("export_policy IN ('enabled', 'disabled')", name="export_policy"),

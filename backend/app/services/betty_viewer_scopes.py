@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, false, func
@@ -25,6 +26,28 @@ _WILDCARDS = frozenset({"*", "all"})
 _COUNTRY_LABELS = ("country_code", "country_scope", "country_key", "country")
 _INDUSTRY_LABELS = ("industry_code", "industry_scope", "industry", "sector_code", "sector")
 _ROLE_FAMILY_LABELS = ("role_family_code", "role_family_scope", "role_family")
+
+
+@dataclass(frozen=True)
+class _DetailView:
+    """A flat projection a viewer may read in detail, once it is bound and enforced."""
+
+    table_name: str
+    fields: frozenset[str]
+
+
+# Feature codes are casefolded, like every stored scope value. M18 is absent on purpose:
+# its field list is unverified, so no selection of it is accepted.
+_DETAIL_VIEWS: dict[str, _DetailView] = {
+    "m12": _DetailView("Betty · detail_deals", frozenset({"deal", "sponsor", "team"})),
+    "m13": _DetailView(
+        "Betty · detail_account_skills", frozenset({"account", "skill", "cluster"})
+    ),
+    "m16": _DetailView(
+        "Betty · detail_watchlist",
+        frozenset({"role_id", "country_code", "priority", "aging_days"}),
+    ),
+}
 
 
 def is_betty_table_name(name: str) -> bool:
@@ -128,16 +151,22 @@ def _scope_cell_values(column: ColumnDef, scopes: list[str]) -> list[str] | None
     return None
 
 
-def _grant_is_usable(grant: BettyViewerScope) -> bool:
-    """Malformed stored entitlements deny, rather than accidentally widening access.
+def _detail_features_usable(grant: BettyViewerScope) -> bool:
+    """Selected views must be registered, and only the scoped_detail policy may hold them."""
+    features = _scope_values(grant.feature_scopes)
+    if features is None or any(feature not in _DETAIL_VIEWS for feature in features):
+        return False
+    return bool(features) == (grant.field_redaction_policy == "scoped_detail")
 
-    Feature selections are not enforced by any read path yet, so a stored one denies too.
-    """
+
+def _grant_is_usable(grant: BettyViewerScope) -> bool:
+    """Malformed stored entitlements deny, rather than accidentally widening access."""
     return (
         grant.role_code in {"viewer", "admin"}
-        and grant.field_redaction_policy in {"admin", "aggregate_only", "default_deny"}
+        and grant.field_redaction_policy
+        in {"admin", "aggregate_only", "default_deny", "scoped_detail"}
         and grant.export_policy in {"enabled", "disabled"}
-        and not grant.feature_scopes
+        and _detail_features_usable(grant)
         and all(
             _scope_list_is_usable(values)
             for values in (
@@ -174,6 +203,10 @@ async def _policy_allows_table(
         }:
             return False
     if grant.field_redaction_policy == "default_deny":
+        return False
+    if grant.field_redaction_policy == "scoped_detail":
+        # Detail reads need field projection, the five-record floor and a trusted binding.
+        # No read path enforces those yet, so this policy denies until they do.
         return False
     if grant.field_redaction_policy == "aggregate_only":
         source_name = table.name.removeprefix(_BETTY_PREFIX)
@@ -398,11 +431,14 @@ async def set_member_scope(
         raise AuthorizationError(
             message="Only organization owners and admins may receive Betty admin scope"
         )
-    if data.feature_scopes:
+    if data.field_redaction_policy == "scoped_detail" and not data.feature_scopes:
+        raise refused_field("feature_scopes", "The scoped_detail policy needs at least one view")
+    if data.feature_scopes and data.field_redaction_policy != "scoped_detail":
         raise refused_field(
-            "feature_scopes",
-            "Feature scopes are not enforced yet; leave them empty",
+            "feature_scopes", "View selections apply only to the scoped_detail policy"
         )
+    if any(feature not in _DETAIL_VIEWS for feature in data.feature_scopes):
+        raise refused_field("feature_scopes", "Select only views approved for detail access")
 
     grant = await betty_viewer_scope_repo.upsert(
         db,

@@ -18,7 +18,7 @@ class BettyViewerScopeUpdate(BaseModel):
     role_family_scopes: list[ScopeValue] = Field(max_length=100)
     feature_scopes: list[ScopeValue] = Field(max_length=100)
     environment_scopes: list[ScopeValue] = Field(min_length=1, max_length=100)
-    field_redaction_policy: Literal["admin", "aggregate_only", "default_deny"]
+    field_redaction_policy: Literal["admin", "aggregate_only", "default_deny", "scoped_detail"]
     export_policy: Literal["enabled", "disabled"]
 
     @field_validator(

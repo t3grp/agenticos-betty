@@ -85,7 +85,7 @@ def upgrade() -> None:
             name=op.f("betty_viewer_scopes_role_code_check"),
         ),
         sa.CheckConstraint(
-            "field_redaction_policy IN ('admin', 'aggregate_only', 'default_deny')",
+            "field_redaction_policy IN ('admin', 'aggregate_only', 'default_deny', 'scoped_detail')",
             name=op.f("betty_viewer_scopes_field_redaction_policy_check"),
         ),
         sa.CheckConstraint(
