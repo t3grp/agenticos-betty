@@ -116,11 +116,23 @@ function BoardRecommendation({
     currency: "USD",
     maximumFractionDigits: 0,
   });
+  const plansMatch = sameAllocation(scenario, alternativeScenario);
   const copy = scenario.countsWithheld
     ? t("withheldRecommendation")
     : scenario.residual > 0
-      ? t("gapRecommendation", { gap: scenario.residual })
-      : t("coveredRecommendation");
+      ? plansMatch
+        ? t("samePlanGapRecommendation", { gap: scenario.residual })
+        : t("gapRecommendation", { gap: scenario.residual })
+      : plansMatch
+        ? t("samePlanRecommendation")
+        : scenario.borrow > 0
+          ? t("temporaryMixRecommendation", {
+              borrowed: scenario.borrow,
+              hires: scenario.hire,
+            })
+          : scenario.hire > 0
+            ? t("hiringMixRecommendation", { hires: scenario.hire })
+            : t("internalMixRecommendation", { reskilled: scenario.reskill });
   const details = scenario.countsWithheld
     ? t("withheld")
     : t("selectedPlanDetails", {
@@ -175,22 +187,13 @@ function PlanComparisonSummary({
     maximumFractionDigits: 0,
   });
   const hidden = scenario.countsWithheld || alternativeScenario.countsWithheld;
-  const sameAllocation =
-    scenario.demand === alternativeScenario.demand &&
-    scenario.ready === alternativeScenario.ready &&
-    scenario.reskill === alternativeScenario.reskill &&
-    scenario.hire === alternativeScenario.hire &&
-    scenario.borrow === alternativeScenario.borrow &&
-    scenario.capacity === alternativeScenario.capacity &&
-    scenario.residual === alternativeScenario.residual &&
-    scenario.totalCost === alternativeScenario.totalCost &&
-    scenario.leadTimeMonths === alternativeScenario.leadTimeMonths;
+  const plansMatch = sameAllocation(scenario, alternativeScenario);
 
   if (hidden) {
     return <p className="mt-3 text-sm">{t("relatedCountsWithheld")}</p>;
   }
 
-  if (sameAllocation) {
+  if (plansMatch) {
     return <p className="mt-3 text-sm">{t("samePlanRecommendation")}</p>;
   }
 
@@ -241,5 +244,19 @@ function PlanComparisonSummary({
         ))}
       </dl>
     </div>
+  );
+}
+
+function sameAllocation(scenario: ForesightScenario, alternative: ForesightScenario) {
+  return (
+    scenario.demand === alternative.demand &&
+    scenario.ready === alternative.ready &&
+    scenario.reskill === alternative.reskill &&
+    scenario.hire === alternative.hire &&
+    scenario.borrow === alternative.borrow &&
+    scenario.capacity === alternative.capacity &&
+    scenario.residual === alternative.residual &&
+    scenario.totalCost === alternative.totalCost &&
+    scenario.leadTimeMonths === alternative.leadTimeMonths
   );
 }
