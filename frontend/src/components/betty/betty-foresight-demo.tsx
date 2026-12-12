@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
-  calculateForesightScenario,
+  calculateForesightPlanScenarios,
   FORESIGHT_ADOPTION_LEVELS,
   type ForesightAction,
+  type ForesightPlan,
 } from "@/lib/betty/foresight-demo";
 import { BettyForesightActions } from "./betty-foresight-actions";
 import { BettyForesightPanels } from "./betty-foresight-panels";
@@ -13,6 +14,7 @@ import { BettyForesightPanels } from "./betty-foresight-panels";
 export function BettyForesightDemo() {
   const t = useTranslations("betty.foresightDemo");
   const [adoption, setAdoption] = useState<number>(30);
+  const [plan, setPlan] = useState<ForesightPlan>("balanced");
   const createActions = (): ForesightAction[] => [
     {
       id: "reskill",
@@ -44,9 +46,11 @@ export function BettyForesightDemo() {
     },
   ];
   const [actions, setActions] = useState<ForesightAction[]>(createActions);
-  const scenario = calculateForesightScenario(adoption);
+  const scenarios = calculateForesightPlanScenarios(adoption);
+  const scenario = scenarios[plan];
   const reset = () => {
     setAdoption(30);
+    setPlan("balanced");
     setActions(createActions());
   };
 
@@ -104,7 +108,11 @@ export function BettyForesightDemo() {
           ))}
         </div>
       </section>
-      <BettyForesightPanels scenario={scenario} />
+      <BettyForesightPanels
+        scenarios={scenarios}
+        selectedPlan={plan}
+        onPlanChange={setPlan}
+      />
       <BettyForesightActions actions={actions} setActions={setActions} scenario={scenario} />
     </main>
   );

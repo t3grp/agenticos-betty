@@ -6,10 +6,21 @@ import { Link } from "@/lib/locale-navigation";
 import {
   displayedForesightCount,
   foresightLimits,
+  type ForesightPlan,
+  type ForesightPlanScenarios,
   type ForesightScenario,
 } from "@/lib/betty/foresight-demo";
 
-export function BettyForesightPanels({ scenario }: { scenario: ForesightScenario }) {
+export function BettyForesightPanels({
+  scenarios,
+  selectedPlan,
+  onPlanChange,
+}: {
+  scenarios: ForesightPlanScenarios;
+  selectedPlan: ForesightPlan;
+  onPlanChange: (plan: ForesightPlan) => void;
+}) {
+  const scenario = scenarios[selectedPlan];
   const t = useTranslations("betty.foresightDemo");
   const limits = foresightLimits();
   const total = (value: number) =>
@@ -91,6 +102,11 @@ export function BettyForesightPanels({ scenario }: { scenario: ForesightScenario
         <EvidencePanel />
         <AssumptionsPanel scenario={scenario} money={money} readinessGap={readinessGap} />
       </div>
+      <PlanComparison
+        scenarios={scenarios}
+        selectedPlan={selectedPlan}
+        onPlanChange={onPlanChange}
+      />
       <LeverComparison scenario={scenario} />
       <section className="rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
         <h2 className="font-semibold">{t("connectedViews")}</h2>
@@ -290,5 +306,91 @@ function LeverComparison({ scenario }: { scenario: ForesightScenario }) {
       </p>
       <p className="mt-1 text-xs text-[var(--betty-text-muted)]">{t("noDoubleCount")}</p>
     </section>
+  );
+}
+
+function PlanComparison({
+  scenarios,
+  selectedPlan,
+  onPlanChange,
+}: {
+  scenarios: ForesightPlanScenarios;
+  selectedPlan: ForesightPlan;
+  onPlanChange: (plan: ForesightPlan) => void;
+}) {
+  const t = useTranslations("betty.foresightDemo");
+  const money = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  });
+  const plans: ForesightPlan[] = ["balanced", "temporary"];
+
+  return (
+    <fieldset className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+      <legend className="px-1 font-semibold">{t("planComparison")}</legend>
+      <p className="text-sm text-[var(--betty-text-muted)]">{t("planComparisonNote")}</p>
+      <div className="mt-4 grid min-w-0 gap-3 md:grid-cols-2">
+        {plans.map((plan) => {
+          const scenario = scenarios[plan];
+          const selected = selectedPlan === plan;
+          const value = (count: number) =>
+            scenario.countsWithheld ? t("withheld") : count.toLocaleString();
+          return (
+            <label
+              key={plan}
+              className={`grid min-w-0 cursor-pointer gap-3 rounded-lg border p-4 ${selected ? "border-[var(--betty-accent-700)] bg-[var(--betty-accent-100)]" : "border-[var(--betty-border)]"}`}
+            >
+              <span className="flex items-center gap-2 font-medium">
+                <input
+                  type="radio"
+                  name="foresight-plan"
+                  value={plan}
+                  checked={selected}
+                  onChange={() => onPlanChange(plan)}
+                />
+                {t(`plans.${plan}`)}
+                {selected ? <span className="text-xs">· {t("selected")}</span> : null}
+              </span>
+              <dl className="grid gap-2 text-sm">
+                <Assumption
+                  label={t("planMixLabel")}
+                  value={
+                    scenario.countsWithheld
+                      ? t("withheld")
+                      : t("planMix", {
+                          ready: value(scenario.ready),
+                          reskill: value(scenario.reskill),
+                          hire: value(scenario.hire),
+                          borrow: value(scenario.borrow),
+                        })
+                  }
+                />
+                <Assumption
+                  label={t("variableInvestment")}
+                  value={scenario.countsWithheld ? t("withheld") : money.format(scenario.totalCost)}
+                />
+                <Assumption
+                  label={t("timeToCapacity")}
+                  value={
+                    scenario.countsWithheld
+                      ? t("withheld")
+                      : t("months", { value: scenario.leadTimeMonths })
+                  }
+                />
+                <Assumption label={t("internalMoves")} value={value(scenario.transferredEmployees)} />
+              </dl>
+              <p className="text-sm text-[var(--betty-text-muted)]">{t(`planTradeoffs.${plan}`)}</p>
+              <p className="text-xs text-[var(--betty-text-muted)]">
+                {scenario.countsWithheld
+                  ? t("relatedCountsWithheld")
+                  : t("transferDisplacement", { value: scenario.transferredEmployees })}
+              </p>
+            </label>
+          );
+        })}
+      </div>
+      <p className="mt-4 text-xs text-[var(--betty-text-muted)]">{t("costPeriodNote")}</p>
+    </fieldset>
   );
 }

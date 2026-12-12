@@ -103,15 +103,37 @@ export function BettyForesightActions({
 function BoardRecommendation({ scenario }: { scenario: ForesightScenario }) {
   const t = useTranslations("betty.foresightDemo");
   const limits = foresightLimits();
+  const money = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  });
   const copy = scenario.countsWithheld
     ? t("withheldRecommendation")
     : scenario.residual > 0
       ? t("gapRecommendation", { gap: scenario.residual })
       : t("coveredRecommendation");
+  const details = scenario.countsWithheld
+    ? t("withheld")
+    : t("selectedPlanDetails", {
+        mix: t("planMix", {
+          ready: scenario.ready,
+          reskill: scenario.reskill,
+          hire: scenario.hire,
+          borrow: scenario.borrow,
+        }),
+        cost: money.format(scenario.totalCost),
+        months: t("months", { value: scenario.leadTimeMonths }),
+      });
   return (
     <section className="mt-5 rounded-lg bg-[var(--betty-accent-100)] p-4 print:break-inside-avoid">
       <p className="text-xs font-semibold tracking-wide uppercase">{t("boardRecommendation")}</p>
       <p className="mt-2 font-medium">{copy}</p>
+      <p className="mt-2 font-medium">
+        {t("selectedPlanSummary", { plan: t(`plans.${scenario.plan}`) })}
+      </p>
+      <p className="mt-1 text-sm">{details}</p>
+      <p className="mt-1 text-sm">{t(`planTradeoffs.${scenario.plan}`)}</p>
       <p className="mt-2 text-sm">
         {t("capacityGuard", {
           ready: limits.ready,

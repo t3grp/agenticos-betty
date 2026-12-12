@@ -4347,8 +4347,8 @@
       "intakeStatus": "Synthetic assumptions loaded",
       "intakeNote": "No workforce, client, account or workflow records are connected.",
       "extraction": "Extraction",
-      "extractionStatus": "Recalculated in this session",
-      "extractionNote": "The adoption control updates the linked scenario figures in the browser.",
+      "extractionStatus": "External extraction disconnected",
+      "extractionNote": "This browser session recalculates synthetic figures as adoption changes; no external data extraction is connected.",
       "linkedFigures": "Linked scenario figures",
       "demand": "AI-related work demand",
       "capacity": "Planned capacity",
@@ -4359,7 +4359,7 @@
       "readiness": "Skills readiness score",
       "readinessTarget": "Target {value}%",
       "workforceMix": "Workforce mix",
-      "workforceNote": "Ready and reskilled staff are internal moves inside the starting workforce. Hiring adds employees; borrowed capacity stays outside employee headcount.",
+      "workforceNote": "Ready and reskilled staff move within the starting workforce, so their former duties need reprioritization or backfill. Hiring adds employees; borrowed capacity is temporary and stays outside employee headcount.",
       "startingEmployees": "Starting employees",
       "projectedEmployees": "Projected employees",
       "internalMoves": "Internal moves",
@@ -4385,7 +4385,24 @@
       "readinessGap": "Readiness gap",
       "costAndReadinessNote": "Synthetic model: 120 starting employees; readiness starts at 55 and gains 0.8 points per reskilled FTE up to the 80-point target. Costs cover reskilling, hiring and temporary cover only.",
       "leverComparison": "Hire, reskill and borrow · feasible mix",
-      "leverComparisonNote": "Each option uses the same 2028 horizon and USD costs. The ready internal pool is shown as the baseline alternative.",
+      "leverComparisonNote": "Each option uses the same 2028 planning window and USD assumptions. The ready internal pool is the baseline; time is measured from decision to capacity.",
+      "planComparison": "Compare feasible allocation plans",
+      "planComparisonNote": "Both plans address the same synthetic demand and pool limits. Select one to update linked figures and the printed board brief.",
+      "plans": {
+        "balanced": "Balanced build",
+        "temporary": "Temporary coverage"
+      },
+      "selected": "Selected",
+      "planMixLabel": "Allocation mix",
+      "planMix": "Ready {ready} · reskilled {reskill} · hired {hire} · borrowed {borrow} FTE",
+      "selectedPlanSummary": "Selected board option: {plan}",
+      "selectedPlanDetails": "Mix: {mix} · One-time cost: {cost} · Time to capacity: {months}",
+      "planTradeoffs": {
+        "balanced": "More permanent hires raise cost and employee headcount, while reducing dependence on temporary borrowed capacity.",
+        "temporary": "Avoids permanent hires and uses temporary borrowed FTE; internal transfers still require reprioritizing or backfilling existing work."
+      },
+      "transferDisplacement": "Internal moves: {value} FTE shift from existing work; pause or backfill those duties to protect delivery.",
+      "costPeriodNote": "Cost period: a one-time estimate for the full 2028 planning window in USD, not recurring payroll or salaries.",
       "plannedCapacity": "Planned FTE",
       "unitCost": "Unit cost",
       "timeToCapacity": "Time to capacity",
@@ -4394,7 +4411,7 @@
       "months": "{value, plural, =1 {1 month} other {# months}}",
       "limitFte": "{value} FTE",
       "mixTotal": "Feasible mix: {capacity} FTE capacity for {demand} FTE demand",
-      "noDoubleCount": "Internal transfers are counted once within the 120 employees; hires add headcount; borrowed FTE are temporary capacity, not employees.",
+      "noDoubleCount": "Internal transfers are counted once within the 120 employees; hires add headcount; borrowed FTE are temporary capacity, not employees. Transferred work still needs reprioritization or backfill.",
       "connectedViews": "Connected Betty views",
       "connectedViewsNote": "These links open the existing access-gated views. The synthetic demo does not send its figures or selected scope to them.",
       "executiveLink": "Executive Summary",
@@ -4546,6 +4563,11 @@
       "seaGate": {
         "title": "SEA gate — not enforced",
         "note": "Betty Next gates this view to feature dashboard-skills, country SEA, industry all. BettyOS has no per-user feature gate; this view is shown to every Betty viewer. Owner decision needed."
+      },
+      "foresightDemo": {
+        "title": "Synthetic 2028 workforce scenario",
+        "description": "Explore a resettable AI-adoption plan using synthetic figures only. It does not read or write Betty data.",
+        "open": "Open planning demo"
       },
       "approvedInputs": {
         "title": "Approved planning inputs",
