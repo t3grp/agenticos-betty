@@ -8,7 +8,7 @@
  * component receives `HeldCopy` as a prop and imports the type alone; eslint enforces it.
  */
 import { ACCOUNT_VISION_ROWS_ENV } from "./account-vision-rows";
-import { readBettyPrivateJson } from "./private-runtime";
+import { readBettyPrivateJson, tryReadBettyPrivateJson } from "./private-runtime";
 
 const HELD_NAMES_ENV = "BETTY_HELD_NAMES_FILE";
 const HELD_SINGAPORE_ENV = "BETTY_HELD_SINGAPORE_ROWS_FILE";
@@ -30,7 +30,20 @@ export function loadHeldCopy(
   env: Record<string, string | undefined> = process.env,
 ): HeldCopy | null {
   if (env[ACCOUNT_VISION_ROWS_ENV] !== "true") return null;
-  return readBettyPrivateJson<HeldCopyData>(env, HELD_NAMES_ENV).copy;
+  const result = tryReadBettyPrivateJson<HeldCopyData>(env, HELD_NAMES_ENV);
+  if (result.status !== "ready" || !isHeldCopyData(result.value)) return null;
+  return result.value.copy;
+}
+
+function isHeldCopyData(value: unknown): value is HeldCopyData {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const copy = (value as Record<string, unknown>).copy;
+  return (
+    copy !== null &&
+    typeof copy === "object" &&
+    !Array.isArray(copy) &&
+    Object.values(copy).every((sentence) => typeof sentence === "string")
+  );
 }
 
 /** The real sentence for a message key, or the catalog's neutral one when it is held back. */

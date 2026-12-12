@@ -17,7 +17,6 @@ import { getMessages } from "next-intl/server";
 import { requireBetty } from "@/lib/betty-access";
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from "@/lib/session-cookie";
 import { backendFetch } from "@/lib/server-api";
-import { readBettyPrivateJson } from "@/lib/betty/private-runtime";
 import {
   GATED_NAMESPACES,
   ROOT_NAMESPACES,
@@ -116,8 +115,9 @@ async function getConsoleSessionState(): Promise<ConsoleSessionState> {
  * The messages for one console layout. A visitor without a refresh cookie gets
  * only the namespaces its signed-out shell reads. A renewable session gets no
  * messages until the browser refreshes with its new access cookie. A confirmed
- * session receives the non-Betty catalog, plus Betty tour copy only when
- * `requireBetty` grants access.
+ * session receives the non-Betty catalog. A granted caller also receives public
+ * placeholders except the Betty tour; private copy loads separately from its
+ * authenticated no-store API.
  */
 export async function getConsoleMessages(
   layout: ConsoleLayout,
@@ -131,10 +131,17 @@ export async function getConsoleMessages(
 
   const messages = omitNamespaces(all, GATED_NAMESPACES);
   const access = withBettyTour ? await requireBetty() : "denied";
-  const privateBetty =
-    access === "granted" ? getPrivateBettyMessages(all) : undefined;
-  const tour = privateBetty?.tour;
-  return access === "granted" && tour ? { ...messages, betty: { tour } } : messages;
+  if (
+    access !== "granted" ||
+    all.betty === null ||
+    typeof all.betty !== "object" ||
+    Array.isArray(all.betty)
+  )
+    return messages;
+
+  const publicBetty = { ...(all.betty as Messages) };
+  delete publicBetty.tour;
+  return { ...messages, betty: publicBetty };
 }
 
 /**
@@ -142,59 +149,13 @@ export async function getConsoleMessages(
  *
  * Asks the server itself rather than trusting its caller: a layout calls
  * `enforceBetty()` first, and this still refuses a caller who was not granted, so a
- * second place that reaches for the gated text cannot skip the check. The answer is
- * the request's own (`requireBetty` reads it once per request).
+ * second place that reaches for the placeholders cannot skip the check. The answer
+ * is the request's own (`requireBetty` reads it once per request).
  */
 export async function getGatedMessages(): Promise<Messages> {
   if ((await requireBetty()) !== "granted")
     // i18n-exempt: a developer error that no visitor reads; the layouts have already refused them.
     throw new Error("The Betty text is for a granted caller only");
   const messages = (await getMessages()) as Messages;
-  return { ...messages, betty: getPrivateBettyMessages(messages) };
-}
-
-/** Read the private Betty copy only after the caller's server-side access check. */
-function getPrivateBettyMessages(messages: Messages): Messages {
-  const privateCatalog = readBettyPrivateJson<Messages>(
-    process.env,
-    "BETTY_PRIVATE_MESSAGES_FILE",
-  );
-  const privateBetty = privateCatalog.betty;
-
-  if (
-    Object.keys(privateCatalog).length !== 1 ||
-    !hasMessageShape(messages.betty, privateBetty)
-  ) {
-    throw new Error("Betty private messages do not match the public placeholder keys");
-  }
-
-  return privateBetty as Messages;
-}
-
-function hasMessageShape(template: unknown, candidate: unknown): boolean {
-  if (template === null || typeof template !== "object")
-    return candidate === null || typeof candidate === typeof template;
-  if (Array.isArray(template)) {
-    return (
-      Array.isArray(candidate) &&
-      template.length === candidate.length &&
-      template.every((value, index) => hasMessageShape(value, candidate[index]))
-    );
-  }
-  if (
-    !candidate ||
-    typeof candidate !== "object" ||
-    Array.isArray(candidate)
-  )
-    return false;
-
-  const expected = Object.keys(template);
-  const actual = Object.keys(candidate);
-  return (
-    expected.length === actual.length &&
-    expected.every((key) => key in candidate && hasMessageShape(
-      (template as Record<string, unknown>)[key],
-      (candidate as Record<string, unknown>)[key],
-    ))
-  );
+  return messages;
 }

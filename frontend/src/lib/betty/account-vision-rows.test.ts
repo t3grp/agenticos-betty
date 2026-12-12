@@ -71,6 +71,36 @@ describe("loadAccountVisionRows", () => {
     expect(result.graduates).toBeNull();
   });
 
+  it("does not read the private rows file when the row flag is off", () => {
+    const result = loadAccountVisionRows({
+      [ACCOUNT_VISION_ROWS_ENV]: "false",
+      BETTY_HELD_SINGAPORE_ROWS_FILE: "/missing/synthetic-fixture.json",
+    });
+
+    expect(result.singapore.mode).toBe("aggregate");
+    expect(result.graduates).toBeNull();
+    if (result.singapore.mode !== "aggregate") throw new Error("expected aggregate fallback");
+    expect(result.singapore.counts.demand).toEqual({ accounts: null, withAmbition: null });
+    expect(result.singapore.counts.total).toEqual({
+      accounts: null,
+      advisory: null,
+      localIt: null,
+      globalIt: null,
+      price: null,
+    });
+  });
+
+  it("uses a withheld empty aggregate when the enabled rows source is missing", () => {
+    const result = loadAccountVisionRows({
+      [ACCOUNT_VISION_ROWS_ENV]: "true",
+      BETTY_HELD_SINGAPORE_ROWS_FILE: "/missing/synthetic-fixture.json",
+    });
+
+    expect(result.enabled).toBe(true);
+    expect(result.singapore.mode).toBe("aggregate");
+    expect(result.graduates).toBeNull();
+  });
+
   it("masks counts under five as <5, and withholds each total a masked part feeds", () => {
     const counts = aggregateSingapore(data.singapore);
     expect(counts.tiers.map((row) => [row.tier, row.accounts])).toEqual([

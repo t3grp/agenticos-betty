@@ -75,8 +75,6 @@ describe("private Betty copy runtime source", () => {
   });
 
   it("fails closed when the enabled copy source is not configured", () => {
-    expect(() => loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" })).toThrow(
-      "BETTY_HELD_NAMES_FILE is required",
-    );
+    expect(loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" })).toBeNull();
   });
 });

@@ -329,11 +329,15 @@ function AccountsTable({ accounts }: { accounts: SingaporeRows["demand"]["accoun
 /** The flag-off demand read: how many accounts, and how many with a plan ambition. */
 function AccountsAggregate({ counts }: { counts: SingaporeCounts["demand"] }) {
   const t = useTranslations("betty.accountVisionSingapore.demand.accounts");
+  const withheld = useTranslations("betty.accountVisionSingapore.positioning.rivals.aggregate")(
+    "withheld",
+  );
+  const cell = (value: TallyCell) => (value === null ? withheld : value);
   return (
     <Part title={t("aggregate.title")}>
       <Matrix heads={[null, t("aggregate.count")]}>
-        <Row label={t("aggregate.total")} cells={[counts.accounts]} />
-        <Row label={t("aggregate.withAmbition")} cells={[counts.withAmbition]} />
+        <Row label={t("aggregate.total")} cells={[cell(counts.accounts)]} />
+        <Row label={t("aggregate.withAmbition")} cells={[cell(counts.withAmbition)]} />
       </Matrix>
     </Part>
   );

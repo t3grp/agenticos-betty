@@ -2,6 +2,10 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
+// Next uses this marker to prevent server-only modules from entering browser bundles.
+// Unit tests replace the marker so server modules can be imported under Vitest.
+vi.mock("server-only", () => ({}));
+
 /**
  * How long `findBy*` and `waitFor` keep looking, raised from Testing Library's
  * 1s default.
