@@ -4461,7 +4461,7 @@
         "gap": "Residual capacity gap closed"
       },
       "boardRecommendation": "Board recommendation",
-      "coveredRecommendation": "The synthetic plan covers the modeled 2028 demand. Protect the training and hiring sequence, and review capacity at each milestone.",
+      "coveredRecommendation": "The synthetic plan covers modeled 2028 demand. Track delivery against the selected capacity plan and review coverage at each milestone.",
       "gapRecommendation": "The synthetic plan leaves a {gap} FTE gap. Resolve the remaining capacity before committing to the adoption level.",
       "withheldRecommendation": "Some related figures are withheld under the <5 rule; do not infer the hidden values from this view.",
       "capacityGuard": "Pool limits · ready {ready} · reskill {reskill} · hire {hire} · borrow {borrow} FTE",
