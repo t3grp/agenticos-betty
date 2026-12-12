@@ -90,9 +90,9 @@ export function BettyForesightDemo() {
         <input
           id="foresight-adoption"
           type="range"
-          min={30}
+          min={10}
           max={50}
-          step={5}
+          step={10}
           value={adoption}
           onChange={(event) => setAdoption(Number(event.target.value))}
           aria-valuetext={t("adoptionValue", { value: adoption })}

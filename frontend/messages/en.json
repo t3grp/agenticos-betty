@@ -4391,7 +4391,7 @@
       "timeToCapacity": "Time to capacity",
       "capacityLimit": "Capacity limit",
       "costPerFte": "{value} per FTE",
-      "months": "{value} months",
+      "months": "{value, plural, =1 {1 month} other {# months}}",
       "limitFte": "{value} FTE",
       "mixTotal": "Feasible mix: {capacity} FTE capacity for {demand} FTE demand",
       "noDoubleCount": "Internal transfers are counted once within the 120 employees; hires add headcount; borrowed FTE are temporary capacity, not employees.",

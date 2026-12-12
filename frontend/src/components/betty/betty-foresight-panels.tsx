@@ -37,7 +37,13 @@ export function BettyForesightPanels({ scenario }: { scenario: ForesightScenario
         <Metric
           title={t("residual")}
           value={total(scenario.residual)}
-          note={scenario.residual ? t("gapOpen") : t("gapCovered")}
+          note={
+            scenario.countsWithheld
+              ? t("relatedCountsWithheld")
+              : scenario.residual
+                ? t("gapOpen")
+                : t("gapCovered")
+          }
         />
         <Metric
           title={t("readiness")}

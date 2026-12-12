@@ -1,4 +1,4 @@
-export const FORESIGHT_ADOPTION_LEVELS = [30, 35, 40, 45, 50] as const;
+export const FORESIGHT_ADOPTION_LEVELS = [10, 20, 30, 40, 50] as const;
 
 export type ForesightActionId = "reskill" | "hire" | "borrow" | "gap";
 
