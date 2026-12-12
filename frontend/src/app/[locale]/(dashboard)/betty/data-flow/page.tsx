@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
 import { loadDataFlow } from "@/lib/betty/server/data-flow";
+import { getBettyTranslator } from "@/lib/betty/server-translations";
 import { DataFlowViews } from "@/components/betty/data-flow/data-flow-views";
 import { parseDataFlowView } from "@/components/betty/data-flow/data-flow-view-ids";
 import styles from "@/components/betty/data-flow/data-flow.module.css";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   if (await enforceBetty()) return {};
-  const t = await getTranslations("betty.dataFlow");
+  const t = await getBettyTranslator("betty.dataFlow");
   return { title: { absolute: t("page.metaTitle") }, description: t("page.metaDescription") };
 }
 
@@ -22,7 +22,7 @@ export default async function DataFlowPage({
 }) {
   const gate = await enforceBetty();
   if (gate) return gate;
-  const t = await getTranslations("betty.dataFlow");
+  const t = await getBettyTranslator("betty.dataFlow");
   const { view } = await searchParams;
   const initialView = parseDataFlowView(Array.isArray(view) ? view[0] : view);
   return (

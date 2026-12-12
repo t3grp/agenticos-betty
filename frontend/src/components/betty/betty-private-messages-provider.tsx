@@ -1,6 +1,6 @@
 "use client";
 
-import { NextIntlClientProvider } from "next-intl";
+import { NextIntlClientProvider, useTimeZone } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { fetchPrivateBettyMessages } from "@/lib/betty/private-messages-client";
@@ -21,6 +21,7 @@ export function BettyPrivateMessagesProvider({
   locale: string;
   messages: Messages;
 }) {
+  const timeZone = useTimeZone();
   const [loaded, setLoaded] = useState<{ base: Messages; betty: Messages } | null>(null);
 
   useEffect(() => {
@@ -40,7 +41,7 @@ export function BettyPrivateMessagesProvider({
     loaded?.base === messages ? { ...messages, betty: loaded.betty } : messages;
 
   return (
-    <NextIntlClientProvider locale={locale} messages={translatedMessages}>
+    <NextIntlClientProvider locale={locale} timeZone={timeZone} messages={translatedMessages}>
       {children}
     </NextIntlClientProvider>
   );

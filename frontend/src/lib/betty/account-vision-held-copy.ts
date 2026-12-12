@@ -8,6 +8,7 @@
  * component receives `HeldCopy` as a prop and imports the type alone; eslint enforces it.
  */
 import { ACCOUNT_VISION_ROWS_ENV } from "./account-vision-rows";
+import type { SingaporeRows } from "./account-vision-rows";
 import { readBettyPrivateJson, tryReadBettyPrivateJson } from "./private-runtime";
 
 const HELD_NAMES_ENV = "BETTY_HELD_NAMES_FILE";
