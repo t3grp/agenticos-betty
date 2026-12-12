@@ -126,10 +126,12 @@ function BoardRecommendation({
       : plansMatch
         ? t("samePlanRecommendation")
         : scenario.borrow > 0
-          ? t("temporaryMixRecommendation", {
-              borrowed: scenario.borrow,
-              hires: scenario.hire,
-            })
+          ? scenario.hire === 0
+            ? t("temporaryCoverExpiryRecommendation", { borrowed: scenario.borrow })
+            : t("temporaryMixRecommendation", {
+                borrowed: scenario.borrow,
+                hires: scenario.hire,
+              })
           : scenario.hire > 0
             ? t("hiringMixRecommendation", { hires: scenario.hire })
             : t("internalMixRecommendation", { reskilled: scenario.reskill });
@@ -194,7 +196,7 @@ function PlanComparisonSummary({
   }
 
   if (plansMatch) {
-    return <p className="mt-3 text-sm">{t("samePlanRecommendation")}</p>;
+    return null;
   }
 
   const countDifference = (value: number, otherValue: number) => {

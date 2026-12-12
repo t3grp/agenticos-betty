@@ -4464,6 +4464,7 @@
       "coveredRecommendation": "The synthetic plan covers modeled 2028 demand. Track delivery against the selected capacity plan and review coverage at each milestone.",
       "gapRecommendation": "The synthetic plan leaves a {gap} FTE gap. Resolve the remaining capacity before committing to the adoption level.",
       "samePlanGapRecommendation": "Both options use the same allocation and leave a {gap} FTE gap. The plan label does not change coverage; resolve the remaining capacity before committing to the adoption level.",
+      "temporaryCoverExpiryRecommendation": "The selected mix uses {borrowed} borrowed FTE and no permanent hires. Track the temporary cover end date and set a decision milestone before coverage expires.",
       "temporaryMixRecommendation": "The selected mix uses {borrowed} borrowed FTE and {hires} permanent hires. Confirm the temporary cover end date and align hiring lead time with the 2028 horizon.",
       "hiringMixRecommendation": "The selected mix relies on {hires} permanent hires. Align the plan to hiring lead time and review interim coverage at each milestone.",
       "internalMixRecommendation": "The selected mix relies on ready staff and {reskilled} reskilled FTE. Schedule the role moves and protect the work they leave behind.",
