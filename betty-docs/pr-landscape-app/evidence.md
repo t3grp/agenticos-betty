@@ -1,6 +1,6 @@
 # Landscape App renderer evidence
 
-The before captures show the new renderer before its `agenticos.onData` callback receives data; they are not a capture of an older dashboard. After captures use contract-shaped fixture records delivered through the callback in the mounted Browser. All counts and row labels are synthetic and exist only to exercise rendering.
+The before captures show the new renderer before its `agenticos.onData` callback receives data; they are not a capture of an older dashboard. After captures use contract-shaped fixture records delivered through the callback in the mounted Browser. All counts and row labels are synthetic and exist only to exercise rendering. These adjacent previews may show small aggregate counts; they do not establish production suppression behavior and are not suitable as standalone public-facing product evidence.
 
 Desktop viewport: 1280 × 800 CSS pixels. The Browser capture tool returned a scaled full-page image for the after state. A 1440 px viewport was unavailable. Phone viewport: 390 × 844 CSS pixels. The 375 px document had no horizontal page overflow; the title ended at x=359, all six tables had named captions, and only the wide table wrappers scrolled. The trace fixture created no script elements.
 
