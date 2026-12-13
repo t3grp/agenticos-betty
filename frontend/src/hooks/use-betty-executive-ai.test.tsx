@@ -22,9 +22,9 @@ it("reads the AI reference data once and caches it by key", async () => {
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   const names: MaturityDimensionNames = {};
-  const { result } = renderHook(() => useBettyExecutiveAi(names), { wrapper });
+  const { result } = renderHook(() => useBettyExecutiveAi(names, "en"), { wrapper });
   await waitFor(() => expect(result.current.data).toBeDefined());
   expect(fetchBettyExecutiveAi).toHaveBeenCalledTimes(1);
-  expect(client.getQueryData(qk.betty.executiveAi())).toEqual(data);
+  expect(client.getQueryData(qk.betty.executiveAi("en"))).toEqual(data);
   client.clear();
 });
