@@ -102,16 +102,18 @@ The optional skill-dependency gallery graph has no query producer in the frozen 
 
 ## Synthetic screenshots
 
+The Market source comparison screenshots were removed after privacy review. Their source cells below are marked as removed; the native captures remain. DDSS source captures are unchanged.
+
 Both previews render actual source/native components with shared invented fixtures. The source Market preview runs its original `buildM4MarketPayload`, Glassdoor comparison, confidence and digest builders. DDSS native fixtures are aggregated from the same 240 invented source roles. No role rows are published by the native tables. Every screenshot has a visible synthetic-data banner. Widths are 1440px and 390px CSS pixels. The final browser run captured 48 images without page errors or document overflow. T3 preview inspection timed out twice, so the final captures used one isolated local Chrome browser. The native preview includes the real shared shell and access gate, with synthetic permission and Tables adapters. It does not test authenticated access.
 
-| Page and tab                     | Source 1440                                   | Native 1440                                   | Source 390                                   | Native 390                                   |
-| -------------------------------- | --------------------------------------------- | --------------------------------------------- | -------------------------------------------- | -------------------------------------------- |
-| Market / Overview                | [Source](source-market-overview-1440.png)     | [Native](native-market-overview-1440.png)     | [Source](source-market-overview-390.png)     | [Native](native-market-overview-390.png)     |
-| Market / Employer Reviews        | [Source](source-market-reviews-1440.png)      | [Native](native-market-reviews-1440.png)      | [Source](source-market-reviews-390.png)      | [Native](native-market-reviews-390.png)      |
-| Market / Talent Flow & Sentiment | [Source](source-market-market-1440.png)       | [Native](native-market-market-1440.png)       | [Source](source-market-market-390.png)       | [Native](native-market-market-390.png)       |
-| Market / Job Postings            | [Source](source-market-postings-1440.png)     | [Native](native-market-postings-1440.png)     | [Source](source-market-postings-390.png)     | [Native](native-market-postings-390.png)     |
-| Market / Signal Quality          | [Source](source-market-quality-1440.png)      | [Native](native-market-quality-1440.png)      | [Source](source-market-quality-390.png)      | [Native](native-market-quality-390.png)      |
-| Market / All charts              | [Source](source-market-data-gallery-1440.png) | [Native](native-market-data-gallery-1440.png) | [Source](source-market-data-gallery-390.png) | [Native](native-market-data-gallery-390.png) |
+| Page and tab                     | Source 1440px                         | Native 1440px                                   | Source 390px                        | Native 390px                                   |
+| -------------------------------- | ------------------------------------- | ----------------------------------------------- | ----------------------------------- | ---------------------------------------------- |
+| Market / Overview                | Removed after privacy review          | [Native](native-market-overview-1440.png)       | Removed after privacy review        | [Native](native-market-overview-390.png)       |
+| Market / Employer Reviews        | Removed after privacy review          | [Native](native-market-reviews-1440.png)        | Removed after privacy review        | [Native](native-market-reviews-390.png)        |
+| Market / Talent Flow & Sentiment | Removed after privacy review          | [Native](native-market-market-1440.png)         | Removed after privacy review        | [Native](native-market-market-390.png)         |
+| Market / Job Postings            | Removed after privacy review          | [Native](native-market-postings-1440.png)       | Removed after privacy review        | [Native](native-market-postings-390.png)       |
+| Market / Signal Quality          | Removed after privacy review          | [Native](native-market-quality-1440.png)        | Removed after privacy review        | [Native](native-market-quality-390.png)        |
+| Market / All charts              | Removed after privacy review          | [Native](native-market-data-gallery-1440.png)   | Removed after privacy review        | [Native](native-market-data-gallery-390.png)   |
 | DDSS SEA / Overview              | [Source](source-ddss-sea-overview-1440.png)   | [Native](native-ddss-sea-overview-1440.png)   | [Source](source-ddss-sea-overview-390.png)   | [Native](native-ddss-sea-overview-390.png)   |
 | DDSS SEA / Recruiting Demand     | [Source](source-ddss-sea-demand-1440.png)     | [Native](native-ddss-sea-demand-1440.png)     | [Source](source-ddss-sea-demand-390.png)     | [Native](native-ddss-sea-demand-390.png)     |
 | DDSS SEA / Urgent Roles          | [Source](source-ddss-sea-urgent-1440.png)     | [Native](native-ddss-sea-urgent-1440.png)     | [Source](source-ddss-sea-urgent-390.png)     | [Native](native-ddss-sea-urgent-390.png)     |

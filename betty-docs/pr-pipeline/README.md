@@ -32,13 +32,13 @@ The reused SQL pools small cells into qualifying `Other (<5 each)` groups and ap
 
 Every image has a visible synthetic-data banner. Native captures render the actual shared shell, page component and adapters against the same invented `market-fixtures.ts` inputs used by the previous slice. They do not certify authenticated access, live figures or a live import.
 
-**Source provenance:** the source images are reused, unmodified captures from `docs/pr-market/`, already present at the prepared base. They show the same frozen M4 renderer used by both source routes. They are reference captures, not a fresh source application run. Clients intentionally differs because the user selected the safe sector-only scope.
+The shared source comparison screenshots were removed after privacy review. The remaining native captures are shown below; they do not claim source/native visual parity.
 
-| Comparison              | Source 1440px                                            | Native 1440px                                       | Source 390px                                            | Native 390px                                       |
-| ----------------------- | -------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------- |
-| Pipeline overview       | [Source](screens/source-shared-overview-1440.png)        | [Native](screens/native-pipeline-overview-1440.png) | [Source](screens/source-shared-overview-390.png)        | [Native](screens/native-pipeline-overview-390.png) |
-| Pipeline postings       | [Source](screens/source-shared-postings-1440.png)        | [Native](screens/native-pipeline-postings-1440.png) | [Source](screens/source-shared-postings-390.png)        | [Native](screens/native-pipeline-postings-390.png) |
-| Clients sector coverage | [Shared source](screens/source-shared-postings-1440.png) | [Native](screens/native-clients-1440.png)           | [Shared source](screens/source-shared-postings-390.png) | [Native](screens/native-clients-390.png)           |
+| Comparison              | Native 1440px                                       | Native 390px                                       |
+| ----------------------- | --------------------------------------------------- | -------------------------------------------------- |
+| Pipeline overview       | [Native](screens/native-pipeline-overview-1440.png) | [Native](screens/native-pipeline-overview-390.png) |
+| Pipeline postings       | [Native](screens/native-pipeline-postings-1440.png) | [Native](screens/native-pipeline-postings-390.png) |
+| Clients sector coverage | [Native](screens/native-clients-1440.png)           | [Native](screens/native-clients-390.png)          |
 
 The native preview was checked at both widths. Document width did not overflow. Wide data tables and the mobile module navigation scroll within their own containers. Captures show the viewport; long pages continue below it. The [mobile lower capture](screens/native-clients-excluded-390.png) shows the Clients exclusion notice. The first blank browser screenshot was discarded and replaced with a visually inspected capture.
 
