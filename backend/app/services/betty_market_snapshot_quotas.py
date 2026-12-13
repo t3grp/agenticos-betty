@@ -16,6 +16,48 @@ from app.repositories import virtual_table_repo
 from app.services.virtual_tables import quotas
 
 
+async def combined_record_count_up_to(
+    db: AsyncSession, ctx: AuthContext, table: VirtualTable, *, ceiling: int
+) -> int:
+    """Count ordinary and retained snapshot rows once, capped at the ceiling."""
+    if ceiling <= 0:
+        return 0
+    ordinary = await virtual_table_repo.count_records_up_to(
+        db,
+        table_id=table.id,
+        organization_id=ctx.organization_id,
+        ceiling=ceiling,
+    )
+    remaining = ceiling - ordinary
+    if remaining <= 0:
+        return ceiling
+    snapshots = await snapshot_repo.count_rows_up_to(
+        db,
+        organization_id=ctx.organization_id,
+        virtual_table_id=table.id,
+        ceiling=remaining,
+    )
+    return ordinary + snapshots
+
+
+async def combined_storage_bytes_up_to(
+    db: AsyncSession, *, organization_id, ceiling: int
+) -> int:
+    """Count ordinary and retained snapshot bytes once, capped at the ceiling."""
+    if ceiling <= 0:
+        return 0
+    ordinary = await virtual_table_repo.storage_bytes(
+        db, organization_id=organization_id
+    )
+    remaining = ceiling - ordinary
+    if remaining <= 0:
+        return ceiling
+    snapshots = await snapshot_repo.storage_bytes_up_to(
+        db, organization_id=organization_id, ceiling=remaining
+    )
+    return ordinary + snapshots
+
+
 @asynccontextmanager
 async def snapshot_write_quota(
     db: AsyncSession, ctx: AuthContext, table: VirtualTable
@@ -44,16 +86,10 @@ async def snapshot_write_quota(
         await db.flush()
 
         row_limit = settings.TABLES_MAX_RECORDS_PER_TABLE
-        ordinary_rows = await virtual_table_repo.count_records_up_to(
-            db,
-            table_id=table.id,
-            organization_id=ctx.organization_id,
-            ceiling=row_limit + 1,
+        combined_rows = await combined_record_count_up_to(
+            db, ctx, table, ceiling=row_limit + 1
         )
-        snapshot_rows = await snapshot_repo.count_rows(
-            db, organization_id=ctx.organization_id, virtual_table_id=table.id
-        )
-        if ordinary_rows + snapshot_rows > row_limit:
+        if combined_rows > row_limit:
             await quotas.refuse(
                 ctx,
                 quota="records",
@@ -63,13 +99,12 @@ async def snapshot_write_quota(
             )
 
         storage_limit = settings.TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION
-        ordinary_bytes = await virtual_table_repo.storage_bytes(
-            db, organization_id=ctx.organization_id
+        combined_bytes = await combined_storage_bytes_up_to(
+            db,
+            organization_id=ctx.organization_id,
+            ceiling=storage_limit + 1,
         )
-        snapshot_bytes = await snapshot_repo.storage_bytes(
-            db, organization_id=ctx.organization_id
-        )
-        if ordinary_bytes + snapshot_bytes > storage_limit:
+        if combined_bytes > storage_limit:
             await quotas.refuse(
                 ctx,
                 quota="storage_bytes",

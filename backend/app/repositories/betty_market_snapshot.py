@@ -16,6 +16,33 @@ from app.db.models.betty_market_snapshot import (
 )
 
 
+async def count_rows_up_to(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    virtual_table_id: UUID,
+    ceiling: int,
+) -> int:
+    """Count at most the ceiling retained rows for one table.
+
+    The limited subquery bounds rows materialized for quota checks. A zero or
+    negative ceiling returns zero without querying. Database errors propagate.
+    """
+    if ceiling <= 0:
+        return 0
+    bounded_rows = (
+        select(BettyMarketSnapshotRow.logical_external_id)
+        .where(
+            BettyMarketSnapshotRow.organization_id == organization_id,
+            BettyMarketSnapshotRow.virtual_table_id == virtual_table_id,
+        )
+        .limit(ceiling)
+        .subquery()
+    )
+    count = await db.scalar(select(func.count()).select_from(bounded_rows))
+    return int(count or 0)
+
+
 async def count_rows(
     db: AsyncSession, *, organization_id: UUID, virtual_table_id: UUID
 ) -> int:
@@ -32,6 +59,39 @@ async def count_rows(
         )
     )
     return int(count or 0)
+
+
+async def storage_bytes_up_to(
+    db: AsyncSession, *, organization_id: UUID, ceiling: int
+) -> int:
+    """Return stored snapshot bytes capped at the ceiling per organization.
+
+    Each physical table is aggregated once and the remaining ceiling is passed
+    to the next source. This avoids joins and short-circuits once the cap is
+    reached. Empty tables contribute zero; database errors propagate.
+    """
+    if ceiling <= 0:
+        return 0
+
+    total = 0
+    for model in (
+        BettyMarketSnapshotRow,
+        BettyMarketSnapshotGeneration,
+        BettyMarketSnapshotRegistry,
+    ):
+        remaining = ceiling - total
+        if remaining <= 0:
+            break
+        source_bytes = await db.scalar(
+            select(
+                func.coalesce(
+                    func.sum(func.pg_column_size(model.__table__.table_valued())),
+                    0,
+                )
+            ).where(model.organization_id == organization_id)
+        )
+        total += min(int(source_bytes or 0), remaining)
+    return total
 
 
 async def storage_bytes(db: AsyncSession, *, organization_id: UUID) -> int:
