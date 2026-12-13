@@ -26,6 +26,23 @@ ROW_FIELDS = frozenset(
         "snapshot_id",
     }
 )
+LEGACY_PAIRS = frozenset(
+    {
+        ("pipeline", "demand_status"),
+        ("pipeline", "supply_stage"),
+        ("clients", "client_demand"),
+        ("clients", "company_postings"),
+        ("market", "sector_pulse"),
+        ("market", "source_postings"),
+        ("market", "skill_demand"),
+        ("signals", "ranked_signals"),
+        ("signals", "talent_flow"),
+        ("signals", "competitor_watch"),
+        ("signals", "sentiment_signals"),
+        ("signals", "tension_scores"),
+        ("signals", "review_sentiment"),
+    }
+)
 
 
 class SnapshotPreflightError(ValueError):
@@ -34,7 +51,7 @@ class SnapshotPreflightError(ValueError):
 
 def _fail(reason: str) -> None:
     """Raise a safe error that never includes row values or identifiers."""
-    raise SnapshotPreflightError(f"snapshot preflight failed: {reason}")
+    raise SnapshotPreflightError(f"snapshot preflight failed: {reason}") from None
 
 
 def _clean_text(value: object) -> str | None:
@@ -66,6 +83,13 @@ def _row_key(row: Row) -> tuple[str, str]:
     return view_id, slice_key
 
 
+def _joined_id(key: tuple[str, str]) -> str:
+    joined_id = f"{key[0]}|{key[1]}"
+    if len(joined_id) > MAX_JOINED_ID_LENGTH:
+        _fail("joined row key exceeds limit")
+    return joined_id
+
+
 def _validate_row(row: object, expected_generation: str) -> tuple[str, str]:
     if not isinstance(row, Mapping) or set(row) != ROW_FIELDS:
         _fail("invalid row shape")
@@ -73,9 +97,7 @@ def _validate_row(row: object, expected_generation: str) -> tuple[str, str]:
     key = _row_key(row)
     if row["country_code"] != "SG" or row["snapshot_id"] != expected_generation:
         _fail("snapshot identity mismatch")
-
-    if len(f"{key[0]}|{key[1]}") > MAX_JOINED_ID_LENGTH:
-        _fail("joined row key exceeds limit")
+    _joined_id(key)
 
     scope_values: dict[str, str | None] = {}
     for field in ("sector", "role_family", "capability_key"):
@@ -115,8 +137,17 @@ def _validate_row(row: object, expected_generation: str) -> tuple[str, str]:
         )
         if key[1] != canonical_key:
             _fail("non-canonical capability key")
-    elif row["payload"] is None:
-        _fail("invalid legacy slice")
+    else:
+        if key not in LEGACY_PAIRS:
+            _fail("unknown legacy key")
+        if any(
+            row[field] is not None
+            for field in ("sector", "role_family", "capability_key", "posting_count")
+        ):
+            _fail("invalid legacy scope")
+        payload = row["payload"]
+        if not isinstance(payload, list) or any(not isinstance(item, Mapping) for item in payload):
+            _fail("invalid legacy payload")
 
     return key
 
@@ -129,8 +160,8 @@ def validate_snapshot(
 ) -> None:
     """Reject a snapshot not matching one complete, independently planned generation.
 
-    Errors contain only a generic reason, never row contents, keys, counts,
-    or generation identifiers.
+    Plan iteration is capped at 1,001 keys so oversized or unbounded inputs cannot
+    be materialized. Errors contain only a generic reason, never row data.
     """
     if _clean_text(expected_generation) is None:
         _fail("invalid expected generation")
@@ -142,14 +173,23 @@ def validate_snapshot(
     if isinstance(expected_keys, (str, bytes, bytearray)):
         _fail("invalid expected key set")
     try:
-        planned_keys = tuple(expected_keys)
+        planned_iter = iter(expected_keys)
     except TypeError:
         _fail("invalid expected key set")
-    if not planned_keys or len(planned_keys) > MAX_ROWS:
-        _fail("expected key count outside limit")
 
     expected: set[tuple[str, str]] = set()
-    for key in planned_keys:
+    expected_joined_ids: set[str] = set()
+    consumed = 0
+    while True:
+        try:
+            key = next(planned_iter)
+        except StopIteration:
+            break
+        except Exception:
+            _fail("could not read expected key set")
+        consumed += 1
+        if consumed > MAX_ROWS:
+            _fail("expected key count outside limit")
         if (
             not isinstance(key, tuple)
             or len(key) != 2
@@ -159,14 +199,30 @@ def validate_snapshot(
             _fail("invalid expected key")
         if key in expected:
             _fail("duplicate expected key")
+        if not key[1].startswith(CAPABILITY_SLICE_PREFIX) and key not in LEGACY_PAIRS:
+            _fail("unknown expected legacy key")
+        joined_id = _joined_id(key)
+        if joined_id in expected_joined_ids:
+            _fail("duplicate expected joined ID")
         expected.add(key)
+        expected_joined_ids.add(joined_id)
+
+    if not LEGACY_PAIRS.issubset(expected):
+        _fail("mandatory legacy keys missing")
+    if len(expected) > MAX_ROWS:
+        _fail("expected key count outside limit")
 
     actual: set[tuple[str, str]] = set()
+    actual_joined_ids: set[str] = set()
     for row in rows:
         key = _validate_row(row, expected_generation)
         if key in actual:
             _fail("duplicate row key")
+        joined_id = _joined_id(key)
+        if joined_id in actual_joined_ids:
+            _fail("duplicate joined row ID")
         actual.add(key)
+        actual_joined_ids.add(joined_id)
 
     if actual != expected:
         _fail("candidate key set differs from plan")
