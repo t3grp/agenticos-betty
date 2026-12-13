@@ -6,6 +6,7 @@ write tables, or connect to the importer.
 """
 
 import json
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TypeAlias
 from uuid import UUID
@@ -15,6 +16,8 @@ Row: TypeAlias = Mapping[str, object]
 MAX_ROWS = 1_000
 MAX_JOINED_ID_LENGTH = 255
 MAX_RECORD_BYTES = 1_000_000
+MAX_SIGNED_INTEGER = 2_147_483_647
+SNAPSHOT_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 CAPABILITY_SLICE_PREFIX = "capability_v2:"
 ROW_ORDER = (
     "view_id",
@@ -75,6 +78,11 @@ def _is_int(value: object, *, minimum: int) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
 
 
+def _valid_snapshot_id(value: object) -> bool:
+    """Match the snapshot model's bounded identifier with a full-string match."""
+    return isinstance(value, str) and SNAPSHOT_ID_PATTERN.fullmatch(value) is not None
+
+
 def _clean_text(value: object) -> str | None:
     if isinstance(value, str) and value and value == value.strip():
         return value
@@ -132,6 +140,7 @@ def _validate_row(row: object, expected_generation: str) -> tuple[str, str]:
         isinstance(posting_count, bool)
         or not isinstance(posting_count, int)
         or posting_count < 0
+        or posting_count > MAX_SIGNED_INTEGER
     ):
         _fail("invalid posting count")
 
@@ -243,7 +252,7 @@ def validate_snapshot(
     Row, estimate and budget inputs are offline planning evidence, not server quota
     checks or permission to import. Errors never echo data.
     """
-    if _clean_text(expected_generation) is None:
+    if not _valid_snapshot_id(expected_generation):
         _fail("invalid expected generation")
     if isinstance(rows, (str, bytes, bytearray)) or not isinstance(rows, Sequence):
         _fail("rows must be a bounded sequence")
@@ -259,7 +268,7 @@ def validate_snapshot(
     ):
         _fail("invalid snapshot row limits")
     if (
-        _clean_text(importer_estimated_generation) is None
+        not _valid_snapshot_id(importer_estimated_generation)
         or importer_estimated_generation != expected_generation
         or not _is_int(importer_estimated_row_count, minimum=1)
         or importer_estimated_row_count != snapshot_row_count
@@ -267,6 +276,7 @@ def validate_snapshot(
         _fail("importer estimate snapshot mismatch")
     if (
         not _is_int(importer_estimated_bytes, minimum=1)
+        or importer_estimated_bytes > MAX_SIGNED_INTEGER
         or not _is_int(prior_planned_bytes, minimum=0)
         or not _is_int(storage_budget_bytes, minimum=1)
     ):
