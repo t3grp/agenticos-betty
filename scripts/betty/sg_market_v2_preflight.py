@@ -5,27 +5,43 @@ from the candidate rows. This module validates only; it does not read data,
 write tables, or connect to the importer.
 """
 
+import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TypeAlias
+from uuid import UUID
 
 
 Row: TypeAlias = Mapping[str, object]
 MAX_ROWS = 1_000
 MAX_JOINED_ID_LENGTH = 255
+MAX_RECORD_BYTES = 1_000_000
 CAPABILITY_SLICE_PREFIX = "capability_v2:"
-ROW_FIELDS = frozenset(
-    {
-        "view_id",
-        "slice_key",
-        "country_code",
-        "payload",
-        "sector",
-        "role_family",
-        "capability_key",
-        "posting_count",
-        "snapshot_id",
-    }
+ROW_ORDER = (
+    "view_id",
+    "slice_key",
+    "country_code",
+    "payload",
+    "sector",
+    "role_family",
+    "capability_key",
+    "posting_count",
+    "snapshot_id",
 )
+ROW_FIELDS = frozenset(ROW_ORDER)
+IDENTITY_FIELDS = frozenset(
+    {"view_id", "slice_key", "country_code", "sector", "role_family", "capability_key", "snapshot_id"}
+)
+IMPORTER_COLUMN_TYPES = {
+    "view_id": "long_text",
+    "slice_key": "long_text",
+    "country_code": "long_text",
+    "payload": "long_text",
+    "sector": "long_text",
+    "role_family": "long_text",
+    "capability_key": "long_text",
+    "posting_count": "integer",
+    "snapshot_id": "long_text",
+}
 LEGACY_PAIRS = frozenset(
     {
         ("pipeline", "demand_status"),
@@ -152,19 +168,77 @@ def _validate_row(row: object, expected_generation: str) -> tuple[str, str]:
     return key
 
 
+def _validate_column_ids(column_ids: Mapping[str, str]) -> None:
+    if not isinstance(column_ids, Mapping) or set(column_ids) != ROW_FIELDS:
+        _fail("invalid column ID mapping")
+    seen: set[str] = set()
+    for column_id in column_ids.values():
+        if not isinstance(column_id, str):
+            _fail("invalid column ID mapping")
+        try:
+            canonical_id = str(UUID(column_id))
+        except (ValueError, AttributeError):
+            _fail("invalid column ID mapping")
+        if canonical_id != column_id or column_id in seen:
+            _fail("invalid column ID mapping")
+        seen.add(column_id)
+
+
+def _importer_cell(value: object, column_type: str) -> object | None:
+    """Mirror import_dashboard_tables.cell for this v2 schema's column types."""
+    if value is None:
+        return None
+    try:
+        if column_type == "integer":
+            return int(value)
+        if isinstance(value, (dict, list)):
+            value = json.dumps(value, default=str, ensure_ascii=False)
+        return str(value).replace("\x00", "")
+    except Exception:
+        _fail("cell serialization failed")
+
+
+def _record_size(row: Row, column_ids: Mapping[str, str]) -> int:
+    values: dict[str, object] = {}
+    for field in ROW_ORDER:
+        value = row[field]
+        cell = _importer_cell(value, IMPORTER_COLUMN_TYPES[field])
+        if field in IDENTITY_FIELDS and value is not None and cell != value:
+            _fail("lossy identity conversion")
+        if cell is not None:
+            values[column_ids[field]] = cell
+    try:
+        encoded = json.dumps(values, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    except Exception:
+        _fail("record serialization failed")
+    return len(encoded)
+
+
 def validate_snapshot(
     rows: Sequence[Row],
     *,
     expected_generation: str,
     expected_keys: Iterable[tuple[str, str]],
+    column_ids: Mapping[str, str],
+    configured_record_limit_bytes: int | None = None,
 ) -> None:
-    """Reject a snapshot not matching one complete, independently planned generation.
+    """Reject snapshots that fail identity, completeness, and importer-size preflight.
 
-    Plan iteration is capped at 1,001 keys so oversized or unbounded inputs cannot
-    be materialized. Errors contain only a generic reason, never row data.
+    Plan iteration is capped at 1,001 keys. Record size mirrors the importer:
+    null cells are omitted, payload arrays use its JSON text conversion, and
+    UUID column IDs are measured as compact UTF-8 JSON. Errors never echo data.
     """
     if _clean_text(expected_generation) is None:
         _fail("invalid expected generation")
+    if configured_record_limit_bytes is not None and (
+        isinstance(configured_record_limit_bytes, bool)
+        or not isinstance(configured_record_limit_bytes, int)
+        or configured_record_limit_bytes <= 0
+    ):
+        _fail("invalid record size limit")
+    record_limit = min(MAX_RECORD_BYTES, configured_record_limit_bytes or MAX_RECORD_BYTES)
+    _validate_column_ids(column_ids)
+
     if isinstance(rows, (str, bytes, bytearray)) or not isinstance(rows, Sequence):
         _fail("rows must be a bounded sequence")
     if not rows or len(rows) > MAX_ROWS:
@@ -223,6 +297,8 @@ def validate_snapshot(
             _fail("duplicate joined row ID")
         actual.add(key)
         actual_joined_ids.add(joined_id)
+        if _record_size(row, column_ids) > record_limit:
+            _fail("record exceeds size limit")
 
     if actual != expected:
         _fail("candidate key set differs from plan")
