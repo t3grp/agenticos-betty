@@ -5,6 +5,7 @@ any required organization/table lock, and rollback on every failure.
 """
 
 from collections.abc import Mapping
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,10 +13,130 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.betty_market_snapshot import stored_rows_for_manifest_select
 from app.services.betty_market_snapshot_manifest import (
     LEGACY_PAIRS,
+    MANIFEST_FIELDS,
     MAX_ROWS,
+    ROW_SCHEMA_VERSION,
     SNAPSHOT_ID_PATTERN,
     verify_stored_snapshot_manifest,
 )
+
+
+
+def _validate_readback_request(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    virtual_table_id: UUID,
+    generation: str,
+    total_row_count: int,
+    trusted_manifest: object,
+) -> Mapping[str, object]:
+    """Fail closed before any SQL and return the explicitly trusted manifest."""
+    if not db.is_active or not db.in_transaction():
+        raise RuntimeError("An active caller transaction is required")
+    if db.new or db.dirty or db.deleted:
+        raise RuntimeError("A clean caller transaction is required")
+    if not isinstance(organization_id, UUID) or not isinstance(
+        virtual_table_id, UUID
+    ):
+        raise ValueError("Explicit organization and virtual table UUIDs are required")
+    if (
+        not isinstance(generation, str)
+        or SNAPSHOT_ID_PATTERN.fullmatch(generation) is None
+        or not isinstance(total_row_count, int)
+        or isinstance(total_row_count, bool)
+        or not len(LEGACY_PAIRS) <= total_row_count <= MAX_ROWS
+    ):
+        raise ValueError("Explicit bounded generation and row count are required")
+    if not isinstance(trusted_manifest, Mapping) or set(trusted_manifest) != MANIFEST_FIELDS:
+        raise ValueError("A complete trusted manifest is required")
+    return trusted_manifest
+
+
+def _aware_datetime(value: object) -> bool:
+    return isinstance(value, datetime) and value.utcoffset() is not None
+
+
+def _same_manifest(stored: object, trusted: Mapping[str, object]) -> bool:
+    """Compare the fixed manifest fields with exact types as well as values."""
+    return (
+        isinstance(stored, Mapping)
+        and set(stored) == MANIFEST_FIELDS
+        and all(
+            type(stored[field]) is type(trusted[field])
+            and stored[field] == trusted[field]
+            for field in MANIFEST_FIELDS
+        )
+    )
+
+
+async def verify_sealed_candidate_readback(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    virtual_table_id: UUID,
+    generation: str,
+    total_row_count: int,
+    trusted_manifest: Mapping[str, object],
+) -> None:
+    """Lock and verify a complete, unexpired v2 candidate in the caller transaction.
+
+    The generation metadata is selected fresh under FOR UPDATE, then its strict
+    manifest and row totals are compared with independent trusted evidence before
+    the full bounded row projection is read and verified. Callers must serialize
+    all candidate row writes on this same generation lock and recheck expiry at
+    promotion. This function does not promote, commit, or roll back. The caller
+    owns writer locks and must roll back on every failure.
+    """
+    trusted = _validate_readback_request(
+        db,
+        organization_id=organization_id,
+        virtual_table_id=virtual_table_id,
+        generation=generation,
+        total_row_count=total_row_count,
+        trusted_manifest=trusted_manifest,
+    )
+    from app.repositories.betty_market_snapshot import (
+        locked_candidate_metadata_select,
+    )
+
+    result = await db.execute(
+        locked_candidate_metadata_select(
+            organization_id=organization_id,
+            virtual_table_id=virtual_table_id,
+            snapshot_id=generation,
+        )
+    )
+    candidate = result.mappings().one_or_none()
+    if candidate is None:
+        raise ValueError("No candidate generation was found")
+    if (
+        candidate["organization_id"] != organization_id
+        or candidate["virtual_table_id"] != virtual_table_id
+        or candidate["snapshot_id"] != generation
+        or candidate["status"] != "complete"
+        or type(candidate["schema_version"]) is not int
+        or candidate["schema_version"] != ROW_SCHEMA_VERSION
+        or type(candidate["expected_row_count"]) is not int
+        or candidate["expected_row_count"] != total_row_count
+        or type(candidate["validated_row_count"]) is not int
+        or candidate["validated_row_count"] != total_row_count
+        or not _aware_datetime(candidate["sealed_at"])
+        or not _aware_datetime(candidate["expires_at"])
+        or not _aware_datetime(candidate["checked_at"])
+        or not candidate["sealed_at"] <= candidate["checked_at"] < candidate["expires_at"]
+        or not _same_manifest(candidate["validation_manifest"], trusted)
+    ):
+        raise ValueError("Candidate metadata does not match trusted evidence")
+
+    await verify_stored_snapshot_readback(
+        db,
+        organization_id=organization_id,
+        virtual_table_id=virtual_table_id,
+        generation=generation,
+        total_row_count=total_row_count,
+        trusted_manifest=trusted,
+    )
 
 
 async def verify_stored_snapshot_readback(
@@ -38,24 +159,14 @@ async def verify_stored_snapshot_readback(
     Database and verification failures propagate. This function neither commits
     nor rolls back; the caller must roll back the transaction on any failure.
     """
-    if not db.is_active or not db.in_transaction():
-        raise RuntimeError("An active caller transaction is required")
-    if db.new or db.dirty or db.deleted:
-        raise RuntimeError("A clean caller transaction is required")
-    if not isinstance(organization_id, UUID) or not isinstance(
-        virtual_table_id, UUID
-    ):
-        raise ValueError("Explicit organization and virtual table UUIDs are required")
-    if (
-        not isinstance(generation, str)
-        or SNAPSHOT_ID_PATTERN.fullmatch(generation) is None
-        or not isinstance(total_row_count, int)
-        or isinstance(total_row_count, bool)
-        or not len(LEGACY_PAIRS) <= total_row_count <= MAX_ROWS
-    ):
-        raise ValueError("Explicit bounded generation and row count are required")
-    if not isinstance(trusted_manifest, Mapping):
-        raise ValueError("A trusted manifest is required")
+    trusted = _validate_readback_request(
+        db,
+        organization_id=organization_id,
+        virtual_table_id=virtual_table_id,
+        generation=generation,
+        total_row_count=total_row_count,
+        trusted_manifest=trusted_manifest,
+    )
 
     statement = stored_rows_for_manifest_select(
         organization_id=organization_id,
@@ -69,6 +180,6 @@ async def verify_stored_snapshot_readback(
         expected_virtual_table_id=virtual_table_id,
         expected_generation=generation,
         expected_total_row_count=total_row_count,
-        trusted_manifest=trusted_manifest,
+        trusted_manifest=trusted,
         stored_rows=stored_rows,
     )

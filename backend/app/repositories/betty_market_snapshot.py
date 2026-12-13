@@ -213,6 +213,40 @@ def stored_rows_for_manifest_select(
     )
 
 
+
+def locked_candidate_metadata_select(
+    *, organization_id: UUID, virtual_table_id: UUID, snapshot_id: str
+):
+    """Select fresh candidate metadata and lock its generation row.
+
+    Only explicit metadata columns are returned. Scalar-column projection avoids
+    stale ORM identity-map attributes; FOR UPDATE serializes candidate validation
+    with writers that take this same generation lock. The statement timestamp
+    anchors the strict sealed/expiry interval check in the caller transaction.
+    """
+    return (
+        select(
+            BettyMarketSnapshotGeneration.organization_id,
+            BettyMarketSnapshotGeneration.virtual_table_id,
+            BettyMarketSnapshotGeneration.snapshot_id,
+            BettyMarketSnapshotGeneration.status,
+            BettyMarketSnapshotGeneration.schema_version,
+            BettyMarketSnapshotGeneration.expected_row_count,
+            BettyMarketSnapshotGeneration.validated_row_count,
+            BettyMarketSnapshotGeneration.sealed_at,
+            BettyMarketSnapshotGeneration.expires_at,
+            BettyMarketSnapshotGeneration.validation_manifest,
+            func.statement_timestamp().label("checked_at"),
+        )
+        .where(
+            BettyMarketSnapshotGeneration.organization_id == organization_id,
+            BettyMarketSnapshotGeneration.virtual_table_id == virtual_table_id,
+            BettyMarketSnapshotGeneration.snapshot_id == snapshot_id,
+        )
+        .with_for_update(of=BettyMarketSnapshotGeneration)
+    )
+
+
 async def count_rows_up_to(
     db: AsyncSession,
     *,
