@@ -17,6 +17,9 @@ from app.repositories.betty_market_snapshot import (
     stored_rows_for_manifest_select,
 )
 from app.services.betty_market_snapshot_content import StoredSnapshotContentVerifier
+from app.services.betty_market_snapshot_schema_readback import (
+    resolve_locked_importer_column_ids,
+)
 from app.services.betty_market_snapshot_manifest import (
     LEGACY_PAIRS,
     MANIFEST_FIELDS,
@@ -121,16 +124,18 @@ async def verify_sealed_candidate_readback(
     trusted_manifest: Mapping[str, object],
     trusted_content_summary: Mapping[str, object],
     expected_column_ids: Mapping[str, str],
-    configured_record_limit_bytes: int,
+    expected_schema_version: int,
 ) -> None:
     """Lock and verify a complete, unexpired v2 candidate in the caller transaction.
 
     The generation metadata is selected fresh under FOR UPDATE, then its strict
     identity manifest and row totals are compared with independent trusted
-    evidence. The caller also supplies the separately locked actual column map,
-    content summary, and configured per-record byte limit. The full bounded
-    projection is then streamed and verified while this generation lock and
-    transaction remain held. Callers must serialize candidate row writes on this
+    evidence. The expected column IDs are copied and validated before SQL, then
+    compared with every importer ID from the persisted table under its share
+    lock before the generation lock is taken. The trusted content summary is
+    frozen before SQL, and the configured record byte limit comes from settings.
+    The full bounded projection is then streamed and verified while the
+    generation lock and transaction remain held. Callers must serialize candidate row writes on this
     same generation lock and recheck expiry at promotion. This function does not
     promote, commit, or roll back. The caller owns writer locks and must roll back
     on every failure.
@@ -142,18 +147,35 @@ async def verify_sealed_candidate_readback(
         generation=generation,
         total_row_count=total_row_count,
         trusted_manifest=trusted_manifest,
-        configured_record_limit_bytes=configured_record_limit_bytes,
+        configured_record_limit_bytes=settings.TABLES_MAX_RECORD_BYTES,
     )
-    # Validate and freeze the actual column map and byte limit before any SQL.
+    # Copy the expected IDs before any await, then validate all trusted evidence.
+    if not isinstance(expected_column_ids, Mapping):
+        raise ValueError(_INVALID_REQUEST)
+    try:
+        frozen_expected_column_ids = MappingProxyType(dict(expected_column_ids))
+    except Exception:
+        raise ValueError(_INVALID_REQUEST) from None
     content_verifier = StoredSnapshotContentVerifier(
         expected_organization_id=organization_id,
         expected_virtual_table_id=virtual_table_id,
         expected_generation=generation,
         expected_total_row_count=total_row_count,
         trusted_content_summary=trusted_content_summary,
-        expected_column_ids=expected_column_ids,
-        configured_record_limit_bytes=configured_record_limit_bytes,
+        expected_column_ids=frozen_expected_column_ids,
+        configured_record_limit_bytes=settings.TABLES_MAX_RECORD_BYTES,
     )
+    # Lock the table and compare every persisted importer ID before the
+    # generation lock, preserving storage -> table -> generation lock order.
+    actual_column_ids = await resolve_locked_importer_column_ids(
+        db,
+        organization_id=organization_id,
+        virtual_table_id=virtual_table_id,
+        expected_schema_version=expected_schema_version,
+    )
+    if actual_column_ids != dict(frozen_expected_column_ids):
+        raise ValueError("invalid Betty market snapshot schema readback")
+
     from app.repositories.betty_market_snapshot import (
         locked_candidate_metadata_select,
     )
