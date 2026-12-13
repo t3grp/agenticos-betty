@@ -37,8 +37,14 @@ def _validate_readback_request(
     generation: str,
     total_row_count: int,
     trusted_manifest: object,
+    configured_record_limit_bytes: int,
 ) -> Mapping[str, object]:
     """Fail closed before any SQL and return the explicitly trusted manifest."""
+    if (
+        type(configured_record_limit_bytes) is not int
+        or configured_record_limit_bytes <= 0
+    ):
+        raise ValueError("A valid configured record size limit is required")
     if not isinstance(trusted_manifest, Mapping):
         raise ValueError("A complete trusted manifest is required")
     try:
@@ -136,6 +142,7 @@ async def verify_sealed_candidate_readback(
         generation=generation,
         total_row_count=total_row_count,
         trusted_manifest=trusted_manifest,
+        configured_record_limit_bytes=configured_record_limit_bytes,
     )
     # Validate and freeze the actual column map and byte limit before any SQL.
     content_verifier = StoredSnapshotContentVerifier(
@@ -232,6 +239,7 @@ async def verify_stored_snapshot_readback(
         generation=generation,
         total_row_count=total_row_count,
         trusted_manifest=trusted_manifest,
+        configured_record_limit_bytes=configured_record_limit_bytes,
     )
     # Validate and freeze the actual column map and byte limit before any SQL.
     content_verifier = StoredSnapshotContentVerifier(
