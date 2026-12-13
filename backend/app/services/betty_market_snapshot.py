@@ -1,14 +1,14 @@
 """Pure eligibility check for a staged Betty market snapshot promotion.
 
-This function is only a preflight decision. Its caller must recheck the registry
-revision, current pointer, candidate state, enforcement and grants in the database
-transaction that atomically changes the current-generation pointer. This module
-performs no reads, writes, activation, or persistence.
+The registry and eligibility decision are fresh promotion-time inputs. This function
+is only a preflight decision: the caller must repeat the checks against current
+database state and atomically switch the generation pointer in one transaction.
+This module performs no reads, writes, activation, or persistence.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import re
 
 
@@ -17,7 +17,7 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 
 @dataclass(frozen=True)
 class SnapshotRegistry:
-    """Authoritative organization/table generation state observed at refresh start."""
+    """Fresh authoritative organization/table generation state at promotion time."""
 
     organization_id: str
     table_id: str
@@ -29,7 +29,7 @@ class SnapshotRegistry:
 
 @dataclass(frozen=True)
 class SnapshotCandidate:
-    """Sealed, validated staging generation and the registry state it was based on."""
+    """Sealed generation and the registry pointer/revision observed at its start."""
 
     organization_id: str
     table_id: str
@@ -44,6 +44,16 @@ class SnapshotCandidate:
     complete: bool
     validation_passed: bool
     sealed: bool
+
+
+@dataclass(frozen=True)
+class PromotionEligibility:
+    """Fresh enforcement and grant decisions, independent of candidate evidence."""
+
+    organization_id: str
+    table_id: str
+    registry_revision: int
+    checked_at: datetime
     enforcement_active: bool
     grants_verified: bool
 
@@ -51,10 +61,7 @@ class SnapshotCandidate:
 def _valid_identifier(value: object, *, optional: bool = False) -> bool:
     if optional and value is None:
         return True
-    return (
-        isinstance(value, str)
-        and _IDENTIFIER.fullmatch(value) is not None
-    )
+    return isinstance(value, str) and _IDENTIFIER.fullmatch(value) is not None
 
 
 def _valid_revision(value: object) -> bool:
@@ -62,32 +69,64 @@ def _valid_revision(value: object) -> bool:
     return type(value) is int and value >= 0
 
 
-def _aware(value: object) -> bool:
+def _utc_instant(value: object) -> datetime | None:
+    """Normalize an aware datetime to UTC; reject malformed zones/conversions."""
     if not isinstance(value, datetime) or value.tzinfo is None:
-        return False
+        return None
     try:
-        return value.utcoffset() is not None
-    except (OverflowError, ValueError):
-        return False
+        if value.utcoffset() is None:
+            return None
+        return value.astimezone(timezone.utc)
+    except Exception:
+        # Custom tzinfo implementations and extreme offsets can fail conversion.
+        return None
 
 
 def can_promote_snapshot(
     registry: SnapshotRegistry,
     candidate: SnapshotCandidate,
+    eligibility: PromotionEligibility,
     *,
     now: datetime,
 ) -> bool:
-    """Return whether a sealed candidate is eligible for atomic promotion.
+    """Return whether the candidate is eligible for atomic promotion.
 
-    Missing or malformed state fails closed. All timestamps must be timezone-aware,
-    and callers must provide the comparison time explicitly for deterministic use.
+    Eligibility must have been freshly checked at exactly the supplied promotion
+    instant. All timestamp ordering uses UTC instants. Missing or malformed state
+    fails closed.
     """
-    if not isinstance(registry, SnapshotRegistry) or not isinstance(
-        candidate, SnapshotCandidate
+    if not (
+        isinstance(registry, SnapshotRegistry)
+        and isinstance(candidate, SnapshotCandidate)
+        and isinstance(eligibility, PromotionEligibility)
     ):
         return False
-    if not _aware(now):
+
+    now_utc = _utc_instant(now)
+    if now_utc is None:
         return False
+
+    timestamp_values = (
+        registry.expires_at,
+        candidate.refresh_started_at,
+        candidate.created_at,
+        candidate.validated_at,
+        candidate.sealed_at,
+        candidate.expires_at,
+        eligibility.checked_at,
+    )
+    timestamps = tuple(_utc_instant(value) for value in timestamp_values)
+    if any(value is None for value in timestamps):
+        return False
+    (
+        registry_expires,
+        started,
+        created,
+        validated,
+        sealed,
+        candidate_expires,
+        eligibility_checked,
+    ) = timestamps
 
     if not all(
         (
@@ -95,9 +134,7 @@ def can_promote_snapshot(
             _valid_identifier(registry.table_id),
             _valid_identifier(registry.current_snapshot_id, optional=True),
             _valid_revision(registry.revision),
-            type(registry.active) is bool,
-            registry.active is True,
-            _aware(registry.expires_at),
+            type(registry.active) is bool and registry.active is True,
             _valid_identifier(candidate.organization_id),
             _valid_identifier(candidate.table_id),
             _valid_identifier(candidate.snapshot_id),
@@ -105,39 +142,33 @@ def can_promote_snapshot(
             _valid_identifier(
                 candidate.expected_current_snapshot_id, optional=True
             ),
-            _aware(candidate.refresh_started_at),
-            _aware(candidate.created_at),
-            _aware(candidate.validated_at),
-            _aware(candidate.sealed_at),
-            _aware(candidate.expires_at),
-            type(candidate.complete) is bool,
-            candidate.complete is True,
-            type(candidate.validation_passed) is bool,
-            candidate.validation_passed is True,
-            type(candidate.sealed) is bool,
-            candidate.sealed is True,
-            type(candidate.enforcement_active) is bool,
-            candidate.enforcement_active is True,
-            type(candidate.grants_verified) is bool,
-            candidate.grants_verified is True,
+            type(candidate.complete) is bool and candidate.complete is True,
+            type(candidate.validation_passed) is bool
+            and candidate.validation_passed is True,
+            type(candidate.sealed) is bool and candidate.sealed is True,
+            _valid_identifier(eligibility.organization_id),
+            _valid_identifier(eligibility.table_id),
+            _valid_revision(eligibility.registry_revision),
+            type(eligibility.enforcement_active) is bool
+            and eligibility.enforcement_active is True,
+            type(eligibility.grants_verified) is bool
+            and eligibility.grants_verified is True,
         )
     ):
         return False
 
-    try:
-        return (
-            candidate.organization_id == registry.organization_id
-            and candidate.table_id == registry.table_id
-            and candidate.expected_registry_revision == registry.revision
-            and candidate.expected_current_snapshot_id
-            == registry.current_snapshot_id
-            and candidate.snapshot_id != registry.current_snapshot_id
-            and candidate.created_at >= candidate.refresh_started_at
-            and candidate.validated_at >= candidate.refresh_started_at
-            and candidate.sealed_at >= candidate.validated_at
-            and candidate.sealed_at <= now
-            and registry.expires_at > now
-            and candidate.expires_at > now
-        )
-    except (OverflowError, TypeError, ValueError):
-        return False
+    return (
+        candidate.organization_id == registry.organization_id
+        and candidate.table_id == registry.table_id
+        and eligibility.organization_id == registry.organization_id
+        and eligibility.table_id == registry.table_id
+        and candidate.expected_registry_revision == registry.revision
+        and eligibility.registry_revision == registry.revision
+        and candidate.expected_current_snapshot_id
+        == registry.current_snapshot_id
+        and candidate.snapshot_id != registry.current_snapshot_id
+        and started <= created <= validated <= sealed <= now_utc
+        and eligibility_checked == now_utc
+        and registry_expires > now_utc
+        and candidate_expires > now_utc
+    )
