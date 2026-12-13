@@ -379,7 +379,7 @@ def _validate_row(
     return logical_id, row_hash
 
 
-def verify_stored_snapshot_content(
+def _prepare_content_verifier(
     *,
     expected_organization_id: UUID,
     expected_virtual_table_id: UUID,
@@ -387,22 +387,9 @@ def verify_stored_snapshot_content(
     expected_total_row_count: int,
     trusted_content_summary: Mapping[str, object],
     expected_column_ids: Mapping[str, str],
-    stored_rows: Sequence[Row],
-    configured_record_limit_bytes: int | None = None,
-) -> None:
-    """Fail unless every stored content cell matches the trusted offline summary.
-
-    The summary is expected to come from an independent, trusted preflight result.
-    It binds organization, table, generation, the exact field-to-column-ID map,
-    and SHA-256 hashes of rows sorted by logical external ID. The supplied rows
-    must be the full unfiltered projection for exactly one generation. Callers
-    should run verify_stored_snapshot_manifest separately for key/count coverage
-    and use one consistent transaction for both reads. Each stored values object
-    must fit the configured importer record limit, capped at 1,000,000 UTF-8 bytes;
-    the default limit is 1,000,000 bytes. Rows are bounded before copying or payload
-    parsing, then hashed one at a time while only IDs and hashes are retained.
-    """
-    # Freeze bounded trusted evidence before processing stored rows.
+    configured_record_limit_bytes: int | None,
+) -> tuple[UUID, UUID, str, int, dict[str, str], list[str], int]:
+    """Freeze and validate bounded trusted evidence before rows are consumed."""
     if not isinstance(expected_organization_id, UUID) or not isinstance(
         expected_virtual_table_id, UUID
     ):
@@ -414,7 +401,6 @@ def verify_stored_snapshot_content(
         or not len(LEGACY_PAIRS) <= expected_total_row_count <= MAX_ROWS
     ):
         _fail("invalid expected total")
-
     if configured_record_limit_bytes is not None and (
         type(configured_record_limit_bytes) is not int
         or configured_record_limit_bytes <= 0
@@ -424,7 +410,6 @@ def verify_stored_snapshot_content(
         MAX_RECORD_BYTES,
         configured_record_limit_bytes or MAX_RECORD_BYTES,
     )
-
     if (
         not isinstance(trusted_content_summary, Mapping)
         or len(trusted_content_summary) != len(SUMMARY_FIELDS)
@@ -432,13 +417,6 @@ def verify_stored_snapshot_content(
         or len(expected_column_ids) != len(ROW_FIELDS)
     ):
         _fail("invalid trusted content inputs")
-    if (
-        isinstance(stored_rows, (str, bytes, bytearray))
-        or not isinstance(stored_rows, Sequence)
-        or len(stored_rows) != expected_total_row_count
-        or len(stored_rows) > MAX_ROWS
-    ):
-        _fail("stored content row set is incomplete")
     raw_hashes = trusted_content_summary.get("row_hashes")
     if (
         isinstance(raw_hashes, (str, bytes, bytearray))
@@ -456,7 +434,6 @@ def verify_stored_snapshot_content(
         or not isinstance(frozen_expected_columns, dict)
     ):
         _fail("invalid trusted content inputs")
-
     columns = _column_mapping(
         frozen_expected_columns, expected=frozen_expected_columns
     )
@@ -499,41 +476,161 @@ def verify_stored_snapshot_content(
     }
     if hashlib.sha256(_canonical_json_bytes(summary_body)).hexdigest() != summary_hash:
         _fail("trusted summary digest mismatch")
+    return (
+        expected_organization_id,
+        expected_virtual_table_id,
+        expected_generation,
+        record_limit,
+        columns,
+        row_hashes,
+        expected_total_row_count,
+    )
 
-    logical_id_hashes: list[tuple[str, str]] = []
-    logical_ids: set[str] = set()
-    for source_row in stored_rows:
-        if (
-            not isinstance(source_row, Mapping)
-            or len(source_row) != len(STORED_ROW_FIELDS)
-            or set(source_row) != STORED_ROW_FIELDS
-        ):
-            _fail("invalid stored row shape")
-        source_values = source_row.get("values")
-        # Enforce the exact compact UTF-8 importer cell limit before copying rows
-        # or parsing the serialized payload cell.
-        if _compact_values_size(source_values, record_limit) > record_limit:
-            _fail("stored value cells exceed size limit")
-        try:
-            row = dict(source_row)
-        except Exception:
-            _fail("invalid stored row shape")
-        row["values"] = dict(source_values)
-        logical_id, row_hash = _validate_row(
-            row,
-            organization_id=expected_organization_id,
-            virtual_table_id=expected_virtual_table_id,
-            generation=expected_generation,
-            column_ids=columns,
+
+class StoredSnapshotContentVerifier:
+    """Incrementally verify one bounded generation, retaining IDs and hashes only.
+
+    Construct with trusted evidence before reading rows, call add_row once for
+    each unfiltered mapping, then call finish after the stream ends. Any failure
+    poisons the verifier; a finished or failed instance cannot be reused.
+    """
+
+    def __init__(
+        self,
+        *,
+        expected_organization_id: UUID,
+        expected_virtual_table_id: UUID,
+        expected_generation: str,
+        expected_total_row_count: int,
+        trusted_content_summary: Mapping[str, object],
+        expected_column_ids: Mapping[str, str],
+        configured_record_limit_bytes: int | None = None,
+    ) -> None:
+        prepared = _prepare_content_verifier(
+            expected_organization_id=expected_organization_id,
+            expected_virtual_table_id=expected_virtual_table_id,
+            expected_generation=expected_generation,
+            expected_total_row_count=expected_total_row_count,
+            trusted_content_summary=trusted_content_summary,
+            expected_column_ids=expected_column_ids,
+            configured_record_limit_bytes=configured_record_limit_bytes,
         )
-        if logical_id in logical_ids:
-            _fail("duplicate stored logical identity")
-        logical_ids.add(logical_id)
-        logical_id_hashes.append((logical_id, row_hash))
+        (
+            self._organization_id,
+            self._virtual_table_id,
+            self._generation,
+            self._record_limit,
+            self._column_ids,
+            self._expected_hashes,
+            self._expected_count,
+        ) = prepared
+        self._logical_id_hashes: list[tuple[str, str]] = []
+        self._logical_ids: set[str] = set()
+        self._state = "active"
 
-    actual_hashes = [
-        row_hash
-        for _, row_hash in sorted(logical_id_hashes, key=lambda pair: pair[0])
-    ]
-    if actual_hashes != row_hashes:
-        _fail("stored content digest mismatch")
+    def _require_active(self) -> None:
+        if self._state != "active":
+            _fail("content verifier is not active")
+
+    def add_row(self, source_row: Row) -> None:
+        """Validate and hash one mapping, failing immediately on overflow."""
+        self._require_active()
+        try:
+            if len(self._logical_id_hashes) >= self._expected_count:
+                _fail("stored content row set overflow")
+            if (
+                not isinstance(source_row, Mapping)
+                or len(source_row) != len(STORED_ROW_FIELDS)
+                or set(source_row) != STORED_ROW_FIELDS
+            ):
+                _fail("invalid stored row shape")
+            source_values = source_row.get("values")
+            if _compact_values_size(source_values, self._record_limit) > self._record_limit:
+                _fail("stored value cells exceed size limit")
+            row = dict(source_row)
+            row["values"] = dict(source_values)
+            logical_id, row_hash = _validate_row(
+                row,
+                organization_id=self._organization_id,
+                virtual_table_id=self._virtual_table_id,
+                generation=self._generation,
+                column_ids=self._column_ids,
+            )
+            if logical_id in self._logical_ids:
+                _fail("duplicate stored logical identity")
+            self._logical_ids.add(logical_id)
+            self._logical_id_hashes.append((logical_id, row_hash))
+        except Exception as exc:
+            self._state = "failed"
+            if isinstance(exc, SnapshotContentError):
+                raise
+            _fail("invalid stored content row")
+
+    def finish(self) -> None:
+        """Require exact count and sorted digest, then permanently close the verifier."""
+        self._require_active()
+        try:
+            if len(self._logical_id_hashes) != self._expected_count:
+                _fail("stored content row set is incomplete")
+            actual_hashes = [
+                row_hash
+                for _, row_hash in sorted(
+                    self._logical_id_hashes, key=lambda pair: pair[0]
+                )
+            ]
+            if actual_hashes != self._expected_hashes:
+                _fail("stored content digest mismatch")
+            self._state = "finished"
+        except Exception as exc:
+            self._state = "failed"
+            if isinstance(exc, SnapshotContentError):
+                raise
+            _fail("stored content verification failed")
+
+
+def verify_stored_snapshot_content(
+    *,
+    expected_organization_id: UUID,
+    expected_virtual_table_id: UUID,
+    expected_generation: str,
+    expected_total_row_count: int,
+    trusted_content_summary: Mapping[str, object],
+    expected_column_ids: Mapping[str, str],
+    stored_rows: Sequence[Row],
+    configured_record_limit_bytes: int | None = None,
+) -> None:
+    """Verify a bounded sequence using the same incremental verifier as readers.
+
+    The sequence length is checked before trusted inputs or rows are copied. The
+    verifier then freezes and validates trusted evidence, hashes one row at a
+    time, and retains only logical IDs and hashes. The caller must provide the
+    full unfiltered generation projection from one transactionally consistent
+    read and separately verify identity/key manifest coverage.
+    """
+    if (
+        type(expected_total_row_count) is not int
+        or not len(LEGACY_PAIRS) <= expected_total_row_count <= MAX_ROWS
+    ):
+        _fail("invalid expected total")
+    if (
+        isinstance(stored_rows, (str, bytes, bytearray))
+        or not isinstance(stored_rows, Sequence)
+        or len(stored_rows) != expected_total_row_count
+        or len(stored_rows) > MAX_ROWS
+    ):
+        _fail("stored content row set is incomplete")
+    verifier = StoredSnapshotContentVerifier(
+        expected_organization_id=expected_organization_id,
+        expected_virtual_table_id=expected_virtual_table_id,
+        expected_generation=expected_generation,
+        expected_total_row_count=expected_total_row_count,
+        trusted_content_summary=trusted_content_summary,
+        expected_column_ids=expected_column_ids,
+        configured_record_limit_bytes=configured_record_limit_bytes,
+    )
+    try:
+        for row in stored_rows:
+            verifier.add_row(row)
+    except Exception:
+        raise
+    verifier.finish()

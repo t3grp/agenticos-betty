@@ -223,9 +223,10 @@ def stored_rows_for_content_select(
     verifier. It filters only by explicit organization, virtual-table, and
     snapshot IDs, without pre-filtering rows. The 1001-row limit lets callers
     detect overflow beyond the verifier's 1000-row maximum. Map every selected
-    column by name and pass the full result to the content verifier in the same
-    transaction as the identity-manifest read. Keep the manifest selector
-    payload-free.
+    column by name and stream the full result through the incremental content
+    verifier while holding the generation lock and the same transaction used for
+    the identity-manifest read. Do not release the lock between batches. Keep the
+    manifest selector payload-free.
     """
     row = BettyMarketSnapshotRow
     return (
