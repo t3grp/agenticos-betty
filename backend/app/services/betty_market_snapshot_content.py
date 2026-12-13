@@ -395,9 +395,12 @@ def verify_stored_snapshot_content(
     and SHA-256 hashes of rows sorted by logical external ID. The supplied rows
     must be the full unfiltered projection for exactly one generation. Callers
     should run verify_stored_snapshot_manifest separately for key/count coverage
-    and use one consistent transaction for both reads.
+    and use one consistent transaction for both reads. Each stored values object
+    must fit the configured importer record limit, capped at 1,000,000 UTF-8 bytes;
+    the default limit is 1,000,000 bytes. Rows are bounded before copying or payload
+    parsing, then hashed one at a time while only IDs and hashes are retained.
     """
-    # Freeze every mutable caller input before validation; never retain references.
+    # Freeze bounded trusted evidence before processing stored rows.
     if not isinstance(expected_organization_id, UUID) or not isinstance(
         expected_virtual_table_id, UUID
     ):
