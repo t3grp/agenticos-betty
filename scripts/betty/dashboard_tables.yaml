@@ -2445,11 +2445,11 @@ tables:
       capability_skill_candidates as (
         select distinct p.job_posting_id, s.skill_name_normalized as skill_text,
                case
-                 when lower(s.skill_name_normalized) ~ 'ai|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|llm|prompt|automation|agentic|ai literacy' then 'ai adoption'
-                 when lower(s.skill_name_normalized) ~ 'cloud|gcp|google cloud|aws|azure|engineering|devops|architecture|security|cyber|python|java|sql|software|integration|data platform|platform|technical' then 'technical'
-                 when lower(s.skill_name_normalized) ~ 'data|analytics|dashboard|bi|visuali[sz]ation|insight|reporting' then 'data literacy'
+                 when lower(s.skill_name_normalized) ~ '(^|[^a-z])ai([^a-z]|$)|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|(^|[^a-z])llm([^a-z]|$)|prompt|automation|agentic|ai literacy' then 'ai adoption'
+                 when lower(s.skill_name_normalized) ~ 'cloud|(^|[^a-z])gcp([^a-z]|$)|google cloud|(^|[^a-z])aws([^a-z]|$)|azure|engineering|devops|architecture|security|cyber|python|java|(^|[^a-z])sql([^a-z]|$)|software|integration|data platform|platform|technical' then 'technical'
+                 when lower(s.skill_name_normalized) ~ 'data|analytics|dashboard|(^|[^a-z])bi([^a-z]|$)|visuali[sz]ation|insight|reporting' then 'data literacy'
                  when lower(s.skill_name_normalized) ~ 'agile|scrum|product|delivery|project|sprint|backlog' then 'agile delivery'
-                 when lower(s.skill_name_normalized) ~ 'customer|client|service design|user|cx|experience' then 'customer centricity'
+                 when lower(s.skill_name_normalized) ~ 'customer|client|service design|user|(^|[^a-z])cx([^a-z]|$)|experience' then 'customer centricity'
                  when lower(s.skill_name_normalized) ~ 'sales|pricing|negotiation|commercial|account|pipeline|business case|value' then 'commercial acumen'
                  when lower(s.skill_name_normalized) ~ 'leadership|leader|coaching|feedback|change|influencing|management' then 'leadership'
                  when lower(s.skill_name_normalized) ~ 'banking|insurance|capital market|public sector|health|communications|media|technology industry|products|resources|industry|sector' then 'industry knowledge'
