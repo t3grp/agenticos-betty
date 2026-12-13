@@ -17,6 +17,7 @@ from uuid import UUID
 
 Row: TypeAlias = Mapping[str, object]
 MAX_ROWS = 1_000
+MAX_RECORD_BYTES = 1_000_000
 MAX_SIGNED_INTEGER = 2_147_483_647
 CONTENT_SUMMARY_VERSION = 1
 SNAPSHOT_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -216,6 +217,52 @@ def _importer_cell(value: object, column_type: str) -> object | None:
         _fail("cell serialization failed")
 
 
+def _json_string_size_utf8(value: str, ceiling: int) -> int:
+    """Return compact JSON string bytes, stopping once the ceiling is exceeded."""
+    size = 2
+    for character in value:
+        codepoint = ord(character)
+        if character in {'"', "\\"}:
+            size += 2
+        elif codepoint < 0x20:
+            size += 6
+        else:
+            try:
+                size += len(character.encode("utf-8"))
+            except UnicodeEncodeError:
+                _fail("invalid UTF-8 value cell")
+        if size > ceiling:
+            return size
+    return size
+
+
+def _compact_values_size(values: object, ceiling: int) -> int:
+    """Measure the importer's compact UTF-8 values object without building JSON."""
+    if not isinstance(values, Mapping) or len(values) > len(ROW_FIELDS):
+        _fail("invalid stored value cells")
+    size = 2
+    try:
+        items = list(values.items())
+    except Exception:
+        _fail("invalid stored value cells")
+    for index, (key, value) in enumerate(items):
+        if not isinstance(key, str):
+            _fail("invalid stored value cells")
+        if index:
+            size += 1
+        size += _json_string_size_utf8(key, ceiling - size)
+        size += 1
+        if isinstance(value, str):
+            size += _json_string_size_utf8(value, ceiling - size)
+        elif type(value) is int:
+            size += len(str(value))
+        else:
+            _fail("invalid stored value cells")
+        if size > ceiling:
+            return size
+    return size
+
+
 def _normalized_non_payload_cells(
     row: Mapping[str, object], column_ids: Mapping[str, str]
 ) -> dict[str, object]:
@@ -298,8 +345,8 @@ def _validate_row(
         if not isinstance(payload, list) or any(not isinstance(item, Mapping) for item in payload):
             _fail("invalid legacy payload")
 
-    stored_values = _freeze_json(row.get("values"))
-    if not isinstance(stored_values, dict):
+    stored_values = row.get("values")
+    if not isinstance(stored_values, Mapping):
         _fail("invalid stored value cells")
     expected_cells = _normalized_non_payload_cells(row, column_ids)
     payload_column_id = column_ids["payload"]
@@ -315,9 +362,19 @@ def _validate_row(
         except Exception:
             _fail("stored payload cell mismatch")
         expected_cells[payload_column_id] = payload_cell
-    if stored_values != expected_cells:
+    try:
+        frozen_values = dict(stored_values)
+    except Exception:
+        _fail("invalid stored value cells")
+    if frozen_values != expected_cells:
         _fail("stored value cells differ from row content")
-    return view_id, slice_key, logical_id, payload, stored_values
+    row_content = {
+        "logical_external_id": logical_id,
+        "payload": payload,
+        "values": frozen_values,
+    }
+    row_hash = hashlib.sha256(_canonical_json_bytes(row_content)).hexdigest()
+    return logical_id, row_hash
 
 
 def verify_stored_snapshot_content(
@@ -329,6 +386,7 @@ def verify_stored_snapshot_content(
     trusted_content_summary: Mapping[str, object],
     expected_column_ids: Mapping[str, str],
     stored_rows: Sequence[Row],
+    configured_record_limit_bytes: int | None = None,
 ) -> None:
     """Fail unless every stored content cell matches the trusted offline summary.
 
@@ -352,14 +410,45 @@ def verify_stored_snapshot_content(
     ):
         _fail("invalid expected total")
 
+    if configured_record_limit_bytes is not None and (
+        type(configured_record_limit_bytes) is not int
+        or configured_record_limit_bytes <= 0
+    ):
+        _fail("invalid record size limit")
+    record_limit = min(
+        MAX_RECORD_BYTES,
+        configured_record_limit_bytes or MAX_RECORD_BYTES,
+    )
+
+    if (
+        not isinstance(trusted_content_summary, Mapping)
+        or len(trusted_content_summary) != len(SUMMARY_FIELDS)
+        or not isinstance(expected_column_ids, Mapping)
+        or len(expected_column_ids) != len(ROW_FIELDS)
+    ):
+        _fail("invalid trusted content inputs")
+    if (
+        isinstance(stored_rows, (str, bytes, bytearray))
+        or not isinstance(stored_rows, Sequence)
+        or len(stored_rows) != expected_total_row_count
+        or len(stored_rows) > MAX_ROWS
+    ):
+        _fail("stored content row set is incomplete")
+    raw_hashes = trusted_content_summary.get("row_hashes")
+    if (
+        isinstance(raw_hashes, (str, bytes, bytearray))
+        or not isinstance(raw_hashes, Sequence)
+        or len(raw_hashes) != expected_total_row_count
+        or len(raw_hashes) > MAX_ROWS
+    ):
+        _fail("invalid trusted summary digest")
+
     frozen_summary = _freeze_json(trusted_content_summary)
     frozen_expected_columns = _freeze_json(expected_column_ids)
-    frozen_rows = _freeze_json(stored_rows)
     if (
         not isinstance(frozen_summary, dict)
         or set(frozen_summary) != SUMMARY_FIELDS
         or not isinstance(frozen_expected_columns, dict)
-        or not isinstance(frozen_rows, list)
     ):
         _fail("invalid trusted content inputs")
 
@@ -406,35 +495,40 @@ def verify_stored_snapshot_content(
     if hashlib.sha256(_canonical_json_bytes(summary_body)).hexdigest() != summary_hash:
         _fail("trusted summary digest mismatch")
 
-    if len(frozen_rows) != expected_total_row_count or len(frozen_rows) > MAX_ROWS:
-        _fail("stored content row set is incomplete")
-    validated: list[tuple[str, str, str, object, dict[str, object]]] = []
+    logical_id_hashes: list[tuple[str, str]] = []
     logical_ids: set[str] = set()
-    for row in frozen_rows:
-        content = _validate_row(
+    for source_row in stored_rows:
+        if (
+            not isinstance(source_row, Mapping)
+            or len(source_row) != len(STORED_ROW_FIELDS)
+            or set(source_row) != STORED_ROW_FIELDS
+        ):
+            _fail("invalid stored row shape")
+        source_values = source_row.get("values")
+        # Enforce the exact compact UTF-8 importer cell limit before copying rows
+        # or parsing the serialized payload cell.
+        if _compact_values_size(source_values, record_limit) > record_limit:
+            _fail("stored value cells exceed size limit")
+        try:
+            row = dict(source_row)
+        except Exception:
+            _fail("invalid stored row shape")
+        row["values"] = dict(source_values)
+        logical_id, row_hash = _validate_row(
             row,
             organization_id=expected_organization_id,
             virtual_table_id=expected_virtual_table_id,
             generation=expected_generation,
             column_ids=columns,
         )
-        logical_id = content[2]
         if logical_id in logical_ids:
             _fail("duplicate stored logical identity")
         logical_ids.add(logical_id)
-        validated.append(content)
+        logical_id_hashes.append((logical_id, row_hash))
 
-    actual_hashes: list[str] = []
-    for _, _, logical_id, payload, stored_values in sorted(
-        validated, key=lambda item: item[2]
-    ):
-        row_content = {
-            "logical_external_id": logical_id,
-            "payload": payload,
-            "values": stored_values,
-        }
-        actual_hashes.append(
-            hashlib.sha256(_canonical_json_bytes(row_content)).hexdigest()
-        )
+    actual_hashes = [
+        row_hash
+        for _, row_hash in sorted(logical_id_hashes, key=lambda pair: pair[0])
+    ]
     if actual_hashes != row_hashes:
         _fail("stored content digest mismatch")
