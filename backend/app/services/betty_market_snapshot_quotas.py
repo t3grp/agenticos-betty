@@ -20,7 +20,11 @@ from app.services.virtual_tables import quotas
 
 @asynccontextmanager
 async def snapshot_write_quota(
-    db: AsyncSession, ctx: AuthContext, table: VirtualTable
+    db: AsyncSession,
+    ctx: AuthContext,
+    table: VirtualTable,
+    *,
+    proposed_additions: int = 0,
 ) -> AsyncGenerator[None]:
     """Serialize and enforce ordinary plus snapshot row and byte ceilings.
 
@@ -36,6 +40,9 @@ async def snapshot_write_quota(
     """
     if db.new or db.dirty or db.deleted:
         raise ValueError("session must be clean before snapshot quota guard")
+
+    if type(proposed_additions) is not int or not 0 <= proposed_additions <= 1000:
+        raise ValueError("proposed_additions must be an integer from 0 to 1000")
 
     organization_id = ctx.organization_id
     table_id = table.id
@@ -62,11 +69,27 @@ async def snapshot_write_quota(
 
     await quotas.lock_record_count(db, current_table)
 
+    row_limit = settings.TABLES_MAX_RECORDS_PER_TABLE
+    if proposed_additions > 0:
+        held_rows = await snapshot_repo.combined_record_count_up_to(
+            db,
+            organization_id=organization_id,
+            virtual_table_id=table_id,
+            ceiling=row_limit,
+        )
+        if held_rows + proposed_additions > row_limit:
+            await quotas.refuse(
+                ctx,
+                quota="records",
+                limit=row_limit,
+                message=f"A table may hold at most {row_limit} records",
+                target_id=table_id,
+            )
+
     async with db.begin_nested():
         yield
         await db.flush()
 
-        row_limit = settings.TABLES_MAX_RECORDS_PER_TABLE
         combined_rows = await snapshot_repo.combined_record_count_up_to(
             db,
             organization_id=organization_id,
