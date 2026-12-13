@@ -81,8 +81,8 @@ def v2_candidate_keys_select(
     dimensions. Compose it into the same statement that reads rows or counts
     them so authorization and current-generation checks cannot be separated.
     """
-    if not isinstance(view_id, str) or not view_id.strip():
-        raise ValueError("A bound view is required")
+    if view_id != "market":
+        raise ValueError("The market view is required")
     if (
         isinstance(authorization_predicate, bool)
         or not isinstance(authorization_predicate, ColumnElement)
@@ -130,6 +130,7 @@ def v2_candidate_keys_select(
             row.schema_version == 2,
             generation.schema_version == 2,
             row.view_id == view_id,
+            row.country_code == "SG",
             row.country_code.is_not(None),
             row.country_code.op("!~")(r"^[[:space:]]*$"),
             row.sector.is_not(None),
@@ -138,6 +139,11 @@ def v2_candidate_keys_select(
             row.role_family.op("!~")(r"^[[:space:]]*$"),
             row.capability_key.is_not(None),
             row.capability_key.op("!~")(r"^[[:space:]]*$"),
+            func.substr(row.slice_key, 1, len("capability_v2:")) == "capability_v2:",
+            func.substr(row.slice_key, len("capability_v2:") + 1).op("!~")(
+                r"^[[:space:]]*$"
+            ),
+            row.posting_count >= 5,
             authorization_predicate,
         )
     )
