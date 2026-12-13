@@ -172,3 +172,100 @@ def can_promote_snapshot(
         and registry_expires > now_utc
         and candidate_expires > now_utc
     )
+
+
+@dataclass(frozen=True)
+class CurrentSnapshot:
+    """Fresh current-generation state used for one read-eligibility decision."""
+
+    organization_id: str
+    table_id: str
+    snapshot_id: str
+    revision: int
+    active: bool
+    complete: bool
+    sealed: bool
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class SnapshotReadDecision:
+    """Fresh authorization decision bound to one viewer and one snapshot request."""
+
+    viewer_id: str
+    organization_id: str
+    table_id: str
+    snapshot_id: str
+    registry_revision: int
+    checked_at: datetime
+    enforcement_active: bool
+    authorized: bool
+
+
+def can_read_snapshot(
+    current: CurrentSnapshot,
+    decision: SnapshotReadDecision,
+    *,
+    viewer_id: str,
+    organization_id: str,
+    table_id: str,
+    snapshot_id: str,
+    now: datetime,
+) -> bool:
+    """Return whether this viewer may read the current aggregate snapshot.
+
+    The decision must be freshly checked at the supplied UTC instant and bound to
+    this exact viewer, organization, table, snapshot, and registry revision. This
+    aggregate gate does not replace row-level scope filtering: callers must still
+    filter each returned row by the viewer's granted dimensions.
+    """
+    if not (
+        isinstance(current, CurrentSnapshot)
+        and isinstance(decision, SnapshotReadDecision)
+    ):
+        return False
+
+    now_utc = _utc_instant(now)
+    expires_utc = _utc_instant(current.expires_at)
+    checked_utc = _utc_instant(decision.checked_at)
+    if now_utc is None or expires_utc is None or checked_utc is None:
+        return False
+
+    if not all(
+        (
+            _valid_identifier(current.organization_id),
+            _valid_identifier(current.table_id),
+            _valid_identifier(current.snapshot_id),
+            _valid_revision(current.revision),
+            type(current.active) is bool and current.active is True,
+            type(current.complete) is bool and current.complete is True,
+            type(current.sealed) is bool and current.sealed is True,
+            _valid_identifier(decision.viewer_id),
+            _valid_identifier(decision.organization_id),
+            _valid_identifier(decision.table_id),
+            _valid_identifier(decision.snapshot_id),
+            _valid_revision(decision.registry_revision),
+            type(decision.enforcement_active) is bool
+            and decision.enforcement_active is True,
+            type(decision.authorized) is bool and decision.authorized is True,
+            _valid_identifier(viewer_id),
+            _valid_identifier(organization_id),
+            _valid_identifier(table_id),
+            _valid_identifier(snapshot_id),
+        )
+    ):
+        return False
+
+    return (
+        current.organization_id == organization_id
+        and current.table_id == table_id
+        and current.snapshot_id == snapshot_id
+        and current.snapshot_id != ""
+        and decision.viewer_id == viewer_id
+        and decision.organization_id == organization_id
+        and decision.table_id == table_id
+        and decision.snapshot_id == snapshot_id
+        and decision.registry_revision == current.revision
+        and checked_utc == now_utc
+        and expires_utc > now_utc
+    )
