@@ -22,10 +22,15 @@ async def snapshot_write_quota(
 ) -> AsyncGenerator[None]:
     """Serialize and enforce ordinary plus snapshot row and byte ceilings.
 
-    The savepoint contains the caller's pending writes and the checks after flush,
-    so a quota refusal rolls those writes back. The caller owns the outer
-    transaction and commit. Database and audit errors propagate unchanged.
+    The session must have no pending new, dirty, or deleted state on entry. Put
+    every guarded change inside this context. Its savepoint rolls those changes
+    back on failure; previously flushed work is outside its scope. The caller
+    must roll back the outer transaction after invalid entry or a caught failure.
+    This guard never commits, flushes, or discards caller state on entry.
     """
+    if db.new or db.dirty or db.deleted:
+        raise ValueError("session must be clean before snapshot quota guard")
+
     if table.organization_id != ctx.organization_id:
         raise ValueError("table organization mismatch")
 
