@@ -1,7 +1,6 @@
 """Resolve Betty snapshot cell IDs from the table's persisted schema."""
 
 from collections.abc import Mapping
-from typing import cast
 from uuid import UUID
 
 from pydantic import ValidationError
