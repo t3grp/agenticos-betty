@@ -70,6 +70,11 @@ def _fail(reason: str) -> None:
     raise SnapshotPreflightError(f"snapshot preflight failed: {reason}") from None
 
 
+def _is_int(value: object, *, minimum: int) -> bool:
+    """Accept an actual integer only; bool is an int subclass and is excluded."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
+
+
 def _clean_text(value: object) -> str | None:
     if isinstance(value, str) and value and value == value.strip():
         return value
@@ -220,16 +225,51 @@ def validate_snapshot(
     expected_generation: str,
     expected_keys: Iterable[tuple[str, str]],
     column_ids: Mapping[str, str],
+    snapshot_row_count: int,
+    max_aggregate_rows: int,
+    max_table_rows: int,
+    importer_estimated_generation: str,
+    importer_estimated_row_count: int,
+    importer_estimated_bytes: int,
+    prior_planned_bytes: int,
+    storage_budget_bytes: int,
     configured_record_limit_bytes: int | None = None,
-) -> None:
-    """Reject snapshots that fail identity, completeness, and importer-size preflight.
+) -> dict[str, int]:
+    """Validate one bounded snapshot and return byte totals without authorizing writes.
 
-    Plan iteration is capped at 1,001 keys. Record size mirrors the importer:
-    null cells are omitted, payload arrays use its JSON text conversion, and
-    UUID column IDs are measured as compact UTF-8 JSON. Errors never echo data.
+    The supplied importer estimate must identify this same snapshot by generation and
+    row count. The return separates normalized UUID-keyed record bytes from the
+    importer's estimate; that estimate includes importer-side source serialization.
+    Row, estimate and budget inputs are offline planning evidence, not server quota
+    checks or permission to import. Errors never echo data.
     """
     if _clean_text(expected_generation) is None:
         _fail("invalid expected generation")
+    if (
+        not _is_int(snapshot_row_count, minimum=1)
+        or snapshot_row_count != len(rows)
+        or not _is_int(max_aggregate_rows, minimum=1)
+        or not _is_int(max_table_rows, minimum=1)
+        or snapshot_row_count > max_aggregate_rows
+        or snapshot_row_count > max_table_rows
+    ):
+        _fail("invalid snapshot row limits")
+    if (
+        _clean_text(importer_estimated_generation) is None
+        or importer_estimated_generation != expected_generation
+        or not _is_int(importer_estimated_row_count, minimum=1)
+        or importer_estimated_row_count != snapshot_row_count
+    ):
+        _fail("importer estimate snapshot mismatch")
+    if (
+        not _is_int(importer_estimated_bytes, minimum=1)
+        or not _is_int(prior_planned_bytes, minimum=0)
+        or not _is_int(storage_budget_bytes, minimum=1)
+    ):
+        _fail("invalid storage estimate or limit")
+    planned_total_bytes = prior_planned_bytes + importer_estimated_bytes
+    if planned_total_bytes > storage_budget_bytes:
+        _fail("estimated storage budget exceeded")
     if configured_record_limit_bytes is not None and (
         isinstance(configured_record_limit_bytes, bool)
         or not isinstance(configured_record_limit_bytes, int)
@@ -288,6 +328,7 @@ def validate_snapshot(
 
     actual: set[tuple[str, str]] = set()
     actual_joined_ids: set[str] = set()
+    normalized_record_bytes = 0
     for row in rows:
         key = _validate_row(row, expected_generation)
         if key in actual:
@@ -297,8 +338,16 @@ def validate_snapshot(
             _fail("duplicate joined row ID")
         actual.add(key)
         actual_joined_ids.add(joined_id)
-        if _record_size(row, column_ids) > record_limit:
+        record_bytes = _record_size(row, column_ids)
+        if record_bytes > record_limit:
             _fail("record exceeds size limit")
+        normalized_record_bytes += record_bytes
 
     if actual != expected:
         _fail("candidate key set differs from plan")
+
+    return {
+        "normalized_record_bytes": normalized_record_bytes,
+        "importer_estimated_bytes": importer_estimated_bytes,
+        "planned_total_bytes": planned_total_bytes,
+    }
