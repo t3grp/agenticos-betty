@@ -104,9 +104,12 @@ async def combined_record_count_up_to(
 ) -> int:
     """Count ordinary and retained snapshot rows once, capped at ceiling.
 
-    Ordinary rows are counted first. The snapshot query is limited to only the
-    remaining capacity; a result at ceiling means the caller must refuse when
-    its quota threshold is ceiling minus one. Database errors propagate.
+    Ordinary rows are counted first, then the snapshot query is limited to the
+    remaining capacity. For a pre-insert check of N proposed rows, pass the
+    configured row limit as the ceiling and refuse when the returned count plus
+    N exceeds that limit. In the write guard, proposed rows are flushed inside
+    the savepoint first, so pass limit plus one and refuse when the returned
+    count is greater than limit. Database errors propagate.
     """
     if ceiling <= 0:
         return 0
