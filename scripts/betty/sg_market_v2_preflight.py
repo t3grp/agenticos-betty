@@ -471,7 +471,7 @@ def _record_size_from_cells(values: Mapping[str, object]) -> int:
 
 
 def _record_size(row: Row, column_ids: Mapping[str, str]) -> int:
-    return _record_size_from_cells(_normalized_cells(row, frozen_column_ids))
+    return _record_size_from_cells(_normalized_cells(row, column_ids))
 
 
 def _canonical_content_value(value: object) -> object:
