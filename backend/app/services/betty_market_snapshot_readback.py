@@ -7,6 +7,7 @@ any required organization/table lock, and rollback on every failure.
 import re
 from collections.abc import Mapping
 from datetime import datetime
+from types import MappingProxyType
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +35,14 @@ def _validate_readback_request(
     trusted_manifest: object,
 ) -> Mapping[str, object]:
     """Fail closed before any SQL and return the explicitly trusted manifest."""
+    if not isinstance(trusted_manifest, Mapping):
+        raise ValueError("A complete trusted manifest is required")
+    try:
+        trusted_values = dict(trusted_manifest)
+    except Exception as exc:
+        raise ValueError("A complete trusted manifest is required") from exc
+    trusted = MappingProxyType(trusted_values)
+
     if not db.is_active or not db.in_transaction():
         raise RuntimeError("An active caller transaction is required")
     if db.new or db.dirty or db.deleted:
@@ -50,29 +59,29 @@ def _validate_readback_request(
         or not len(LEGACY_PAIRS) <= total_row_count <= MAX_ROWS
     ):
         raise ValueError("Explicit bounded generation and row count are required")
-    if not isinstance(trusted_manifest, Mapping) or set(trusted_manifest) != MANIFEST_FIELDS:
+    if set(trusted) != MANIFEST_FIELDS:
         raise ValueError("A complete trusted manifest is required")
     if (
-        type(trusted_manifest["schema_version"]) is not int
-        or trusted_manifest["schema_version"] != MANIFEST_VERSION
-        or type(trusted_manifest["organization_id"]) is not str
-        or trusted_manifest["organization_id"] != str(organization_id)
-        or type(trusted_manifest["virtual_table_id"]) is not str
-        or trusted_manifest["virtual_table_id"] != str(virtual_table_id)
-        or type(trusted_manifest["generation"]) is not str
-        or trusted_manifest["generation"] != generation
-        or type(trusted_manifest["total_row_count"]) is not int
-        or trusted_manifest["total_row_count"] != total_row_count
-        or type(trusted_manifest["capability_plan_sha256"]) is not str
+        type(trusted["schema_version"]) is not int
+        or trusted["schema_version"] != MANIFEST_VERSION
+        or type(trusted["organization_id"]) is not str
+        or trusted["organization_id"] != str(organization_id)
+        or type(trusted["virtual_table_id"]) is not str
+        or trusted["virtual_table_id"] != str(virtual_table_id)
+        or type(trusted["generation"]) is not str
+        or trusted["generation"] != generation
+        or type(trusted["total_row_count"]) is not int
+        or trusted["total_row_count"] != total_row_count
+        or type(trusted["capability_plan_sha256"]) is not str
         or re.fullmatch(
-            r"[0-9a-f]{64}", trusted_manifest["capability_plan_sha256"]
+            r"[0-9a-f]{64}", trusted["capability_plan_sha256"]
         )
         is None
-        or type(trusted_manifest["capability_plan_entry_count"]) is not int
-        or not 0 <= trusted_manifest["capability_plan_entry_count"] <= MAX_ROWS
+        or type(trusted["capability_plan_entry_count"]) is not int
+        or not 0 <= trusted["capability_plan_entry_count"] <= MAX_ROWS
     ):
         raise ValueError("Trusted manifest fields are invalid")
-    return trusted_manifest
+    return trusted
 
 
 def _aware_datetime(value: object) -> bool:
@@ -132,6 +141,13 @@ async def verify_sealed_candidate_readback(
     candidate = result.mappings().one_or_none()
     if candidate is None:
         raise ValueError("No candidate generation was found")
+
+    # statement_timestamp() would predate any wait on the row lock. Read the
+    # wall clock in a new statement only after the locked metadata is returned.
+    from app.repositories.betty_market_snapshot import database_time_select
+
+    time_result = await db.execute(database_time_select())
+    checked_at = time_result.scalar_one()
     if (
         candidate["organization_id"] != organization_id
         or candidate["virtual_table_id"] != virtual_table_id
@@ -145,8 +161,8 @@ async def verify_sealed_candidate_readback(
         or candidate["validated_row_count"] != total_row_count
         or not _aware_datetime(candidate["sealed_at"])
         or not _aware_datetime(candidate["expires_at"])
-        or not _aware_datetime(candidate["checked_at"])
-        or not candidate["sealed_at"] <= candidate["checked_at"] < candidate["expires_at"]
+        or not _aware_datetime(checked_at)
+        or not candidate["sealed_at"] <= checked_at < candidate["expires_at"]
         or not _same_manifest(candidate["validation_manifest"], trusted)
     ):
         raise ValueError("Candidate metadata does not match trusted evidence")

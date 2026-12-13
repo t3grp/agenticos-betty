@@ -214,6 +214,11 @@ def stored_rows_for_manifest_select(
 
 
 
+def database_time_select():
+    """Read database wall-clock time in its own statement after any lock wait."""
+    return select(func.clock_timestamp().label("checked_at"))
+
+
 def locked_candidate_metadata_select(
     *, organization_id: UUID, virtual_table_id: UUID, snapshot_id: str
 ):
@@ -221,8 +226,9 @@ def locked_candidate_metadata_select(
 
     Only explicit metadata columns are returned. Scalar-column projection avoids
     stale ORM identity-map attributes; FOR UPDATE serializes candidate validation
-    with writers that take this same generation lock. The statement timestamp
-    anchors the strict sealed/expiry interval check in the caller transaction.
+    with writers that take this same generation lock. Read wall-clock
+    time in a separate statement after this SELECT returns, because
+    statement_timestamp() is fixed before a lock wait.
     """
     return (
         select(
@@ -236,7 +242,6 @@ def locked_candidate_metadata_select(
             BettyMarketSnapshotGeneration.sealed_at,
             BettyMarketSnapshotGeneration.expires_at,
             BettyMarketSnapshotGeneration.validation_manifest,
-            func.statement_timestamp().label("checked_at"),
         )
         .where(
             BettyMarketSnapshotGeneration.organization_id == organization_id,
