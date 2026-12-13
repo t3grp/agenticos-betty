@@ -1,12 +1,12 @@
 # Singapore market binding 4: v2 capability contract
 
-**Status:** design only for #130 / #344. This note does not change the manifest, import rows, app, grants, or release. Examples are synthetic.
+**Status:** internal staging only for #130 / #344. The query defines a disconnected internal scoped-cell stage; no rows reach the manifest output, import, app, grants or release. Examples are synthetic.
 
 ## Versioned table and slot
 
 Keep the current `Betty · agg_sg_market` table, its records, schema and reader untouched as v1 rollback. Create a separate `Betty · agg_sg_market_v2` table for the versioned replacement. Binding 4 remains the only market slot: when all prerequisites below are met, swap only slot 4 to v2. This is not a sixth app binding. Keep slots 1–3 and 5 unchanged.
 
-V2 is a proposed replacement carrying the existing market slices plus scoped capability cells. The current #344 SQL does not produce this v2 schema: binding 4 exposes country-level packed slices, and its staged final capability rollup is country-only. The sector/role-family cells in this note are a proposed output contract, not current output. Future v2 SQL must emit eligible scoped cells with their top-level dimensions; it must not relabel the current country rollup. Preserve each legacy slice's existing `view_id`, `slice_key`, and `payload` shape verbatim in the separate v2 table. Do not alter v1.
+V2 is a proposed replacement carrying the existing market slices plus scoped capability cells. Binding 4's published result remains the existing country-level packed slices. The #344 query now defines an internal `capability_staged_final` CTE for eligible country × capability × sector × role-family cells, after cell, residual, country and related-feed suppression. These staged rows are not included in the final SELECT, are not imported, and do not yet have the snapshot or read-path controls required for v2 delivery. They are internal calculation, not a live v2 table or app output. Preserve each legacy slice's existing `view_id`, `slice_key`, and `payload` shape verbatim in the separate v2 table. Do not alter v1.
 
 ## V2 schema and collision-free keys
 

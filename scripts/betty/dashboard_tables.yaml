@@ -2512,6 +2512,12 @@ tables:
       capability_safety as (
         select c.capability_key, c.country_code, c.sector, c.role_family, c.posting_count,
                c.posting_count < 5
+               -- Cell complement against the country capability total is suppressed at 1–4.
+               or exists (
+                 select 1 from capability_full_counts f
+                  where f.capability_key = c.capability_key and f.country_code = c.country_code
+                    and f.posting_count - c.posting_count between 1 and 4
+               )
                or exists (
                  select 1 from capability_skill_counts s
                   where s.capability_key = c.capability_key and s.country_code = c.country_code
@@ -2527,12 +2533,19 @@ tables:
           from capability_cells c
       ),
       capability_eligible_rows as (
-        select distinct r.capability_key, r.country_code, r.job_posting_id
+        select distinct r.capability_key, r.country_code, r.sector, r.role_family, r.job_posting_id
           from capability_skill_rows r
           join capability_safety s using (capability_key, country_code, sector, role_family)
          where not s.withheld
       ),
+      capability_scoped_rollup as (
+        select capability_key, country_code, sector, role_family,
+               count(distinct job_posting_id)::int as posting_count
+          from capability_eligible_rows
+         group by 1, 2, 3, 4
+      ),
       capability_rollup as (
+        -- Country-level gate retained separately; this is not scoped cell output.
         select capability_key, country_code, count(distinct job_posting_id)::int as posting_count
           from capability_eligible_rows
          group by 1, 2
@@ -2691,12 +2704,19 @@ tables:
                 where field.key = 'posting_count' and field.value = 'null'::jsonb
              )
         ) as withheld
-      ), capability_staged_final as materialized (
-        -- Internal only: never add this result to packed until consumer and scope review.
+      ), capability_staged_country as materialized (
+        -- Preserve the existing country gate as its own internal-only value.
         select r.capability_key, r.country_code, r.posting_count
           from capability_rollup r
           cross join capability_release_gate g
          where not g.withheld
+      ), capability_staged_final as materialized (
+        -- Internal only; labels survive only after country, cell, residual and related-feed gates.
+        select r.capability_key, r.country_code, r.sector, r.role_family, r.posting_count
+          from capability_scoped_rollup r
+          join capability_safety cell using (capability_key, country_code, sector, role_family)
+          cross join capability_release_gate country_gate
+         where not country_gate.withheld and not cell.withheld
       ), sized as materialized (
         select p.*, octet_length(jsonb_build_object(
           '00000000-0000-0000-0000-000000000001', view_id,
