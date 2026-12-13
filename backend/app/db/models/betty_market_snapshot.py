@@ -52,6 +52,12 @@ class BettyMarketSnapshotGeneration(Base):
     validation_manifest: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB, nullable=True
     )
+    table_schema_version: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
+    content_summary: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB, nullable=True
+    )
     refresh_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -95,6 +101,16 @@ class BettyMarketSnapshotGeneration(Base):
         ),
         CheckConstraint("estimated_bytes IS NULL OR estimated_bytes > 0", name="estimated_bytes"),
         CheckConstraint(
+            "table_schema_version IS NULL OR table_schema_version >= 1",
+            name="table_schema_version",
+        ),
+        CheckConstraint(
+            "content_summary IS NULL OR "
+            "(jsonb_typeof(content_summary) = 'object' "
+            "AND content_summary <> '{}'::jsonb)",
+            name="content_summary",
+        ),
+        CheckConstraint(
             "expected_current_snapshot_id IS NULL OR "
             "expected_current_snapshot_id ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'",
             name="expected_pointer_format",
@@ -107,6 +123,11 @@ class BettyMarketSnapshotGeneration(Base):
             "AND validation_manifest IS NOT NULL "
             "AND jsonb_typeof(validation_manifest) = 'object' "
             "AND validation_manifest <> '{}'::jsonb "
+            "AND table_schema_version IS NOT NULL "
+            "AND table_schema_version >= 1 "
+            "AND content_summary IS NOT NULL "
+            "AND jsonb_typeof(content_summary) = 'object' "
+            "AND content_summary <> '{}'::jsonb "
             "AND validated_row_count = expected_row_count "
             "AND estimated_bytes IS NOT NULL "
             "AND refresh_started_at <= created_at "
