@@ -2704,6 +2704,11 @@ tables:
         -- Dependency: full SG cohort and final redacted skill/company/sector/source feeds.
         -- Any unsafe difference or redacted related row withholds the staged result.
         select exists (
+          -- Any duplicate joined posting row invalidates both staged capability results.
+          select 1
+           where (select count(*) from postings) <>
+                 (select count(distinct job_posting_id) from postings)
+          union all
           select 1
             from capability_full_counts f
             left join capability_rollup r using (capability_key, country_code)
