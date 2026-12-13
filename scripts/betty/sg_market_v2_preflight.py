@@ -380,6 +380,8 @@ def _record_size(row: Row, column_ids: Mapping[str, str]) -> int:
 def validate_snapshot(
     rows: Sequence[Row],
     *,
+    organization_id: UUID,
+    virtual_table_id: UUID,
     expected_generation: str,
     expected_keys: Iterable[tuple[str, str]],
     capability_plan: Mapping[str, object],
@@ -393,7 +395,7 @@ def validate_snapshot(
     prior_planned_bytes: int,
     storage_budget_bytes: int,
     configured_record_limit_bytes: int | None = None,
-) -> dict[str, int | str]:
+) -> dict[str, object]:
     """Validate one bounded snapshot and return byte totals without authorizing writes.
 
     The independent capability plan is v1 with the same generation ID and
@@ -524,12 +526,28 @@ def validate_snapshot(
     if actual_capability_counts != planned_capability_counts:
         _fail("capability plan counts differ from candidate rows")
 
+    if not isinstance(organization_id, UUID) or not isinstance(
+        virtual_table_id, UUID
+    ):
+        _fail("invalid expected organization or table ID")
+    capability_plan_sha256 = _capability_plan_sha256(
+        expected_generation, planned_capability_counts
+    )
+    validation_manifest: dict[str, object] = {
+        "schema_version": CAPABILITY_PLAN_VERSION,
+        "organization_id": str(organization_id),
+        "virtual_table_id": str(virtual_table_id),
+        "generation": expected_generation,
+        "total_row_count": snapshot_row_count,
+        "capability_plan_sha256": capability_plan_sha256,
+        "capability_plan_entry_count": len(planned_capability_counts),
+    }
+
     return {
         "normalized_record_bytes": normalized_record_bytes,
         "importer_estimated_bytes": importer_estimated_bytes,
         "planned_total_bytes": planned_total_bytes,
-        "capability_plan_sha256": _capability_plan_sha256(
-            expected_generation, planned_capability_counts
-        ),
+        "capability_plan_sha256": capability_plan_sha256,
         "capability_plan_entry_count": len(planned_capability_counts),
+        "validation_manifest": validation_manifest,
     }
