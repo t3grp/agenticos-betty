@@ -91,14 +91,14 @@ SOURCE_DATABASE_URL=<owner supplies> python scripts/betty/import_dashboard_table
 
 ## Synthetic screenshots
 
-Every image has a visible **SYNTHETIC DATA** banner. Data was invented in a preview harness and passes through the real `buildSynthesisData` / `buildInternalData`, with the SQL's suppression rule applied. "Before" is the base commit `00d3d2608` (coming-soon page). "After" is this branch. The preview renders the real shell and page components; it replaces only navigation and the two data hooks, and contacts no backend. The header "Pending" badge is the data-status query with no backend. The Inter font file is not served, so a fallback font shows.
+All four retained mobile screenshots have a visible **SYNTHETIC DATA** banner. Data was invented in a preview harness and passes through the real `buildSynthesisData` / `buildInternalData`, with the SQL's suppression rule applied. "Before" is the base commit `00d3d2608` (coming-soon page). "After" is this branch. The preview renders the real shell and page components; it replaces only navigation and the two data hooks, and contacts no backend. The header "Pending" badge is the data-status query with no backend. The Inter font file is not served, so a fallback font shows.
 
 | View      | Before 1440                                 | After 1440                                | Before 390                                 | After 390                                |
 | --------- | ------------------------------------------- | ----------------------------------------- | ------------------------------------------ | ---------------------------------------- |
-| Synthesis | [before](screens/before-synthesis-1440.png) | [after](screens/after-synthesis-1440.png) | [before](screens/before-synthesis-390.png) | [after](screens/after-synthesis-390.png) |
-| Internal  | [before](screens/before-internal-1440.png)  | [after](screens/after-internal-1440.png)  | [before](screens/before-internal-390.png)  | [after](screens/after-internal-390.png)  |
+| Synthesis | Removed during privacy review | Removed during privacy review | [before](screens/before-synthesis-390.png) | [after](screens/after-synthesis-390.png) |
+| Internal  | Removed during privacy review | Removed during privacy review | [before](screens/before-internal-390.png)  | [after](screens/after-internal-390.png)  |
 
-All eight captures (the after set was taken again after the review fixes): 0 px document overflow, no page errors. Wide tables scroll inside their own panel.
+Four mobile captures remain. The four 1440px captures were removed because their shared navigation contains client branding. The original preview run reported 0 px document overflow and no page errors. Wide tables scroll inside their own panel.
 
 The preview harness (`preview/`) is removed from this branch, so these images cannot be reproduced from the tree. Its last version, used for the after set, is in the history: run `git log -- betty-docs/pr-synthesis-internal/preview` and check out the commit before its removal.
 
