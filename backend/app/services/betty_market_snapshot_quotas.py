@@ -1,17 +1,20 @@
 """Combined quota guard for writes to isolated Betty market snapshots.
 
-Callers supply the already tenant-scoped virtual table. This guard holds the
-organization storage lock before the table count lock and never commits.
+The caller supplies a tenant-scoped table object. This guard captures its IDs,
+takes the organization storage lock, then re-reads and share-locks the live
+table before taking the table count lock. It never commits.
 """
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.permissions import AuthContext
 from app.db.models.virtual_table import VirtualTable
 from app.repositories import betty_market_snapshot as snapshot_repo
+from app.repositories import virtual_table_repo
 from app.services.virtual_tables import quotas
 
 
@@ -26,17 +29,38 @@ async def snapshot_write_quota(
     back on failure; previously flushed work is outside its scope. The caller
     must roll back the outer transaction after invalid entry or a caught failure.
     This guard never commits, flushes, or discards caller state on entry.
+
+    The lock order is organization storage, live table share lock, then table
+    record-count lock. The table is re-read after the storage lock so archiving
+    or a schema change cannot make this guard use a stale table object.
     """
+    organization_id = ctx.organization_id
+    table_id = table.id
+
     if db.new or db.dirty or db.deleted:
         raise ValueError("session must be clean before snapshot quota guard")
 
-    if table.organization_id != ctx.organization_id:
+    if table.organization_id != organization_id:
         raise ValueError("table organization mismatch")
 
-    # Keep the same lock order as ordinary table mutations: organization storage,
-    # then this table's count. Both locks last through the outer transaction.
+    # Match ordinary table mutations: storage first, then the live table and
+    # count locks. These locks last through the outer transaction.
     await quotas.lock_storage(db, ctx)
-    await quotas.lock_record_count(db, table)
+    current_table = await virtual_table_repo.get_table(
+        db,
+        table_id,
+        organization_id=organization_id,
+        for_share=True,
+    )
+    if (
+        current_table is None
+        or current_table.id != table_id
+        or current_table.organization_id != organization_id
+        or current_table.archived_at is not None
+    ):
+        raise ValueError("table unavailable for snapshot quota guard")
+
+    await quotas.lock_record_count(db, current_table)
 
     async with db.begin_nested():
         yield
@@ -45,8 +69,8 @@ async def snapshot_write_quota(
         row_limit = settings.TABLES_MAX_RECORDS_PER_TABLE
         combined_rows = await snapshot_repo.combined_record_count_up_to(
             db,
-            organization_id=ctx.organization_id,
-            virtual_table_id=table.id,
+            organization_id=organization_id,
+            virtual_table_id=table_id,
             ceiling=row_limit + 1,
         )
         if combined_rows > row_limit:
@@ -55,13 +79,13 @@ async def snapshot_write_quota(
                 quota="records",
                 limit=row_limit,
                 message=f"A table may hold at most {row_limit} records",
-                target_id=table.id,
+                target_id=table_id,
             )
 
         storage_limit = settings.TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION
         combined_bytes = await snapshot_repo.combined_storage_bytes_up_to(
             db,
-            organization_id=ctx.organization_id,
+            organization_id=organization_id,
             ceiling=storage_limit + 1,
         )
         if combined_bytes > storage_limit:
@@ -73,5 +97,5 @@ async def snapshot_write_quota(
                     f"An organization's table payloads may take at most "
                     f"{storage_limit} stored bytes"
                 ),
-                target_id=table.id,
+                target_id=table_id,
             )
