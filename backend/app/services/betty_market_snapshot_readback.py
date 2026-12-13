@@ -4,6 +4,7 @@ This service performs a bounded read only. Callers own the active transaction,
 any required organization/table lock, and rollback on every failure.
 """
 
+import re
 from collections.abc import Mapping
 from datetime import datetime
 from uuid import UUID
@@ -14,6 +15,7 @@ from app.repositories.betty_market_snapshot import stored_rows_for_manifest_sele
 from app.services.betty_market_snapshot_manifest import (
     LEGACY_PAIRS,
     MANIFEST_FIELDS,
+    MANIFEST_VERSION,
     MAX_ROWS,
     ROW_SCHEMA_VERSION,
     SNAPSHOT_ID_PATTERN,
@@ -50,6 +52,26 @@ def _validate_readback_request(
         raise ValueError("Explicit bounded generation and row count are required")
     if not isinstance(trusted_manifest, Mapping) or set(trusted_manifest) != MANIFEST_FIELDS:
         raise ValueError("A complete trusted manifest is required")
+    if (
+        type(trusted_manifest["schema_version"]) is not int
+        or trusted_manifest["schema_version"] != MANIFEST_VERSION
+        or type(trusted_manifest["organization_id"]) is not str
+        or trusted_manifest["organization_id"] != str(organization_id)
+        or type(trusted_manifest["virtual_table_id"]) is not str
+        or trusted_manifest["virtual_table_id"] != str(virtual_table_id)
+        or type(trusted_manifest["generation"]) is not str
+        or trusted_manifest["generation"] != generation
+        or type(trusted_manifest["total_row_count"]) is not int
+        or trusted_manifest["total_row_count"] != total_row_count
+        or type(trusted_manifest["capability_plan_sha256"]) is not str
+        or re.fullmatch(
+            r"[0-9a-f]{64}", trusted_manifest["capability_plan_sha256"]
+        )
+        is None
+        or type(trusted_manifest["capability_plan_entry_count"]) is not int
+        or not 0 <= trusted_manifest["capability_plan_entry_count"] <= MAX_ROWS
+    ):
+        raise ValueError("Trusted manifest fields are invalid")
     return trusted_manifest
 
 
