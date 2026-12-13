@@ -33,15 +33,15 @@ disabled treatment. The gate includes these pixels.
 
 | Module route        | Desktop nav                                                                        | Mobile nav                                                                       | Native panel check               |
 | ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------- |
-| `/betty`            | [pair](nav-1440-side-by-side.png), [diff](nav-1440-diff.png)                       | [pair](nav-390-side-by-side.png), [diff](nav-390-diff.png)                       | Fixture insight A                |
-| `/betty/landscape`  | [pair](landscape-nav-1440-side-by-side.png), [diff](landscape-nav-1440-diff.png)   | [pair](landscape-nav-390-side-by-side.png), [diff](landscape-nav-390-diff.png)   | Synthetic Core                   |
-| `/betty/readiness`  | [pair](readiness-nav-1440-side-by-side.png), [diff](readiness-nav-1440-diff.png)   | [pair](readiness-nav-390-side-by-side.png), [diff](readiness-nav-390-diff.png)   | Synthetic cloud                  |
-| `/betty/skills-gap` | [pair](skills-gap-nav-1440-side-by-side.png), [diff](skills-gap-nav-1440-diff.png) | [pair](skills-gap-nav-390-side-by-side.png), [diff](skills-gap-nav-390-diff.png) | Synthetic cloud                  |
-| `/betty/reskilling` | [pair](reskilling-nav-1440-side-by-side.png), [diff](reskilling-nav-1440-diff.png) | [pair](reskilling-nav-390-side-by-side.png), [diff](reskilling-nav-390-diff.png) | Synthetic cloud                  |
-| `/betty/market`     | [pair](market-nav-1440-side-by-side.png), [diff](market-nav-1440-diff.png)         | [pair](market-nav-390-side-by-side.png), [diff](market-nav-390-diff.png)         | 1,240 employees                  |
-| `/betty/ddss-sea`   | [pair](ddss-sea-nav-1440-side-by-side.png), [diff](ddss-sea-nav-1440-diff.png)     | [pair](ddss-sea-nav-390-side-by-side.png), [diff](ddss-sea-nav-390-diff.png)     | 240 roles                        |
-| `/betty/pipeline`   | [pair](pipeline-nav-1440-side-by-side.png), [diff](pipeline-nav-1440-diff.png)     | [pair](pipeline-nav-390-side-by-side.png), [diff](pipeline-nav-390-diff.png)     | 1,240 employees                  |
-| `/betty/clients`    | [pair](clients-nav-1440-side-by-side.png), [diff](clients-nav-1440-diff.png)       | [pair](clients-nav-390-side-by-side.png), [diff](clients-nav-390-diff.png)       | Synthetic client-sector evidence |
+| `/betty`            | Not included in this branch                       | [pair](nav-390-side-by-side.png), [diff](nav-390-diff.png)                       | Fixture insight A                |
+| `/betty/landscape`  | Not included in this branch   | [pair](landscape-nav-390-side-by-side.png), [diff](landscape-nav-390-diff.png)   | Synthetic Core                   |
+| `/betty/readiness`  | Not included in this branch   | [pair](readiness-nav-390-side-by-side.png), [diff](readiness-nav-390-diff.png)   | Synthetic cloud                  |
+| `/betty/skills-gap` | Not included in this branch | [pair](skills-gap-nav-390-side-by-side.png), [diff](skills-gap-nav-390-diff.png) | Synthetic cloud                  |
+| `/betty/reskilling` | Not included in this branch | [pair](reskilling-nav-390-side-by-side.png), [diff](reskilling-nav-390-diff.png) | Synthetic cloud                  |
+| `/betty/market`     | Not included in this branch         | [pair](market-nav-390-side-by-side.png), [diff](market-nav-390-diff.png)         | 1,240 employees                  |
+| `/betty/ddss-sea`   | Not included in this branch     | [pair](ddss-sea-nav-390-side-by-side.png), [diff](ddss-sea-nav-390-diff.png)     | 240 roles                        |
+| `/betty/pipeline`   | Not included in this branch     | [pair](pipeline-nav-390-side-by-side.png), [diff](pipeline-nav-390-diff.png)     | 1,240 employees                  |
+| `/betty/clients`    | Not included in this branch       | [pair](clients-nav-390-side-by-side.png), [diff](clients-nav-390-diff.png)       | Synthetic client-sector evidence |
 
 The additional `/betty/automation`, `/betty/scenario`, and `/betty/jtbd` routes have
 the same nav/shell image pairs, using `automation`, `scenario`, and `jtbd` prefixes.
@@ -49,10 +49,9 @@ Their real native panels pass checks for Metrics Summary and 1,200 aggregate rol
 Synthetic cloud, and Synthetic growth, respectively. Talent Planning omits header
 scope and data status controls, as the frozen source does.
 
-Each route also has matching `<module>-shell-<width>-side-by-side.png` and
-`<module>-shell-<width>-diff.png` files. Executive uses no module prefix.
-[Desktop shell](shell-1440-side-by-side.png), [mobile shell](shell-390-side-by-side.png),
-[hovered nav](hover-nav-1440-side-by-side.png), and
+Mobile shell image pairs remain in the tree. Desktop shell image pairs are not included in this branch. Executive uses no module prefix.
+Desktop shell (not included in this branch), [mobile shell](shell-390-side-by-side.png),
+hovered nav (not included in this branch), and
 [collapsed mobile shell](collapsed-shell-390-side-by-side.png) cover the shared chrome.
 
 ## Source values
