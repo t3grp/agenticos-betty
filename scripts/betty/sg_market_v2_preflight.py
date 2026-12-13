@@ -19,6 +19,9 @@ MAX_RECORD_BYTES = 1_000_000
 MAX_SIGNED_INTEGER = 2_147_483_647
 SNAPSHOT_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 CAPABILITY_SLICE_PREFIX = "capability_v2:"
+CAPABILITY_PLAN_VERSION = 1
+CAPABILITY_PLAN_FIELDS = frozenset({"schema_version", "generation", "entries"})
+CAPABILITY_PLAN_ENTRY_FIELDS = frozenset({"view_id", "slice_key", "posting_count"})
 ROW_ORDER = (
     "view_id",
     "slice_key",
@@ -117,6 +120,61 @@ def _joined_id(key: tuple[str, str]) -> str:
     if len(joined_id) > MAX_JOINED_ID_LENGTH:
         _fail("joined row key exceeds limit")
     return joined_id
+
+
+def _validate_capability_plan(
+    plan: object,
+    *,
+    expected_generation: str,
+    expected_capability_keys: set[tuple[str, str]],
+) -> dict[tuple[str, str], int]:
+    """Validate independent, versioned expected capability key/count entries."""
+    if not isinstance(plan, Mapping) or set(plan) != CAPABILITY_PLAN_FIELDS:
+        _fail("invalid capability plan")
+    if (
+        type(plan.get("schema_version")) is not int
+        or plan["schema_version"] != CAPABILITY_PLAN_VERSION
+        or not _valid_snapshot_id(plan.get("generation"))
+        or plan["generation"] != expected_generation
+    ):
+        _fail("capability plan generation mismatch")
+
+    entries = plan.get("entries")
+    if (
+        isinstance(entries, (str, bytes, bytearray))
+        or not isinstance(entries, Sequence)
+        or len(entries) > MAX_ROWS
+    ):
+        _fail("invalid capability plan entries")
+
+    counts: dict[tuple[str, str], int] = {}
+    joined_ids: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, Mapping) or set(entry) != CAPABILITY_PLAN_ENTRY_FIELDS:
+            _fail("invalid capability plan entry")
+        view_id = _clean_text(entry.get("view_id"))
+        slice_key = _clean_text(entry.get("slice_key"))
+        posting_count = entry.get("posting_count")
+        if (
+            view_id != "market"
+            or slice_key is None
+            or not slice_key.startswith(CAPABILITY_SLICE_PREFIX)
+            or not _is_int(posting_count, minimum=5)
+            or posting_count > MAX_SIGNED_INTEGER
+        ):
+            _fail("invalid capability plan entry")
+        key = (view_id, slice_key)
+        if key in counts:
+            _fail("duplicate capability plan key")
+        joined_id = _joined_id(key)
+        if joined_id in joined_ids:
+            _fail("duplicate capability plan joined ID")
+        counts[key] = posting_count
+        joined_ids.add(joined_id)
+
+    if set(counts) != expected_capability_keys:
+        _fail("capability plan keys differ from expected keys")
+    return counts
 
 
 def _validate_row(row: object, expected_generation: str) -> tuple[str, str]:
@@ -233,6 +291,7 @@ def validate_snapshot(
     *,
     expected_generation: str,
     expected_keys: Iterable[tuple[str, str]],
+    capability_plan: Mapping[str, object],
     column_ids: Mapping[str, str],
     snapshot_row_count: int,
     max_aggregate_rows: int,
@@ -246,11 +305,14 @@ def validate_snapshot(
 ) -> dict[str, int]:
     """Validate one bounded snapshot and return byte totals without authorizing writes.
 
-    The supplied importer estimate must identify this same snapshot by generation and
-    row count. The return separates normalized UUID-keyed record bytes from the
-    importer's estimate; that estimate includes importer-side source serialization.
-    Row, estimate and budget inputs are offline planning evidence, not server quota
-    checks or permission to import. Errors never echo data.
+    The independent capability plan has schema_version 1, the same generation ID,
+    and bounded entries shaped as view_id, slice_key and posting_count. Its scoped
+    exact counts are compared with the candidate rows; it must never be derived from
+    those rows. The importer estimate must identify this same snapshot by generation
+    and row count. The return separates normalized UUID-keyed record bytes from the
+    importer's estimate, which includes importer-side source serialization. Inputs
+    are offline planning evidence, not server quota checks or permission to import.
+    Errors never echo data.
     """
     if not _valid_snapshot_id(expected_generation):
         _fail("invalid expected generation")
@@ -334,9 +396,18 @@ def validate_snapshot(
         _fail("mandatory legacy keys missing")
     if len(expected) > MAX_ROWS:
         _fail("expected key count outside limit")
+    expected_capability_keys = {
+        key for key in expected if key[1].startswith(CAPABILITY_SLICE_PREFIX)
+    }
+    planned_capability_counts = _validate_capability_plan(
+        capability_plan,
+        expected_generation=expected_generation,
+        expected_capability_keys=expected_capability_keys,
+    )
 
     actual: set[tuple[str, str]] = set()
     actual_joined_ids: set[str] = set()
+    actual_capability_counts: dict[tuple[str, str], int] = {}
     normalized_record_bytes = 0
     for row in rows:
         key = _validate_row(row, expected_generation)
@@ -347,6 +418,8 @@ def validate_snapshot(
             _fail("duplicate joined row ID")
         actual.add(key)
         actual_joined_ids.add(joined_id)
+        if key in expected_capability_keys:
+            actual_capability_counts[key] = row["posting_count"]
         record_bytes = _record_size(row, column_ids)
         if record_bytes > record_limit:
             _fail("record exceeds size limit")
@@ -354,6 +427,8 @@ def validate_snapshot(
 
     if actual != expected:
         _fail("candidate key set differs from plan")
+    if actual_capability_counts != planned_capability_counts:
+        _fail("capability plan counts differ from candidate rows")
 
     return {
         "normalized_record_bytes": normalized_record_bytes,
