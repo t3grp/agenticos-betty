@@ -33,6 +33,8 @@ from app.services.betty_market_snapshot_manifest import (
 )
 
 
+_INVALID_SCHEMA_READBACK = "invalid Betty market snapshot schema readback"
+
 
 def _validate_readback_request(
     db: AsyncSession,
@@ -153,11 +155,11 @@ async def verify_sealed_candidate_readback(
     )
     # Copy the expected IDs before any await, then validate all trusted evidence.
     if not isinstance(expected_column_ids, Mapping):
-        raise ValueError(_INVALID_REQUEST)
+        raise ValueError(_INVALID_SCHEMA_READBACK)
     try:
         frozen_expected_column_ids = MappingProxyType(dict(expected_column_ids))
     except Exception:
-        raise ValueError(_INVALID_REQUEST) from None
+        raise ValueError(_INVALID_SCHEMA_READBACK) from None
     content_verifier = StoredSnapshotContentVerifier(
         expected_organization_id=organization_id,
         expected_virtual_table_id=virtual_table_id,
@@ -176,7 +178,7 @@ async def verify_sealed_candidate_readback(
         expected_schema_version=expected_schema_version,
     )
     if actual_column_ids != dict(frozen_expected_column_ids):
-        raise ValueError("invalid Betty market snapshot schema readback")
+        raise ValueError(_INVALID_SCHEMA_READBACK)
 
     from app.repositories.betty_market_snapshot import (
         locked_candidate_metadata_select,
