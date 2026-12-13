@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories import virtual_table_repo
 from app.db.models.betty_market_snapshot import (
     BettyMarketSnapshotGeneration,
     BettyMarketSnapshotRegistry,
@@ -92,6 +93,62 @@ async def storage_bytes_up_to(
         )
         total += min(int(source_bytes or 0), remaining)
     return total
+
+
+async def combined_record_count_up_to(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    virtual_table_id: UUID,
+    ceiling: int,
+) -> int:
+    """Count ordinary and retained snapshot rows once, capped at ceiling.
+
+    Ordinary rows are counted first. The snapshot query is limited to only the
+    remaining capacity; a result at ceiling means the caller must refuse when
+    its quota threshold is ceiling minus one. Database errors propagate.
+    """
+    if ceiling <= 0:
+        return 0
+    ordinary = await virtual_table_repo.count_records_up_to(
+        db,
+        table_id=virtual_table_id,
+        organization_id=organization_id,
+        ceiling=ceiling,
+    )
+    remaining = ceiling - ordinary
+    if remaining <= 0:
+        return ceiling
+    snapshots = await count_rows_up_to(
+        db,
+        organization_id=organization_id,
+        virtual_table_id=virtual_table_id,
+        ceiling=remaining,
+    )
+    return ordinary + snapshots
+
+
+async def combined_storage_bytes_up_to(
+    db: AsyncSession, *, organization_id: UUID, ceiling: int
+) -> int:
+    """Count ordinary and retained snapshot bytes once, capped at ceiling.
+
+    Ordinary storage is counted first. Snapshot sources receive only the
+    remaining capacity; the caller refuses when a ceiling of limit plus one is
+    reached. Database errors propagate.
+    """
+    if ceiling <= 0:
+        return 0
+    ordinary = await virtual_table_repo.storage_bytes(
+        db, organization_id=organization_id
+    )
+    remaining = ceiling - ordinary
+    if remaining <= 0:
+        return ceiling
+    snapshots = await storage_bytes_up_to(
+        db, organization_id=organization_id, ceiling=remaining
+    )
+    return ordinary + snapshots
 
 
 async def storage_bytes(db: AsyncSession, *, organization_id: UUID) -> int:
