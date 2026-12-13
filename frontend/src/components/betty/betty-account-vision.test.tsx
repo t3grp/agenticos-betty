@@ -3,10 +3,11 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import messages from "../../../messages/en.json";
+import syntheticRowsData from "./fixtures/account-vision-rows.synthetic.json";
 import { heldNames, loadHeldCopy, wholeWord } from "@/lib/betty/account-vision-held-copy";
-import { ACCOUNT_VISION_ROWS_ENV, loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
-import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
+import { loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
 import { useBettySingaporeDemand } from "@/hooks/use-betty-singapore-demand";
+import { SYNTHETIC_PRIVATE_COPY_ENV } from "./fixtures/private-copy.synthetic";
 import { BettyAccountVision } from "./betty-account-vision";
 
 vi.mock("@/hooks/use-betty-singapore-demand", () => ({
@@ -43,11 +44,15 @@ const rowLabels: Array<[string, string[]]> = [
 ];
 
 function renderView(deck?: "asia-oceania" | "singapore", rowsOn = false) {
-  const env = rowsOn ? { [ACCOUNT_VISION_ROWS_ENV]: "true" } : {};
+  const env = rowsOn ? SYNTHETIC_PRIVATE_COPY_ENV : {};
   const rows = loadAccountVisionRows(env);
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <BettyAccountVision deck={deck} rows={rows} heldCopy={loadHeldCopy(env)} />
+      <BettyAccountVision
+        deck={deck}
+        rows={rows}
+        heldCopy={loadHeldCopy(env)}
+      />
     </NextIntlClientProvider>,
   );
 }
@@ -130,13 +135,14 @@ describe("BettyAccountVision", () => {
     renderView();
     const panel = screen.getByTestId("betty-account-vision-scarcity");
     expect(panel.textContent).toContain(copy.scarcity.source);
-    for (const name of heldNames()) expect(panel.textContent).not.toMatch(wholeWord(name));
+    for (const name of heldNames(SYNTHETIC_PRIVATE_COPY_ENV))
+      expect(panel.textContent).not.toMatch(wholeWord(name));
   });
 
   it("shows the real scarcity source once the flag is on", () => {
     renderView("asia-oceania", true);
     const panel = screen.getByTestId("betty-account-vision-scarcity");
-    const real = loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" })?.[
+    const real = loadHeldCopy(SYNTHETIC_PRIVATE_COPY_ENV)?.[
       "betty.accountVision.scarcity.source"
     ];
     expect(real).toBeTruthy();
@@ -188,12 +194,12 @@ describe("BettyAccountVision", () => {
 
   it("shows the graduates source and subtitle only when the rows flag is on", () => {
     renderView("asia-oceania", false);
-    expect(screen.queryByText(rowsData.graduates.subtitle)).toBeNull();
-    expect(screen.queryByText(rowsData.graduates.source)).toBeNull();
+    expect(screen.queryByText(syntheticRowsData.graduates.subtitle)).toBeNull();
+    expect(screen.queryByText(syntheticRowsData.graduates.source)).toBeNull();
     cleanup();
     renderView("asia-oceania", true);
-    expect(screen.getByText(rowsData.graduates.subtitle)).toBeTruthy();
-    expect(screen.getByText(rowsData.graduates.source)).toBeTruthy();
+    expect(screen.getByText(syntheticRowsData.graduates.subtitle)).toBeTruthy();
+    expect(screen.getByText(syntheticRowsData.graduates.source)).toBeTruthy();
   });
 
   it("links the two decks and marks the current one", () => {

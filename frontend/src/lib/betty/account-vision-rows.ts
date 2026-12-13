@@ -1,14 +1,15 @@
 /**
  * ROW-LEVEL (COO #101 hold). The named accounts, rival firms and relationship
- * commentary of the Account Vision decks live in `account-vision-singapore.rows.json`,
- * not in the message catalog. They reach the browser only when the server sets
- * BETTY_ACCOUNT_VISION_ROWS to "true". With the flag off this module returns grouped
- * counts only, and a count under five is masked as "<5".
+ * commentary of the Account Vision decks live in the private `BETTY_HELD_SINGAPORE_ROWS_FILE`
+ * runtime source, not in the message catalog or a frontend bundle. They reach the browser only
+ * when the server sets BETTY_ACCOUNT_VISION_ROWS to "true". With the flag off this module
+ * returns an empty, withheld aggregate. If the private file is unavailable, no rows
+ * are returned and aggregate values stay withheld.
  *
  * Import this module from server components only (the Betty module page). A client
  * component receives `AccountVisionRows` as a prop and never imports this file.
  */
-import data from "./account-vision-singapore.rows.json";
+import { tryReadBettyPrivateJson } from "./private-runtime";
 
 export const ACCOUNT_VISION_ROWS_ENV = "BETTY_ACCOUNT_VISION_ROWS";
 
@@ -70,7 +71,7 @@ export type Tally = {
 export type SingaporeCounts = {
   tiers: (Tally & { tier: string })[];
   total: Tally;
-  demand: { accounts: Masked; withAmbition: Masked };
+  demand: { accounts: TallyCell; withAmbition: TallyCell };
 };
 
 export type SingaporeView =
@@ -87,7 +88,67 @@ type RowsData = {
   graduates: { subtitle: string; source: string };
 };
 
-const DATA: RowsData = data;
+const PRIVATE_SINGAPORE_ROWS_ENV = "BETTY_HELD_SINGAPORE_ROWS_FILE";
+
+function emptySingaporeCounts(): SingaporeCounts {
+  const emptyTally: Tally = {
+    accounts: null,
+    advisory: null,
+    localIt: null,
+    globalIt: null,
+    price: null,
+  };
+  return {
+    tiers: TIERS.map((tier) => ({ tier, ...emptyTally })),
+    total: { ...emptyTally },
+    demand: { accounts: null, withAmbition: null },
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasTextFields(value: unknown, fields: string[]): boolean {
+  return isRecord(value) && fields.every((field) => typeof value[field] === "string");
+}
+
+function isRowsData(value: unknown): value is RowsData {
+  if (!isRecord(value) || !isRecord(value.singapore) || !isRecord(value.graduates)) return false;
+  const rows = value.singapore;
+  if (!hasTextFields(value.graduates, ["subtitle", "source"])) return false;
+  if (!isRecord(rows.snapshot) || !isRecord(rows.snapshot.asks) || !isRecord(rows.snapshot.skills))
+    return false;
+  if (!isRecord(rows.snapshot.bullets) || !isRecord(rows.demand) || !isRecord(rows.positioning))
+    return false;
+  if (!isRecord(rows.positioning.cards)) return false;
+  const cards = rows.positioning.cards;
+  if (
+    !hasTextFields(rows.snapshot.asks.hps, ["lead", "rest"]) ||
+    !hasTextFields(rows.snapshot.asks.big, ["lead", "rest"]) ||
+    !hasTextFields(rows.snapshot.asks.mnc, ["lead", "rest"]) ||
+    ![rows.snapshot.skills.hps, rows.snapshot.skills.big, rows.snapshot.skills.mnc].every(
+      (item) => typeof item === "string",
+    ) ||
+    !hasTextFields(rows.snapshot.bullets.buy, ["lead", "rest"]) ||
+    !hasTextFields(rows.snapshot.bullets.borrow, ["lead", "rest"])
+  )
+    return false;
+  if (
+    !Array.isArray(rows.demand.accounts) ||
+    !rows.demand.accounts.every((account) => hasTextFields(account, ["name", "read"])) ||
+    !Array.isArray(rows.demand.tools) ||
+    !rows.demand.tools.every((tool) => hasTextFields(tool, ["name", "framework"])) ||
+    !Array.isArray(rows.positioning.rivals) ||
+    !rows.positioning.rivals.every((rival) => hasTextFields(rival, ["account", "tier"]))
+  )
+    return false;
+  return (
+    hasTextFields(cards.advisory, ["where", "clients", "positionStrong", "positionText", "fix"]) &&
+    hasTextFields(cards.local, ["where", "clients"]) &&
+    hasTextFields(cards.global, ["where", "clients", "fix"])
+  );
+}
 
 function mask(count: number): Masked {
   return count < COUNT_FLOOR ? "<5" : count;
@@ -149,16 +210,24 @@ export function loadAccountVisionRows(
   env: Record<string, string | undefined> = process.env,
 ): AccountVisionRows {
   const enabled = env[ACCOUNT_VISION_ROWS_ENV] === "true";
-  if (enabled) {
+  if (!enabled)
     return {
       enabled,
-      singapore: { mode: "rows", rows: DATA.singapore },
-      graduates: DATA.graduates,
+      singapore: { mode: "aggregate", counts: emptySingaporeCounts() },
+      graduates: null,
     };
-  }
+
+  const data = tryReadBettyPrivateJson<RowsData>(env, PRIVATE_SINGAPORE_ROWS_ENV);
+  if (data.status !== "ready" || !isRowsData(data.value))
+    return {
+      enabled,
+      singapore: { mode: "aggregate", counts: emptySingaporeCounts() },
+      graduates: null,
+    };
+
   return {
     enabled,
-    singapore: { mode: "aggregate", counts: aggregateSingapore(DATA.singapore) },
-    graduates: null,
+    singapore: { mode: "rows", rows: data.value.singapore },
+    graduates: data.value.graduates,
   };
 }

@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
 
 import { BettyHelp } from "@/components/betty/betty-help";
 import { enforceBetty } from "@/lib/betty-enforce";
+import { getBettyTranslator } from "@/lib/betty/server-translations";
+
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   if (await enforceBetty()) return {};
-  const t = await getTranslations("betty.help");
+  const t = await getBettyTranslator("betty.help");
   return {
     title: { absolute: t("metaTitle") },
     description: t("metaDescription"),

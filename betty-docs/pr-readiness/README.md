@@ -6,7 +6,7 @@ Issue: [#122](https://github.com/t3grp/agenticos-betty/issues/122). Prepared bas
 
 The frozen `t3grp/Betty` source maps `/readiness`, `/skills-gap` and `/reskilling` to the same M3 Skills Readiness component. These native routes share one implementation and retain their individual module titles. Tabs use the source query slugs: `capability`, `readiness`, `demand-supply`, `learning`, `fde`.
 
-The existing Betty shell, scope filters, access gate and Tables client remain in use. Readiness includes aggregate capability supply, proficiency and scope rows, specialist depth, evidence, career bands, breadth, adjacency, retention signals, peer comparisons, target gaps, supply/demand charts, intervention scores and learning coverage. Learning dates have a calendar and an accessible data table. Distinct learners across the coverage window come from their own aggregate, never from summed daily counts. FDE retains its source planned state.
+The existing Betty shell, scope filters, access gate and Tables client remain in use. Readiness includes aggregate capability supply, proficiency and scope rows, specialist depth, evidence, career bands, breadth, adjacency, retention signals, peer comparisons, target gaps, supply/demand charts, intervention scores and learning coverage. Learning dates have a calendar and an accessible data table. [private Betty copy removed] come from their own aggregate, never from summed daily counts. FDE retains its source planned state.
 
 Null scores remain unmeasured. Withheld cells cannot produce chart geometry or target-gap conclusions. Counts use grouped integers, scores use `/100`, percentages use one decimal and other decimal values use at most two places. A gap to target is a non-negative score-point shortfall.
 

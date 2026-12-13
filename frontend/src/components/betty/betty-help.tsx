@@ -1,7 +1,7 @@
-import { getTranslations } from "next-intl/server";
 import { createNavigation } from "next-intl/navigation";
 
 import { Badge } from "@/components/ui/badge";
+import { getBettyTranslator } from "@/lib/betty/server-translations";
 import { routing } from "@/lib/locale-routing";
 
 // The same locale-aware `Link` `@/lib/locale-navigation` exports, taken
@@ -35,7 +35,7 @@ function EvidenceRow({ label, value }: { label: string; value: string }) {
 }
 
 export async function BettyHelp() {
-  const t = await getTranslations("betty.help");
+  const t = await getBettyTranslator("betty.help");
 
   return (
     <section aria-labelledby="betty-help-title" className="grid min-w-0 gap-6">

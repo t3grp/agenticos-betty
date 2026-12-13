@@ -7,7 +7,7 @@ Base: #58 integration parent `6a5efe75` (`trim/batch2-demand-renderers`), based 
 - `pipeline_app.html`: the page now follows betty-next's M4 market view. `/pipeline` dispatches M4 (`dashboard-shell.tsx`). Its six tabs are the source `TABS`. Each source panel is listed under its literal heading and shown as pending. The two App-invented pending headings (`Workbook provenance`, `Candidate role list`) are removed. The DDSS tables are kept under All charts, labelled "Supplemental".
 - `check_demand_apps.mjs`: six source-structure assertions added (42 checks in total).
 - `ddss_app.html`: unchanged from #58 (true M10 behaviour).
-- `screens/`: fixture captures from the styled HTML. The Job Postings view is captured in fixed-width iframes at CSS 1440 × 640 and 390 × 1231; the saved PNGs are 1267 × 563 and 339 × 1071 after browser downscaling. Both show all five pending panels. The mobile image is not a native 390 px viewport capture or a live BettyOS screen.
+- `screens/`: fixture captures from the styled HTML. The Job Postings view is captured in fixed-width iframes at CSS 1440 × 640 and 390 × 1231; the saved PNGs are 1267 × 563 and 339 × 1071 after browser downscaling. Both show all five pending panels. The mobile image is not a native 390 px viewport capture or a live BettyOS screen. These adjacent previews are synthetic, may show small aggregate counts, and are not evidence of production suppression or suitable standalone public-facing product evidence.
 
 ## Source mapping (betty-next `a62994725`, read-only)
 

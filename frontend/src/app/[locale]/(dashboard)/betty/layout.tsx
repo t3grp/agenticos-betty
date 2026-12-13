@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 
 import "./betty.css";
@@ -13,16 +12,15 @@ import { getGatedMessages } from "@/lib/client-messages";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function BettyLayout({ children }: { children: ReactNode }) {
-  // The `betty` text is put into the page only after the server has asked the
-  // backend whether this caller can read the Betty data (#205).
+  // The server gate runs before the page renders; private copy loads from its
+  // authenticated no-store route after the browser mounts.
   const renew = await enforceBetty();
   if (renew) return renew;
-  const messages = await getGatedMessages();
+  // The access check is repeated at the message boundary; this returns placeholders only.
+  await getGatedMessages();
   return (
-    <NextIntlClientProvider messages={messages}>
-      <BettyAccessGate>
-        <BettyShell>{children}</BettyShell>
-      </BettyAccessGate>
-    </NextIntlClientProvider>
+    <BettyAccessGate>
+      <BettyShell>{children}</BettyShell>
+    </BettyAccessGate>
   );
 }

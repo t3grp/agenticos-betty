@@ -3,15 +3,17 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it } from "vitest";
 
 import messages from "../../../messages/en.json";
+import syntheticRowsData from "./fixtures/account-vision-rows.synthetic.json";
 import {
-  ACCOUNT_VISION_ROWS_ENV,
+  aggregateSingapore,
   loadAccountVisionRows,
   type SingaporeRows,
   type SingaporeView,
 } from "@/lib/betty/account-vision-rows";
 import type { SingaporeDemand } from "@/lib/betty/account-vision-singapore-demand";
-import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
+import { SYNTHETIC_PRIVATE_COPY_ENV } from "./fixtures/private-copy.synthetic";
 import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
+
 
 const copy = messages.betty.accountVisionSingapore.snapshot;
 const demand = messages.betty.accountVisionSingapore.demand;
@@ -21,37 +23,13 @@ const SNAPSHOT = "betty-account-vision-singapore-snapshot";
 const DEMAND = "betty-account-vision-singapore-demand";
 const POSITIONING = "betty-account-vision-singapore-positioning";
 
-/** Organisation names the Singapore copy used to carry, held with the rows. */
-const COPY_ORGS = [
-  "ST Telemedia",
-  "NTUC",
-  "DBS",
-  "NETS",
-  "ASM",
-  "Grab",
-  "Power",
-  "Accenture",
-  "Palantir",
-  "Snowflake",
-  "Databricks",
-  "Azure",
-  "AWS",
-  "Salesforce",
-  "Pega",
-  "ServiceNow",
-  "Oracle",
-  "Copilot",
-  "Sunline",
-  "Temus",
-];
-
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Every account and rival firm the rows name, split into single names. */
 function heldNames(): string[] {
-  const { demand: rowDemand, positioning: rowPositioning } = rowsData.singapore;
+  const { demand: rowDemand, positioning: rowPositioning } = syntheticRowsData.singapore;
   const firms = rowPositioning.rivals.flatMap((rival) => [
     rival.advisory,
     rival.localIt,
@@ -63,7 +41,7 @@ function heldNames(): string[] {
     ...rowPositioning.rivals.map((rival) => rival.account),
     ...firms.flatMap((firm) => (firm ? firm.replace(/\s*\(.*?\)/g, "").split(/,\s*/) : [])),
   ];
-  return [...new Set([...named, ...COPY_ORGS])];
+  return [...new Set(named)];
 }
 
 function mentionsHeldName(text: string): string | undefined {
@@ -72,8 +50,8 @@ function mentionsHeldName(text: string): string | undefined {
 
 /** The rows view, read through the loader as the page would pass it down with the flag on. */
 function rowsOf(): SingaporeRows {
-  const view = loadAccountVisionRows({ [ACCOUNT_VISION_ROWS_ENV]: "true" }).singapore;
-  if (view.mode !== "rows") throw new Error("the flag-on payload must carry the rows");
+  const view = loadAccountVisionRows(SYNTHETIC_PRIVATE_COPY_ENV).singapore;
+  if (view.mode !== "rows") throw new Error("the synthetic flag-on payload must carry rows");
   return view.rows;
 }
 
@@ -81,6 +59,7 @@ function rowsOf(): SingaporeRows {
 function offView(): SingaporeView {
   return loadAccountVisionRows({}).singapore;
 }
+const SYNTHETIC_ROWS = syntheticRowsData.singapore as SingaporeRows;
 
 function renderView(view: SingaporeView) {
   return render(
@@ -183,8 +162,8 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
     renderView({ mode: "rows", rows });
     const section = screen.getByTestId(POSITIONING);
     expect(within(section).getAllByRole("rowheader")).toHaveLength(14);
-    expect(within(section).getByText("Singapore Power")).toBeTruthy();
-    expect(within(section).getByText("Deloitte, McKinsey, BCG")).toBeTruthy();
+    expect(within(section).getByText("Synthetic account 20")).toBeTruthy();
+    expect(within(section).getByText("Synthetic account 08")).toBeTruthy();
   });
 
   it.each([
@@ -297,10 +276,15 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
     expect(mentionsHeldName(bundle)).toBeUndefined();
   });
 
-  it("shows the held note and the masked counts", () => {
+  it("shows the held note and withholds absent aggregate counts", () => {
     renderView(offView());
     expect(screen.getByText(messages.betty.accountVisionSingapore.rowsHeld)).toBeTruthy();
-    expect(screen.getAllByText("<5").length).toBeGreaterThan(0);
+    const cells = Array.from(
+      screen.getByTestId(POSITIONING).querySelectorAll("tbody td"),
+      (cell) => cell.textContent,
+    );
+    expect(cells).toHaveLength(25);
+    expect(cells.every((cell) => cell === positioning.rivals.aggregate.withheld)).toBe(true);
   });
 
   it("groups the rivals by class, then a total row", () => {
@@ -318,20 +302,47 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
     ]);
   });
 
-  it("withholds the total of each column with a masked part, and masks a small total", () => {
-    renderView(offView());
-    const totalRow = within(screen.getByTestId(POSITIONING))
+  it("complementarily withholds synthetic totals and masks small counts", () => {
+    renderView({ mode: "aggregate", counts: aggregateSingapore(SYNTHETIC_ROWS) });
+    const section = screen.getByTestId(POSITIONING);
+    const totalRow = within(section)
       .getByRole("rowheader", { name: positioning.rivals.aggregate.total })
       .closest("tr");
     const cells = Array.from(totalRow?.querySelectorAll("td") ?? [], (td) => td.textContent);
     const withheld = positioning.rivals.aggregate.withheld;
     expect(cells).toEqual([withheld, withheld, withheld, withheld, "<5"]);
+
+    const smallTierRow = within(section)
+      .getByRole("rowheader", { name: positioning.rivals.classes.diamond })
+      .closest("tr");
+    const smallTierCells = Array.from(
+      smallTierRow?.querySelectorAll("td") ?? [],
+      (td) => td.textContent,
+    );
+    expect(smallTierCells).toEqual(["<5", "<5", "<5", "<5", "<5"]);
+
+    const demandSection = screen.getByTestId(DEMAND);
+    const demandCells = (label: string) => {
+      const row = within(demandSection).getByRole("rowheader", { name: label }).closest("tr");
+      return Array.from(row?.querySelectorAll("td") ?? [], (cell) => cell.textContent);
+    };
+    expect(demandCells(demand.accounts.aggregate.total)).toEqual(["20"]);
+    expect(demandCells(demand.accounts.aggregate.withAmbition)).toEqual(["<5"]);
   });
 
   it("shows the demand counts in place of the named account rows", () => {
     renderView(offView());
     const section = screen.getByTestId(DEMAND);
-    expect(within(section).getAllByText("<5")).toHaveLength(2);
+    const aggregateValue = (label: string) => {
+      const row = within(section).getByRole("rowheader", { name: label }).closest("tr");
+      return Array.from(row?.querySelectorAll("td") ?? [], (cell) => cell.textContent);
+    };
+    expect(aggregateValue(demand.accounts.aggregate.total)).toEqual([
+      positioning.rivals.aggregate.withheld,
+    ]);
+    expect(aggregateValue(demand.accounts.aggregate.withAmbition)).toEqual([
+      positioning.rivals.aggregate.withheld,
+    ]);
     expect(within(section).getByText(demand.accounts.aggregate.total)).toBeTruthy();
     expect(within(section).getByText(demand.accounts.aggregate.withAmbition)).toBeTruthy();
     expect(screen.queryByText(demand.accounts.title)).toBeNull();

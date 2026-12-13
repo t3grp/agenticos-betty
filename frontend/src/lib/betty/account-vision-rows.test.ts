@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
 
 import {
   ACCOUNT_VISION_ROWS_ENV,
@@ -6,7 +7,16 @@ import {
   loadAccountVisionRows,
 } from "./account-vision-rows";
 import data from "./account-vision-singapore.rows.json";
-import { COPY_ORGS } from "./copy-orgs";
+const TEST_ROWS_ENV = {
+  BETTY_HELD_SINGAPORE_ROWS_FILE: fileURLToPath(
+    new URL("./account-vision-singapore.rows.json", import.meta.url),
+  ),
+};
+
+function loadRows(env: Record<string, string | undefined> = process.env) {
+  return loadAccountVisionRows({ ...TEST_ROWS_ENV, ...env });
+}
+
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -26,7 +36,7 @@ function heldNames(): string[] {
     ...positioning.rivals.map((rival) => rival.account),
     ...firms.flatMap((firm) => (firm ? firm.replace(/\s*\(.*?\)/g, "").split(/,\s*/) : [])),
   ];
-  return [...new Set([...named, ...COPY_ORGS])];
+  return [...new Set(named)];
 }
 
 function mentionsHeldName(text: string): string | undefined {
@@ -41,14 +51,14 @@ describe("loadAccountVisionRows", () => {
       { [ACCOUNT_VISION_ROWS_ENV]: "TRUE" },
       { [ACCOUNT_VISION_ROWS_ENV]: "" },
     ]) {
-      const result = loadAccountVisionRows(env);
+      const result = loadRows(env);
       expect(result.enabled).toBe(false);
       expect(result.singapore.mode).toBe("aggregate");
     }
   });
 
   it("returns the named rows and the graduates source when the flag is true", () => {
-    const result = loadAccountVisionRows({ [ACCOUNT_VISION_ROWS_ENV]: "true" });
+    const result = loadRows({ [ACCOUNT_VISION_ROWS_ENV]: "true" });
     expect(result.enabled).toBe(true);
     if (result.singapore.mode !== "rows") throw new Error("expected the rows view");
     expect(result.singapore.rows.positioning.rivals).toHaveLength(14);
@@ -56,8 +66,38 @@ describe("loadAccountVisionRows", () => {
   });
 
   it("returns no account or firm name and no graduates copy when the flag is off", () => {
-    const result = loadAccountVisionRows({});
+    const result = loadRows({});
     expect(mentionsHeldName(JSON.stringify(result))).toBeUndefined();
+    expect(result.graduates).toBeNull();
+  });
+
+  it("does not read the private rows file when the row flag is off", () => {
+    const result = loadAccountVisionRows({
+      [ACCOUNT_VISION_ROWS_ENV]: "false",
+      BETTY_HELD_SINGAPORE_ROWS_FILE: "/missing/synthetic-fixture.json",
+    });
+
+    expect(result.singapore.mode).toBe("aggregate");
+    expect(result.graduates).toBeNull();
+    if (result.singapore.mode !== "aggregate") throw new Error("expected aggregate fallback");
+    expect(result.singapore.counts.demand).toEqual({ accounts: null, withAmbition: null });
+    expect(result.singapore.counts.total).toEqual({
+      accounts: null,
+      advisory: null,
+      localIt: null,
+      globalIt: null,
+      price: null,
+    });
+  });
+
+  it("uses a withheld empty aggregate when the enabled rows source is missing", () => {
+    const result = loadAccountVisionRows({
+      [ACCOUNT_VISION_ROWS_ENV]: "true",
+      BETTY_HELD_SINGAPORE_ROWS_FILE: "/missing/synthetic-fixture.json",
+    });
+
+    expect(result.enabled).toBe(true);
+    expect(result.singapore.mode).toBe("aggregate");
     expect(result.graduates).toBeNull();
   });
 
@@ -108,6 +148,6 @@ describe("loadAccountVisionRows", () => {
   });
 
   it("reads the process environment when it is called without an environment", () => {
-    expect(typeof loadAccountVisionRows().enabled).toBe("boolean");
+    expect(typeof loadRows().enabled).toBe("boolean");
   });
 });

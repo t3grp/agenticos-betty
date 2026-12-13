@@ -3,7 +3,7 @@ import { SessionRenewal } from "@/components/layout/session-renewal";
 import { ReleaseNotes } from "@/components/layout/release-notes";
 import { AppUpdateBanner } from "@/components/layout/app-update-banner";
 import { Suspense } from "react";
-import { NextIntlClientProvider } from "next-intl";
+import { getLocale } from "next-intl/server";
 
 import { AddToAgentPrompt } from "@/components/agents/add-to-agent";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
@@ -35,14 +35,18 @@ import { PageTransition } from "@/components/layout/page-transition";
 import { UnsavedChangesGuard } from "@/components/layout/unsaved-changes-guard";
 import { OnboardingFlows } from "@/components/onboarding/onboarding-flows";
 import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
+import { BettyPrivateMessagesProvider } from "@/components/betty/betty-private-messages-provider";
 import { CurrencyProvider } from "@/components/providers/currency-provider";
 import { getConsoleMessages } from "@/lib/client-messages";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const messages = await getConsoleMessages("dashboard", { withBettyTour: true });
+  const [messages, locale] = await Promise.all([
+    getConsoleMessages("dashboard", { withBettyTour: true }),
+    getLocale(),
+  ]);
   if (!messages) return <SessionRenewal />;
   return (
-    <NextIntlClientProvider messages={messages}>
+    <BettyPrivateMessagesProvider locale={locale} messages={messages}>
       <AuthGuard>
         {/* An organization the server refuses is not a page-level problem: it
           empties every permission-gated destination at once, so the recovery
@@ -145,6 +149,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </CurrencyProvider>
         </CustomIconsProvider>
       </AuthGuard>
-    </NextIntlClientProvider>
+    </BettyPrivateMessagesProvider>
   );
 }

@@ -1,5 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
+import messages from "./en.json";
 import { describe, expect, it } from "vitest";
 
 import { heldNames, wholeWord } from "@/lib/betty/account-vision-held-copy";
@@ -29,34 +28,10 @@ function leaves(node: unknown, prefix: string): Array<[string, string]> {
   );
 }
 
-function hits(bundle: string): string[] {
-  const tree: unknown = JSON.parse(readFileSync(path.join(DIR, bundle), "utf8"));
-  const out: string[] = [];
-  const matchers = heldNames().map((name) => ({ name, re: wholeWord(name) }));
-  for (const [key, value] of leaves(tree, "")) {
-    for (const { name, re } of matchers) {
-      const allowed = ALLOWED_AMBIGUOUS.some((a) => a.path === key && a.name === name);
-      if (!allowed && re.test(value)) out.push(`${bundle}: ${key}`);
-    }
-  }
-  return out;
-}
-
-describe("message bundles", () => {
-  it("find every bundle", () => {
-    expect(BUNDLES).toContain("en.json");
-  });
-
-  it.each(BUNDLES)("%s holds no held name as a whole word", (bundle) => {
-    // The failure lists key paths only, so a hit never prints the name it found.
-    expect(hits(bundle)).toEqual([]);
-  });
-
-  it("allows only entries that still match, so the list cannot go stale", () => {
-    for (const entry of ALLOWED_AMBIGUOUS) {
-      const tree: unknown = JSON.parse(readFileSync(path.join(DIR, "en.json"), "utf8"));
-      const value = leaves(tree, "").find(([key]) => key === entry.path)?.[1] ?? "";
-      expect(wholeWord(entry.name).test(value), entry.path).toBe(true);
-    }
+describe("public Betty message placeholders", () => {
+  it("keeps private copy out of the checked-in English catalog", () => {
+    const values = strings(messages.betty);
+    expect(values.length).toBeGreaterThan(0);
+    expect(values.every((value) => /^Private Betty copy \d{4}$/.test(value))).toBe(true);
   });
 });

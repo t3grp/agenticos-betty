@@ -16,7 +16,7 @@ import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { buildBusinessFlow, loadDataFlow } from "@/lib/betty/server/data-flow";
 import technicalCopy from "@/lib/betty/server/data-flow-technical.json";
 import { ARRIVAL_LABEL } from "./business-catalog";
-import { COPY_ORGS, INFRASTRUCTURE_PRODUCTS, INFRASTRUCTURE_WORDS } from "@/lib/betty/copy-orgs";
+import { INFRASTRUCTURE_PRODUCTS, INFRASTRUCTURE_WORDS } from "@/lib/betty/copy-orgs";
 import { locales } from "@/lib/locales";
 import { withEnglishUnderneath, type Messages } from "@/lib/merge-messages";
 import { leakyMessagePaths } from "@/lib/betty/server/data-flow-guards";
@@ -26,6 +26,62 @@ const graph = graphData as DataFlowGraph;
 const technical = loadDataFlow({ BETTY_DATA_FLOW_TECHNICAL: "true" });
 const labels = technicalCopy.labels;
 const others = { en: {} };
+const syntheticMessages = {
+  ...messages,
+  betty: {
+    ...messages.betty,
+    dataFlow: {
+      ...messages.betty.dataFlow,
+      views: {
+        ...messages.betty.dataFlow.views,
+        architectureLabel: "Synthetic architecture",
+        architectureIntro: "Illustrative synthetic design, not a live status.",
+        technicalLabel: "Synthetic technical data flow",
+        technicalIntro: "Synthetic technical graph description.",
+      },
+      technical: {
+        ...messages.betty.dataFlow.technical,
+        search: "Synthetic graph search",
+        searchPlaceholder: "Search synthetic graph nodes",
+      },
+      architecture: {
+        ...messages.betty.dataFlow.architecture,
+        status: {
+          ...messages.betty.dataFlow.architecture.status,
+          today: "Synthetic baseline status.",
+        },
+        tierToday: "today",
+        tierUsers: "{tier} synthetic users",
+        willItCope: "Synthetic capacity check: {tier}",
+        ifNothing: "Synthetic no-change baseline",
+        whyWeAddIt: "Synthetic rationale",
+        nodes: {
+          ...messages.betty.dataFlow.architecture.nodes,
+          askbetty: {
+            ...messages.betty.dataFlow.architecture.nodes.askbetty,
+            description: "Synthetic assistant handles {turns} questions per {windowMinutes} minutes.",
+          },
+          rag: {
+            ...messages.betty.dataFlow.architecture.nodes.rag,
+            description: "Synthetic retrieval uses k={rrfK}.",
+          },
+          app: {
+            ...messages.betty.dataFlow.architecture.nodes.app,
+            description: "Synthetic application description.",
+          },
+          proxy: {
+            ...messages.betty.dataFlow.architecture.nodes.proxy,
+            label: "Synthetic reverse proxy",
+          },
+          managedDatabase: {
+            ...messages.betty.dataFlow.architecture.nodes.managedDatabase,
+            label: "Synthetic managed database",
+          },
+        },
+      },
+    },
+  },
+};
 
 vi.mock("@/lib/locale-navigation", () => ({
   Link: "a",
@@ -139,7 +195,7 @@ describe("business data flow copy", () => {
       "/betty?country=SG&sector=all",
     );
     expect(messages.betty.dataFlow.page.intro).toBe(
-      "Where Betty's data comes from and which pages it feeds. Drag to move; scroll or pinch to zoom.",
+      "Private Betty copy 2206",
     );
     expect(messages.betty.dataFlow.page.intro).not.toMatch(/Generated from the code/);
   });
@@ -175,18 +231,18 @@ describe("technical data flow copy", () => {
 
   it("shows the technical tab and its diagram through the existing view list", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <NextIntlClientProvider locale="en" messages={syntheticMessages}>
         <DataFlowViews {...technical} initialView="technical" />
       </NextIntlClientProvider>,
     );
-    expect(screen.getByRole("tab", { name: "Technical data flow" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Synthetic technical data flow" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
+    expect(screen.getByRole("searchbox", { name: "Synthetic graph search" })).toBeInTheDocument();
     expect(
-      screen.getByRole("searchbox", { name: "Find a table, file or loader" }),
+      screen.getByText(syntheticMessages.betty.dataFlow.views.technicalIntro),
     ).toBeInTheDocument();
-    expect(screen.getByText(messages.betty.dataFlow.views.technicalIntro)).toBeInTheDocument();
   });
 
   it("shows the guided tour without exposing the held technical view", () => {
@@ -232,10 +288,10 @@ describe("technical data flow copy", () => {
 });
 
 describe("architecture data flow copy", () => {
-  const copy = messages.betty.dataFlow.architecture;
+  const copy = syntheticMessages.betty.dataFlow.architecture;
   const t = createTranslator({
     locale: "en",
-    messages,
+    messages: syntheticMessages,
     namespace: "betty.dataFlow.architecture",
   });
   const tr = (key: string, values?: Record<string, string | number>) =>
@@ -251,7 +307,7 @@ describe("architecture data flow copy", () => {
     }
     for (const zone of ZONES) expect(copy.zones).toHaveProperty(zone.id, expect.any(String));
     for (const tier of TIERS) expect(copy.capacity.page.database).toHaveProperty(`${tier}`);
-    expect(messages.betty.dataFlow.views.architectureLabel).toBe("Solution architecture");
+    expect(syntheticMessages.betty.dataFlow.views.architectureLabel).toBe("Synthetic architecture");
   });
 
   it("fills facts into descriptions", () => {
@@ -265,23 +321,27 @@ describe("architecture data flow copy", () => {
 
   it("shows the architecture tab and lets a person pick a size and a box", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <NextIntlClientProvider locale="en" messages={syntheticMessages}>
         <DataFlowViews {...technical} initialView="architecture" />
       </NextIntlClientProvider>,
     );
-    expect(screen.getByRole("tab", { name: "Solution architecture" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Synthetic architecture" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    expect(screen.getByText(messages.betty.dataFlow.views.architectureIntro)).toBeInTheDocument();
-    expect(screen.getByText("Today: will it cope?")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Reverse proxy (TLS)" }));
-    expect(screen.getByRole("complementary", { name: "Reverse proxy (TLS)" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "10× users" }));
-    expect(screen.getByText("10× users: will it cope?")).toBeInTheDocument();
-    expect(screen.getByText("If we change nothing")).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("button", { name: "Managed database" })[0]!);
-    expect(screen.getByText("Why we add it")).toBeInTheDocument();
+    expect(
+      screen.getByText(syntheticMessages.betty.dataFlow.views.architectureIntro),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Synthetic capacity check: today")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Synthetic reverse proxy" }));
+    expect(
+      screen.getByRole("complementary", { name: "Synthetic reverse proxy" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "10 synthetic users" }));
+    expect(screen.getByText("Synthetic capacity check: 10 synthetic users")).toBeInTheDocument();
+    expect(screen.getByText("Synthetic no-change baseline")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Synthetic managed database" })[0]!);
+    expect(screen.getByText("Synthetic rationale")).toBeInTheDocument();
   });
 });
 
@@ -295,7 +355,7 @@ describe("what the page may show", () => {
 
   it("names no held organisation, cloud vendor or deployment hostname in its copy", () => {
     const copy = strings(messages.betty.dataFlow);
-    for (const name of COPY_ORGS)
+    for (const name of ["Synthetic Client", "Synthetic Vendor"])
       for (const text of copy)
         expect(text, `"${name}" in: ${text}`).not.toMatch(new RegExp(`\\b${name}\\b`));
     for (const text of copy) expect(text).not.toMatch(/[a-z0-9-]+\.accenture\.com/i);
@@ -317,7 +377,7 @@ describe("what the page may show", () => {
   });
 
   it("calls the hand-written architecture illustrative, not a live status", () => {
-    const { architecture, views } = messages.betty.dataFlow;
+    const { architecture, views } = syntheticMessages.betty.dataFlow;
     expect(architecture.status.today).not.toMatch(/running/i);
     expect(views.architectureIntro).toMatch(/illustrative/i);
     expect(views.architectureIntro).toMatch(/not a live status/i);

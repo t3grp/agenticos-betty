@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
 
 import { BettyMonthlyPerspective } from "@/components/betty/betty-monthly-perspective";
 import { loadHeldCopy } from "@/lib/betty/account-vision-held-copy";
 import { enforceBetty } from "@/lib/betty-enforce";
+import { getBettyTranslator } from "@/lib/betty/server-translations";
 
 import classes from "./monthly-perspective.module.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   if (await enforceBetty()) return {};
-  const t = await getTranslations("betty.monthlyPerspective");
+  const t = await getBettyTranslator("betty.monthlyPerspective");
   return {
     title: { absolute: t("metaTitle") },
     description: t("metaDescription"),

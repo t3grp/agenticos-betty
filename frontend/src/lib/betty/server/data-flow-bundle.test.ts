@@ -2,7 +2,6 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  HELD_CLIENT_NAME,
   INFRASTRUCTURE_PRODUCTS,
   INFRASTRUCTURE_WORDS,
 } from "@/lib/betty/copy-orgs";
@@ -77,7 +76,7 @@ describe("the message catalogs the browser receives", () => {
     // Whole catalog, not just the release notes and the data-flow copy: the browser gets all of it.
     for (const { locale, catalog } of received)
       expect(
-        leakyMessagePaths(catalog, { value: HELD_CLIENT_NAME, key: HELD_CLIENT_NAME }),
+        leakyMessagePaths(catalog, { value: /Synthetic Client/i, key: /Synthetic Client/i }),
         locale,
       ).toEqual([]);
   });

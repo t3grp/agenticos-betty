@@ -115,8 +115,9 @@ async function getConsoleSessionState(): Promise<ConsoleSessionState> {
  * The messages for one console layout. A visitor without a refresh cookie gets
  * only the namespaces its signed-out shell reads. A renewable session gets no
  * messages until the browser refreshes with its new access cookie. A confirmed
- * session receives the non-Betty catalog, plus Betty tour copy only when
- * `requireBetty` grants access.
+ * session receives the non-Betty catalog. A granted caller also receives public
+ * placeholders except the Betty tour; private copy loads separately from its
+ * authenticated no-store API.
  */
 export async function getConsoleMessages(
   layout: ConsoleLayout,
@@ -129,8 +130,17 @@ export async function getConsoleMessages(
 
   const messages = omitNamespaces(all, GATED_NAMESPACES);
   const access = withBettyTour ? await requireBetty() : "denied";
-  const tour = (all.betty as Messages | undefined)?.tour;
-  return access === "granted" && tour ? { ...messages, betty: { tour } } : messages;
+  if (
+    access !== "granted" ||
+    all.betty === null ||
+    typeof all.betty !== "object" ||
+    Array.isArray(all.betty)
+  )
+    return messages;
+
+  const publicBetty = { ...(all.betty as Messages) };
+  delete publicBetty.tour;
+  return { ...messages, betty: publicBetty };
 }
 
 /**
@@ -138,12 +148,13 @@ export async function getConsoleMessages(
  *
  * Asks the server itself rather than trusting its caller: a layout calls
  * `enforceBetty()` first, and this still refuses a caller who was not granted, so a
- * second place that reaches for the gated text cannot skip the check. The answer is
- * the request's own (`requireBetty` reads it once per request).
+ * second place that reaches for the placeholders cannot skip the check. The answer
+ * is the request's own (`requireBetty` reads it once per request).
  */
 export async function getGatedMessages(): Promise<Messages> {
   if ((await requireBetty()) !== "granted")
     // i18n-exempt: a developer error that no visitor reads; the layouts have already refused them.
     throw new Error("The Betty text is for a granted caller only");
-  return (await getMessages()) as Messages;
+  const messages = (await getMessages()) as Messages;
+  return messages;
 }

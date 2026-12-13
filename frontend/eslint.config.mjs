@@ -107,7 +107,7 @@ const eslintConfig = [
         {
           patterns: [
             {
-              group: ["**/account-vision-held-copy", "**/account-vision-held-copy.rows.json"],
+              group: ["**/account-vision-held-copy"],
               message:
                 "Load held copy in a Betty server page and pass it down as a prop. Import the HeldCopy type only.",
               allowTypeImports: true,

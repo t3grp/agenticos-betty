@@ -1,6 +1,7 @@
-import { NextIntlClientProvider } from "next-intl";
+import { getLocale } from "next-intl/server";
 
 import { ViewerAssistantWidget } from "@/components/assistant/viewer-assistant-widget";
+import { BettyPrivateMessagesProvider } from "@/components/betty/betty-private-messages-provider";
 import { DeploymentGate, DeploymentNotices } from "@/components/branding/deployment-gate";
 import { ActiveOrgGuard } from "@/components/layout/active-org-guard";
 import { AuthGuard } from "@/components/layout/auth-guard";
@@ -24,10 +25,13 @@ import { getConsoleMessages } from "@/lib/client-messages";
 export default async function ViewerLayout({ children }: { children: React.ReactNode }) {
   // The walkthrough's Betty stops are Betty text, so they come only with a yes the
   // server itself found (#205); any other answer is the same as no Betty at all.
-  const messages = await getConsoleMessages("viewer", { withBettyTour: true });
+  const [messages, locale] = await Promise.all([
+    getConsoleMessages("viewer", { withBettyTour: true }),
+    getLocale(),
+  ]);
   if (!messages) return <SessionRenewal />;
   return (
-    <NextIntlClientProvider messages={messages}>
+    <BettyPrivateMessagesProvider locale={locale} messages={messages}>
       <AuthGuard>
         <ActiveOrgGuard />
         <OnboardingTour />
@@ -43,6 +47,6 @@ export default async function ViewerLayout({ children }: { children: React.React
           <ViewerAssistantWidget />
         </div>
       </AuthGuard>
-    </NextIntlClientProvider>
+    </BettyPrivateMessagesProvider>
   );
 }
