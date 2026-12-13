@@ -5,6 +5,7 @@ from the candidate rows. This module validates only; it does not read data,
 write tables, or connect to the importer.
 """
 
+import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -244,6 +245,29 @@ def _validate_capability_plan(
     return counts
 
 
+def _capability_plan_sha256(
+    generation: str,
+    validated_counts: Mapping[tuple[str, str], int],
+) -> str:
+    """Hash canonical UTF-8 JSON for the validated v1 plan, including empty plans."""
+    entries = [
+        {"view_id": view_id, "slice_key": slice_key, "posting_count": count}
+        for (view_id, slice_key), count in sorted(validated_counts.items())
+    ]
+    canonical_plan = {
+        "schema_version": CAPABILITY_PLAN_VERSION,
+        "generation": generation,
+        "entries": entries,
+    }
+    try:
+        encoded = json.dumps(
+            canonical_plan, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+    except Exception:
+        _fail("capability plan serialization failed")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _validate_row(row: object, expected_generation: str) -> tuple[str, str]:
     if not isinstance(row, Mapping) or set(row) != ROW_FIELDS:
         _fail("invalid row shape")
@@ -369,16 +393,19 @@ def validate_snapshot(
     prior_planned_bytes: int,
     storage_budget_bytes: int,
     configured_record_limit_bytes: int | None = None,
-) -> dict[str, int]:
+) -> dict[str, int | str]:
     """Validate one bounded snapshot and return byte totals without authorizing writes.
 
-    The independent capability plan has schema_version 1, the same generation ID,
-    and bounded entries shaped as view_id, slice_key and posting_count. Its scoped
-    exact counts are compared with the candidate rows; it must never be derived from
-    those rows. The importer estimate must identify this same snapshot by generation
-    and row count. The return separates normalized UUID-keyed record bytes from the
-    importer's estimate, which includes importer-side source serialization. Inputs
-    are offline planning evidence, not server quota checks or permission to import.
+    The independent capability plan is v1 with the same generation ID and
+    bounded view_id, slice_key and posting_count entries. After exact validation,
+    its canonical bytes are compact UTF-8 JSON (ensure_ascii=False, separators
+    (",", ":"), fields ordered schema_version, generation, entries; entries sorted
+    by view_id then slice_key). The SHA-256 covers that version, generation and all
+    validated key/count pairs, including an empty entries array. Counts are compared
+    with candidate rows; the plan must never be derived from those rows. The importer
+    estimate must identify this snapshot by generation and row count. Returned byte
+    totals separate normalized UUID-keyed record bytes from the importer's estimate.
+    Inputs are offline planning evidence, not server quota checks or import approval.
     Errors never echo data.
     """
     if not _valid_snapshot_id(expected_generation):
@@ -501,4 +528,8 @@ def validate_snapshot(
         "normalized_record_bytes": normalized_record_bytes,
         "importer_estimated_bytes": importer_estimated_bytes,
         "planned_total_bytes": planned_total_bytes,
+        "capability_plan_sha256": _capability_plan_sha256(
+            expected_generation, planned_capability_counts
+        ),
+        "capability_plan_entry_count": len(planned_capability_counts),
     }
