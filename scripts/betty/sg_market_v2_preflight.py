@@ -245,6 +245,10 @@ def validate_snapshot(
     """
     if _clean_text(expected_generation) is None:
         _fail("invalid expected generation")
+    if isinstance(rows, (str, bytes, bytearray)) or not isinstance(rows, Sequence):
+        _fail("rows must be a bounded sequence")
+    if not rows or len(rows) > MAX_ROWS:
+        _fail("row count outside limit")
     if (
         not _is_int(snapshot_row_count, minimum=1)
         or snapshot_row_count != len(rows)
@@ -278,11 +282,6 @@ def validate_snapshot(
         _fail("invalid record size limit")
     record_limit = min(MAX_RECORD_BYTES, configured_record_limit_bytes or MAX_RECORD_BYTES)
     _validate_column_ids(column_ids)
-
-    if isinstance(rows, (str, bytes, bytearray)) or not isinstance(rows, Sequence):
-        _fail("rows must be a bounded sequence")
-    if not rows or len(rows) > MAX_ROWS:
-        _fail("row count outside limit")
 
     if isinstance(expected_keys, (str, bytes, bytearray)):
         _fail("invalid expected key set")
