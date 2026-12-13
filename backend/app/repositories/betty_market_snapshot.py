@@ -127,17 +127,17 @@ def v2_candidate_keys_select(
             ),
         )
         .where(
-            row.schema_version >= 2,
-            generation.schema_version >= 2,
+            row.schema_version == 2,
+            generation.schema_version == 2,
             row.view_id == view_id,
             row.country_code.is_not(None),
-            func.btrim(row.country_code) != "",
+            row.country_code.op("!~")(r"^[[:space:]]*$"),
             row.sector.is_not(None),
-            func.btrim(row.sector) != "",
+            row.sector.op("!~")(r"^[[:space:]]*$"),
             row.role_family.is_not(None),
-            func.btrim(row.role_family) != "",
+            row.role_family.op("!~")(r"^[[:space:]]*$"),
             row.capability_key.is_not(None),
-            func.btrim(row.capability_key) != "",
+            row.capability_key.op("!~")(r"^[[:space:]]*$"),
             authorization_predicate,
         )
     )
