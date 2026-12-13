@@ -349,6 +349,92 @@ def _validate_column_ids(column_ids: Mapping[str, str]) -> None:
         seen.add(column_id)
 
 
+
+def _trusted_table_read_column_ids(
+    table_read: object, *, expected_table_id: UUID
+) -> tuple[int, dict[str, str]]:
+    """Resolve active importer IDs and schema version from one TableRead JSON."""
+    if not isinstance(table_read, Mapping):
+        _fail("invalid trusted table read")
+    try:
+        table = dict(table_read)
+    except Exception:
+        _fail("invalid trusted table read")
+
+    table_id = table.get("id")
+    if type(table_id) is not str:
+        _fail("invalid trusted table identity")
+    try:
+        parsed_table_id = UUID(table_id)
+    except (ValueError, TypeError, AttributeError):
+        _fail("invalid trusted table identity")
+    if str(parsed_table_id) != table_id or parsed_table_id != expected_table_id:
+        _fail("trusted table identity mismatch")
+
+    schema_version = table.get("schema_version")
+    if type(schema_version) is not int or schema_version <= 0:
+        _fail("invalid trusted table schema version")
+    if "archived_at" not in table or table["archived_at"] is not None:
+        _fail("trusted table is not live")
+
+    raw_columns = table.get("columns")
+    if not isinstance(raw_columns, list):
+        _fail("invalid trusted table columns")
+
+    required_labels = set(ROW_ORDER)
+    by_label: dict[str, tuple[str, str]] = {}
+    seen_ids: set[str] = set()
+    valid_types = frozenset({
+        "text", "long_text", "rich_text", "email", "url", "phone", "number",
+        "integer", "rating", "boolean", "date", "datetime", "single_select",
+        "multi_select", "user", "multi_user", "agent", "multi_agent", "link",
+        "lookup", "rollup", "formula",
+    })
+    for raw_column in raw_columns:
+        if not isinstance(raw_column, Mapping):
+            _fail("invalid trusted table column")
+        try:
+            column = dict(raw_column)
+        except Exception:
+            _fail("invalid trusted table column")
+        column_id = column.get("id")
+        label = column.get("label")
+        column_type = column.get("type")
+        archived = column.get("archived", False)
+        if (
+            type(column_id) is not str
+            or type(label) is not str
+            or not label
+            or label != label.strip()
+            or len(label) > 64
+            or "\x00" in label
+            or type(column_type) is not str
+            or column_type not in valid_types
+            or type(archived) is not bool
+        ):
+            _fail("invalid trusted table column")
+        try:
+            parsed_column_id = UUID(column_id)
+        except (ValueError, TypeError, AttributeError):
+            _fail("invalid trusted table column")
+        if str(parsed_column_id) != column_id or column_id in seen_ids:
+            _fail("duplicate or invalid trusted table column ID")
+        seen_ids.add(column_id)
+        if archived or label not in required_labels:
+            continue
+        if label in by_label:
+            _fail("ambiguous trusted table column label")
+        by_label[label] = (column_id, column_type)
+
+    if set(by_label) != required_labels:
+        _fail("trusted table importer columns are incomplete")
+    resolved = {field: by_label[field][0] for field in ROW_ORDER}
+    for field in ROW_ORDER:
+        if by_label[field][1] != IMPORTER_COLUMN_TYPES[field]:
+            _fail("trusted table importer column type mismatch")
+    return schema_version, resolved
+
+
 def _importer_cell(value: object, column_type: str) -> object | None:
     """Mirror import_dashboard_tables.cell for this v2 schema's column types."""
     if value is None:
@@ -385,7 +471,7 @@ def _record_size_from_cells(values: Mapping[str, object]) -> int:
 
 
 def _record_size(row: Row, column_ids: Mapping[str, str]) -> int:
-    return _record_size_from_cells(_normalized_cells(row, column_ids))
+    return _record_size_from_cells(_normalized_cells(row, frozen_column_ids))
 
 
 def _canonical_content_value(value: object) -> object:
@@ -474,6 +560,7 @@ def validate_snapshot(
     expected_keys: Iterable[tuple[str, str]],
     capability_plan: Mapping[str, object],
     column_ids: Mapping[str, str],
+    table_read: Mapping[str, object],
     snapshot_row_count: int,
     max_aggregate_rows: int,
     max_table_rows: int,
@@ -505,6 +592,22 @@ def validate_snapshot(
     validation_manifest is unchanged. Inputs are offline planning evidence, not
     server quota checks or import approval. Errors never echo data.
     """
+    # Freeze the expected ID map once and use the copy for every check and result.
+    if not isinstance(column_ids, Mapping):
+        _fail("invalid column ID mapping")
+    try:
+        frozen_column_ids = dict(column_ids)
+    except Exception:
+        _fail("invalid column ID mapping")
+    _validate_column_ids(frozen_column_ids)
+    if not isinstance(virtual_table_id, UUID):
+        _fail("invalid expected table ID")
+    table_schema_version, table_column_ids = _trusted_table_read_column_ids(
+        table_read, expected_table_id=virtual_table_id
+    )
+    if frozen_column_ids != table_column_ids:
+        _fail("trusted table column IDs differ from supplied map")
+
     if not _valid_snapshot_id(expected_generation):
         _fail("invalid expected generation")
     if isinstance(rows, (str, bytes, bytearray)) or not isinstance(rows, Sequence):
@@ -544,7 +647,6 @@ def validate_snapshot(
     ):
         _fail("invalid record size limit")
     record_limit = min(MAX_RECORD_BYTES, configured_record_limit_bytes or MAX_RECORD_BYTES)
-    _validate_column_ids(column_ids)
 
     if isinstance(expected_keys, (str, bytes, bytearray)):
         _fail("invalid expected key set")
@@ -612,7 +714,7 @@ def validate_snapshot(
         actual_joined_ids.add(joined_id)
         if key in expected_capability_keys:
             actual_capability_counts[key] = row["posting_count"]
-        normalized_cells = _normalized_cells(row, column_ids)
+        normalized_cells = _normalized_cells(row, frozen_column_ids)
         record_bytes = _record_size_from_cells(normalized_cells)
         if record_bytes > record_limit:
             _fail("record exceeds size limit")
@@ -646,7 +748,7 @@ def validate_snapshot(
         organization_id=organization_id,
         virtual_table_id=virtual_table_id,
         generation=expected_generation,
-        column_ids=column_ids,
+        column_ids=frozen_column_ids,
         logical_id_hashes=logical_id_hashes,
     )
 
@@ -658,4 +760,5 @@ def validate_snapshot(
         "capability_plan_entry_count": len(planned_capability_counts),
         "validation_manifest": validation_manifest,
         "content_summary": content_summary,
+        "table_schema_version": table_schema_version,
     }
