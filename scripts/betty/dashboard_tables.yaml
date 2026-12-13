@@ -2406,22 +2406,44 @@ tables:
           from postings p join betty_workforce.job_posting_skills s using (job_posting_id)
          group by 1
       ),
-      -- Staged capability analysis only. It is deliberately not packed or published until
-      -- the consumer and SG scope gates are reviewed. Raw source labels stay internal.
-      capability_postings as materialized (
-        select distinct jp.job_posting_id, ms.source_country::text as country_code,
-               coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') as sector,
-               coalesce(nullif(btrim(jp.role_family), ''), 'Unclassified') as role_family,
-               mc.company_name, ms.source_name, ms.source_type
-          from betty_workforce.job_postings jp
-          join betty_workforce.market_sources ms using (market_source_id)
-          left join betty_workforce.market_companies mc using (market_company_id)
-          left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
-         where ms.source_country = 'SG' and jp.job_status in ('active', 'synthetic')
+      -- Staged capability analysis only. It stays disconnected until consumer and scope review.
+      -- Reuse the SG active/synthetic postings cohort and its company-sector field as canonical.
+      -- Ambiguous or missing group keys are excluded; source labels remain internal only.
+      capability_posting_candidates as materialized (
+        select p.job_posting_id, 'SG'::text as country_code, p.sector,
+               nullif(btrim(jp.role_family), '') as role_family,
+               nullif(btrim(p.company_name), '') as company_name,
+               nullif(btrim(p.source_name), '') as source_name,
+               nullif(btrim(p.source_type), '') as source_type
+          from postings p
+          join betty_workforce.job_postings jp using (job_posting_id)
+         where nullif(btrim(p.sector), '') is not null
+           and lower(btrim(p.sector)) not in ('other', 'unclassified')
+           and nullif(btrim(jp.role_family), '') is not null
+           and lower(btrim(jp.role_family)) not in ('other', 'unclassified', 'unknown')
+           and nullif(btrim(p.company_name), '') is not null
+           and nullif(btrim(p.source_name), '') is not null
+           and nullif(btrim(p.source_type), '') is not null
       ),
-      capability_skill_rows as (
-        select distinct p.job_posting_id, p.country_code, p.sector, p.role_family,
-               p.company_name, p.source_name, p.source_type, s.skill_name_normalized as skill_text,
+      capability_posting_key_counts as (
+        select job_posting_id, count(distinct sector) as sectors,
+               count(distinct role_family) as role_families,
+               count(distinct company_name) as companies,
+               count(distinct source_name) as source_names,
+               count(distinct source_type) as source_types
+          from capability_posting_candidates
+         group by 1
+      ),
+      capability_postings as materialized (
+        select distinct c.job_posting_id, c.country_code, c.sector, c.role_family,
+               c.company_name, c.source_name, c.source_type
+          from capability_posting_candidates c
+          join capability_posting_key_counts k using (job_posting_id)
+         where k.sectors = 1 and k.role_families = 1 and k.companies = 1
+           and k.source_names = 1 and k.source_types = 1
+      ),
+      capability_skill_candidates as (
+        select distinct p.job_posting_id, s.skill_name_normalized as skill_text,
                case
                  when lower(s.skill_name_normalized) ~ 'ai|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|llm|prompt|automation|agentic|ai literacy' then 'ai adoption'
                  when lower(s.skill_name_normalized) ~ 'cloud|gcp|google cloud|aws|azure|engineering|devops|architecture|security|cyber|python|java|sql|software|integration|data platform|platform|technical' then 'technical'
@@ -2433,11 +2455,31 @@ tables:
                  when lower(s.skill_name_normalized) ~ 'banking|insurance|capital market|public sector|health|communications|media|technology industry|products|resources|industry|sector' then 'industry knowledge'
                  when lower(s.skill_name_normalized) ~ 'collaboration|communication|stakeholder|facilitation|teamwork|presentation|storytelling|problem solving|critical thinking' then 'collaboration'
                  when lower(s.skill_name_normalized) ~ 'digital|tool|enterprise system|workflow' then 'digital fluency'
-                 else 'unmapped'
+                 else null
                end as capability_key
-          from capability_postings p
+          from postings p
           join betty_workforce.job_posting_skills s using (job_posting_id)
-         where s.skill_name_normalized is not null
+         where nullif(btrim(s.skill_name_normalized), '') is not null
+      ),
+      capability_full_counts as (
+        select capability_key, 'SG'::text as country_code,
+               count(distinct job_posting_id)::int as posting_count
+          from capability_skill_candidates
+         where capability_key is not null
+         group by 1
+      ),
+      capability_related_skill_counts as (
+        select capability_key, skill_text, count(distinct job_posting_id)::int as posting_count
+          from capability_skill_candidates
+         where capability_key is not null
+         group by 1, 2
+      ),
+      capability_skill_rows as (
+        select distinct p.job_posting_id, p.country_code, p.sector, p.role_family,
+               p.company_name, p.source_name, p.source_type, s.skill_text, s.capability_key
+          from capability_postings p
+          join capability_skill_candidates s using (job_posting_id)
+         where s.capability_key is not null
       ),
       capability_cells as (
         select capability_key, country_code, sector, role_family,
@@ -2453,16 +2495,19 @@ tables:
       ),
       capability_source_counts as (
         select capability_key, country_code, sector, role_family, 'company'::text as member_type,
-               coalesce(company_name, 'Unclassified') as member_key,
+               company_name, null::text as source_name, null::text as source_type,
                count(distinct job_posting_id)::int as posting_count
           from capability_skill_rows
+         where nullif(btrim(company_name), '') is not null
          group by 1, 2, 3, 4, 6
         union all
-        select capability_key, country_code, sector, role_family, 'source'::text as member_type,
-               coalesce(source_type, 'Unclassified') || '/' || coalesce(source_name, 'Unclassified') as member_key,
+        select capability_key, country_code, sector, role_family, 'market_source'::text as member_type,
+               null::text as company_name, source_name, source_type,
                count(distinct job_posting_id)::int as posting_count
           from capability_skill_rows
-         group by 1, 2, 3, 4, 6
+         where nullif(btrim(source_name), '') is not null
+           and nullif(btrim(source_type), '') is not null
+         group by 1, 2, 3, 4, 7, 8
       ),
       capability_safety as (
         select c.capability_key, c.country_code, c.sector, c.role_family, c.posting_count,
@@ -2482,15 +2527,15 @@ tables:
           from capability_cells c
       ),
       capability_eligible_rows as (
-        select distinct r.capability_key, r.job_posting_id
+        select distinct r.capability_key, r.country_code, r.job_posting_id
           from capability_skill_rows r
           join capability_safety s using (capability_key, country_code, sector, role_family)
          where not s.withheld
       ),
       capability_rollup as (
-        select capability_key, count(distinct job_posting_id)::int as posting_count
+        select capability_key, country_code, count(distinct job_posting_id)::int as posting_count
           from capability_eligible_rows
-         group by 1
+         group by 1, 2
       ),
       g7 as (
         select signal_type, sector_tag, label, sum(value_count)::int as value_count
@@ -2604,6 +2649,29 @@ tables:
             when 'source_postings' then array['company_postings','sector_pulse','source_postings','skill_demand']
           end) as slice_key
         ) totals where not d.has_extra
+      ), capability_release_gate as (
+        -- Any unsafe cohort complement or related published-group hold withholds this staged result.
+        select exists (
+          select 1
+            from capability_full_counts f
+            left join capability_rollup r using (capability_key, country_code)
+            cross join (select count(distinct job_posting_id)::int as posting_count from postings) cohort
+           where coalesce(r.posting_count, 0) < 5
+              or cohort.posting_count - coalesce(r.posting_count, 0) between 1 and 4
+              or f.posting_count - coalesce(r.posting_count, 0) between 1 and 4
+          union all
+          select 1
+            from capability_rollup r
+            join capability_related_skill_counts s using (capability_key)
+           where s.posting_count < 5
+              or abs(r.posting_count - s.posting_count) between 1 and 4
+          union all
+          select 1 from slice_safety
+           where slice_key in ('skill_demand', 'company_postings', 'source_postings')
+          union all
+          select 1 from decisions
+           where hidden and slice_key in ('skill_demand', 'company_postings', 'source_postings')
+        ) as withheld
       ), redacted as (
         select p.view_id, p.slice_key, coalesce((
           select jsonb_agg((select jsonb_object_agg(key,
