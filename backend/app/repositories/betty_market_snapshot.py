@@ -6,7 +6,7 @@ serialize quota checks and writes with the organization's storage lock.
 
 from uuid import UUID
 
-from sqlalchemy import func, select, union_all
+from sqlalchemy import and_, func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories import virtual_table_repo
@@ -15,6 +15,45 @@ from app.db.models.betty_market_snapshot import (
     BettyMarketSnapshotRegistry,
     BettyMarketSnapshotRow,
 )
+
+
+def current_generation_select(
+    *, organization_id: UUID, virtual_table_id: UUID
+):
+    """Build a payload-free selection of the active, current valid generation.
+
+    The registry must be active and point to a complete generation whose sealed
+    interval contains statement time. Compose this selection into the same SQL
+    statement that reads rows, and apply the viewer authorization and row-scope
+    filters there; this selector alone does not authorize or expose row payloads.
+    """
+    statement_time = func.statement_timestamp()
+    return (
+        select(
+            BettyMarketSnapshotGeneration.snapshot_id,
+            BettyMarketSnapshotRegistry.revision,
+        )
+        .select_from(BettyMarketSnapshotRegistry)
+        .join(
+            BettyMarketSnapshotGeneration,
+            and_(
+                BettyMarketSnapshotGeneration.organization_id
+                == BettyMarketSnapshotRegistry.organization_id,
+                BettyMarketSnapshotGeneration.virtual_table_id
+                == BettyMarketSnapshotRegistry.virtual_table_id,
+                BettyMarketSnapshotGeneration.snapshot_id
+                == BettyMarketSnapshotRegistry.current_snapshot_id,
+            ),
+        )
+        .where(
+            BettyMarketSnapshotRegistry.organization_id == organization_id,
+            BettyMarketSnapshotRegistry.virtual_table_id == virtual_table_id,
+            BettyMarketSnapshotRegistry.status == "active",
+            BettyMarketSnapshotGeneration.status == "complete",
+            BettyMarketSnapshotGeneration.sealed_at <= statement_time,
+            statement_time < BettyMarketSnapshotGeneration.expires_at,
+        )
+    )
 
 
 async def count_rows_up_to(
