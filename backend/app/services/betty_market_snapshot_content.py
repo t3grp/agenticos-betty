@@ -255,6 +255,8 @@ def _compact_values_size(values: object, ceiling: int) -> int:
         if isinstance(value, str):
             size += _json_string_size_utf8(value, ceiling - size)
         elif type(value) is int:
+            if not 5 <= value <= MAX_SIGNED_INTEGER:
+                _fail("invalid integer cell")
             size += len(str(value))
         else:
             _fail("invalid stored value cells")
@@ -286,7 +288,7 @@ def _validate_row(
     virtual_table_id: UUID,
     generation: str,
     column_ids: Mapping[str, str],
-) -> tuple[str, str, str, object, dict[str, object]]:
+) -> tuple[str, str]:
     if not isinstance(row, Mapping) or set(row) != STORED_ROW_FIELDS:
         _fail("invalid stored row shape")
     if (
