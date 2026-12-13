@@ -1,6 +1,6 @@
 # Singapore market binding 4: v2 capability contract
 
-**Status:** internal staging only for #130 / #344. The query defines a disconnected internal scoped-cell stage; no rows reach the manifest output, import, app, grants or release. Examples are synthetic.
+**Status:** internal staging only for #130 / #344. The disconnected scoped-cell stage now checks each capability's distinct eligible posting union against the full SG sector cohort, withholds unsafe sector remainders, and re-evaluates the country gate. No rows reach the manifest output, import, app, grants or release. Examples are synthetic.
 
 ## Versioned table and slot
 
