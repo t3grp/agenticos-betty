@@ -19,6 +19,10 @@ from app.db.models.betty_market_snapshot import (
 )
 
 
+# Python str.strip() whitespace, passed as an explicit PostgreSQL btrim character set.
+PYTHON_STRIP_WHITESPACE = "\t\n\v\f\r \x1c\x1d\x1e\x1f\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+
+
 def current_generation_select(
     *, organization_id: UUID, virtual_table_id: UUID
 ):
@@ -149,14 +153,14 @@ def v2_candidate_keys_select(
             row.country_code.is_not(None),
             row.country_code.op("!~")(r"^[[:space:]]*$"),
             row.sector.is_not(None),
-            row.sector.op("!~")(r"^[[:space:]]*$"),
-            row.sector.op("!~")(r"^[[:space:]]|[[:space:]]$"),
+            func.btrim(row.sector, PYTHON_STRIP_WHITESPACE) != "",
+            func.btrim(row.sector, PYTHON_STRIP_WHITESPACE) == row.sector,
             row.role_family.is_not(None),
-            row.role_family.op("!~")(r"^[[:space:]]*$"),
-            row.role_family.op("!~")(r"^[[:space:]]|[[:space:]]$"),
+            func.btrim(row.role_family, PYTHON_STRIP_WHITESPACE) != "",
+            func.btrim(row.role_family, PYTHON_STRIP_WHITESPACE) == row.role_family,
             row.capability_key.is_not(None),
-            row.capability_key.op("!~")(r"^[[:space:]]*$"),
-            row.capability_key.op("!~")(r"^[[:space:]]|[[:space:]]$"),
+            func.btrim(row.capability_key, PYTHON_STRIP_WHITESPACE) != "",
+            func.btrim(row.capability_key, PYTHON_STRIP_WHITESPACE) == row.capability_key,
             func.substr(row.slice_key, 1, len("capability_v2:")) == "capability_v2:",
             func.substr(row.slice_key, len("capability_v2:") + 1).op("!~")(
                 r"^[[:space:]]*$"
