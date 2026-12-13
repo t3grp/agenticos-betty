@@ -77,6 +77,15 @@ describe("platformProxy", () => {
     expect(backend.forwarded().url).toBe(`${BACKEND}/api/v1/agents/abc/versions?limit=5`);
   });
 
+  it("refuses encoded path separators before forwarding", async () => {
+    const backend = backendReplies("{}");
+
+    const response = await platformProxy().GET(request("/api/agents/%2f..%2fadmin?limit=5"));
+
+    expect(response.status).toBe(404);
+    expect(backend.calls()).toBe(0);
+  });
+
   it("forwards the Drive folder listing to the backend's sync-sources route", async () => {
     // The picker calls /api/sync-sources/...; FastAPI mounts it under /api/v1.
     const backend = backendReplies('{"drives":[],"folders":[]}');
