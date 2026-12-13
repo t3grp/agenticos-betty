@@ -1526,6 +1526,39 @@ tables:
                    from jsonb_array_elements(payload) with ordinality as items(item, ordinal)
                ), '[]'::jsonb) end as payload
           from packed cross join supply_safety
+      ), capability_release_gate as (
+        -- Dependency: full SG cohort and final redacted skill/company/sector/source feeds.
+        -- Any unsafe difference or redacted related row withholds the staged result.
+        select exists (
+          select 1
+            from capability_full_counts f
+            left join capability_rollup r using (capability_key, country_code)
+            cross join (select count(distinct job_posting_id)::int as posting_count from postings) cohort
+           where coalesce(r.posting_count, 0) < 5
+              or cohort.posting_count - coalesce(r.posting_count, 0) between 1 and 4
+              or f.posting_count - coalesce(r.posting_count, 0) between 1 and 4
+          union all
+          select 1
+            from capability_rollup r
+            join capability_related_skill_counts s using (capability_key)
+           where s.posting_count < 5
+              or abs(r.posting_count - s.posting_count) between 1 and 4
+          union all
+          select 1
+            from redacted f
+            cross join lateral jsonb_array_elements(f.payload) as row_data(item)
+           where f.slice_key in ('skill_demand', 'company_postings', 'sector_pulse', 'source_postings')
+             and exists (
+               select 1 from jsonb_each(row_data.item) as field(key, value)
+                where field.key = 'posting_count' and field.value = 'null'::jsonb
+             )
+        ) as withheld
+      ), capability_staged_final as materialized (
+        -- Internal only: never add this result to packed until consumer and scope review.
+        select r.capability_key, r.country_code, r.posting_count
+          from capability_rollup r
+          cross join capability_release_gate g
+         where not g.withheld
       ), sized as materialized (
         select p.*, octet_length(jsonb_build_object(
           '00000000-0000-0000-0000-000000000001', view_id,
@@ -2418,7 +2451,7 @@ tables:
           from postings p
           join betty_workforce.job_postings jp using (job_posting_id)
          where nullif(btrim(p.sector), '') is not null
-           and lower(btrim(p.sector)) not in ('other', 'unclassified')
+           and lower(btrim(p.sector)) not in ('other', 'unclassified', 'unknown')
            and nullif(btrim(jp.role_family), '') is not null
            and lower(btrim(jp.role_family)) not in ('other', 'unclassified', 'unknown')
            and nullif(btrim(p.company_name), '') is not null
@@ -2649,29 +2682,6 @@ tables:
             when 'source_postings' then array['company_postings','sector_pulse','source_postings','skill_demand']
           end) as slice_key
         ) totals where not d.has_extra
-      ), capability_release_gate as (
-        -- Any unsafe cohort complement or related published-group hold withholds this staged result.
-        select exists (
-          select 1
-            from capability_full_counts f
-            left join capability_rollup r using (capability_key, country_code)
-            cross join (select count(distinct job_posting_id)::int as posting_count from postings) cohort
-           where coalesce(r.posting_count, 0) < 5
-              or cohort.posting_count - coalesce(r.posting_count, 0) between 1 and 4
-              or f.posting_count - coalesce(r.posting_count, 0) between 1 and 4
-          union all
-          select 1
-            from capability_rollup r
-            join capability_related_skill_counts s using (capability_key)
-           where s.posting_count < 5
-              or abs(r.posting_count - s.posting_count) between 1 and 4
-          union all
-          select 1 from slice_safety
-           where slice_key in ('skill_demand', 'company_postings', 'source_postings')
-          union all
-          select 1 from decisions
-           where hidden and slice_key in ('skill_demand', 'company_postings', 'source_postings')
-        ) as withheld
       ), redacted as (
         select p.view_id, p.slice_key, coalesce((
           select jsonb_agg((select jsonb_object_agg(key,
