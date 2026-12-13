@@ -45,7 +45,7 @@ async def resolve_locked_importer_column_ids(
         organization_id=organization_id,
         for_share=True,
     )
-    if table is None:
+    if table is None or table.archived_at is not None:
         raise ValueError(_INVALID_REQUEST)
     actual_schema_version = table.schema_version
     if type(actual_schema_version) is not int or actual_schema_version <= 0:
