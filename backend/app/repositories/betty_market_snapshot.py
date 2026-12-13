@@ -172,6 +172,47 @@ def v2_candidate_keys_select(
     )
 
 
+
+def stored_rows_for_manifest_select(
+    *, organization_id: UUID, virtual_table_id: UUID, snapshot_id: str
+):
+    """Select the complete bounded stored-row projection for one generation.
+
+    This internal SELECT filters only by the explicit organization, virtual-table,
+    and snapshot IDs. It returns the twelve manifest-verification fields, with no
+    payload or values, in deterministic logical-ID order. The 1001-row limit lets
+    the caller detect overflow beyond the verifier's 1000-row maximum.
+
+    Execute this selector in the same transaction as the trusted manifest read
+    and pass its full result, mapped by the selected column names, to
+    verify_stored_snapshot_manifest. Do not filter rows before verification.
+    """
+    row = BettyMarketSnapshotRow
+    return (
+        select(
+            row.organization_id,
+            row.virtual_table_id,
+            row.snapshot_id,
+            row.logical_external_id,
+            row.schema_version,
+            row.view_id,
+            row.slice_key,
+            row.country_code,
+            row.sector,
+            row.role_family,
+            row.capability_key,
+            row.posting_count,
+        )
+        .where(
+            row.organization_id == organization_id,
+            row.virtual_table_id == virtual_table_id,
+            row.snapshot_id == snapshot_id,
+        )
+        .order_by(row.logical_external_id.asc())
+        .limit(1_001)
+    )
+
+
 async def count_rows_up_to(
     db: AsyncSession,
     *,
