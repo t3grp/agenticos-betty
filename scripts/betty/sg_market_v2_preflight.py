@@ -7,6 +7,7 @@ write tables, or connect to the importer.
 
 import hashlib
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TypeAlias
@@ -21,6 +22,7 @@ MAX_SIGNED_INTEGER = 2_147_483_647
 SNAPSHOT_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 CAPABILITY_SLICE_PREFIX = "capability_v2:"
 CAPABILITY_PLAN_VERSION = 1
+CONTENT_SUMMARY_VERSION = 1
 CAPABILITY_PLAN_FIELDS = frozenset({"schema_version", "generation", "entries"})
 CAPABILITY_PLAN_ENTRY_FIELDS = frozenset({"view_id", "slice_key", "posting_count"})
 CAPABILITY_STAGED_FINAL_FIELDS = frozenset(
@@ -361,7 +363,8 @@ def _importer_cell(value: object, column_type: str) -> object | None:
         _fail("cell serialization failed")
 
 
-def _record_size(row: Row, column_ids: Mapping[str, str]) -> int:
+def _normalized_cells(row: Row, column_ids: Mapping[str, str]) -> dict[str, object]:
+    """Return the exact non-null UUID-keyed cell mapping sent by the importer."""
     values: dict[str, object] = {}
     for field in ROW_ORDER:
         value = row[field]
@@ -370,11 +373,96 @@ def _record_size(row: Row, column_ids: Mapping[str, str]) -> int:
             _fail("lossy identity conversion")
         if cell is not None:
             values[column_ids[field]] = cell
+    return values
+
+
+def _record_size_from_cells(values: Mapping[str, object]) -> int:
     try:
         encoded = json.dumps(values, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     except Exception:
         _fail("record serialization failed")
     return len(encoded)
+
+
+def _record_size(row: Row, column_ids: Mapping[str, str]) -> int:
+    return _record_size_from_cells(_normalized_cells(row, column_ids))
+
+
+def _canonical_content_value(value: object) -> object:
+    """Accept only finite JSON values with string object keys and no NUL text."""
+    if value is None or type(value) in (bool, int):
+        return value
+    if isinstance(value, str):
+        if "\x00" in value:
+            _fail("content summary contains unsupported JSON")
+        return value
+    if type(value) is float:
+        if not math.isfinite(value):
+            _fail("content summary contains unsupported JSON")
+        return value
+    if isinstance(value, Mapping):
+        normalized: dict[str, object] = {}
+        for key, item in value.items():
+            if not isinstance(key, str) or "\x00" in key:
+                _fail("content summary contains unsupported JSON")
+            normalized[key] = _canonical_content_value(item)
+        return normalized
+    if isinstance(value, list):
+        return [_canonical_content_value(item) for item in value]
+    _fail("content summary contains unsupported JSON")
+
+
+def _canonical_content_bytes(value: object) -> bytes:
+    """Encode supported JSON deterministically without exposing serialization errors."""
+    try:
+        normalized = _canonical_content_value(value)
+        return json.dumps(
+            normalized,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            sort_keys=True,
+            allow_nan=False,
+        ).encode("utf-8")
+    except Exception:
+        _fail("content summary serialization failed")
+
+
+def _content_row_sha256(
+    logical_external_id: str,
+    payload: object,
+    normalized_cells: Mapping[str, object],
+) -> str:
+    row_content = {
+        "logical_external_id": logical_external_id,
+        "payload": payload,
+        "values": normalized_cells,
+    }
+    return hashlib.sha256(_canonical_content_bytes(row_content)).hexdigest()
+
+
+def _content_summary(
+    *,
+    organization_id: UUID,
+    virtual_table_id: UUID,
+    generation: str,
+    column_ids: Mapping[str, str],
+    logical_id_hashes: Sequence[tuple[str, str]],
+) -> dict[str, object]:
+    """Return metadata plus only row hashes, ordered by logical external ID."""
+    body: dict[str, object] = {
+        "schema_version": CONTENT_SUMMARY_VERSION,
+        "organization_id": str(organization_id),
+        "virtual_table_id": str(virtual_table_id),
+        "generation": generation,
+        "column_ids": {field: column_ids[field] for field in sorted(ROW_FIELDS)},
+        "row_hashes": [
+            row_hash for _, row_hash in sorted(logical_id_hashes, key=lambda pair: pair[0])
+        ],
+    }
+    return {
+        **body,
+        "sha256": hashlib.sha256(_canonical_content_bytes(body)).hexdigest(),
+    }
 
 
 def validate_snapshot(
@@ -407,8 +495,15 @@ def validate_snapshot(
     with candidate rows; the plan must never be derived from those rows. The importer
     estimate must identify this snapshot by generation and row count. Returned byte
     totals separate normalized UUID-keyed record bytes from the importer's estimate.
-    Inputs are offline planning evidence, not server quota checks or import approval.
-    Errors never echo data.
+    The separate content_summary v1 binds organization, table, generation and the
+    complete column-ID map. It hashes each row's logical ID, explicit payload
+    (including null) and importer-normalized UUID-keyed cells, then returns only
+    per-row hashes ordered by logical ID. Row and summary hashes use canonical
+    UTF-8 JSON with sorted object keys, compact outer separators and ensure_ascii=False;
+    structured text cells retain the importer's default JSON spacing. Unsupported or
+    non-finite payload JSON is rejected with a fixed error. The original v1
+    validation_manifest is unchanged. Inputs are offline planning evidence, not
+    server quota checks or import approval. Errors never echo data.
     """
     if not _valid_snapshot_id(expected_generation):
         _fail("invalid expected generation")
@@ -504,6 +599,7 @@ def validate_snapshot(
     actual: set[tuple[str, str]] = set()
     actual_joined_ids: set[str] = set()
     actual_capability_counts: dict[tuple[str, str], int] = {}
+    logical_id_hashes: list[tuple[str, str]] = []
     normalized_record_bytes = 0
     for row in rows:
         key = _validate_row(row, expected_generation)
@@ -516,10 +612,14 @@ def validate_snapshot(
         actual_joined_ids.add(joined_id)
         if key in expected_capability_keys:
             actual_capability_counts[key] = row["posting_count"]
-        record_bytes = _record_size(row, column_ids)
+        normalized_cells = _normalized_cells(row, column_ids)
+        record_bytes = _record_size_from_cells(normalized_cells)
         if record_bytes > record_limit:
             _fail("record exceeds size limit")
         normalized_record_bytes += record_bytes
+        logical_id_hashes.append(
+            (joined_id, _content_row_sha256(joined_id, row["payload"], normalized_cells))
+        )
 
     if actual != expected:
         _fail("candidate key set differs from plan")
@@ -542,6 +642,13 @@ def validate_snapshot(
         "capability_plan_sha256": capability_plan_sha256,
         "capability_plan_entry_count": len(planned_capability_counts),
     }
+    content_summary = _content_summary(
+        organization_id=organization_id,
+        virtual_table_id=virtual_table_id,
+        generation=expected_generation,
+        column_ids=column_ids,
+        logical_id_hashes=logical_id_hashes,
+    )
 
     return {
         "normalized_record_bytes": normalized_record_bytes,
@@ -550,4 +657,5 @@ def validate_snapshot(
         "capability_plan_sha256": capability_plan_sha256,
         "capability_plan_entry_count": len(planned_capability_counts),
         "validation_manifest": validation_manifest,
+        "content_summary": content_summary,
     }
