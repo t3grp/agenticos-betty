@@ -2532,22 +2532,45 @@ tables:
                ) as withheld
           from capability_cells c
       ),
-      capability_eligible_rows as (
+      capability_cell_eligible_rows as (
         select distinct r.capability_key, r.country_code, r.sector, r.role_family, r.job_posting_id
           from capability_skill_rows r
           join capability_safety s using (capability_key, country_code, sector, role_family)
          where not s.withheld
       ),
+      capability_sector_counts as (
+        -- Union role-family cells by posting before comparing with the published sector cohort.
+        select capability_key, country_code, sector,
+               count(distinct job_posting_id)::int as posting_count
+          from capability_cell_eligible_rows
+         group by 1, 2, 3
+      ),
+      capability_sector_safety as (
+        -- Compare each capability's distinct role-family union with the full SG sector total (g4).
+        -- A missing or smaller cohort is unreliable; a remainder of 1–4 is unsafe.
+        select e.capability_key, e.country_code, e.sector, e.posting_count,
+               (f.posting_count is null or e.posting_count > f.posting_count
+                or f.posting_count - e.posting_count between 1 and 4) as withheld
+          from capability_sector_counts e
+          left join g4 f on f.sector = e.sector
+      ),
+      capability_sector_eligible_rows as (
+        select r.*
+          from capability_cell_eligible_rows r
+          join capability_sector_safety s using (capability_key, country_code, sector)
+         where not s.withheld
+      ),
       capability_scoped_rollup as (
         select capability_key, country_code, sector, role_family,
                count(distinct job_posting_id)::int as posting_count
-          from capability_eligible_rows
+          from capability_sector_eligible_rows
          group by 1, 2, 3, 4
       ),
       capability_rollup as (
-        -- Country-level gate retained separately; this is not scoped cell output.
+        -- Re-evaluate the retained country-level gate after sector-remainder withholding.
+        -- This is not scoped cell output, and counts are never summed across capabilities.
         select capability_key, country_code, count(distinct job_posting_id)::int as posting_count
-          from capability_eligible_rows
+          from capability_sector_eligible_rows
          group by 1, 2
       ),
       g7 as (
