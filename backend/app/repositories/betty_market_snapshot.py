@@ -6,7 +6,9 @@ serialize quota checks and writes with the organization's storage lock.
 
 from uuid import UUID
 
-from sqlalchemy import and_, func, select, union_all
+from sqlalchemy import Boolean, and_, func, select, union_all
+from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories import virtual_table_repo
@@ -56,6 +58,87 @@ def current_generation_select(
             BettyMarketSnapshotGeneration.status == "complete",
             BettyMarketSnapshotGeneration.sealed_at <= statement_time,
             statement_time < BettyMarketSnapshotGeneration.expires_at,
+        )
+    )
+
+
+def v2_candidate_keys_select(
+    *,
+    organization_id: UUID,
+    virtual_table_id: UUID,
+    view_id: str,
+    authorization_predicate: ColumnElement[bool],
+):
+    """Build a same-statement, payload-free selection of authorized v2 keys.
+
+    Callers must bind the trusted view and actual viewer into the required SQL
+    authorization predicate, including current membership, grant, policy,
+    environment, and any viewer-specific dimensions. Missing or non-boolean SQL
+    predicates are rejected; there is no default-allow path.
+
+    The result includes only the complete row identity and scalar scope keys.
+    It excludes payload and values, legacy rows, and rows with missing or blank
+    dimensions. Compose it into the same statement that reads rows or counts
+    them so authorization and current-generation checks cannot be separated.
+    """
+    if not isinstance(view_id, str) or not view_id.strip():
+        raise ValueError("A bound view is required")
+    if (
+        isinstance(authorization_predicate, bool)
+        or not isinstance(authorization_predicate, ColumnElement)
+        or not isinstance(getattr(authorization_predicate, "type", None), Boolean)
+    ):
+        raise ValueError("A SQL authorization predicate is required")
+
+    row = BettyMarketSnapshotRow
+    generation = aliased(BettyMarketSnapshotGeneration)
+    current = current_generation_select(
+        organization_id=organization_id,
+        virtual_table_id=virtual_table_id,
+    ).subquery("current_market_generation")
+    return (
+        select(
+            row.organization_id,
+            row.virtual_table_id,
+            row.snapshot_id,
+            row.logical_external_id,
+            row.view_id,
+            row.slice_key,
+            row.country_code,
+            row.sector,
+            row.role_family,
+            row.capability_key,
+        )
+        .select_from(row)
+        .join(
+            current,
+            and_(
+                row.organization_id == current.c.organization_id,
+                row.virtual_table_id == current.c.virtual_table_id,
+                row.snapshot_id == current.c.snapshot_id,
+            ),
+        )
+        .join(
+            generation,
+            and_(
+                generation.organization_id == row.organization_id,
+                generation.virtual_table_id == row.virtual_table_id,
+                generation.snapshot_id == row.snapshot_id,
+            ),
+        )
+        .where(
+            row.schema_version >= 2,
+            generation.schema_version >= 2,
+            row.view_id == view_id,
+            row.country_code.is_not(None),
+            func.btrim(row.country_code) != "",
+            row.sector.is_not(None),
+            func.btrim(row.sector) != "",
+            row.role_family.is_not(None),
+            func.btrim(row.role_family) != "",
+            row.capability_key.is_not(None),
+            func.btrim(row.capability_key) != "",
+            authorization_predicate,
         )
     )
 
