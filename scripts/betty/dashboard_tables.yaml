@@ -2697,7 +2697,7 @@ tables:
           from capability_rollup r
           cross join capability_release_gate g
          where not g.withheld
-      ), 
+      ), sized as materialized (
         select p.*, octet_length(jsonb_build_object(
           '00000000-0000-0000-0000-000000000001', view_id,
           '00000000-0000-0000-0000-000000000002', slice_key,
