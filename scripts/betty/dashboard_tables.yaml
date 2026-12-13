@@ -2406,6 +2406,34 @@ tables:
           from postings p join betty_workforce.job_posting_skills s using (job_posting_id)
          group by 1
       ),
+      capability_skill_rows as (
+        select distinct p.job_posting_id,
+               case
+                 when lower(s.skill_name_normalized) ~ 'ai|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|llm|prompt|automation|agentic|ai literacy' then 'ai adoption'
+                 when lower(s.skill_name_normalized) ~ 'cloud|gcp|google cloud|aws|azure|engineering|devops|architecture|security|cyber|python|java|sql|software|integration|data platform|platform|technical' then 'technical'
+                 when lower(s.skill_name_normalized) ~ 'data|analytics|dashboard|bi|visuali[sz]ation|insight|reporting' then 'data literacy'
+                 when lower(s.skill_name_normalized) ~ 'agile|scrum|product|delivery|project|sprint|backlog' then 'agile delivery'
+                 when lower(s.skill_name_normalized) ~ 'customer|client|service design|user|cx|experience' then 'customer centricity'
+                 when lower(s.skill_name_normalized) ~ 'sales|pricing|negotiation|commercial|account|pipeline|business case|value' then 'commercial acumen'
+                 when lower(s.skill_name_normalized) ~ 'leadership|leader|coaching|feedback|change|influencing|management' then 'leadership'
+                 when lower(s.skill_name_normalized) ~ 'banking|insurance|capital market|public sector|health|communications|media|technology industry|products|resources|industry|sector' then 'industry knowledge'
+                 when lower(s.skill_name_normalized) ~ 'collaboration|communication|stakeholder|facilitation|teamwork|presentation|storytelling|problem solving|critical thinking' then 'collaboration'
+                 when lower(s.skill_name_normalized) ~ 'digital|tool|enterprise system|workflow' then 'digital fluency'
+                 else 'unmapped'
+               end as capability_key
+          from postings p join betty_workforce.job_posting_skills s using (job_posting_id)
+         where s.skill_name_normalized is not null
+      ),
+      g13 as (
+        select capability_key, count(distinct job_posting_id)::int as posting_count
+          from capability_skill_rows
+         group by 1
+      ),
+      capability_safety as (
+        select c.capability_key, c.posting_count,
+               (select count(distinct job_posting_id) from postings) - c.posting_count as complement_count
+          from g13 c
+      ),
       g7 as (
         select signal_type, sector_tag, label, sum(value_count)::int as value_count
           from betty_workforce.m4_ranked_signals where country_code = 'SG'
@@ -2451,6 +2479,8 @@ tables:
         union all
         select 'market'::text as view_id, 'skill_demand'::text as slice_key, coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text), '[]'::jsonb) as payload from g6 g
         union all
+        select 'market'::text as view_id, 'capability_demand'::text as slice_key, coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text), '[]'::jsonb) as payload from g13 g
+        union all
         select 'signals'::text as view_id, 'ranked_signals'::text as slice_key, coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text), '[]'::jsonb) as payload from g7 g
         union all
         select 'signals'::text as view_id, 'talent_flow'::text as slice_key, coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text), '[]'::jsonb) as payload from g8 g
@@ -2495,13 +2525,20 @@ tables:
                  select 1 from degenerate d where d.slice_key = ranked.slice_key and d.parent = ranked.parent
                )) as hidden
           from ranked
-      ), slice_safety as (
-        -- Skill sets overlap. A small published set or complement cannot be safely
-        -- paired with one sibling, so only this slice fails closed.
-        select 'skill_demand'::text as slice_key where exists (
+      ), overlap_safety as (
+        select exists (
           select 1 from g6 where posting_count < 5
             or ((select sum(posting_count) from g4) - posting_count between 1 and 4)
-        )
+          union all
+          select 1 from capability_safety
+           where posting_count < 5 or complement_count between 1 and 4
+        ) as unsafe
+      ), slice_safety as (
+        -- Skill and capability feeds share suppression so neither reveals the
+        -- withheld cells or complements of the other.
+        select 'skill_demand'::text as slice_key from overlap_safety where unsafe
+        union all
+        select 'capability_demand'::text as slice_key from overlap_safety where unsafe
         union all
         -- A source-type parent with only a small Other has no sibling to hide.
         select 'source_postings' where exists (
