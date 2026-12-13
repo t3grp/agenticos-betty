@@ -34,11 +34,11 @@ async def snapshot_write_quota(
     record-count lock. The table is re-read after the storage lock so archiving
     or a schema change cannot make this guard use a stale table object.
     """
-    organization_id = ctx.organization_id
-    table_id = table.id
-
     if db.new or db.dirty or db.deleted:
         raise ValueError("session must be clean before snapshot quota guard")
+
+    organization_id = ctx.organization_id
+    table_id = table.id
 
     if table.organization_id != organization_id:
         raise ValueError("table organization mismatch")
