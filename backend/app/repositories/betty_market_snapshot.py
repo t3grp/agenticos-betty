@@ -23,15 +23,19 @@ def current_generation_select(
     """Build a payload-free selection of the active, current valid generation.
 
     The registry must be active and point to a complete generation whose sealed
-    interval contains statement time. Compose this selection into the same SQL
-    statement that reads rows, and apply the viewer authorization and row-scope
+    interval contains statement time. Join selected rows on the full composite
+    organization, virtual-table, and snapshot IDs. Compose this selection into
+    the same SQL statement that reads rows, with viewer authorization and row-scope
     filters there; this selector alone does not authorize or expose row payloads.
     """
     statement_time = func.statement_timestamp()
     return (
         select(
+            BettyMarketSnapshotRegistry.organization_id,
+            BettyMarketSnapshotRegistry.virtual_table_id,
             BettyMarketSnapshotGeneration.snapshot_id,
             BettyMarketSnapshotRegistry.revision,
+            BettyMarketSnapshotGeneration.expires_at,
         )
         .select_from(BettyMarketSnapshotRegistry)
         .join(
