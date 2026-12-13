@@ -22,6 +22,9 @@ CAPABILITY_SLICE_PREFIX = "capability_v2:"
 CAPABILITY_PLAN_VERSION = 1
 CAPABILITY_PLAN_FIELDS = frozenset({"schema_version", "generation", "entries"})
 CAPABILITY_PLAN_ENTRY_FIELDS = frozenset({"view_id", "slice_key", "posting_count"})
+CAPABILITY_STAGED_FINAL_FIELDS = frozenset(
+    {"capability_key", "country_code", "sector", "role_family", "posting_count"}
+)
 ROW_ORDER = (
     "view_id",
     "slice_key",
@@ -105,6 +108,70 @@ def canonical_capability_slice_key(
         _fail("invalid capability key components")
     encoded = "".join(f"{len(part)}:{part}" for part in parts)
     return f"{CAPABILITY_SLICE_PREFIX}{encoded}"
+
+
+def build_capability_plan(
+    capability_staged_final_rows: Sequence[Mapping[str, object]],
+    *,
+    generation: str,
+) -> dict[str, object]:
+    """Build a deterministic v1 plan from final, already-suppressed SQL rows only.
+
+    Supply only the exact five columns projected by capability_staged_final.
+    Country-level rows and candidate/pre-suppression results are not valid inputs;
+    this offline shape check cannot establish SQL lineage, so the caller must preserve
+    that source boundary. An empty final result is valid when suppression removes all
+    cells. No candidate snapshot rows or legacy totals belong in this plan.
+    """
+    if not _valid_snapshot_id(generation):
+        _fail("invalid capability plan generation")
+    if (
+        isinstance(capability_staged_final_rows, (str, bytes, bytearray))
+        or not isinstance(capability_staged_final_rows, Sequence)
+        or len(capability_staged_final_rows) > MAX_ROWS
+    ):
+        _fail("invalid staged capability rows")
+
+    entries_by_key: dict[tuple[str, str], dict[str, object]] = {}
+    joined_ids: set[str] = set()
+    for row in capability_staged_final_rows:
+        if not isinstance(row, Mapping) or set(row) != CAPABILITY_STAGED_FINAL_FIELDS:
+            _fail("invalid staged capability row")
+        country_code = _clean_text(row.get("country_code"))
+        capability_key = _clean_text(row.get("capability_key"))
+        sector = _clean_text(row.get("sector"))
+        role_family = _clean_text(row.get("role_family"))
+        posting_count = row.get("posting_count")
+        if (
+            country_code != "SG"
+            or capability_key is None
+            or sector is None
+            or role_family is None
+            or not _is_int(posting_count, minimum=5)
+            or posting_count > MAX_SIGNED_INTEGER
+        ):
+            _fail("invalid staged capability row")
+        slice_key = canonical_capability_slice_key(
+            country_code=country_code,
+            capability_key=capability_key,
+            sector=sector,
+            role_family=role_family,
+        )
+        key = ("market", slice_key)
+        if key in entries_by_key:
+            _fail("duplicate staged capability key")
+        joined_id = _joined_id(key)
+        if joined_id in joined_ids:
+            _fail("duplicate staged capability joined ID")
+        entries_by_key[key] = {
+            "view_id": key[0],
+            "slice_key": key[1],
+            "posting_count": posting_count,
+        }
+        joined_ids.add(joined_id)
+
+    entries = [entries_by_key[key] for key in sorted(entries_by_key)]
+    return {"schema_version": CAPABILITY_PLAN_VERSION, "generation": generation, "entries": entries}
 
 
 def _row_key(row: Row) -> tuple[str, str]:
