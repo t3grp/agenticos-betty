@@ -214,6 +214,47 @@ def stored_rows_for_manifest_select(
 
 
 
+def stored_rows_for_content_select(
+    *, organization_id: UUID, virtual_table_id: UUID, snapshot_id: str
+):
+    """Select the complete bounded 14-field content projection for one generation.
+
+    This separate internal SELECT includes payload and values for the content
+    verifier. It filters only by explicit organization, virtual-table, and
+    snapshot IDs, without pre-filtering rows. The 1001-row limit lets callers
+    detect overflow beyond the verifier's 1000-row maximum. Map every selected
+    column by name and pass the full result to the content verifier in the same
+    transaction as the identity-manifest read. Keep the manifest selector
+    payload-free.
+    """
+    row = BettyMarketSnapshotRow
+    return (
+        select(
+            row.organization_id,
+            row.virtual_table_id,
+            row.snapshot_id,
+            row.logical_external_id,
+            row.schema_version,
+            row.view_id,
+            row.slice_key,
+            row.country_code,
+            row.sector,
+            row.role_family,
+            row.capability_key,
+            row.posting_count,
+            row.payload,
+            row.values,
+        )
+        .where(
+            row.organization_id == organization_id,
+            row.virtual_table_id == virtual_table_id,
+            row.snapshot_id == snapshot_id,
+        )
+        .order_by(row.logical_external_id.asc())
+        .limit(1_001)
+    )
+
+
 def database_time_select():
     """Read database wall-clock time in its own statement after any lock wait."""
     return select(func.clock_timestamp().label("checked_at"))
