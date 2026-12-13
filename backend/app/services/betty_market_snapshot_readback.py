@@ -12,6 +12,8 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+
 from app.repositories.betty_market_snapshot import (
     stored_rows_for_content_select,
     stored_rows_for_manifest_select,
@@ -135,8 +137,8 @@ async def verify_sealed_candidate_readback(
     lock before the generation lock is taken. The trusted content summary is
     frozen before SQL, and the configured record byte limit comes from settings.
     The full bounded projection is then streamed and verified while the
-    generation lock and transaction remain held. Callers must serialize candidate row writes on this
-    same generation lock and recheck expiry at promotion. This function does not
+    generation lock and transaction remain held. Callers must serialize
+    candidate row writes on this same generation lock and recheck expiry at promotion. This function does not
     promote, commit, or roll back. The caller owns writer locks and must roll back
     on every failure.
     """
