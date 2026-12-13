@@ -96,6 +96,21 @@ def v2_candidate_keys_select(
         organization_id=organization_id,
         virtual_table_id=virtual_table_id,
     ).subquery("current_market_generation")
+    expected_slice_key = func.concat(
+        "capability_v2:",
+        func.char_length(row.country_code),
+        ":",
+        row.country_code,
+        func.char_length(row.capability_key),
+        ":",
+        row.capability_key,
+        func.char_length(row.sector),
+        ":",
+        row.sector,
+        func.char_length(row.role_family),
+        ":",
+        row.role_family,
+    )
     return (
         select(
             row.organization_id,
@@ -135,14 +150,18 @@ def v2_candidate_keys_select(
             row.country_code.op("!~")(r"^[[:space:]]*$"),
             row.sector.is_not(None),
             row.sector.op("!~")(r"^[[:space:]]*$"),
+            row.sector.op("!~")(r"^[[:space:]]|[[:space:]]$"),
             row.role_family.is_not(None),
             row.role_family.op("!~")(r"^[[:space:]]*$"),
+            row.role_family.op("!~")(r"^[[:space:]]|[[:space:]]$"),
             row.capability_key.is_not(None),
             row.capability_key.op("!~")(r"^[[:space:]]*$"),
+            row.capability_key.op("!~")(r"^[[:space:]]|[[:space:]]$"),
             func.substr(row.slice_key, 1, len("capability_v2:")) == "capability_v2:",
             func.substr(row.slice_key, len("capability_v2:") + 1).op("!~")(
                 r"^[[:space:]]*$"
             ),
+            row.slice_key == expected_slice_key,
             row.posting_count >= 5,
             authorization_predicate,
         )
