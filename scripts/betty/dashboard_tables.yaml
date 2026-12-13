@@ -2406,8 +2406,22 @@ tables:
           from postings p join betty_workforce.job_posting_skills s using (job_posting_id)
          group by 1
       ),
+      -- Staged capability analysis only. It is deliberately not packed or published until
+      -- the consumer and SG scope gates are reviewed. Raw source labels stay internal.
+      capability_postings as materialized (
+        select distinct jp.job_posting_id, ms.source_country::text as country_code,
+               coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') as sector,
+               coalesce(nullif(btrim(jp.role_family), ''), 'Unclassified') as role_family,
+               mc.company_name, ms.source_name, ms.source_type
+          from betty_workforce.job_postings jp
+          join betty_workforce.market_sources ms using (market_source_id)
+          left join betty_workforce.market_companies mc using (market_company_id)
+          left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
+         where ms.source_country = 'SG' and jp.job_status in ('active', 'synthetic')
+      ),
       capability_skill_rows as (
-        select distinct p.job_posting_id,
+        select distinct p.job_posting_id, p.country_code, p.sector, p.role_family,
+               p.company_name, p.source_name, p.source_type, s.skill_name_normalized as skill_text,
                case
                  when lower(s.skill_name_normalized) ~ 'ai|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|llm|prompt|automation|agentic|ai literacy' then 'ai adoption'
                  when lower(s.skill_name_normalized) ~ 'cloud|gcp|google cloud|aws|azure|engineering|devops|architecture|security|cyber|python|java|sql|software|integration|data platform|platform|technical' then 'technical'
@@ -2421,18 +2435,62 @@ tables:
                  when lower(s.skill_name_normalized) ~ 'digital|tool|enterprise system|workflow' then 'digital fluency'
                  else 'unmapped'
                end as capability_key
-          from postings p join betty_workforce.job_posting_skills s using (job_posting_id)
+          from capability_postings p
+          join betty_workforce.job_posting_skills s using (job_posting_id)
          where s.skill_name_normalized is not null
       ),
-      g13 as (
-        select capability_key, count(distinct job_posting_id)::int as posting_count
+      capability_cells as (
+        select capability_key, country_code, sector, role_family,
+               count(distinct job_posting_id)::int as posting_count
           from capability_skill_rows
-         group by 1
+         group by 1, 2, 3, 4
+      ),
+      capability_skill_counts as (
+        select capability_key, country_code, sector, role_family, skill_text,
+               count(distinct job_posting_id)::int as posting_count
+          from capability_skill_rows
+         group by 1, 2, 3, 4, 5
+      ),
+      capability_source_counts as (
+        select capability_key, country_code, sector, role_family, 'company'::text as member_type,
+               coalesce(company_name, 'Unclassified') as member_key,
+               count(distinct job_posting_id)::int as posting_count
+          from capability_skill_rows
+         group by 1, 2, 3, 4, 6
+        union all
+        select capability_key, country_code, sector, role_family, 'source'::text as member_type,
+               coalesce(source_type, 'Unclassified') || '/' || coalesce(source_name, 'Unclassified') as member_key,
+               count(distinct job_posting_id)::int as posting_count
+          from capability_skill_rows
+         group by 1, 2, 3, 4, 6
       ),
       capability_safety as (
-        select c.capability_key, c.posting_count,
-               (select count(distinct job_posting_id) from postings) - c.posting_count as complement_count
-          from g13 c
+        select c.capability_key, c.country_code, c.sector, c.role_family, c.posting_count,
+               c.posting_count < 5
+               or exists (
+                 select 1 from capability_skill_counts s
+                  where s.capability_key = c.capability_key and s.country_code = c.country_code
+                    and s.sector = c.sector and s.role_family = c.role_family
+                    and (s.posting_count < 5 or c.posting_count - s.posting_count between 1 and 4)
+               )
+               or exists (
+                 select 1 from capability_source_counts m
+                  where m.capability_key = c.capability_key and m.country_code = c.country_code
+                    and m.sector = c.sector and m.role_family = c.role_family
+                    and (m.posting_count < 5 or c.posting_count - m.posting_count between 1 and 4)
+               ) as withheld
+          from capability_cells c
+      ),
+      capability_eligible_rows as (
+        select distinct r.capability_key, r.job_posting_id
+          from capability_skill_rows r
+          join capability_safety s using (capability_key, country_code, sector, role_family)
+         where not s.withheld
+      ),
+      capability_rollup as (
+        select capability_key, count(distinct job_posting_id)::int as posting_count
+          from capability_eligible_rows
+         group by 1
       ),
       g7 as (
         select signal_type, sector_tag, label, sum(value_count)::int as value_count
@@ -2479,8 +2537,7 @@ tables:
         union all
         select 'market'::text as view_id, 'skill_demand'::text as slice_key, coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text), '[]'::jsonb) as payload from g6 g
         union all
-        select 'market'::text as view_id, 'capability_demand'::text as slice_key, coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text), '[]'::jsonb) as payload from g13 g
-        union all
+        -- Capability output stays disabled pending consumer and scope review.
         select 'signals'::text as view_id, 'ranked_signals'::text as slice_key, coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text), '[]'::jsonb) as payload from g7 g
         union all
         select 'signals'::text as view_id, 'talent_flow'::text as slice_key, coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text), '[]'::jsonb) as payload from g8 g
@@ -2525,20 +2582,13 @@ tables:
                  select 1 from degenerate d where d.slice_key = ranked.slice_key and d.parent = ranked.parent
                )) as hidden
           from ranked
-      ), overlap_safety as (
-        select exists (
+      ), slice_safety as (
+        -- Skill sets overlap. A small published set or complement cannot be safely
+        -- paired with one sibling, so only this slice fails closed.
+        select 'skill_demand'::text as slice_key where exists (
           select 1 from g6 where posting_count < 5
             or ((select sum(posting_count) from g4) - posting_count between 1 and 4)
-          union all
-          select 1 from capability_safety
-           where posting_count < 5 or complement_count between 1 and 4
-        ) as unsafe
-      ), slice_safety as (
-        -- Skill and capability feeds share suppression so neither reveals the
-        -- withheld cells or complements of the other.
-        select 'skill_demand'::text as slice_key from overlap_safety where unsafe
-        union all
-        select 'capability_demand'::text as slice_key from overlap_safety where unsafe
+        )
         union all
         -- A source-type parent with only a small Other has no sibling to hide.
         select 'source_postings' where exists (
