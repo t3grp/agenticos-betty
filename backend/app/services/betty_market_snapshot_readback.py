@@ -12,7 +12,11 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories.betty_market_snapshot import stored_rows_for_manifest_select
+from app.repositories.betty_market_snapshot import (
+    stored_rows_for_content_select,
+    stored_rows_for_manifest_select,
+)
+from app.services.betty_market_snapshot_content import StoredSnapshotContentVerifier
 from app.services.betty_market_snapshot_manifest import (
     LEGACY_PAIRS,
     MANIFEST_FIELDS,
@@ -109,15 +113,21 @@ async def verify_sealed_candidate_readback(
     generation: str,
     total_row_count: int,
     trusted_manifest: Mapping[str, object],
+    trusted_content_summary: Mapping[str, object],
+    expected_column_ids: Mapping[str, str],
+    configured_record_limit_bytes: int,
 ) -> None:
     """Lock and verify a complete, unexpired v2 candidate in the caller transaction.
 
     The generation metadata is selected fresh under FOR UPDATE, then its strict
-    manifest and row totals are compared with independent trusted evidence before
-    the full bounded row projection is read and verified. Callers must serialize
-    all candidate row writes on this same generation lock and recheck expiry at
-    promotion. This function does not promote, commit, or roll back. The caller
-    owns writer locks and must roll back on every failure.
+    identity manifest and row totals are compared with independent trusted
+    evidence. The caller also supplies the separately locked actual column map,
+    content summary, and configured per-record byte limit. The full bounded
+    projection is then streamed and verified while this generation lock and
+    transaction remain held. Callers must serialize candidate row writes on this
+    same generation lock and recheck expiry at promotion. This function does not
+    promote, commit, or roll back. The caller owns writer locks and must roll back
+    on every failure.
     """
     trusted = _validate_readback_request(
         db,
@@ -126,6 +136,16 @@ async def verify_sealed_candidate_readback(
         generation=generation,
         total_row_count=total_row_count,
         trusted_manifest=trusted_manifest,
+    )
+    # Validate and freeze the actual column map and byte limit before any SQL.
+    content_verifier = StoredSnapshotContentVerifier(
+        expected_organization_id=organization_id,
+        expected_virtual_table_id=virtual_table_id,
+        expected_generation=generation,
+        expected_total_row_count=total_row_count,
+        trusted_content_summary=trusted_content_summary,
+        expected_column_ids=expected_column_ids,
+        configured_record_limit_bytes=configured_record_limit_bytes,
     )
     from app.repositories.betty_market_snapshot import (
         locked_candidate_metadata_select,
@@ -167,13 +187,14 @@ async def verify_sealed_candidate_readback(
     ):
         raise ValueError("Candidate metadata does not match trusted evidence")
 
-    await verify_stored_snapshot_readback(
+    await _verify_stored_snapshot_readback(
         db,
         organization_id=organization_id,
         virtual_table_id=virtual_table_id,
         generation=generation,
         total_row_count=total_row_count,
-        trusted_manifest=trusted,
+        trusted=trusted,
+        content_verifier=content_verifier,
     )
 
 
@@ -185,6 +206,9 @@ async def verify_stored_snapshot_readback(
     generation: str,
     total_row_count: int,
     trusted_manifest: Mapping[str, object],
+    trusted_content_summary: Mapping[str, object],
+    expected_column_ids: Mapping[str, str],
+    configured_record_limit_bytes: int,
 ) -> None:
     """Compare the complete stored projection to a trusted manifest.
 
@@ -194,6 +218,10 @@ async def verify_stored_snapshot_readback(
     organization, virtual table, and generation, then passed unchanged as
     mappings to the pure verifier. No filtering or partial verification occurs.
 
+    The caller must separately lock/read the actual column map and provide it
+    explicitly; there is no inferred or default mapping. The configured record
+    byte limit is also explicit. After identity-manifest verification, stream the
+    full content projection in bounded batches through the pure content verifier.
     Database and verification failures propagate. This function neither commits
     nor rolls back; the caller must roll back the transaction on any failure.
     """
@@ -205,7 +233,38 @@ async def verify_stored_snapshot_readback(
         total_row_count=total_row_count,
         trusted_manifest=trusted_manifest,
     )
+    # Validate and freeze the actual column map and byte limit before any SQL.
+    content_verifier = StoredSnapshotContentVerifier(
+        expected_organization_id=organization_id,
+        expected_virtual_table_id=virtual_table_id,
+        expected_generation=generation,
+        expected_total_row_count=total_row_count,
+        trusted_content_summary=trusted_content_summary,
+        expected_column_ids=expected_column_ids,
+        configured_record_limit_bytes=configured_record_limit_bytes,
+    )
+    await _verify_stored_snapshot_readback(
+        db,
+        organization_id=organization_id,
+        virtual_table_id=virtual_table_id,
+        generation=generation,
+        total_row_count=total_row_count,
+        trusted=trusted,
+        content_verifier=content_verifier,
+    )
 
+
+async def _verify_stored_snapshot_readback(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    virtual_table_id: UUID,
+    generation: str,
+    total_row_count: int,
+    trusted: Mapping[str, object],
+    content_verifier: StoredSnapshotContentVerifier,
+) -> None:
+    """Read identity and content projections inside the caller's locked transaction."""
     statement = stored_rows_for_manifest_select(
         organization_id=organization_id,
         virtual_table_id=virtual_table_id,
@@ -221,3 +280,16 @@ async def verify_stored_snapshot_readback(
         trusted_manifest=trusted,
         stored_rows=stored_rows,
     )
+
+    content_statement = stored_rows_for_content_select(
+        organization_id=organization_id,
+        virtual_table_id=virtual_table_id,
+        snapshot_id=generation,
+    ).execution_options(yield_per=100)
+    stream = await db.stream(content_statement)
+    try:
+        async for stored_row in stream.mappings():
+            content_verifier.add_row(stored_row)
+        content_verifier.finish()
+    finally:
+        await stream.close()
