@@ -6,8 +6,6 @@ organization storage lock before the table count lock and never commits.
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from uuid import UUID
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
