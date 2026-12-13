@@ -101,7 +101,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
   const t = useTranslations("betty");
   const locale = useLocale();
   const rubricNames = buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`));
-  const query = useBettyExecutiveAi(rubricNames);
+  const query = useBettyExecutiveAi(rubricNames, locale);
 
   if (country !== "SG") {
     const countryName = t(`countries.${country}`);
