@@ -18,7 +18,12 @@ from app.repositories.betty_market_snapshot import (
     stored_rows_for_content_select,
     stored_rows_for_manifest_select,
 )
-from app.services.betty_market_snapshot_content import StoredSnapshotContentVerifier
+from app.services.betty_market_snapshot_content import (
+    CONTENT_SUMMARY_VERSION,
+    ROW_FIELDS,
+    SUMMARY_FIELDS,
+    StoredSnapshotContentVerifier,
+)
 from app.services.betty_market_snapshot_schema_readback import (
     resolve_locked_importer_column_ids,
 )
@@ -119,39 +124,93 @@ def _same_manifest(stored: object, trusted: Mapping[str, object]) -> bool:
     )
 
 
-def _freeze_content_summary(value: object) -> Mapping[str, object]:
-    """Take a private, recursively immutable copy of trusted JSON evidence."""
-
-    def freeze(item: object) -> object:
-        if item is None or type(item) in (bool, int, float, str):
-            return item
-        if isinstance(item, Mapping):
-            try:
-                pairs = list(item.items())
-            except Exception:
-                raise ValueError(_INVALID_CONTENT_SUMMARY) from None
-            copied: dict[str, object] = {}
-            for key, nested in pairs:
-                if not isinstance(key, str):
-                    raise ValueError(_INVALID_CONTENT_SUMMARY) from None
-                copied[key] = freeze(nested)
-            return MappingProxyType(copied)
-        if isinstance(item, (list, tuple)):
-            try:
-                return tuple(freeze(nested) for nested in item)
-            except Exception:
-                raise ValueError(_INVALID_CONTENT_SUMMARY) from None
-        raise ValueError(_INVALID_CONTENT_SUMMARY)
-
-    if not isinstance(value, Mapping):
-        raise ValueError(_INVALID_CONTENT_SUMMARY)
+def _freeze_content_summary(
+    value: object, *, expected_total_row_count: int
+) -> Mapping[str, object]:
+    """Copy only the bounded, fixed content-summary shape before any await."""
     try:
-        frozen = freeze(value)
+        if not isinstance(value, Mapping) or len(value) != len(SUMMARY_FIELDS):
+            raise ValueError(_INVALID_CONTENT_SUMMARY)
+        summary_keys = tuple(value.keys())
+        if (
+            len(summary_keys) != len(SUMMARY_FIELDS)
+            or any(type(key) is not str for key in summary_keys)
+            or frozenset(summary_keys) != SUMMARY_FIELDS
+        ):
+            raise ValueError(_INVALID_CONTENT_SUMMARY)
+
+        schema_version = value["schema_version"]
+        organization_id = value["organization_id"]
+        virtual_table_id = value["virtual_table_id"]
+        generation = value["generation"]
+        summary_sha256 = value["sha256"]
+        if (
+            type(schema_version) is not int
+            or schema_version != CONTENT_SUMMARY_VERSION
+            or type(organization_id) is not str
+            or len(organization_id) != 36
+            or type(virtual_table_id) is not str
+            or len(virtual_table_id) != 36
+            or type(generation) is not str
+            or not 1 <= len(generation) <= 128
+            or type(summary_sha256) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", summary_sha256) is None
+        ):
+            raise ValueError(_INVALID_CONTENT_SUMMARY)
+
+        raw_column_ids = value["column_ids"]
+        if (
+            not isinstance(raw_column_ids, Mapping)
+            or len(raw_column_ids) != len(ROW_FIELDS)
+        ):
+            raise ValueError(_INVALID_CONTENT_SUMMARY)
+        column_keys = tuple(raw_column_ids.keys())
+        if (
+            len(column_keys) != len(ROW_FIELDS)
+            or any(type(key) is not str for key in column_keys)
+            or frozenset(column_keys) != ROW_FIELDS
+        ):
+            raise ValueError(_INVALID_CONTENT_SUMMARY)
+        column_ids: dict[str, str] = {}
+        for field in ROW_FIELDS:
+            column_id = raw_column_ids[field]
+            if type(column_id) is not str or len(column_id) != 36:
+                raise ValueError(_INVALID_CONTENT_SUMMARY)
+            column_ids[field] = column_id
+
+        raw_hashes = value["row_hashes"]
+        if (
+            isinstance(raw_hashes, (str, bytes, bytearray))
+            or not isinstance(raw_hashes, Sequence)
+            or type(expected_total_row_count) is not int
+            or not 0 <= expected_total_row_count <= MAX_ROWS
+            or len(raw_hashes) != expected_total_row_count
+            or len(raw_hashes) > MAX_ROWS
+        ):
+            raise ValueError(_INVALID_CONTENT_SUMMARY)
+        row_hashes: list[str] = []
+        for index in range(expected_total_row_count):
+            row_hash = raw_hashes[index]
+            if (
+                type(row_hash) is not str
+                or re.fullmatch(r"[0-9a-f]{64}", row_hash) is None
+            ):
+                raise ValueError(_INVALID_CONTENT_SUMMARY)
+            row_hashes.append(row_hash)
+
+        return MappingProxyType(
+            {
+                "schema_version": schema_version,
+                "organization_id": organization_id,
+                "virtual_table_id": virtual_table_id,
+                "generation": generation,
+                "column_ids": MappingProxyType(column_ids),
+                "row_hashes": tuple(row_hashes),
+                "sha256": summary_sha256,
+            }
+        )
     except Exception:
         raise ValueError(_INVALID_CONTENT_SUMMARY) from None
-    if not isinstance(frozen, Mapping):
-        raise ValueError(_INVALID_CONTENT_SUMMARY)
-    return frozen
 
 
 def _same_json_evidence(stored: object, trusted: object) -> bool:
@@ -212,7 +271,10 @@ async def verify_sealed_candidate_readback(
     )
     if type(expected_schema_version) is not int or expected_schema_version <= 0:
         raise ValueError(_INVALID_SCHEMA_READBACK)
-    frozen_content_summary = _freeze_content_summary(trusted_content_summary)
+    frozen_content_summary = _freeze_content_summary(
+        trusted_content_summary,
+        expected_total_row_count=total_row_count,
+    )
     # Copy the expected IDs before any await, then validate all trusted evidence.
     if not isinstance(expected_column_ids, Mapping):
         raise ValueError(_INVALID_SCHEMA_READBACK)
@@ -332,7 +394,10 @@ async def verify_stored_snapshot_readback(
         trusted_manifest=trusted_manifest,
         configured_record_limit_bytes=configured_record_limit_bytes,
     )
-    frozen_content_summary = _freeze_content_summary(trusted_content_summary)
+    frozen_content_summary = _freeze_content_summary(
+        trusted_content_summary,
+        expected_total_row_count=total_row_count,
+    )
     # Validate and freeze the actual column map and byte limit before any SQL.
     content_verifier = StoredSnapshotContentVerifier(
         expected_organization_id=organization_id,
