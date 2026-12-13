@@ -11,12 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.betty_market_snapshot import stored_rows_for_manifest_select
 from app.services.betty_market_snapshot_manifest import (
+    LEGACY_PAIRS,
     MAX_ROWS,
+    SNAPSHOT_ID_PATTERN,
     verify_stored_snapshot_manifest,
 )
-
-
-MIN_TOTAL_ROW_COUNT = 13
 
 
 async def verify_stored_snapshot_readback(
@@ -39,7 +38,7 @@ async def verify_stored_snapshot_readback(
     Database and verification failures propagate. This function neither commits
     nor rolls back; the caller must roll back the transaction on any failure.
     """
-    if not db.in_transaction():
+    if not db.is_active or not db.in_transaction():
         raise RuntimeError("An active caller transaction is required")
     if db.new or db.dirty or db.deleted:
         raise RuntimeError("A clean caller transaction is required")
@@ -49,9 +48,10 @@ async def verify_stored_snapshot_readback(
         raise ValueError("Explicit organization and virtual table UUIDs are required")
     if (
         not isinstance(generation, str)
+        or SNAPSHOT_ID_PATTERN.fullmatch(generation) is None
         or not isinstance(total_row_count, int)
         or isinstance(total_row_count, bool)
-        or not MIN_TOTAL_ROW_COUNT <= total_row_count <= MAX_ROWS
+        or not len(LEGACY_PAIRS) <= total_row_count <= MAX_ROWS
     ):
         raise ValueError("Explicit bounded generation and row count are required")
     if not isinstance(trusted_manifest, Mapping):
