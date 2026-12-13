@@ -56,7 +56,7 @@ class BettyMarketSnapshotGeneration(Base):
         Integer, nullable=True
     )
     content_summary: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        JSONB(none_as_null=True), nullable=True
     )
     refresh_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
