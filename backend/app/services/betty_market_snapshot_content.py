@@ -222,7 +222,7 @@ def _json_string_size_utf8(value: str, ceiling: int) -> int:
     size = 2
     for character in value:
         codepoint = ord(character)
-        if character in {'"', "\\"}:
+        if character in {'"', "\\"} or codepoint in {0x08, 0x09, 0x0A, 0x0C, 0x0D}:
             size += 2
         elif codepoint < 0x20:
             size += 6
