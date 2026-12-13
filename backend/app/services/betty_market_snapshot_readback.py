@@ -5,7 +5,7 @@ any required organization/table lock, and rollback on every failure.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from types import MappingProxyType
 from uuid import UUID
@@ -34,6 +34,7 @@ from app.services.betty_market_snapshot_manifest import (
 
 
 _INVALID_SCHEMA_READBACK = "invalid Betty market snapshot schema readback"
+_INVALID_CONTENT_SUMMARY = "A complete trusted content summary is required"
 
 
 def _validate_readback_request(
@@ -118,6 +119,60 @@ def _same_manifest(stored: object, trusted: Mapping[str, object]) -> bool:
     )
 
 
+def _freeze_content_summary(value: object) -> Mapping[str, object]:
+    """Take a private, recursively immutable copy of trusted JSON evidence."""
+
+    def freeze(item: object) -> object:
+        if item is None or type(item) in (bool, int, float, str):
+            return item
+        if isinstance(item, Mapping):
+            try:
+                pairs = list(item.items())
+            except Exception:
+                raise ValueError(_INVALID_CONTENT_SUMMARY) from None
+            copied: dict[str, object] = {}
+            for key, nested in pairs:
+                if not isinstance(key, str):
+                    raise ValueError(_INVALID_CONTENT_SUMMARY) from None
+                copied[key] = freeze(nested)
+            return MappingProxyType(copied)
+        if isinstance(item, (list, tuple)):
+            try:
+                return tuple(freeze(nested) for nested in item)
+            except Exception:
+                raise ValueError(_INVALID_CONTENT_SUMMARY) from None
+        raise ValueError(_INVALID_CONTENT_SUMMARY)
+
+    if not isinstance(value, Mapping):
+        raise ValueError(_INVALID_CONTENT_SUMMARY)
+    try:
+        frozen = freeze(value)
+    except Exception:
+        raise ValueError(_INVALID_CONTENT_SUMMARY) from None
+    if not isinstance(frozen, Mapping):
+        raise ValueError(_INVALID_CONTENT_SUMMARY)
+    return frozen
+
+
+def _same_json_evidence(stored: object, trusted: object) -> bool:
+    """Compare JSON recursively without Python's bool/int equality shortcut."""
+    if isinstance(stored, Mapping) and isinstance(trusted, Mapping):
+        return set(stored) == set(trusted) and all(
+            _same_json_evidence(stored[key], trusted[key]) for key in trusted
+        )
+    if (
+        isinstance(stored, Sequence)
+        and not isinstance(stored, (str, bytes, bytearray))
+        and isinstance(trusted, Sequence)
+        and not isinstance(trusted, (str, bytes, bytearray))
+    ):
+        return len(stored) == len(trusted) and all(
+            _same_json_evidence(left, right)
+            for left, right in zip(stored, trusted)
+        )
+    return type(stored) is type(trusted) and stored == trusted
+
+
 async def verify_sealed_candidate_readback(
     db: AsyncSession,
     *,
@@ -133,16 +188,18 @@ async def verify_sealed_candidate_readback(
     """Lock and verify a complete, unexpired v2 candidate in the caller transaction.
 
     The generation metadata is selected fresh under FOR UPDATE, then its strict
-    identity manifest and row totals are compared with independent trusted
-    evidence. The expected column IDs are copied and validated before SQL, then
+    identity manifest, row totals, table schema version, and content summary are
+    compared with independent trusted evidence. The content summary is privately
+    frozen before SQL and the same copy is passed to the verifier and metadata
+    comparison. The expected column IDs are copied and validated before SQL, then
     compared with every importer ID from the persisted table under its share
-    lock before the generation lock is taken. The trusted content summary is
-    frozen before SQL, and the configured record byte limit comes from settings.
+    lock before the generation lock is taken. The configured record byte limit
+    comes from settings.
     The full bounded projection is then streamed and verified while the
     generation lock and transaction remain held. Callers must serialize
-    candidate row writes on this same generation lock and recheck expiry at promotion. This function does not
-    promote, commit, or roll back. The caller owns writer locks and must roll back
-    on every failure.
+    candidate row writes on this same generation lock and recheck expiry at
+    promotion. This function does not promote, commit, or roll back. The caller
+    owns writer locks and must roll back on every failure.
     """
     trusted = _validate_readback_request(
         db,
@@ -153,6 +210,9 @@ async def verify_sealed_candidate_readback(
         trusted_manifest=trusted_manifest,
         configured_record_limit_bytes=settings.TABLES_MAX_RECORD_BYTES,
     )
+    if type(expected_schema_version) is not int or expected_schema_version <= 0:
+        raise ValueError(_INVALID_SCHEMA_READBACK)
+    frozen_content_summary = _freeze_content_summary(trusted_content_summary)
     # Copy the expected IDs before any await, then validate all trusted evidence.
     if not isinstance(expected_column_ids, Mapping):
         raise ValueError(_INVALID_SCHEMA_READBACK)
@@ -165,7 +225,7 @@ async def verify_sealed_candidate_readback(
         expected_virtual_table_id=virtual_table_id,
         expected_generation=generation,
         expected_total_row_count=total_row_count,
-        trusted_content_summary=trusted_content_summary,
+        trusted_content_summary=frozen_content_summary,
         expected_column_ids=frozen_expected_column_ids,
         configured_record_limit_bytes=settings.TABLES_MAX_RECORD_BYTES,
     )
@@ -216,6 +276,11 @@ async def verify_sealed_candidate_readback(
         or not _aware_datetime(candidate["expires_at"])
         or not _aware_datetime(checked_at)
         or not candidate["sealed_at"] <= checked_at < candidate["expires_at"]
+        or type(candidate["table_schema_version"]) is not int
+        or candidate["table_schema_version"] != expected_schema_version
+        or not _same_json_evidence(
+            candidate["content_summary"], frozen_content_summary
+        )
         or not _same_manifest(candidate["validation_manifest"], trusted)
     ):
         raise ValueError("Candidate metadata does not match trusted evidence")
@@ -267,13 +332,14 @@ async def verify_stored_snapshot_readback(
         trusted_manifest=trusted_manifest,
         configured_record_limit_bytes=configured_record_limit_bytes,
     )
+    frozen_content_summary = _freeze_content_summary(trusted_content_summary)
     # Validate and freeze the actual column map and byte limit before any SQL.
     content_verifier = StoredSnapshotContentVerifier(
         expected_organization_id=organization_id,
         expected_virtual_table_id=virtual_table_id,
         expected_generation=generation,
         expected_total_row_count=total_row_count,
-        trusted_content_summary=trusted_content_summary,
+        trusted_content_summary=frozen_content_summary,
         expected_column_ids=expected_column_ids,
         configured_record_limit_bytes=configured_record_limit_bytes,
     )

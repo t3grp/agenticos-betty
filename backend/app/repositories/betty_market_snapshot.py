@@ -284,6 +284,8 @@ def locked_candidate_metadata_select(
             BettyMarketSnapshotGeneration.sealed_at,
             BettyMarketSnapshotGeneration.expires_at,
             BettyMarketSnapshotGeneration.validation_manifest,
+            BettyMarketSnapshotGeneration.table_schema_version,
+            BettyMarketSnapshotGeneration.content_summary,
         )
         .where(
             BettyMarketSnapshotGeneration.organization_id == organization_id,
