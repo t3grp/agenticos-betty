@@ -1,51 +1,57 @@
 # Singapore market binding 4: v2 capability contract
 
-**Status:** design only for #130 / #344. This note does not activate the SQL, import rows, change the app, alter grants, or publish a release. Example values below are synthetic.
+**Status:** design only for #130 / #344. This note does not change the manifest, import rows, app, grants, or release. Examples are synthetic.
 
-## Contract and compatibility
+## Versioned table and slot
 
-Binding 4 remains the single market binding and the existing `agg_sg_market` virtual table remains the delivery table. Do not create a sixth binding or replace the current table. Preserve the existing columns and records used by current consumers:
+Keep the current `Betty · agg_sg_market` table, its records, schema and reader untouched as v1 rollback. Create a separate `Betty · agg_sg_market_v2` table for the versioned replacement. Binding 4 remains the only market slot: when all prerequisites below are met, swap only slot 4 to v2. This is not a sixth app binding. Keep slots 1–3 and 5 unchanged.
 
-- `view_id`
-- `slice_key`
-- `country_code`
-- `payload`
+V2 carries the complete set of existing market slices plus the scoped capability cells. Preserve each legacy slice's existing `view_id`, `slice_key`, and `payload` shape verbatim. A v2 table can use its own schema, created under the new name; do not alter v1 to make room for new columns.
 
-The current importer reuses a same-named virtual table without altering its schema. It fails with `COLUMNS_MISSING` if the source starts returning columns that the table lacks. Therefore, before any future manifest change, add nullable top-level `sector`, `role_family`, `capability_key`, and `posting_count` columns to the existing table through a separately reviewed schema migration. Do not rely on import to add them. Keep the legacy columns, labels and key intact; no destructive rename or type change.
+## V2 schema and collision-free keys
 
-The importer continues using the established table key `[view_id, slice_key]`. Keep every current `view_id`, `slice_key`, and payload shape unchanged. New records use `view_id = 'market'` and a versioned `slice_key` beginning `capability_v2:`. Encode the tuple (country, capability key, sector, role family) with an unambiguous length-prefixed encoding. Require the final joined key to fit the importer's 255-character external-id limit; reject an overlong identity rather than truncate or hash it. This keeps new keys disjoint from existing slice keys and unique for each country × capability × sector × role-family cell.
+V2 retains the four legacy columns `view_id`, `slice_key`, `country_code`, and `payload`, and adds top-level `sector`, `role_family`, `capability_key`, `posting_count`, and `snapshot_id`.
 
-For a synthetic illustration only:
+- Legacy slice rows keep their current keys and payloads; new dimension and snapshot fields may be null only where the legacy slice has no corresponding value.
+- Each capability cell is a separate `view_id = 'market'` row. It has `slice_key` prefixed `capability_v2:`, top-level `country_code`, `sector`, `role_family`, `capability_key`, and `posting_count`, and a null `payload`. The v2 reader uses these scalar fields, never parses scope values out of JSON.
+- The table key remains `[view_id, slice_key]`. Preserve legacy keys exactly. For a capability row, encode the tuple (country, capability key, sector, role family) with an unambiguous length-prefixed encoding after the version prefix. This makes v2 keys disjoint from legacy slice names and identifies one eligible cell.
+- Before passing any row to the importer, calculate the exact joined external ID `view_id + "|" + slice_key`. Reject it if it exceeds 255 characters. Do not pass oversized keys to the importer: its normal behavior hashes overlong IDs, which is not allowed for these keys.
 
-| view_id | slice_key | country_code | sector | role_family | capability_key | posting_count |
-|---|---|---|---|---|---|---:|
-| market | capability_v2:…(encoded tuple) | SG | Synthetic sector A | Synthetic role B | ai_adoption | 12 |
+Synthetic illustration only:
 
-## Scope and totals
+| view_id | slice_key | country_code | sector | role_family | capability_key | posting_count | snapshot_id |
+|---|---|---|---|---|---|---:|---|
+| market | capability_v2:<length-coded tuple> | SG | Synthetic sector A | Synthetic role B | ai_adoption | 12 | synthetic-generation-01 |
 
-Every v2 row carries `country_code`, `sector`, and `role_family` as top-level virtual-table columns. These labels align with #335’s scope aliases: country uses `country_code`, industry accepts `sector`, and role-family accepts `role_family`. The server must apply the viewer predicate before listing, counting, exporting, or reading a record. Public/publisher-fallback reads remain denied when #335 enforcement is enabled. Keep the feature flag off until schema migration, all read surfaces, grants and consumer behavior have been reviewed.
+## Viewer scope and snapshot gate
 
-V2 `posting_count` is a distinct count of eligible `job_posting_id` per country × capability × sector × role family. Deduplicate posting/skill candidates before counting; a posting with several matching skill tags counts once in each applicable capability cell. Do not sum different capability counts into a total posting count because capabilities can overlap.
+Every v2 row has top-level scope columns. Their labels match #335: `country_code`, `sector` (industry alias), and `role_family`. Apply the viewer grant in the server before any row is returned or counted. When enforcement is enabled, deny public/publisher-fallback access and deny a row if the viewer lacks a usable grant or a required scope column/value is missing. Do not depend on app-only filtering.
 
-Keep existing `skill_demand` and its payload unchanged during rollout. It is a legacy country-wide skill total, not a scoped subset. Never relabel it as a sector or role-family total, use it as a fallback for a viewer whose scope excludes it, or add it to v2 values. The consumer should use v2 as the only source for capability-by-scope cells. Existing readers can ignore the unknown `capability_v2:` slice key; the updated reader should prefer v2 and must not render both old and new values as one measure. For a viewer with a constrained scope, no v1 country total may appear in the capability panel if it is not authorized by the server predicate.
+Each row also carries a generation `snapshot_id`. Before a refresh starts, invalidate the active generation so no old or partially updated rows can be read. Import a complete generation only after viewer-scope enforcement is active and grants for the intended viewers have been verified. Promote a generation to current atomically only after every expected legacy slice and capability row has imported and the completeness and size checks pass. If import is partial, fails, has no current-generation marker, or the current generation is expired, deny the entire v2 snapshot.
 
-## Suppression and size limits
+The current #335 draft provides viewer scope predicates but does not establish an active-generation registry or freshness predicate. **Missing prerequisite:** add and review a server-side current-snapshot gate that ANDs with viewer scope on every direct read path: list/query, count, export, single-record, linked/read-through and app/API reads. A missing, incomplete, expired, or obsolete generation must produce no rows on every path. Verify this enforcement and the grants before any organization-visible v2 import. The #335 flag currently defaults off; do not import or swap slot 4 until enforcement is deployed, enabled and verified.
 
-Apply the joint privacy gate before emitting a v2 row or any associated dimension label:
+## Counts, legacy totals, and suppression
 
-- Require at least five distinct eligible postings in each country × capability × sector × role-family cell.
-- Also withhold the cell when a related skill, company, or source subgroup is below five, or its complement within the parent is between one and four.
-- Inherit the final redaction/withholding decisions from the related skill, company-posting, sector-pulse, and source-posting feeds. If any required parent is withheld, withhold the v2 cell and its labels too.
-- Never publish a withheld marker, suppressed count, excluded-member label, or a residual from which a suppressed cell can be reconstructed. Missing/withheld is not zero.
+Count distinct eligible `job_posting_id` once per country × capability × sector × role-family cell after deduplicating posting/skill candidates. Multiple matching skill tags on one posting do not increase the posting count for that capability; counts across different capabilities may overlap and must never be summed as a unique-posting total.
 
-Retain the binding’s existing upper bounds: at most 1,000 result rows and at most 1,000,000 serialized bytes in any record. Also stay within the importer’s 5,000-row aggregate cap, per-record limit, configured per-table row/storage quotas, and organization storage quota; the strictest limit wins. Recompute the estimate after adding the top-level fields. If any bound is exceeded, skip the aggregate as a whole and report the limit; never truncate a cohort or silently drop rows.
+Keep the v1 country-wide `skill_demand` total separate from v2 cells. Never relabel or fallback to a country total for a restricted viewer, and never add the v1 total to v2 values. The consumer renders v2 cells for capability-by-scope views and never presents v1 totals as scoped values. Legacy consumers can ignore the new `capability_v2:` slices; the migrated slot-4 consumer must not double-render v1 and v2 as one measure.
+
+Apply the joint suppression gate before emitting a cell or any associated dimension label:
+
+- Require at least five distinct eligible postings per country × capability × sector × role family.
+- Withhold if a related skill, company, or source subgroup is below five, or its complement within the parent is one to four.
+- Inherit final redactions from the skill, company-posting, sector-pulse and source-posting feeds. A withheld parent withholds the dependent capability cell and labels too.
+- Publish no suppressed marker, count, excluded-member label, or reconstructable residual. Missing/withheld is not zero.
+
+Retain the existing SQL limits of 1,000 result rows and 1,000,000 serialized bytes per record, the importer's 5,000-row aggregate cap, and all configured table/organization row and storage quotas. Apply the strictest limit to the whole generation. Recompute estimates for the new schema; reject the generation rather than truncate or expose a partial snapshot.
 
 ## Rollout and rollback
 
-1. Keep the current manifest output, table, app reader, #335 flag and grants unchanged while this contract receives independent review. No import or release is part of this stage.
-2. Before implementation, review a migration that adds only nullable fields to the existing table and a manifest revision that preserves every legacy slice/key and emits v2 rows. Confirm top-level predicates cover list, query, count, export, single-record and app reads before enabling the flag.
-3. Update the consumer to render v2 cells only after scope-filtered delivery. Keep the legacy skill feed available for older consumers; do not combine its totals with v2.
-4. Enable only after the scope/privacy review and data contract are approved. Verify the actual consumer and table readback before any wider release.
-5. To roll back, disable v2 emission and restore the prior consumer behavior. Leave legacy slices and existing keys intact. Do not assume a keyed import prunes v2 rows; any removal of imported v2 records needs a separately reviewed cleanup step. Keep the added nullable columns until a later reviewed migration proves no reader depends on them.
+1. Keep v1, the current manifest, app reader, grants and #335 flag untouched while v2 and the snapshot gate receive separate review. No import or publication is included here.
+2. Implement and verify #335 viewer filtering plus the missing active-generation gate on every read path. Verify the grants and expiry policy before any organization-visible v2 import.
+3. Create the new v2 table and load a complete snapshot. Keep it unreadable until the generation is atomically marked current. Only then change slot 4 to read v2; leave every other slot unchanged.
+4. The consumer uses v2 scoped cells, not v1 totals, for capability-by-scope views. If v2 is absent, stale, incomplete or unauthorized, show unavailable; never fall back to v1 country totals.
+5. To roll back, first invalidate v2's active generation so both app and direct API reads deny its rows. Then restore slot 4 to the untouched v1 table. Keep v2 rows stored but inaccessible; do not assume a keyed import prunes records. Any later deletion is a separately reviewed action.
 
-**References:** #344 draft at `3c41708af481ee4c4c228974eb535b6b728042e3`; base `betty` at `96e41915847cc59ea7809a3b356928c222eb790a`; #335 scope draft at `c940ff77cbe4ef0f5e6edbf4eb911fcdbb06d064`; importer contract in `scripts/betty/import_dashboard_tables.py` (table reuse, column matching, keying and limits).
+**References:** #344 draft at `3c41708af481ee4c4c228974eb535b6b728042e3`; base `betty` at `96e41915847cc59ea7809a3b356928c222eb790a`; #335 scope draft at `c940ff77cbe4ef0f5e6edbf4eb911fcdbb06d064`; importer behavior in `scripts/betty/import_dashboard_tables.py`, including overlong-ID hashing at lines 331–343 and same-name table reuse at 351–376.
