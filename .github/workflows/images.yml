@@ -182,7 +182,6 @@ jobs:
             --region "$GCP_REGION" \
             --service-account "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_BUILD_SA" \
             --gcs-source-staging-dir "$GCP_SOURCE_BUCKET/source" \
-            --gcs-log-dir "$GCP_SOURCE_BUCKET/logs" \
             --config cloudbuild.yaml \
             --substitutions "_AR_IMAGE_PREFIX=$AR_IMAGE_PREFIX,_IMAGES=$images,_BUILD_TAG=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT,_SHA=$SHA,_BROWSER_BASE=$BROWSER_BASE,_BROWSER_KEY=$BROWSER_KEY,_SOURCE=https://github.com/$GITHUB_REPOSITORY" \
             --quiet
