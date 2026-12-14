@@ -2,9 +2,10 @@
 
 The BEE flag is read once when the node registry loads, so it is process-wide.
 This gate narrows what that flag exposes: a `bee.*` node runs only for the one
-pinned organization, only for a manual API run in real mode. Every other run -
-another organization, a schedule, a table trigger, a test run - fails the node
-with a code and never reaches the handler. Research nodes are not gated here;
+pinned organization, only for a real-mode run started by the API or by the
+workflow's own schedule. Every other run - another organization, a table
+trigger, a webhook, a test run - fails the node with a code and never reaches
+the handler. Research nodes are not gated here;
 they stay behind their own flag.
 """
 
@@ -40,7 +41,7 @@ def bee_refusal(
         return REFUSED_FLAG_OFF
     if run_organization_id != _pinned_organization():
         return REFUSED_ORGANIZATION
-    if triggered_by != WorkflowRunTrigger.API.value:
+    if triggered_by not in (WorkflowRunTrigger.API.value, WorkflowRunTrigger.SCHEDULE.value):
         return REFUSED_TRIGGER
     if mode != WorkflowRunMode.REAL.value:
         return REFUSED_MODE

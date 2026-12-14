@@ -1,0 +1,15 @@
+[Unit]
+Description=Betty dashboard-table ingestion (twice daily, aligned after BEE intake)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Operator-provided: a private env file with SOURCE_DATABASE_URL, BETTYOS_API_URL
+# and BETTYOS_TOKEN. No credentials live in this repository.
+EnvironmentFile=/etc/betty/dashboard-import.env
+Environment=BETTY_DASHBOARD_LOCK=/run/betty-dashboard-import/lock
+RuntimeDirectory=betty-dashboard-import
+# Adjust to the checkout on the host that runs the ingestion.
+WorkingDirectory=/opt/agenticos-betty
+ExecStart=/usr/bin/python3 scripts/betty/run_dashboard_import.py

@@ -1,7 +1,7 @@
 """The BEE intake, promote and write steps, run through the real engine on Postgres (#245).
 
-Each graph is published through the validator and driven by the dispatcher. The run input carries
-only a staged payload ref. Staged rows live in `bee_stage_batches`, are written through
+Each graph is published through the validator and driven by the dispatcher as a schedule
+tick: the run input carries only the tick, and the intake claims the newest staged payload. Staged rows live in `bee_stage_batches`, are written through
 `VirtualTableService`, and are hard-deleted by the retention sweep once expired. Proved here: a planned
 export lands in its tables with the pointer last; a rerun updates in place; a refused plan writes
 nothing; a ref for another organization or an expired batch fails the run; no persisted run input,
@@ -51,15 +51,15 @@ def _auth(member) -> AuthContext:
 async def _run_input(
     engine: AsyncEngine, auth: AuthContext, run_id: str, *, now: datetime | None = None, ttl=None
 ) -> dict[str, Any]:
-    """Stage the payload through the org-authorized ingress. The run input carries only its ref."""
+    """Stage the payload through the org-authorized ingress; the tick claims it as latest."""
     factory = async_sessionmaker(engine, expire_on_commit=False)
     kwargs = {"now": now or datetime.now(UTC)}
     if ttl is not None:
         kwargs["ttl"] = ttl
     async with factory() as db:
-        ref = await bee_stage.stage_payload(db, auth, _fixture(), **kwargs)
+        await bee_stage.stage_payload(db, auth, _fixture(), **kwargs)
         await db.commit()
-    return {"payload_ref": str(ref), "checked_at": CHECKED_AT, "run_id": run_id}
+    return {"fired_at": CHECKED_AT, "input": {}}
 
 
 async def _world(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch):
@@ -90,12 +90,12 @@ async def _seed_bee_run(
     run_input: dict[str, Any],
     member: tuple[User, Organization],
 ) -> SeededRun:
-    """Seed a BEE integration run through the permitted pinned-org API path."""
+    """Seed a BEE integration run as a schedule tick in the pinned org."""
     return await seed_run(
         engine,
         graph,
         run_input=run_input,
-        triggered_by="api",
+        triggered_by="schedule",
         member=member,
         mode=WorkflowRunMode.REAL,
     )
@@ -178,13 +178,13 @@ async def test_nothing_persisted_for_the_run_holds_a_staged_row(
     run = await drive(seeded)
 
     assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
-    assert set(run.input) == {"payload_ref", "checked_at", "run_id"}
+    assert set(run.input) == {"fired_at", "input"}
     persisted = await _persisted(engine, run.id)
     assert _sample_external_id() not in persisted
     assert '"catalog"' not in persisted and '"pages"' not in persisted
 
 
-async def test_a_rerun_of_the_same_export_updates_in_place(
+async def test_a_rerun_of_the_same_export_is_refused_and_writes_nothing(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     member, tables = await _world(engine, monkeypatch)
@@ -202,8 +202,10 @@ async def test_a_rerun_of_the_same_export_updates_in_place(
         )
     )
 
-    assert second.status == WorkflowRunStatus.SUCCEEDED.value, second.error
+    # The staged revision is already active: refused, never silently re-ingested.
+    assert second.status != WorkflowRunStatus.SUCCEEDED.value
     assert {name: await _count(engine, tables[name].id) for name in DATA_TABLES} == before
+    assert await _pointer(engine, member, tables) == "content-1"
 
 
 async def test_a_refused_plan_completes_with_a_refused_promotion_and_writes_nothing(
@@ -259,7 +261,7 @@ async def test_a_run_spoofing_the_winners_run_id_is_refused_and_keeps_the_pointe
     assert await _pointer(engine, member, tables) == "content-1"
 
 
-async def test_a_ref_from_another_organization_fails_the_run(
+async def test_a_payload_staged_only_in_another_organization_fails_the_run(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     member, tables = await _world(engine, monkeypatch)
@@ -275,7 +277,7 @@ async def test_a_ref_from_another_organization_fails_the_run(
     assert "catalog" not in json.dumps(run.error or {}, default=str)
 
 
-async def test_an_expired_ref_fails_the_run(
+async def test_an_expired_payload_is_not_claimed_by_a_tick(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     member, tables = await _world(engine, monkeypatch)
@@ -338,6 +340,27 @@ async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
             .all()
         )
     assert [w.slug for w in rows] == [bee_pipeline.SLUG]
+    # Published with its schedule on, in Singapore time; the second install cut
+    # no new version.
+    assert rows[0].status == "published"
+    assert rows[0].settings.get("timezone") == "Asia/Singapore"
+    assert rows[0].live_trigger == "trigger.schedule"
+    assert rows[0].current_version_id is not None
+    from app.db.models.workflow import WorkflowVersion
+
+    async with factory() as db:
+        versions = (
+            (
+                await db.execute(
+                    sql_select(WorkflowVersion).where(
+                        WorkflowVersion.workflow_id == rows[0].id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert len(versions) == 1
     async with factory() as db:
         personal = await seed_member(db)
         org = await db.get(Organization, personal[1].id)

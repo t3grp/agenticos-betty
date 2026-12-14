@@ -43,8 +43,8 @@ class BeeWritePointerInput(BaseModel):
     # Bound to the promote step's status: a refused plan fails this step's input, so the pointer stays.
     plan_status: Literal["ready"]
     intake: BeeIntakeOutput
-    run_id: str = Field(min_length=1, max_length=64)
-    now: str = Field(min_length=1)
+    run_id: str = Field(default="", max_length=64)
+    now: datetime | str
     # The revision the pointer held when this run was planned; "" before the first import.
     planned_against: str = Field(max_length=128)
 
@@ -63,7 +63,9 @@ async def check_resources(db, ctx, config: BaseModel) -> list[tuple[str, str]]:
     return await check_table(db, ctx, config.table, writes=True)
 
 
-def _clock(value: str) -> datetime | None:
+def _clock(value: datetime | str) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else None
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:
