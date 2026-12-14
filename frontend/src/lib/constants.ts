@@ -12,6 +12,8 @@ export const ROUTES = {
   WORK: "/work",
   CHAT: "/chat",
   BETTY: "/betty",
+  // The Betty dashboard as a built-in app under /apps; /betty still serves.
+  BETTY_APP: "/apps/betty",
   CHAT_BOARD: "/chat/board",
   INBOX: "/inbox",
   AGENT_MESSAGES: "/agent-messages",

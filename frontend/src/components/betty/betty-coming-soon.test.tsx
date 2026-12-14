@@ -25,7 +25,7 @@ describe("BettyComingSoon", () => {
     expect(screen.getByText("modules.architecture.description")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "comingSoon.back" })).toHaveAttribute(
       "href",
-      "/betty?country=ID&sector=big",
+      "/apps/betty?country=ID&sector=big",
     );
   });
 });

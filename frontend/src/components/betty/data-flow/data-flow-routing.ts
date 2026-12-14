@@ -11,7 +11,7 @@ export function dataFlowViewHref(pathname: string, search: string, view: DataFlo
 export function dataFlowModulePath(route: string): string {
   if (route === "/") return bettyModulePath("exec");
   if (route === "/jobs-to-be-done") return bettyModulePath("jtbd");
-  return `/betty${route}`;
+  return `/apps/betty${route}`;
 }
 
 export function dataFlowModuleHref(route: string, scope: BettyScope): string {

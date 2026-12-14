@@ -13,6 +13,7 @@ NAVIGATION_ITEM_IDS = (
     "agentMessages",
     "allApps",
     "marketplace",
+    "betty",
     "agents",
     "workflows",
     "routines",

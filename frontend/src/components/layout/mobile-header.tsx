@@ -25,6 +25,7 @@ import { ROUND_CHROME } from "@/components/ui/control-styles";
 import { useAssistant } from "@/hooks/use-assistant";
 import { useScrolledTitle } from "@/hooks/use-scrolled-title";
 import { pageOf } from "@/lib/assistant-bubbles";
+import { isBettyPath } from "@/lib/betty/modules";
 import { cn } from "@/lib/utils";
 import { useSidebarStore } from "@/stores";
 
@@ -43,7 +44,7 @@ export function MobileHeader() {
 
   // The chat draws its own top on a phone: buttons floating over the
   // transcript, which gets the whole height (`PhoneChatBar`).
-  if (onChat || path === "/betty" || path.startsWith("/betty/")) return null;
+  if (onChat || isBettyPath(path)) return null;
 
   return (
     <header
