@@ -107,9 +107,14 @@ describe("BettyModuleNav", () => {
   });
   it("disables unavailable source entries without Soon pills or working links", () => {
     render(<BettyModuleNav />);
-    for (const key of ["canvas", "insights", "monthly"]) {
+    for (const key of ["canvas", "monthly"]) {
       expect(screen.getByRole("button", { name: `shell.nav.${key}` })).toBeDisabled();
     }
+    // Insights is built (#361): an enabled link to its module, not a disabled entry.
+    expect(screen.getByRole("link", { name: "shell.nav.insights" })).toHaveAttribute(
+      "href",
+      "/apps/betty/insights-to-be-tested?country=TH&sector=hps",
+    );
     expect(screen.getByRole("link", { name: "shell.nav.about" })).toBeEnabled();
     expect(screen.getByRole("link", { name: "shell.nav.future" })).toBeEnabled();
     expect(screen.queryByText("soon")).not.toBeInTheDocument();
