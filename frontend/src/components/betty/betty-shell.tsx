@@ -20,7 +20,13 @@ const serverShortcutHint = (): null => null;
 const openSearch = () => window.dispatchEvent(new Event("command-palette:open"));
 
 /** Native frame follows the frozen workspace. The existing access gate owns authorization. */
-export function BettyShell({ children }: { children: ReactNode }) {
+export function BettyShell({
+  children,
+  researchEnabled = false,
+}: {
+  children: ReactNode;
+  researchEnabled?: boolean;
+}) {
   const t = useTranslations("betty");
   const shortcutHint = useSyncExternalStore(
     subscribeToPlatform,
@@ -124,7 +130,7 @@ export function BettyShell({ children }: { children: ReactNode }) {
               </label>
             </div>
             <Suspense fallback={null}>
-              <BettyModuleNav />
+              <BettyModuleNav researchEnabled={researchEnabled} />
             </Suspense>
             <div className="betty-navigation-footer">
               <button type="button" disabled className="betty-nav-entry">

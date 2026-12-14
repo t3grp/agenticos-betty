@@ -71,7 +71,7 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
     () => client.getQueryState<HeaderData>(queryKey),
     () => undefined,
   );
-  if (!BETTY_BUILT_MODULES.has(moduleId)) return null;
+  if (moduleId === "jobs-research" || !BETTY_BUILT_MODULES.has(moduleId)) return null;
   // The future-action page creates its query on mount; before that the module reports no state.
   if (isFutureAction && !query) return null;
   const status: HeaderStatus =
@@ -197,14 +197,14 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
             </span>
           </>
         )}
-        {moduleId !== "settings" && moduleId !== "automation" && (
+        {moduleId !== "settings" && moduleId !== "automation" && moduleId !== "jobs-research" && (
           <Suspense fallback={null}>
             <BettyScopeFilters />
           </Suspense>
         )}
       </div>
       <div className="betty-toolbar-trailing">
-        {moduleId !== "automation" && (
+        {moduleId !== "automation" && moduleId !== "jobs-research" && (
           <Suspense fallback={null}>
             <BettyDataStatus moduleId={moduleId} />
           </Suspense>

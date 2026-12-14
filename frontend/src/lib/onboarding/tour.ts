@@ -204,9 +204,10 @@ export interface TourStep {
 /** What this deployment offers; a step naming a feature is hidden while it is off. */
 export interface TourFeatures {
   networks: boolean;
+  bettyResearch?: boolean;
 }
 
-export const ALL_FEATURES: TourFeatures = { networks: true };
+export const ALL_FEATURES: TourFeatures = { networks: true, bettyResearch: true };
 
 export const TOUR_STEPS: readonly TourStep[] = [
   {
@@ -467,6 +468,15 @@ export const TOUR_STEPS: readonly TourStep[] = [
     gated: true,
     page: "/betty/internal",
     target: "betty-internal",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
+    id: "betty-jobs-research",
+    gated: true,
+    page: "/betty/jobs-research",
+    target: "betty-jobs-research",
+    feature: "bettyResearch",
     permission: Perm.tablesView,
     optional: true,
   },

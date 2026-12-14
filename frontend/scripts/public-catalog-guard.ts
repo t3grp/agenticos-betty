@@ -449,7 +449,12 @@ export function gatedTextInSource(
 }
 
 /** The loaders that return Betty data or text, which a page may call only after its gate. */
-export const GATED_LOADERS = ["loadHeldCopy", "loadAccountVisionRows", "getGatedMessages"] as const;
+export const GATED_LOADERS = [
+  "loadHeldCopy",
+  "loadAccountVisionRows",
+  "getGatedMessages",
+  "fetchBettyJobsResearchData",
+] as const;
 
 /**
  * The gated loaders a Betty page or layout calls without `await enforceBetty()` in the

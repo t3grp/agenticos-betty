@@ -114,6 +114,17 @@ describe("BettyModuleNav", () => {
     expect(screen.getByRole("link", { name: "shell.nav.future" })).toBeEnabled();
     expect(screen.queryByText("soon")).not.toBeInTheDocument();
   });
+  it("shows jobs research only when its server-side feature flag is enabled", () => {
+    const { unmount } = render(<BettyModuleNav />);
+    expect(screen.queryByRole("link", { name: "shell.nav.jobsResearch" })).not.toBeInTheDocument();
+    unmount();
+
+    render(<BettyModuleNav researchEnabled />);
+    expect(screen.getByRole("link", { name: "shell.nav.jobsResearch" })).toHaveAttribute(
+      "href",
+      "/apps/betty/jobs-research",
+    );
+  });
   it("marks exactly one current destination and switches sidebar tabs", () => {
     render(<BettyModuleNav />);
     expect(screen.getByRole("link", { name: "shell.nav.exec" })).toHaveAttribute(
