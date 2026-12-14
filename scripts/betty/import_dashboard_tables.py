@@ -544,7 +544,13 @@ def main() -> int:
             not isinstance(entry, dict)
             or not isinstance(entry.get("name"), str)
             or not entry["name"].strip()
-            or ("query" in entry and not isinstance(entry["query"], str))
+            or (
+                "query" in entry
+                and (
+                    not isinstance(entry["query"], str)
+                    or not entry["query"].strip()
+                )
+            )
             for entry in entries
         ):
             sys.exit("scheduled import refused: unsupported dashboard table entry")
@@ -606,7 +612,7 @@ def main() -> int:
                 break
             try:
                 with conn.cursor() as cur:
-                    if entry.get("query"):
+                    if "query" in entry:
                         table = describe_query(cur, name, entry["query"], entry["key"])
                     else:
                         table = describe(cur, name, entry["key"])
