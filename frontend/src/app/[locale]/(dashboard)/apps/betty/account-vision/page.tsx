@@ -3,4 +3,6 @@
  * page the legacy `/betty` address serves, re-exported so the two addresses
  * cannot drift. New links use this address; `/betty` keeps working.
  */
-export { default, dynamic } from "../../../betty/account-vision/page";
+export { default } from "../../../betty/account-vision/page";
+
+export const dynamic = "force-dynamic";
