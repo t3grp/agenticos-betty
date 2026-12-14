@@ -35257,7 +35257,16 @@
         "jobs": "Jobs to be Done",
         "future": "Into The Future",
         "demand": "Demand (DDSS)",
-        "dataFlow": "Data flow"
+        "dataFlow": "Data flow",
+        "skillsGap": "Skills Gap",
+        "reskilling": "Reskilling",
+        "pipeline": "Demand Pipeline",
+        "clients": "Clients",
+        "ddssSea": "DDSS Demand",
+        "accountVision": "Account Vision",
+        "action": "Action Planning",
+        "synthesis": "Executive Synthesis",
+        "internal": "Source Controls"
       },
       "header": {
         "viewControls": "View controls",

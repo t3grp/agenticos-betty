@@ -12,6 +12,7 @@ import {
   bettyLegacyModulePath,
   bettyModuleForPath,
   bettyModulePath,
+  bettyNavigationModule,
   isBettyPath,
   isBettyModuleId,
 } from "./modules";
@@ -56,6 +57,12 @@ describe("betty modules", () => {
     expect(bettyModuleForPath("/betty/chat")).toBe("chat");
     expect(bettyModulePath("settings")).toBe("/apps/betty/settings");
     expect(BETTY_APP_ROUTES).toEqual({});
+  });
+
+  it("makes every built module its own rail destination", () => {
+    for (const id of BETTY_BUILT_MODULES) {
+      expect(bettyNavigationModule(id)).toBe(id);
+    }
   });
 
   it("hides knowledge from BettyOS, so its address is a 404", () => {
