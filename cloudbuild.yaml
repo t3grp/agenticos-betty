@@ -32,7 +32,7 @@ steps:
               set -- --build-arg 'EXTRAS=--extra browser'
               ;;
             frontend)
-              context=frontend
+              context=.
               file=frontend/Dockerfile
               ;;
             browser)
