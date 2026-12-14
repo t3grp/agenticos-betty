@@ -2309,7 +2309,7 @@ function canVisitStep(
   features: TourFeatures,
 ): boolean {
   return (
-    (step.feature === undefined || features[step.feature]) &&
+    (step.feature === undefined || features[step.feature] === true) &&
     (!step.permission || can(step.permission)) &&
     (!step.anyPermission || step.anyPermission.some(can))
   );

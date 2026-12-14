@@ -124,7 +124,7 @@ async function queryRows(
   throw new Error("Research table exceeds the read limit");
 }
 
-function optionLabel(table: TableRead, label: string, value: CellValue): string {
+function optionLabel(table: TableRead, label: string, value: CellValue | undefined): string {
   const found = column(table, label);
   if (found.type !== "single_select") return typeof value === "string" ? value : "";
   return found.options.find((option) => option.id === value && !option.archived)?.label ?? "";
