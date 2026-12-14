@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Provision and manually run the pinned BEE intake. Dry-run is the default.
+"""Provision, publish and schedule the pinned BEE intake. Dry-run is the default.
 
 Uses only stdlib and checked-in pipeline/spec files. Tokens are read from a private
 file at runtime. No payload, server error body, token, or workflow output is logged.
-Research and recurring execution are deliberately outside this operator's scope.
+Applying sets the workflow timezone to Asia/Singapore and publishes the graph, which
+switches on its twice-daily schedule (06:30 and 18:30 SGT); publishing an unattended
+trigger needs a member session token, not an API key. A payload file still runs one
+manual verification run against the published graph. Research stays disabled.
 """
 
 import argparse
@@ -23,6 +26,8 @@ from uuid import UUID
 ROOT = Path(__file__).resolve().parents[2]
 TABLES = ("bee_sync_runs", "bee_sources", "bee_observations", "bee_inventory")
 SLUG = "bee-intake-promote"
+TIMEZONE = "Asia/Singapore"
+SCHEDULE = "30 6,18 * * * Asia/Singapore"
 NIL = "00000000-0000-0000-0000-000000000000"
 Json = dict[str, object]
 
@@ -140,7 +145,7 @@ def graph_for(tables: dict[str, Json]) -> Json:
     for node in graph["nodes"]:
         definition = node["definition_id"]
         if definition not in {
-            "core.input",
+            "trigger.schedule",
             "core.output",
             "bee.intake",
             "bee.promote",
@@ -226,7 +231,8 @@ def rollout(
     """Do not retry mutations or compensate pointer writes; preserve server state on failure.
 
     A pending run is returned once. Resume readback using --run-id, without
-    staging or starting another run. Native core.input is manual, not scheduled.
+    staging or starting another run. Publishing switches on the schedule trigger;
+    the optional payload run is a manual verification of the same published graph.
     """
     verify_org(client, org_id, org_slug)
     specs = columns_from_spec()
@@ -268,7 +274,7 @@ def rollout(
         "organization_id": org_id,
         "missing_tables": missing,
         "workflow_exists": workflow is not None,
-        "schedule": "manual-only",
+        "schedule": SCHEDULE,
         "research": "disabled",
     }
     if not apply:
@@ -289,6 +295,16 @@ def rollout(
                 "PATCH",
                 f"/workflows/{workflow_id}/draft",
                 {"graph": graph, "expected_revision": detail["draft_revision"]},
+            )
+        settings = detail.get("settings") or {}
+        if settings.get("timezone") != TIMEZONE:
+            # The cron is read in the workflow's timezone (UTC when unset), so set
+            # it before publishing; an already-live schedule is retimed by the API.
+            kept = {k: v for k, v in settings.items() if k != "error_workflow_run_as"}
+            detail = client.request(
+                "PUT",
+                f"/workflows/{workflow_id}/settings",
+                {**kept, "timezone": TIMEZONE},
             )
         live_id = detail.get("current_version_id")
         live = (
@@ -313,11 +329,12 @@ def rollout(
         if not isinstance(payload, dict):
             raise Refused("payload_shape_invalid")
         staged = client.request("POST", "/bee/payloads", {"payload": payload})
-        run_input = {
-            "payload_ref": uid(staged["payload_ref"]),
-            "checked_at": staged["checked_at"],
-            "run_id": uid(staged["run_id"]),
-        }
+        # The published graph starts from its schedule trigger; a manual
+        # verification run hands it the same tick shape, and the intake claims
+        # the payload staged just above as the newest one.
+        uid(staged["payload_ref"])
+        uid(staged["run_id"])
+        run_input = {"fired_at": staged["checked_at"], "input": {}}
         run = client.request(
             "POST",
             "/workflow-runs",

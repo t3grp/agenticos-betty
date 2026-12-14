@@ -1,4 +1,4 @@
-"""The BEE execution gate refuses every run but one manual real run in the pinned org (#245).
+"""The BEE execution gate refuses every run but a real API or schedule run in the pinned org (#245).
 
 Pure-function tests: no database, no worker, no network.
 """
@@ -38,8 +38,18 @@ def test_other_organization_is_refused() -> None:
     assert _refusal(run_organization_id=OTHER) == bee_gate.REFUSED_ORGANIZATION
 
 
-def test_schedule_trigger_is_refused() -> None:
-    assert _refusal(triggered_by="schedule") == bee_gate.REFUSED_TRIGGER
+def test_schedule_trigger_in_pinned_org_is_allowed() -> None:
+    assert _refusal(triggered_by="schedule") is None
+
+
+def test_schedule_trigger_in_other_org_is_refused() -> None:
+    assert _refusal(triggered_by="schedule", run_organization_id=OTHER) == (
+        bee_gate.REFUSED_ORGANIZATION
+    )
+
+
+def test_webhook_trigger_is_refused() -> None:
+    assert _refusal(triggered_by="webhook") == bee_gate.REFUSED_TRIGGER
 
 
 def test_table_created_trigger_is_refused() -> None:
