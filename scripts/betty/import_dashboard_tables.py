@@ -567,6 +567,8 @@ def main() -> int:
                 "scheduled import excluded replace-mode tables: " + ", ".join(excluded),
                 flush=True,
             )
+    if args.keyed_only and args.only is not None and not args.only.strip():
+        sys.exit("scheduled import refused: --only must name a nonempty table")
     if args.only:
         entries = [e for e in entries if e["name"] == args.only]
         if args.keyed_only and not entries:
