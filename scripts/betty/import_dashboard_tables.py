@@ -544,6 +544,7 @@ def main() -> int:
             not isinstance(entry, dict)
             or not isinstance(entry.get("name"), str)
             or not entry["name"].strip()
+            or ("query" in entry and not isinstance(entry["query"], str))
             for entry in entries
         ):
             sys.exit("scheduled import refused: unsupported dashboard table entry")
@@ -593,6 +594,59 @@ def main() -> int:
 
     conn = psycopg2.connect(source_url, options="-c default_transaction_read_only=on")
     conn.set_session(readonly=True)
+    scheduled_tables: dict[str, SourceTable] = {}
+    if args.keyed_only:
+        preflight_bytes = 0
+        preflight_error = ""
+        for entry in entries:
+            name = entry["name"]
+            label = prefix + name
+            if len(label) > MAX_LABEL:
+                preflight_error = f"{name}: name over {MAX_LABEL} characters"
+                break
+            try:
+                with conn.cursor() as cur:
+                    if entry.get("query"):
+                        table = describe_query(cur, name, entry["query"], entry["key"])
+                    else:
+                        table = describe(cur, name, entry["key"])
+                    if table is not None:
+                        classify(cur, table)
+            except (psycopg2.Error, ValueError) as exc:
+                conn.rollback()
+                detail = str(exc).strip().splitlines()
+                preflight_error = f"{name}: {detail[0] if detail else 'source preflight failed'}"
+                break
+            conn.commit()
+            if table is None:
+                preflight_error = f"{name}: source table not found or query has no columns"
+                break
+            missing_key = [key for key in table.key if key not in dict(table.columns)]
+            if missing_key:
+                preflight_error = f"{name}: key columns not found: {missing_key}"
+            elif table.query and table.rows > args.max_agg_rows:
+                preflight_error = (
+                    f"{name}: aggregate returns {table.rows} rows > {args.max_agg_rows}"
+                )
+            elif len(table.columns) > MAX_COLUMNS:
+                preflight_error = f"{name}: {len(table.columns)} columns > {MAX_COLUMNS}"
+            elif table.rows > max_rows:
+                preflight_error = f"{name}: {table.rows} rows > {max_rows} per table"
+            elif preflight_bytes + table.est_bytes > budget:
+                preflight_error = f"{name}: estimated total would pass {mb(budget)} storage"
+            if preflight_error:
+                break
+            preflight_bytes += table.est_bytes
+            scheduled_tables[name] = table
+        if preflight_error:
+            conn.close()
+            print(
+                f"scheduled import refused before destination writes: {preflight_error}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 1
+
     results: list[Result] = []
     for entry in entries:
         name = entry["name"]
@@ -600,23 +654,26 @@ def main() -> int:
         replace = entry.get("mode") == "replace"
         res = Result(name)
         results.append(res)
-        try:
-            with conn.cursor() as cur:
-                if entry.get("query"):
-                    table = describe_query(cur, name, entry["query"], entry.get("key") or [])
-                else:
-                    table = describe(cur, name, [] if replace else entry.get("key") or [])
-                if table is not None:
-                    classify(cur, table)
-        except (psycopg2.Error, ValueError) as exc:
-            # One bad entry (a wrong column, a refused query) must not stop the others: roll back
-            # its short transaction, report it, and let the run exit 1 at the end.
-            conn.rollback()
-            res.skip = f"FAILED: {str(exc).strip().splitlines()[0]}"
-            res.errored = True
-            print(res.line(), flush=True)
-            continue
-        conn.commit()  # a short transaction per step: none stays open while the API is slow
+        if args.keyed_only:
+            table = scheduled_tables[name]
+        else:
+            try:
+                with conn.cursor() as cur:
+                    if entry.get("query"):
+                        table = describe_query(cur, name, entry["query"], entry.get("key") or [])
+                    else:
+                        table = describe(cur, name, [] if replace else entry.get("key") or [])
+                    if table is not None:
+                        classify(cur, table)
+            except (psycopg2.Error, ValueError) as exc:
+                # One bad entry (a wrong column, a refused query) must not stop the others: roll back
+                # its short transaction, report it, and let the run exit 1 at the end.
+                conn.rollback()
+                res.skip = f"FAILED: {str(exc).strip().splitlines()[0]}"
+                res.errored = True
+                print(res.line(), flush=True)
+                continue
+            conn.commit()  # a short transaction per step: none stays open while the API is slow
         if table is None:
             res.skip = f"not found in {SCHEMA}"
             print(res.line(), flush=True)
