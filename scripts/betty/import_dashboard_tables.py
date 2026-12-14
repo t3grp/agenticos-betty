@@ -487,6 +487,11 @@ def main() -> int:
     parser.add_argument("--yaml", type=Path, default=DEFAULT_YAML)
     parser.add_argument("--only", help="import just this source table")
     parser.add_argument(
+        "--keyed-only",
+        action="store_true",
+        help="scheduled mode: import only supported entries with explicit keys",
+    )
+    parser.add_argument(
         "--max-rows",
         type=int,
         default=env_int("TABLES_MAX_RECORDS_PER_TABLE", DEFAULT_MAX_ROWS),
@@ -524,11 +529,64 @@ def main() -> int:
         )
 
     config = yaml.safe_load(args.yaml.read_text())
+    if args.keyed_only and (
+        not isinstance(config, dict)
+        or not isinstance(config.get("prefix"), str)
+        or not isinstance(config.get("tables"), list)
+    ):
+        sys.exit("scheduled import refused: unsupported dashboard table configuration")
+
     prefix, max_rows = config["prefix"], args.max_rows
     budget, planned = args.max_storage_bytes, 0
     entries = config["tables"]
+    if args.keyed_only:
+        if any(
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("name"), str)
+            or not entry["name"].strip()
+            for entry in entries
+        ):
+            sys.exit("scheduled import refused: unsupported dashboard table entry")
+        names = [entry["name"] for entry in entries]
+        if len(set(names)) != len(names):
+            sys.exit("scheduled import refused: duplicate dashboard table names")
+        unsupported_modes = [
+            entry["name"]
+            for entry in entries
+            if "mode" in entry and entry["mode"] != "replace"
+        ]
+        if unsupported_modes:
+            sys.exit(
+                "scheduled import refused: unsupported mode for "
+                + ", ".join(unsupported_modes)
+            )
+        excluded = [entry["name"] for entry in entries if entry.get("mode") == "replace"]
+        entries = [entry for entry in entries if entry.get("mode") != "replace"]
+        if excluded:
+            print(
+                "scheduled import excluded replace-mode tables: " + ", ".join(excluded),
+                flush=True,
+            )
     if args.only:
         entries = [e for e in entries if e["name"] == args.only]
+        if args.keyed_only and not entries:
+            sys.exit(f"scheduled import refused: no keyed table selected for --only {args.only!r}")
+    if args.keyed_only:
+        invalid_keys = [
+            entry["name"]
+            for entry in entries
+            if not isinstance(entry.get("key"), list)
+            or not entry["key"]
+            or any(not isinstance(key, str) or not key.strip() for key in entry["key"])
+            or len(set(entry["key"])) != len(entry["key"])
+        ]
+        if invalid_keys:
+            sys.exit(
+                "scheduled import refused: missing or unsupported key for "
+                + ", ".join(invalid_keys)
+            )
+        if not entries:
+            sys.exit("scheduled import refused: keyed table selection is empty")
     api = None if args.dry_run else Api(api_url, token)
 
     conn = psycopg2.connect(source_url, options="-c default_transaction_read_only=on")

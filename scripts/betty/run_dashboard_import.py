@@ -47,7 +47,12 @@ def main() -> int:
             print(f"{_stamp()} dashboard import refused: already running", flush=True)
             return 3
         print(f"{_stamp()} dashboard import starting", flush=True)
-        result = subprocess.run([sys.executable, str(IMPORTER), *sys.argv[1:]], check=False)
+        # Scheduled runs are always keyed-only, even when an operator supplies
+        # a custom YAML file or table filter. The direct importer CLI remains
+        # available for intentional manual replace-mode imports.
+        result = subprocess.run(
+            [sys.executable, str(IMPORTER), *sys.argv[1:], "--keyed-only"], check=False
+        )
         print(f"{_stamp()} dashboard import finished exit={result.returncode}", flush=True)
         return result.returncode
 
