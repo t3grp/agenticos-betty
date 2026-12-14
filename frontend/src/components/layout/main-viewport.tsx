@@ -4,6 +4,7 @@ import { useRef, type ReactNode } from "react";
 import { useConsoleTitle } from "@/hooks/use-console-title";
 import { usePathname } from "next/navigation";
 import { stripLocale } from "@/lib/active-route";
+import { isBettyPath } from "@/lib/betty/modules";
 import { cn } from "@/lib/utils";
 
 /** The frame owns page insets; chat uses its own draggable header and full area. */
@@ -11,7 +12,7 @@ export function MainViewport({ children }: { children: ReactNode }) {
   const main = useRef<HTMLElement>(null);
   useConsoleTitle(main);
   const pathname = stripLocale(usePathname());
-  const betty = pathname === "/betty" || pathname.startsWith("/betty/");
+  const betty = isBettyPath(pathname);
   const chat = pathname === "/chat";
   const settings = /^\/(?:settings|admin)(?:\/|$)|^\/orgs\/[^/]+\//.test(pathname);
   return (

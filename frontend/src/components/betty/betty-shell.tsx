@@ -28,13 +28,7 @@ export function BettyShell({ children }: { children: ReactNode }) {
     serverShortcutHint,
   );
   const pathname = usePathname();
-  // /betty/settings is a static route under /betty, but bettyModulePath maps
-  // "settings" to its platform app route (/settings), so bettyModuleForPath
-  // does not resolve it. Resolve this page explicitly so its header (title,
-  // profile menu) still renders. Whether "settings" should map to
-  // /betty/settings is an owner decision for the betty branch, not this PR.
-  const currentModule =
-    bettyModuleForPath(pathname) ?? (pathname === "/betty/settings" ? "settings" : null);
+  const currentModule = bettyModuleForPath(pathname);
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);

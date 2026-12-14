@@ -43,16 +43,16 @@ describe("BettyModuleNav", () => {
   it("keeps frozen source rail order and preserves URL scope on built destinations", () => {
     render(<BettyModuleNav />);
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "/betty/architecture?country=TH&sector=hps",
-      "/betty/data-flow?country=TH&sector=hps",
-      "/betty?country=TH&sector=hps",
-      "/betty/landscape?country=TH&sector=hps",
-      "/betty/readiness?country=TH&sector=hps",
-      "/betty/market?country=TH&sector=hps",
-      "/betty/automation?country=TH&sector=hps",
-      "/betty/scenario?country=TH&sector=hps",
-      "/betty/jtbd?country=TH&sector=hps",
-      "/betty/into-the-future?country=TH&sector=hps",
+      "/apps/betty/architecture?country=TH&sector=hps",
+      "/apps/betty/data-flow?country=TH&sector=hps",
+      "/apps/betty?country=TH&sector=hps",
+      "/apps/betty/landscape?country=TH&sector=hps",
+      "/apps/betty/readiness?country=TH&sector=hps",
+      "/apps/betty/market?country=TH&sector=hps",
+      "/apps/betty/automation?country=TH&sector=hps",
+      "/apps/betty/scenario?country=TH&sector=hps",
+      "/apps/betty/jtbd?country=TH&sector=hps",
+      "/apps/betty/into-the-future?country=TH&sector=hps",
     ]);
     expect(screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual([
       "shell.groups.foresight",
@@ -99,7 +99,7 @@ describe("BettyModuleNav", () => {
     );
     expect(screen.getByRole("link", { name: "shell.newChat" })).toHaveAttribute(
       "href",
-      "/betty/chat?country=TH&sector=hps",
+      "/apps/betty/chat?country=TH&sector=hps",
     );
     expect(screen.queryByRole("link")).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("tab", { name: "shell.assistant" }), { key: "ArrowLeft" });

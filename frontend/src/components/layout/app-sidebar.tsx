@@ -26,6 +26,7 @@ import { useEffect, useRef } from "react";
 
 import { useMenuSidebarToggle } from "@/hooks/use-menu-sidebar-toggle";
 import { scrollWithin } from "@/lib/scroll-within";
+import { isBettyPath } from "@/lib/betty/modules";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -317,7 +318,7 @@ export function AppSidebar() {
   const path = stripLocale(usePathname());
   const toggleChatNavigation = useSidebarStore((state) => state.toggleChatNavigation);
   useMenuSidebarToggle(automatic, preferRail);
-  if (path === "/betty" || path.startsWith("/betty/")) return null;
+  if (isBettyPath(path)) return null;
   const collapseControl = (
     <button
       type="button"

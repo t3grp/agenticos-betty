@@ -21,7 +21,7 @@ import { Link, usePathname } from "@/lib/locale-navigation";
 import { bettyScopeQuery, parseBettyScope } from "@/lib/betty/scope";
 import {
   BETTY_BUILT_MODULES,
-  BETTY_MODULE_IDS,
+  bettyModuleForPath,
   bettyModulePath,
   bettyNavigationModule,
   type BettyModuleId,
@@ -72,7 +72,7 @@ const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
 export function BettyModuleNav() {
   const t = useTranslations("betty");
   const pathname = usePathname();
-  const current = BETTY_MODULE_IDS.find((id) => bettyModulePath(id) === pathname);
+  const current = bettyModuleForPath(pathname);
   const activeModule = current ? bettyNavigationModule(current) : undefined;
   const query = bettyScopeQuery(parseBettyScope(useSearchParams()));
   const [tab, setTab] = useState("workspace");
@@ -169,7 +169,7 @@ export function BettyModuleNav() {
           <Link
             href={`${bettyModulePath("chat")}?${query}`}
             className="betty-nav-entry"
-            aria-current={pathname === bettyModulePath("chat") ? "page" : undefined}
+            aria-current={current === "chat" ? "page" : undefined}
           >
             {t("shell.newChat")}
           </Link>

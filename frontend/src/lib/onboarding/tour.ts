@@ -2251,6 +2251,9 @@ export function pageKey(path: string): string {
   if (/^\/agents\/[^/]+\/?$/.test(pathname) && new URLSearchParams(query).has("improve"))
     return IMPROVEMENT_START;
   path = pathname;
+  // The Betty dashboard's app address shares the legacy pages' tour steps.
+  if (path === "/apps/betty" || path.startsWith("/apps/betty/"))
+    path = `/betty${path.slice("/apps/betty".length)}`;
   if (/^\/agents\/[^/]+\/improve\/new(\/|$)/.test(path)) return IMPROVEMENT_START;
   if (/^\/agents\/[^/]+\/improve\/[^/]+/.test(path)) return IMPROVEMENT;
   if (/^\/agents\/[^/]+\/evals\/[^/]+/.test(path)) return EVAL_RUN;

@@ -123,7 +123,7 @@ function BettyProfileMenu() {
           <Link href="/settings/profile">{t("settings")}</Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href="/betty/settings">{t("bettySettings")}</Link>
+          <Link href="/apps/betty/settings">{t("bettySettings")}</Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

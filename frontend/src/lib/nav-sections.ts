@@ -112,8 +112,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    // The pages an agent published. This entry is the route table's record of
-    // `/apps`; "All pages" is its one row.
+    // The pages an agent published, and the built-in Betty dashboard app
+    // (`/apps/betty`), which keeps its tables:view gate.
     labelKey: "apps",
     domain: "use",
     items: [
@@ -128,6 +128,12 @@ export const NAV_GROUPS: NavGroup[] = [
         href: ROUTES.MARKETPLACE,
         icon: PanelsTopLeft,
         permission: Perm.artifactsView,
+      },
+      {
+        labelKey: "betty",
+        href: ROUTES.BETTY_APP,
+        icon: ChartNoAxesColumn,
+        permission: Perm.tablesView,
       },
     ],
   },
@@ -177,12 +183,6 @@ export const NAV_GROUPS: NavGroup[] = [
         permission: Perm.runsView,
       },
       { labelKey: "backgroundWork", href: ROUTES.WORK, icon: BackgroundIcon },
-      {
-        labelKey: "betty",
-        href: ROUTES.BETTY,
-        icon: ChartNoAxesColumn,
-        permission: Perm.tablesView,
-      },
     ],
   },
   {
