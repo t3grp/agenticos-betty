@@ -95,9 +95,24 @@ def models(monkeypatch: pytest.MonkeyPatch):
     state: dict[str, Any] = {"misread_first": False}
 
     async def respond(messages, info: AgentInfo) -> ModelResponse:
-        text = messages[-1].parts[-1].content
-        payload = json.loads(text)
-        checker = any("cross-checker" in str(part) for m in messages for part in m.parts)
+        # The payload is the user prompt, not necessarily the last part: a schema
+        # retry appends a tool-return part after it, and the agent's instructions
+        # are not among the messages at all. Find the JSON payload part, and tell
+        # the roles apart by its shape -- only the checker is sent findings.
+        payload = None
+        for message in messages:
+            for part in message.parts:
+                content = getattr(part, "content", None)
+                if not isinstance(content, str):
+                    continue
+                try:
+                    parsed = json.loads(content)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(parsed, dict) and "observations" in parsed:
+                    payload = parsed
+        assert payload is not None, "the model was sent no observations payload"
+        checker = "findings" in payload
         if checker:
             by_obs = {o["observation_id"]: o for o in payload["observations"]}
             verdicts = []
