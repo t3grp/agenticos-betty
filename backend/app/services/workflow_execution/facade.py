@@ -12,11 +12,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +25,7 @@ from app.core.config import settings
 from app.core.exceptions import AuthorizationError, NotFoundError
 from app.core.permissions import AuthContext, Perm
 from app.db.locks import LockScope, hold_subject
+from app.db.models.app_task import AppTaskEventKind
 from app.db.models.workflow import Workflow, WorkflowStatus, WorkflowVersion
 from app.db.models.workflow_approval import WorkflowApprovalStatus
 from app.db.models.workflow_file import WorkflowFile
@@ -39,11 +40,15 @@ from app.db.models.workflow_run import (
     WorkflowRunStatus,
     WorkflowRunTrigger,
 )
+from app.repositories import agent_run as agent_run_repo
+from app.repositories import app_task as app_task_repo
+from app.repositories import project as project_repo
 from app.repositories import workflow as workflow_repo
 from app.repositories import workflow_approval as workflow_approval_repo
 from app.repositories import workflow_file as workflow_file_repo
 from app.repositories import workflow_log_entry as workflow_log_repo
 from app.repositories import workflow_run as workflow_run_repo
+from app.repositories.workflow_run import TaskWorkReader
 from app.schemas.reply_expectation import ReplyExpectation, ReplyExpectationEdit
 from app.schemas.workflow import StoredWorkflowSettings
 from app.schemas.workflow_log_entry import (
@@ -56,6 +61,8 @@ from app.schemas.workflow_log_entry import (
     WorkflowRecentLogs,
 )
 from app.schemas.workflow_run import (
+    WaitingWorkflowQuestion,
+    WaitingWorkflowQuestionList,
     WorkflowCausingRun,
     WorkflowEventList,
     WorkflowEventRead,
@@ -73,7 +80,14 @@ from app.schemas.workflow_run import (
     WorkflowStepTest,
     WorkflowTestedStep,
 )
-from app.services.access import WORKFLOW, accessible_ids, resolve_access, visible_resource_ids
+from app.services.access import (
+    PROJECT,
+    WORKFLOW,
+    accessible_ids,
+    can_read_workflow_task,
+    resolve_access,
+    visible_resource_ids,
+)
 from app.services.workflow_execution import (
     admission,
     bee_gate,
@@ -87,6 +101,7 @@ from app.services.workflow_execution import (
     limits,
     script_calls,
 )
+from app.services.workflow_execution import staged_files as staged_files_module
 from app.services.workflow_execution.exceptions import (
     WorkflowArchivedError,
     WorkflowBudgetHeldError,
@@ -103,6 +118,7 @@ from app.services.workflow_execution.exceptions import (
     WorkflowTriggerMismatchError,
 )
 from app.services.workflow_execution.run_status import refresh_run_status
+from app.services.workflow_execution.staged_files import StagedFile, Upload, UploadedFile
 from app.services.workflow_media_read import WorkflowMediaReadService
 from app.workflows.contracts.payload import json_byte_size
 from app.workflows.graph.errors import GraphValidationError
@@ -130,6 +146,12 @@ logger = logging.getLogger(__name__)
 
 type QuestionResponses = Mapping[str, list[dict[str, JsonValue]]]
 type WorkflowQuestions = list[WorkflowQuestionRead]
+
+
+_STAND_IN: TypeAdapter[Literal["reused", "pinned"] | None] = TypeAdapter(
+    Literal["reused", "pinned"] | None
+)
+"""Checks a stored `node_attempts.stand_in` against the values the read model allows."""
 
 
 @dataclass(frozen=True)
@@ -277,6 +299,7 @@ def _tested_step(run: WorkflowRun) -> WorkflowTestedStep | None:
         node_id=run.tested_step_node_id,
         label=node.get("label"),
         definition_id=node.get("definition_id"),
+        continued=run.reused_node_ids is not None,
     )
 
 
@@ -318,13 +341,19 @@ class WorkflowExecutionService:
         source_artifact_id: UUID | None = None,
         source_version_number: int | None = None,
         impersonated: bool = False,
+        project_id: UUID | None = None,
+        app_task_id: UUID | None = None,
+        staged_files: Sequence[StagedFile] = (),
+        uploads: Sequence[Upload] = (),
     ) -> WorkflowRunRead:
         """Admit a new run of `workflow_id`'s current published version (or,
         in `test` mode, a snapshot of its current draft).
 
         `step` narrows a test run to one step of the draft: the snapshot keeps
         the step and what leads to it, with the known outputs pinned
-        (`app.workflows.graph.step.step_subgraph`), so nothing after it runs.
+        (`app.workflows.graph.step.step_subgraph`), so nothing after it runs. With
+        `step.onward` the steps after it run too, and the run records which steps
+        were handed known data.
 
         `impersonated` says the caller's run started under impersonation, which the run
         stores when the request that started it cannot say so itself (an agent run).
@@ -347,7 +376,15 @@ class WorkflowExecutionService:
         of reply delivery. It is never taken from `run_input`.
 
         `source_artifact_id` and `source_version_number` record the page and the
-        version of it a run started from (`triggered_by = app`).
+        version of it a run started from (`triggered_by = app`). `project_id` and
+        `app_task_id` the Project and the App task it was submitted for, and
+        `staged_files` the task's inputs its `file` fields name: each is copied into
+        the run's own files as it is admitted, and a file field naming any other file
+        is refused.
+
+        `uploads` are files a person sent for the selected trigger's file fields as
+        they start the run: each is checked, its reference put in its field, and it
+        becomes one of the run's files as the run is admitted.
 
         Raises:
             NotFoundError: The workflow does not exist, or this caller may
@@ -367,7 +404,13 @@ class WorkflowExecutionService:
             WorkflowRunInputTooLargeError: `run_input` is over
                 `WORKFLOW_RUN_MAX_INPUT_BYTES`.
             WorkflowRunInputInvalidError: The selected trigger's fields or JSON
-                Schema refuse `run_input`, or schema validation exceeds its limit.
+                Schema refuse `run_input`, schema validation exceeds its limit, a
+                file field names a file that is not one of `staged_files` or `uploads`,
+                an upload names a field that takes no file, or a field is sent more
+                files than it takes.
+            BadRequestError: An upload is over-large, unsupported or mislabelled.
+            WorkflowFileQuotaError: The staged files and uploads would pass a
+                stored-bytes ceiling.
             RateLimitError: Every isolated schema-validation slot is busy.
             WorkflowInputValidationUnavailableError: The isolated validator fails
                 before it can return a trustworthy answer.
@@ -437,8 +480,16 @@ class WorkflowExecutionService:
             graph = entry_graph(graph, selected.id)
             if mode is WorkflowRunMode.TEST:
                 draft_snapshot = graph.model_dump(mode="json")
+        reused: frozenset[UUID] = frozenset()
         if step is not None:
-            graph = step_subgraph(graph, step.node_id, step.outputs)
+            # A resume link names the run that made it, so a new run makes its own.
+            known = {
+                node_id: output
+                for node_id, output in step.outputs.items()
+                if (node := graph.node_by_id.get(node_id)) is None
+                or not script_calls.produces_resume_link(node)
+            }
+            graph, reused = step_subgraph(graph, step.node_id, known, onward=step.onward)
             draft_snapshot = graph.model_dump(mode="json")
         if (
             mode is WorkflowRunMode.TEST
@@ -451,7 +502,12 @@ class WorkflowExecutionService:
                 "fired_at": datetime.now(UTC).isoformat(),
                 "input": {**configured, **payload},
             }
+        given: list[StagedFile | UploadedFile] = list(staged_files)
+        if uploads:
+            payload, uploaded = staged_files_module.place_uploads(graph, payload, uploads)
+            given.extend(uploaded)
         await _check_declared_input(graph, payload)
+        staged_files_module.check_supplied(graph, payload, given)
         run, _entry = await self._admit(
             ctx,
             workflow,
@@ -470,7 +526,15 @@ class WorkflowExecutionService:
             source_version_number=source_version_number,
             impersonated=impersonated,
             tested_step_node_id=None if step is None else step.node_id,
+            reused_node_ids=(
+                sorted(str(node_id) for node_id in reused)
+                if step is not None and step.onward
+                else None
+            ),
+            project_id=project_id,
+            app_task_id=app_task_id,
         )
+        await staged_files_module.materialize(self.db, run, given)
         return _read(run)
 
     async def admit_pinned(
@@ -608,6 +672,13 @@ class WorkflowExecutionService:
             causation=causation,
             parent_node_run_id=parent_node_run_id,
             retry_of_run_id=retry_of_run_id,
+            # Work done for a Project stays the Project's, and work done for a task is read
+            # as the task is; the task's own runs are the caller's alone.
+            project_id=parent.project_id,
+            for_app_task=parent.for_app_task,
+        )
+        await staged_files_module.import_input_files(
+            self.db, organization_id=run.organization_id, source_run_id=parent.id, target=run
         )
         if parent.deadline_at is not None and (
             run.deadline_at is None or parent.deadline_at < run.deadline_at
@@ -642,6 +713,10 @@ class WorkflowExecutionService:
         source_artifact_id: UUID | None = None,
         source_version_number: int | None = None,
         tested_step_node_id: UUID | None = None,
+        reused_node_ids: Sequence[str] | None = None,
+        project_id: UUID | None = None,
+        app_task_id: UUID | None = None,
+        for_app_task: bool = False,
     ) -> tuple[WorkflowRun, UUID]:
         """One admitted run: its row, its references, its entry node and first outbox row.
 
@@ -711,10 +786,14 @@ class WorkflowExecutionService:
             draft_graph_snapshot=draft_snapshot,
             entry_node_id=graph.entry_node_id,
             tested_step_node_id=tested_step_node_id,
+            reused_node_ids=reused_node_ids,
             mode=mode.value,
             triggered_by=triggered_by.value,
             source_artifact_id=source_artifact_id,
             source_version_number=source_version_number,
+            project_id=project_id,
+            app_task_id=app_task_id,
+            for_app_task=for_app_task or app_task_id is not None,
             public_origin=(
                 public_origin
                 or ctx.api_key_id is not None
@@ -1030,6 +1109,55 @@ class WorkflowExecutionService:
             can_answer=can_answer,
         )
 
+    async def list_waiting_questions(
+        self, ctx: AuthContext, *, skip: int, limit: int
+    ) -> WaitingWorkflowQuestionList:
+        """List the signed-in person's questions without exposing the prompt or model state."""
+        from app.workflows._registry import all_node_definitions
+
+        if ctx.user_id is None or ctx.api_key_id is not None or ctx.key_scopes is not None:
+            return WaitingWorkflowQuestionList(items=[], total=0)
+
+        async def access_for(perm: Perm) -> workflow_run_repo.WorkflowScope:
+            shared = await visible_resource_ids(self.db, ctx, resource_type=WORKFLOW, perm=perm)
+            return ctx.scope_for(perm), shared or ()
+
+        now = datetime.now(UTC)
+        rows, total = await workflow_run_repo.waiting_question_steps(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=ctx.user_id,
+            view=await access_for(Perm.WORKFLOWS_VIEW),
+            run=await access_for(Perm.WORKFLOWS_RUN),
+            edit=await access_for(Perm.WORKFLOWS_EDIT),
+            task_reader=await self._task_reader(ctx),
+            now=now,
+            asked_since=now - timedelta(hours=settings.QUESTION_EXPIRY_HOURS),
+            skip=skip,
+            limit=limit,
+        )
+        if not rows:
+            return WaitingWorkflowQuestionList(items=[], total=total)
+        names: dict[tuple[str | None, int | None], str] = {
+            (definition.id, definition.version): definition.name
+            for definition in all_node_definitions()
+        }
+        return WaitingWorkflowQuestionList(
+            items=[
+                WaitingWorkflowQuestion(
+                    workflow_id=row.workflow_id,
+                    workflow_run_id=row.workflow_run_id,
+                    node_run_id=row.node_run_id,
+                    workflow_name=row.workflow_name,
+                    node_name=row.node_label
+                    or names.get((row.definition_id, row.definition_version)),
+                    asked_at=row.asked_at,
+                )
+                for row in rows
+            ],
+            total=total,
+        )
+
     async def answer_questions(
         self,
         ctx: AuthContext,
@@ -1121,12 +1249,33 @@ class WorkflowExecutionService:
             shared_workflow_ids=shared,
             filters=filters,
             public_only=ctx.api_key_id is not None,
+            task_reader=await self._task_reader(ctx),
             skip=skip,
             limit=limit,
         )
         causes = await self._causing_runs(ctx, items)
         return WorkflowRunList(
             items=[_read(item, causing_run=causes.get(item.id)) for item in items], total=total
+        )
+
+    async def _task_reader(self, ctx: AuthContext) -> TaskWorkReader:
+        """Which App tasks' runs `ctx` reads, as `can_read_workflow_task` decides one run."""
+        if ctx.has(Perm.RUNS_VIEW):
+            return TaskWorkReader(every=True)
+        if ctx.user_id is None or ctx.api_key_id is not None:
+            return TaskWorkReader()
+        shared = await visible_resource_ids(
+            self.db, ctx, resource_type=PROJECT, perm=Perm.PROJECTS_VIEW
+        )
+        return TaskWorkReader(
+            user_id=ctx.user_id,
+            project_ids=await project_repo.visible_ids(
+                self.db,
+                organization_id=ctx.organization_id,
+                user_id=ctx.user_id,
+                see_all=shared is None,
+                shared_ids=[] if shared is None else shared,
+            ),
         )
 
     async def retry(self, ctx: AuthContext, run_id: UUID) -> WorkflowRunRead:
@@ -1147,7 +1296,14 @@ class WorkflowExecutionService:
             WorkflowArchivedError: The workflow is archived.
             WorkflowNotRunnableError: The version the run ran no longer resolves.
             WorkflowAdmissionQuotaError: As `start`.
+            NotFoundError: The linked App task is missing or cannot be continued.
         """
+        original = await self._load(ctx, run_id, Perm.WORKFLOWS_VIEW)
+        if original.app_task_id is not None:
+            from app.services.app_task import AppTaskService
+
+            # Submitting a task locks the task before taking the file-byte lock.
+            await AppTaskService(self.db).require_continuation(ctx, original.app_task_id)
         await hold_subject(self.db, LockScope.WORKFLOW_FILE_BYTES, ctx.organization_id)
         original = await self._load(ctx, run_id, Perm.WORKFLOWS_VIEW)
         if original.status not in _RETRYABLE:
@@ -1201,7 +1357,33 @@ class WorkflowExecutionService:
             source_artifact_id=original.source_artifact_id,
             source_version_number=original.source_version_number,
             tested_step_node_id=original.tested_step_node_id,
+            reused_node_ids=original.reused_node_ids,
+            project_id=original.project_id,
+            app_task_id=original.app_task_id,
+            for_app_task=original.for_app_task,
         )
+        # The input names files the original was started with, which are its own.
+        await staged_files_module.import_input_files(
+            self.db, organization_id=run.organization_id, source_run_id=original.id, target=run
+        )
+        if original.app_task_id is not None:
+            submission = await app_task_repo.submission_for_run(
+                self.db,
+                organization_id=run.organization_id,
+                task_id=original.app_task_id,
+                run_id=original.id,
+            )
+            if submission is not None:
+                await app_task_repo.add_event(
+                    self.db,
+                    organization_id=run.organization_id,
+                    task_id=original.app_task_id,
+                    actor_user_id=ctx.user_id,
+                    kind=AppTaskEventKind.SUBMITTED.value,
+                    revision=submission.revision,
+                    workflow_run_id=run.id,
+                    details={**submission.details, "retry": True},
+                )
         return _read(run)
 
     async def graph(self, ctx: AuthContext, run_id: UUID) -> WorkflowRunGraph:
@@ -1266,10 +1448,19 @@ class WorkflowExecutionService:
             workflow_run_id=run.id,
             node_run_ids=[row.id for row in rows],
         )
+        versions = await agent_run_repo.version_numbers_of(
+            self.db,
+            organization_id=ctx.organization_id,
+            run_ids={
+                attempt.agent_run_id for attempt in attempts if attempt.agent_run_id is not None
+            },
+        )
         items = []
         for row in rows:
             read = node_run_read(row, by_run.get(row.id, []))
             read.media_operation = media.get(row.id)
+            if read.agent_run_id is not None:
+                read.agent_version_number = versions.get(read.agent_run_id)
             if row.id in awaited and row.resume_payload is not None:
                 read.reply_expectation = ReplyExpectation.model_validate(row.resume_payload)
             decision = decisions.get(row.id)
@@ -1308,6 +1499,7 @@ class WorkflowExecutionService:
             organization_id=ctx.organization_id,
             workflow_id=workflow_id,
             filters=filters,
+            task_reader=await self._task_reader(ctx),
             public_only=ctx.api_key_id is not None,
             skip=skip,
             limit=limit,
@@ -1327,7 +1519,8 @@ class WorkflowExecutionService:
     ) -> WorkflowLogSummary:
         """A workflow's log counted per day of time zone `tz` (an IANA name) and outcome over
         the last `days` days, today included, for a caller who may view the workflow.
-        `filters` narrows it as it narrows the listing; its time window is left to `days`.
+        `filters` narrows it as it narrows the listing, the App task runs the caller may
+        not read left out alike; its time window is left to `days`.
 
         Raises:
             NotFoundError: No such workflow, or this caller may not see it.
@@ -1345,6 +1538,7 @@ class WorkflowExecutionService:
             # Local midnight ending today: a row dated ahead of the clock is outside the window.
             until=datetime.combine(today + timedelta(days=1), time.min, tzinfo=zone),
             tz=tz,
+            task_reader=await self._task_reader(ctx),
             public_only=ctx.api_key_id is not None,
         )
         by_day = {
@@ -1374,6 +1568,7 @@ class WorkflowExecutionService:
             organization_id=ctx.organization_id,
             visible_to_user_id=visible_to_user_id,
             shared_workflow_ids=shared,
+            task_reader=await self._task_reader(ctx),
             public_only=ctx.api_key_id is not None,
             skip=skip,
             limit=limit,
@@ -1419,6 +1614,8 @@ class WorkflowExecutionService:
     async def run_file(self, ctx: AuthContext, run_id: UUID, file_id: UUID) -> WorkflowFile:
         """A file this run made or was started with, for a caller who may view the run.
 
+        An imported App task file still requires access to the task that produced it.
+
         Raises:
             WorkflowRunNotFoundError: The run is missing or out of reach.
             NotFoundError: The run has no such file - a file of another run, of
@@ -1428,6 +1625,13 @@ class WorkflowExecutionService:
         row = await workflow_file_repo.get_for_run(
             self.db, file_id, organization_id=ctx.organization_id, workflow_run_id=run.id
         )
+        if row is not None and row.workflow_run_id != run.id:
+            producer = await workflow_run_repo.get_run(
+                self.db, row.workflow_run_id, organization_id=ctx.organization_id
+            )
+            # A reference in another run must not widen the source App task's access.
+            if producer is None or not await can_read_workflow_task(self.db, ctx, producer):
+                row = None
         if row is None:
             raise NotFoundError(message="File not found", details={"file_id": str(file_id)})
         return row
@@ -1529,7 +1733,7 @@ class WorkflowExecutionService:
             if run is not None and (ctx.api_key_id is None or run.public_origin)
             else None
         )
-        if run is None or workflow is None:
+        if run is None or workflow is None or not await can_read_workflow_task(self.db, ctx, run):
             raise WorkflowRunNotFoundError(run_id=run_id)
         return run, workflow
 
@@ -1655,6 +1859,14 @@ def node_run_read(row: NodeRun, attempts: list[NodeAttempt]) -> WorkflowNodeRunR
         ],
         status=NodeRunStatus(row.status),
         waiting_reason=row.waiting_reason,
+        waiting_agent_run_id=row.waiting_agent_run_id
+        if row.status == NodeRunStatus.WAITING.value
+        else None,
+        stand_in=_STAND_IN.validate_python(last.stand_in) if last is not None else None,
+        agent_run_id=next(
+            (attempt.agent_run_id for attempt in reversed(attempts) if attempt.agent_run_id),
+            None,
+        ),
         attempts=len(tries),
         cost=float(sum((attempt.cost for attempt in attempts), Decimal(0))),
         error=latest_error,

@@ -48,14 +48,29 @@ async def install_research(
     auth: AuthContext,
     analyst_profile_id: uuid.UUID,
     checker_profile_id: uuid.UUID,
+    tables: Mapping[str, tuple[uuid.UUID, int]],
+    reviewer_user_id: uuid.UUID,
 ) -> Workflow:
-    """Create or update the research chain draft in the caller's organization, with its two models."""
+    """Create or update the research chain draft in the caller's organization.
+
+    The installed graph always carries the publication tail: `tables` pins the
+    observations, findings and briefs tables, and `reviewer_user_id` is the member
+    who approves publication in the approvals queue and is notified once a brief is
+    published. The publish validator refuses a reviewer who is not a member able to
+    decide approvals, a notification recipient who is not a member, and any table
+    pin the caller cannot use.
+    """
     try:
         graph = research_pipeline.build_graph(
-            analyst_profile_id=analyst_profile_id, checker_profile_id=checker_profile_id
+            analyst_profile_id=analyst_profile_id,
+            checker_profile_id=checker_profile_id,
+            tables=tables,
+            reviewer_user_id=reviewer_user_id,
         )
     except research_pipeline.SameModelProfileError as exc:
         raise InstallRefused("same_model_profile") from exc
+    except research_pipeline.PublicationPinsError as exc:
+        raise InstallRefused("publication_pins") from exc
     return await _save_draft(
         db, auth=auth, slug=research_pipeline.SLUG, name=research_pipeline.NAME, graph=graph
     )

@@ -39,6 +39,7 @@ const paths: Readonly<Partial<Record<string, string>>> = {
   "totp/enroll": "/api/v1/auth/mfa/totp/enroll",
   "totp/confirm": "/api/v1/auth/mfa/totp/confirm",
   "totp/disable": "/api/v1/auth/mfa/totp/disable",
+  "totp/recovery-codes/rotate": "/api/v1/auth/mfa/totp/recovery-codes/rotate",
 };
 
 export async function POST(request: NextRequest, context: Context) {
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest, context: Context) {
           return_to?: string;
           recovery_codes?: string[];
         }
+      | { recovery_codes: string[] }
     >(path, {
       method: "POST",
       headers: {
@@ -74,7 +76,12 @@ export async function POST(request: NextRequest, context: Context) {
       body: JSON.stringify(await request.json()),
     });
 
-    if ("provisioning_uri" in data) return bffJson(data);
+    if ("provisioning_uri" in data || action === "totp/recovery-codes/rotate") {
+      return bffJson(data);
+    }
+    if (!("access_token" in data) || !("refresh_token" in data)) {
+      return bffJson(data);
+    }
     const { refresh_token, ...result } = data;
     const response = bffJson(
       action === "verify"

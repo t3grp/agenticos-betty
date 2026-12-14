@@ -41,7 +41,7 @@ def illustrated_pdf(tmp_path: Path) -> Path:
             page.insert_text((72, 250), f"Page {index + 1}: " + "Useful manual text. " * 20)
             for offset in (0, 100):
                 xref = page.insert_image(
-                    pymupdf.Rect(72 + offset, 72, 120 + offset, 120),
+                    pymupdf.Rect(72 + offset, 72, 132 + offset, 132),
                     stream=pixmap.tobytes("png") if not xref else None,
                     xref=xref,
                 )
@@ -51,12 +51,12 @@ def illustrated_pdf(tmp_path: Path) -> Path:
 
 async def test_text_only_ingestion_never_reads_embedded_images(illustrated_pdf: Path) -> None:
     with (
-        patch.object(pymupdf.Page, "get_images", autospec=True) as enumerate_images,
+        patch.object(pymupdf.Page, "get_image_info", autospec=True) as placements,
         patch.object(pymupdf.Document, "extract_image", autospec=True) as extract,
     ):
         document = await DocumentProcessor(RAGSettings()).process_file(illustrated_pdf)
 
-    enumerate_images.assert_not_called()
+    placements.assert_not_called()
     extract.assert_not_called()
     assert len(document.pages) == 3
     assert all("Useful manual text." in page.content for page in document.pages)
@@ -76,14 +76,18 @@ async def test_repeated_images_share_bytes_but_keep_each_pages_description(
 
     assert extract.call_count == 1
     assert len(describer.calls) == 1
-    assert [len(page.images) for page in document.pages] == [1, 1, 1]
+    assert [len(page.images) for page in document.pages] == [2, 2, 2]
     images = [page.images[0] for page in document.pages]
     assert [image.page_num for image in images] == [1, 2, 3]
     assert all(image.image_bytes is images[0].image_bytes for image in images)
-    assert all(page.content.count("[Image: A shared diagram.]") == 1 for page in document.pages)
+    assert all(
+        page.content.count("<image_description>A shared diagram.</image_description>") == 2
+        for page in document.pages
+    )
     assert document.chunked_pages
     assert any(
-        "[Image: A shared diagram.]" in chunk.chunk_content for chunk in document.chunked_pages
+        "<image_description>A shared diagram.</image_description>" in chunk.chunk_content
+        for chunk in document.chunked_pages
     )
 
 
@@ -112,8 +116,8 @@ async def test_payload_free_chunks_preserve_image_metadata(illustrated_pdf: Path
     for chunk in document.chunked_pages:
         assert not chunk.images
         metadata = store._build_chunk_metadata(chunk, document, DEPLOYMENT_WIDE)
-        assert metadata["has_images"] is True
-        assert metadata["image_count"] == 1
+        assert metadata["has_images"] is (metadata["image_count"] > 0)
+    assert sum(chunk.image_count or 0 for chunk in document.chunked_pages) == 6
 
 
 @pytest.mark.parametrize("with_image", [False, True])
@@ -147,7 +151,7 @@ async def test_image_cache_is_scoped_to_one_parse(illustrated_pdf: Path) -> None
     assert first.pages[0].images[0].image_id != second.pages[0].images[0].image_id
 
 
-@pytest.mark.parametrize("result", [None, {"image": b"tiny", "ext": "png"}])
+@pytest.mark.parametrize("result", [None, {"image": b"", "ext": "png"}])
 async def test_unusable_images_are_not_extracted_again(
     illustrated_pdf: Path, result: object
 ) -> None:
@@ -179,7 +183,7 @@ async def test_an_empty_description_is_cached_too(illustrated_pdf: Path) -> None
     document = await DocumentProcessor(RAGSettings(), describer).process_file(illustrated_pdf)
 
     assert len(describer.calls) == 1
-    assert all("[Image:" not in page.content for page in document.pages)
+    assert all("<image_description" not in page.content for page in document.pages)
 
 
 async def test_distinct_images_are_still_extracted_and_described(illustrated_pdf: Path) -> None:
@@ -187,7 +191,7 @@ async def test_distinct_images_are_still_extracted_and_described(illustrated_pdf
     pixels = random.Random(99).randbytes(48 * 48 * 3)
     pixmap = pymupdf.Pixmap(pymupdf.csRGB, 48, 48, pixels, False)
     with pymupdf.open(illustrated_pdf) as doc:
-        doc[1].insert_image(pymupdf.Rect(250, 72, 298, 120), stream=pixmap.tobytes("png"))
+        doc[1].insert_image(pymupdf.Rect(250, 72, 310, 132), stream=pixmap.tobytes("png"))
         doc.save(path)
     describer = RecordingDescriber()
     original = pymupdf.Document.extract_image
@@ -199,12 +203,12 @@ async def test_distinct_images_are_still_extracted_and_described(illustrated_pdf
     assert extract.call_count == 2
     assert len(describer.calls) == 2
     assert describer.calls[0][0] != describer.calls[1][0]
-    assert [len(page.images) for page in document.pages] == [1, 2, 1]
+    assert [len(page.images) for page in document.pages] == [2, 3, 2]
     assert document.chunked_pages
-    store = PgVectorStore.__new__(PgVectorStore)
+    per_page = [0, 0, 0]
     for chunk in document.chunked_pages:
-        metadata = store._build_chunk_metadata(chunk, document, DEPLOYMENT_WIDE)
-        assert metadata["image_count"] == [1, 2, 1][chunk.page_num - 1]
+        per_page[chunk.page_num - 1] += chunk.image_count or 0
+    assert per_page == [2, 3, 2]
 
 
 @pytest.mark.security
@@ -227,6 +231,28 @@ async def test_extracted_image_bytes_stop_at_the_document_budget(illustrated_pdf
 
     assert caught.value.budget == "image bytes"
     assert caught.value.maximum == 1000
+
+
+@pytest.mark.security
+async def test_repeated_picture_bytes_count_once_toward_the_budget(
+    illustrated_pdf: Path,
+) -> None:
+    # Six placements of one picture (#384): a budget holding the picture once
+    # must pass, where counting every placement would exceed it sixfold.
+    document = await PyMuPDFParser(image_describer=RecordingDescriber()).parse(illustrated_pdf)
+    unique = {
+        id(image.image_bytes): len(image.image_bytes)
+        for page in document.pages
+        for image in page.images
+    }
+    assert sum(len(page.images) for page in document.pages) == 6
+    assert len(unique) == 1
+
+    parser = PyMuPDFParser(
+        image_describer=RecordingDescriber(), max_image_bytes=sum(unique.values())
+    )
+    document = await parser.parse(illustrated_pdf)
+    assert [len(page.images) for page in document.pages] == [2, 2, 2]
 
 
 @pytest.mark.parametrize("failure", [RuntimeError, asyncio.CancelledError])

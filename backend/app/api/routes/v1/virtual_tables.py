@@ -65,6 +65,8 @@ from app.schemas.virtual_table import (
     OperationKey,
     RecordBatchCreate,
     RecordBatchResult,
+    RecordBodyRead,
+    RecordBodyUpdate,
     RecordCount,
     RecordCountQuery,
     RecordCreate,
@@ -88,7 +90,7 @@ from app.schemas.virtual_table import (
     TableUpdate,
 )
 from app.schemas.virtual_table_relation import BacklinkQuery
-from app.services.virtual_tables.media import MAX_IMAGE_BYTES
+from app.services.virtual_tables.media import MAX_IMAGE_BYTES, media_url
 
 router = APIRouter(dependencies=[PUBLIC])
 
@@ -469,6 +471,40 @@ async def get_record(table_id: UUID, record_id: UUID, service: VirtualTableSvc, 
 
 
 @router.get(
+    "/{table_id}/records/{record_id}/body",
+    response_model=RecordBodyRead,
+    responses=_REFUSALS,
+)
+async def get_record_body(
+    table_id: UUID, record_id: UUID, service: VirtualTableSvc, ctx: Auth
+) -> Any:
+    """One record's page body: free-form Markdown below its fields, on every table."""
+    return await service.get_record_body(ctx, table_id, record_id)
+
+
+@router.put(
+    "/{table_id}/records/{record_id}/body",
+    response_model=RecordBodyRead,
+    responses=_STORING_REFUSALS,
+    dependencies=[Depends(limit_table_write)],
+)
+async def update_record_body(
+    table_id: UUID,
+    record_id: UUID,
+    data: RecordBodyUpdate,
+    service: VirtualTableSvc,
+    ctx: Auth,
+) -> Any:
+    """Replace the page body at `expected_revision`, the body revision last read.
+
+    A stale revision is refused with `REVISION_CONFLICT` and nothing is
+    written. This is not a record update: the record's revision, history and
+    triggers do not move.
+    """
+    return await service.update_record_body(ctx, table_id, record_id, data)
+
+
+@router.get(
     "/{table_id}/records/{record_id}/backlinks", response_model=RecordList, responses=_REFUSALS
 )
 async def list_backlinks(
@@ -613,7 +649,7 @@ async def upload_table_image(
     media = await service.upload_image(ctx, table_id, data)
     return TableImageRead(
         id=media.id,
-        url=f"/api/tables/{table_id}/media/{media.id}?organization_id={ctx.organization_id}",
+        url=media_url(organization_id=ctx.organization_id, table_id=table_id, media_id=media.id),
     )
 
 

@@ -26,9 +26,19 @@ Quick add sits directly after the loaded rows in their scroll area. The console'
 
 In a Markdown document, type `/` at the beginning of a line to search for a block: to-do, heading, list, quote, code, divider, table, image, video or link. Arrow keys and Enter choose a block; Escape closes the menu. Paste copied images directly into the editor. PNG, JPEG, GIF and WebP images up to 5 MiB are stored with the table, count against its storage quota and follow its current access grants. Images remain available when the table is archived, including references retained in record history.
 
+A knowledge base picture an agent or a workflow writes as `![caption](picture:<id>)` is copied into the table on save, under the writer's access to the knowledge base, and is then shown to the table's readers like a pasted image; a picture the writer cannot read refuses the record as `INVALID_RECORD`. One write copies at most 20 pictures, each read once however many records and cells name it. The workflow step `convert.markdown_to_email` turns such a cell into an email body with its images attached inline, for an Outlook send.
+
 The `user` and `agent` column types reference one organization member or accessible AI agent; `multi_user` and `multi_agent` reference up to 100 distinct identities. Choose by name from suggestions with avatars. Stored values are stable UUIDs, and membership or agent visibility is checked on writes and defaults. Single references support `eq`, `ne`, `in` and `is_null`; multiple references support `contains` and `is_null`. Identity columns are not sortable.
 
 **Document templates** in a Markdown field opens that column's reusable library. Save the current document, customize a starter, edit or delete named templates and choose a default. A selected default supplies new records automatically; editing it never rewrites existing documents. Each column holds up to 10 templates with at most 100,000 characters in total. Ordinary record properties stay above document bodies in the record panel.
+
+Every record also has a **page**: free-form Markdown below its fields, in
+every table, without adding a column. It uses the same editor, slash blocks
+and paste-image upload as a rich-text field, follows the record's own access
+(including row grants), and keeps its own revision, so editing a page never
+moves the record's revision or fires its triggers. Pages are not part of
+list, search or export payloads; read and write one through
+`GET`/`PUT /tables/{table_id}/records/{record_id}/body`.
 
 Selecting records shows a floating bar at the bottom of the grid, without shifting it: how many records are selected, a control that clears the selection, and **Delete**. Escape clears the selection too, unless a menu, dialog or field being typed in takes it first.
 
@@ -322,7 +332,7 @@ next time the record is edited.
 
 Each column carries a read-only **`revision`**, which is `0` for a new column and for
 every column that existed before it was added. It counts the changes to what the
-column's values *mean*, so a published [page](https://vstorm-co.github.io/agenticos/artifacts/#live-data) can tell that
+column's values *mean*, so a published [page](https://os.t3.group/help/artifacts/#live-data) can tell that
 the column it was published against is no longer that one. It goes up by one on:
 
 - a type conversion;
@@ -639,7 +649,7 @@ or changing one needs `tables:edit` on the table, so an owner whose edit access 
 taken away can still delete their views but no longer reshape or share them.
 
 Changing or deleting a view is narrower still: only its owner, or a caller whose
-`tables:edit` [scope](https://vstorm-co.github.io/agenticos/permissions/) is `ALL` - not "anyone who can edit the
+`tables:edit` [scope](https://os.t3.group/help/permissions/) is `ALL` - not "anyone who can edit the
 table" - so a shared editor cannot silently repoint another member's saved filter. Refused
 the same way every other per-resource write here is: `NOT_FOUND` (404), never a 403
 that would disclose a view's existence to a caller it refuses. `can_manage` and
@@ -665,7 +675,7 @@ of its chosen columns shows every live one. The stored config is not rewritten.
 
 ### Pages and views { #views-for-pages }
 
-A published [artifact](https://vstorm-co.github.io/agenticos/artifacts/#live-data) does not read through a view. Its
+A published [artifact](https://os.t3.group/help/artifacts/#live-data) does not read through a view. Its
 bindings are **page queries**: a table, filters, a sort, a limit and the fields the
 page reads, which the platform stores on the version of the page when it is published.
 A binding may start from a saved view - an agent finds one with `list_views`, which
@@ -682,7 +692,7 @@ Who may read the page's records is not decided by the view. They are read with t
 of the page's owner, once the owner has consented, and a table's access is all or nothing:
 `read` gives every row and every live column. A page query is how a table's rows reach people
 who could not open it, and the owner is asked first. See
-[Artifacts](https://vstorm-co.github.io/agenticos/artifacts/#consent-the-owner-decides-who-reads-the-data).
+[Artifacts](https://os.t3.group/help/artifacts/#consent-the-owner-decides-who-reads-the-data).
 
 A page query records the `revision` of every column it reaches: its fields, its filter
 and sort columns, a formula's inputs, a lookup's or rollup's link and target, and the column
@@ -753,14 +763,14 @@ starts from cannot be archived until that workflow starts another way.
 A record write, its history row, its idempotency receipt and, for a create, a
 `table.record.created` outbox row are written in one transaction and commit or roll
 back together. A failure at any step leaves none of them. Table and schema changes
-are recorded in the [audit log](https://vstorm-co.github.io/agenticos/governance/); record changes are recorded in the
+are recorded in the [audit log](https://os.t3.group/help/governance/); record changes are recorded in the
 per-record history, which keeps the cells each change touched.
 
 Two of these stores hold copies of what was written. A receipt holds the whole record as
 the write returned it, and history holds what changed, so a record delete removes the
 current row and leaves both behind until their retention removes them. Outbox rows hold
 ids. Treat all three as personal data if the cells are; see
-[data protection](https://vstorm-co.github.io/agenticos/data-protection/#the-database) and
+[data protection](https://os.t3.group/help/data-protection/#the-database) and
 [limits and retention](#limits-and-retention).
 
 The outbox row is the hand-off to whatever reacts to a new record: today, the
@@ -789,10 +799,10 @@ Table creation and schema changes use the same storage ceiling. A refusal rolls 
 
 The refusal names the quota and its ceiling in `details` (`{"quota": "records", "limit":
 100000}`), never the content, and writes a `table.quota_refused` entry to the
-[audit log](https://vstorm-co.github.io/agenticos/governance/) with the same two fields. Nothing is written by the refused
+[audit log](https://os.t3.group/help/governance/) with the same two fields. Nothing is written by the refused
 request. Writes are also limited to `RATE_LIMIT_TABLE_WRITES_PER_MINUTE` (300) per member
 and organization, in the console as much as over the API; a member over it gets a 429 with
-`Retry-After`. See [configuration](https://vstorm-co.github.io/agenticos/configuration/#rate-limiting).
+`Retry-After`. See [configuration](https://os.t3.group/help/configuration/#rate-limiting).
 
 **What history keeps.** A create keeps the whole record in `after`, and a delete keeps the
 whole record in `before`; the record limit bounds both. A record that predates the limit,
@@ -803,7 +813,7 @@ instead of the values, and still succeeds. An update keeps only the cells that c
 one side was empty there. Editing one cell of a large record therefore costs one cell,
 however often it is repeated.
 
-**Retention.** The daily [retention sweep](https://vstorm-co.github.io/agenticos/governance/#retention) also removes table
+**Retention.** The daily [retention sweep](https://os.t3.group/help/governance/#retention) also removes table
 data, hard-deleting in batches, for every organization:
 
 | What | Removed when | Setting |
@@ -822,7 +832,7 @@ each of the three classes scales with both it and the organization's own active 
 count, with headroom so a pre-existing backlog is worked down rather than merely held level
 - every member writing flat out at once never outpaces the sweep, up to a generous cap on
 how many members one organization's own pass sizes itself for. See
-[configuration](https://vstorm-co.github.io/agenticos/configuration/#virtual-tables-limits-and-retention) for the numbers. A
+[configuration](https://os.t3.group/help/configuration/#virtual-tables-limits-and-retention) for the numbers. A
 backlog beyond that is worked off over several passes, the same as any other class.
 
 ## Who can do what { #who-can-do-what }
@@ -833,7 +843,7 @@ backlog beyond that is worked off over several passes, the same as any other cla
 | `tables:edit` | Owner and admin edit all; a builder edits their own and shared; a member edits their own |
 | `tables:create` | Owner, admin, builder, member |
 
-`tables:view` and `tables:edit` are resource permissions, so a [grant](https://vstorm-co.github.io/agenticos/permissions/)
+`tables:view` and `tables:edit` are resource permissions, so a [grant](https://os.t3.group/help/permissions/)
 on one table widens a role for that table only: a viewer given `edit` on one table
 edits that table and nothing else. Sharing uses the same `/tables/{id}/sharing`
 routes as the other shared resources. Records inherit their table's access, and the schema enforces it: a record, history or

@@ -19,6 +19,8 @@ from app.schemas.mfa import (
     TotpDisable,
     TotpEnabled,
     TotpEnrollment,
+    TotpRecoveryCodes,
+    TotpRecoveryCodesRotate,
 )
 from app.schemas.token import MagicLinkToken, Token
 
@@ -101,6 +103,29 @@ async def disable(
     )
 
 
+@router.post("/totp/recovery-codes/rotate", response_model=TotpRecoveryCodes)
+async def rotate_recovery_codes(
+    request: Request,
+    response: Response,
+    body: TotpRecoveryCodesRotate,
+    current_user: CurrentUser,
+    session_id: CurrentSessionId,
+    mfa: MfaSvc,
+    branding: DeploymentSettingsSvc,
+) -> Any:
+    """Replace recovery codes after proving the password and an unused second factor."""
+    await enforce_auth_limit(request, surface="auth_mfa_manage", identifier=str(current_user.id))
+    await branding.require_password_sign_in()
+    codes = await mfa.rotate_recovery_codes(
+        current_user,
+        session_id,
+        body.password.get_secret_value(),
+        body.code.get_secret_value(),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return TotpRecoveryCodes(recovery_codes=codes)
+
+
 @router.post("/verify", response_model=MagicLinkToken)
 async def verify(
     request: Request,
@@ -116,9 +141,7 @@ async def verify(
     await enforce_auth_limit(
         request, surface="auth_mfa_verify_account", identifier=str(proof.user_id)
     )
-    user, factor = await mfa.finish_sign_in(
-        body.challenge, proof, body.code.get_secret_value()
-    )
+    user, factor = await mfa.finish_sign_in(body.challenge, proof, body.code.get_secret_value())
     tokens = await mfa.tokens(
         user,
         ip_address=request.client.host if request.client else None,

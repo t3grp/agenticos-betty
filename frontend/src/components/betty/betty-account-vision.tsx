@@ -70,14 +70,14 @@ function DeckNav({ deck }: { deck: Deck }) {
       className="flex flex-wrap gap-4 text-sm"
     >
       <Link
-        href="/betty/account-vision"
+        href="/apps/betty/account-vision"
         aria-current={deck === "asia-oceania" ? "page" : undefined}
         className="underline aria-[current=page]:font-semibold"
       >
         {t("deck.asiaOceania")}
       </Link>
       <Link
-        href="/betty/account-vision?deck=singapore"
+        href="/apps/betty/account-vision?deck=singapore"
         aria-current={deck === "singapore" ? "page" : undefined}
         className="underline aria-[current=page]:font-semibold"
       >

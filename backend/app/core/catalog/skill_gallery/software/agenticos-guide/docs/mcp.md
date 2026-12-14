@@ -6,7 +6,7 @@ platform's answer to "you cannot write a connector for everything".
 An organization points at a server, its tools appear in the Builder, and no code
 changes on our side.
 
-Everything in the [capability catalog](https://vstorm-co.github.io/agenticos/reference/capabilities/) is code we wrote
+Everything in the [capability catalog](https://os.t3.group/help/reference/capabilities/) is code we wrote
 and hold to 100% coverage. MCP connections reach tools through a server URL or a
 managed app connection.
 
@@ -76,7 +76,7 @@ Atlassian works alongside a streamable-HTTP one with nothing to configure.
 | --- | --- |
 | `name` | Also the tool prefix. See [Name collisions](#name-collisions) |
 | `url` | SSRF-validated before we ever request it |
-| `auth_token` | Sealed in the [vault](https://vstorm-co.github.io/agenticos/secrets/), never returned by any endpoint |
+| `auth_token` | Sealed in the [vault](https://os.t3.group/help/secrets/), never returned by any endpoint |
 | `allowed_tools` | An allowlist, or null for "everything the server offers". A binding narrows within it — see below |
 | `is_enabled` | Off without losing the credential |
 | `include_instructions` | Add the server's own `initialize` instructions to the agent's. Off by default - they are the server operator's text, read as the agent's own - and switched on in the connection's Edit dialog |
@@ -105,7 +105,7 @@ Atlassian works alongside a streamable-HTTP one with nothing to configure.
     An operator can let a connection reach a server on the deployment's own
     network, such as a compose service or a server on a VPN or tailnet. To do
     this, list its host in
-    [`OUTBOUND_PRIVATE_ALLOWLIST`](https://vstorm-co.github.io/agenticos/configuration/#project-settings): an exact
+    [`OUTBOUND_PRIVATE_ALLOWLIST`](https://os.t3.group/help/configuration/#project-settings): an exact
     host, a suffix with a leading dot such as `.corp.example` (which does not
     match `corp.example` itself), an IP address or a CIDR range such as
     `10.1.2.0/24`. The setting also covers workflow HTTP steps, connectors and A2A.
@@ -163,7 +163,7 @@ found by typing; the server is then private and shared with each of them at
 every server. Its **Who can use it** button changes that later. An agent already
 bound to it keeps working for everyone who may run the agent: the choice decides
 who may pick the server, not who is answered through it, so the Builder marks it
-under [where an agent's knowledge comes from](https://vstorm-co.github.io/agenticos/departments/#where-an-agents-knowledge-comes-from).
+under [where an agent's knowledge comes from](https://os.t3.group/help/departments/#where-an-agents-knowledge-comes-from).
 
 A published agent that reached different tools depending on whose session built
 it could not be reviewed or reasoned about, which is the whole reason for the
@@ -240,7 +240,7 @@ says so and points at the servers page, which is where a connection is checked.
 A binding that already names tools shows those, so what it is bound to stays
 visible and can still be narrowed.
 
-With [Tool search](https://vstorm-co.github.io/agenticos/reference/capabilities/#tool-search), eligible MCP tools are
+With [Tool search](https://os.t3.group/help/reference/capabilities/#tool-search), eligible MCP tools are
 hidden until the agent searches for them. Its settings let you defer MCP tools,
 capability tools or both, and keep selected server namespaces or individual tools
 visible from the first request. These exclusions change when a tool's schema is
@@ -276,7 +276,7 @@ that stated nothing, so a stored agent runs as it did. In the Builder, a server
 card shows **Changes run unasked** while its binding is `none` and an allowed tool
 changes something without asking. Review those bindings and choose **Ask first**
 where a change should wait for a person, or move them all with
-[`agenticos cmd mcp-approvals`](https://vstorm-co.github.io/agenticos/commands/#moving-mcp-bindings-to-ask-before-writes).
+[`agenticos cmd mcp-approvals`](https://os.t3.group/help/commands/#moving-mcp-bindings-to-ask-before-writes).
 
 The versions it publishes are recorded as published by the organization's first owner,
 with a note that the operator's command made them.
@@ -301,7 +301,7 @@ App link, Inbox settlement, execution or paid operation requires a fresh answer.
 This includes tests, evaluations and improvement steps, ingestion/sync, connection
 tests, automation definitions and immediate routine runs, agent environments,
 profile/model/embedding changes, invitations and administrative/proactivity settings.
-Approve everything, remembered decisions and routine standing consent cannot waive
+Approve everything, remembered decisions and a routine's **Run freely** setting cannot waive
 these floors. Self-only language and interface preferences remain ungated.
 
 In the Builder, use each tool's shield or group control to require approval for a
@@ -357,7 +357,7 @@ channel.
     account is connected the same run carries on with the Notion tools. Skipped,
     it carries on without them. The chat's controls also list the agent's
     personal services with their status, so a new member sees what to connect
-    before asking. See [the console page](https://vstorm-co.github.io/agenticos/console/#chat).
+    before asking. See [the console page](https://os.t3.group/help/console/#chat).
 
 The tool prefix of a personal binding is the catalog key, whatever each person
 called their connection, so the agent presents `notion_search` to everyone.
@@ -604,7 +604,7 @@ cannot keep enumerating repositories or registering hooks with a credential an
 administrator switched off.
 
 **Deleting a connection releases what was registered through it.** Any
-[event trigger](https://vstorm-co.github.io/agenticos/triggers/) whose provider webhook was auto-registered with this
+[event trigger](https://os.t3.group/help/triggers/) whose provider webhook was auto-registered with this
 account's token has that hook deregistered — best-effort, while the token still
 exists — and falls back to manual delivery. The trigger's URL and secret still
 stand, so re-pointing a provider at it by hand keeps working.
@@ -647,11 +647,11 @@ two long names stay two tools. The server is still called by its real name.
     assumed a tool was always there.
 
 That is a deliberate trade. The `/test` endpoint and `last_status` are how you find
-out, and the [audit trail](https://vstorm-co.github.io/agenticos/governance/#audit) records what actually ran.
+out, and the [audit trail](https://os.t3.group/help/governance/#audit) records what actually ran.
 
 ### In a test environment, and in an eval
 
-A named [environment](https://vstorm-co.github.io/agenticos/environments/#test-connections) can answer an
+A named [environment](https://os.t3.group/help/environments/#test-connections) can answer an
 organization binding with a test connection — a sandbox CRM in `staging`. The
 turn then reaches the test server under the production connection's name, so the
 model sees the same tools; if the test connection is gone or disabled, the
@@ -773,7 +773,7 @@ binding lets it do now:
   response can leave the remote effect unknown: check the remote system before
   submitting a new action. The console never automatically replays that dispatch.
 
-- The [audit trail](https://vstorm-co.github.io/agenticos/governance/#audit) records page approval requests, decisions,
+- The [audit trail](https://os.t3.group/help/governance/#audit) records page approval requests, decisions,
   consumption and tool attempts/outcomes, without tool arguments or results in
   those audit entries. The approval itself retains the exact arguments for its
   reviewer. A person's pages share 300 relay requests per minute, including
@@ -1106,6 +1106,7 @@ per-account endpoint.
 | Vercel | oauth | `https://mcp.vercel.com/` |
 | Netlify | oauth | `https://mcp.netlify.com/mcp` |
 | Railway | token | `https://mcp.railway.app/mcp` |
+| Floo | token | `https://api.getfloo.com/mcp` |
 | Replit | oauth | `https://mcp.replit.com/server/mcp` |
 | Hugging Face | token | `https://huggingface.co/mcp` |
 | Buildkite | oauth | `https://mcp.buildkite.com/mcp` |
@@ -1256,7 +1257,7 @@ dialog asks for a client ID and secret made at the provider; when it publishes n
 OAuth metadata, a token or no credential is left as the choice.
 
 To add an entry to the list, see
-[Add a server to the MCP catalog](https://vstorm-co.github.io/agenticos/howto/add-mcp-server/).
+[Add a server to the MCP catalog](https://os.t3.group/help/howto/add-mcp-server/).
 
 <a id="outlook-setup"></a>
 
@@ -1272,7 +1273,7 @@ calendar events. Add `--org-mode` to reach shared mailboxes and Teams. Enter its
 address, ending in `/mcp`; each connection signs in as one Microsoft account. A
 host on your own network needs `OUTBOUND_PRIVATE_ALLOWLIST` or `MCP_ALLOWED_HOSTS`,
 as above. This is the entry a workflow uses to answer mail: see
-[answer mail with an approved draft](https://vstorm-co.github.io/agenticos/howto/answer-mail-with-approved-draft/).
+[answer mail with an approved draft](https://os.t3.group/help/howto/answer-mail-with-approved-draft/).
 
 **Microsoft Work IQ** is Microsoft's own hosted server, for asking across mail,
 meetings, chats and files in one call. It differs in what it allows:
@@ -1294,6 +1295,16 @@ bind **Microsoft 365 (self-hosted)** or **Microsoft Work IQ** instead.
 
 ### Gmail and Google Workspace
 
+### Choose MCP or built-in Google capabilities
+
+For Gmail, Calendar, Drive, Docs, Sheets and Slides operations already covered by AgenticOS, start with the [built-in capabilities](integrations.md). They call ordinary Google APIs and do not require Google's hosted MCP Developer Preview or an AI-agent OAuth client. An administrator configures Google once in **Vault → Integrations**; each person then connects accounts in **Chat controls → Preferences → Your accounts** or **Integrations** (`/mcp-servers`), where built-in services appear first. Agents can instead use explicitly selected organization accounts. Several accounts can be connected.
+
+Google's hosted Workspace MCP servers are another option, but onboarding has extra prerequisites: Developer Preview membership, product and MCP APIs, an OAuth client marked for an AI-powered agent, and the correct callback. Preview admission and administrator approvals can delay setup; do not promise immediate access or a fixed waiting time. Self-hosted or third-party Workspace MCP servers have their own setup and are not the same preview service. See [Google's MCP setup requirements](https://developers.google.com/workspace/guides/configure-mcp-servers).
+
+OAuth verification is separate from MCP admission. External apps using sensitive or restricted scopes may need Google review; exceptions include eligible internal, personal and testing use. Restricted scopes can also require a security assessment. These requirements can apply to native capabilities too: they are not a verification bypass. See [sensitive-scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) and [restricted-scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification). Check the app's actual status instead of claiming every connection must wait for review.
+
+When helping someone connect Google, identify the operation and whose accounts it should use. Prefer an existing native capability when it covers that operation; propose MCP for additional tools, an already configured server or a preference for MCP. Check the agent's actual bindings and account access before promising an action. If access is missing, direct the administrator to provider setup or the person to connect their own account. A capability shipping in AgenticOS does not mean it is enabled or connected for that agent.
+
 ### Official Google remote servers
 
 The catalog includes Google's hosted Workspace servers: Gmail, Calendar, Drive,
@@ -1304,6 +1315,8 @@ a web OAuth client marked for an AI-powered agent. Register the exact callback
 shown in the connection dialog and enter the client ID and secret there. Chat
 also requires a configured Chat app; Classroom requires a test class and student.
 See [Google's Workspace setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers).
+
+Until an organization stores its Google OAuth client, new Google-hosted entries are hidden from the curated and mirrored browse lists and Google trigger portals. Existing connected accounts remain manageable.
 
 Google-hosted MCP connections open the required client setup before sign-in, including the callback URL and a link to Google’s setup guide. Both the client ID and secret are required; AgenticOS does not attempt automatic client registration at Google. Other providers that reject registration return recovery instructions instead of a generic rejection.
 
@@ -1406,7 +1419,7 @@ Catalog services use bundled brand marks, including distinct Workspace applicati
 run with `--transport streamable-http` and `MCP_ENABLE_OAUTH21=true`, using your own
 Google OAuth client. It searches and reads Gmail, drafts and sends mail in a
 thread, and works with Calendar, Drive and Sheets. Enter its address, ending in
-`/mcp`; each connection signs in as one Google account. [Answer mail with an approved draft](https://vstorm-co.github.io/agenticos/howto/answer-mail-with-approved-draft/)
+`/mcp`; each connection signs in as one Google account. [Answer mail with an approved draft](https://os.t3.group/help/howto/answer-mail-with-approved-draft/)
 shows it answering mail from a workflow.
 
 Outlook is also available through third-party MCP services. The bundled registry
@@ -1623,7 +1636,7 @@ The platform MCP server explains the same app and environment distinctions as ag
   something runs unasked. Use `all` for a server you do not control, and
   narrow `allowed_tools`. See [which calls wait](#which-calls-wait-for-a-person).
 - **Cost attribution.** What a server does on its own side is not in this
-  platform's [budget](https://vstorm-co.github.io/agenticos/governance/#budgets). Only the model tokens are.
+  platform's [budget](https://os.t3.group/help/governance/#budgets). Only the model tokens are.
 
 ## Recap
 
@@ -1694,9 +1707,12 @@ A Google account connected through an organization's OAuth client can only be us
 
 Migration `0293_connected_account_sources.py` leaves unverifiable older personal grants disconnected until reconsent. Downgrading it removes personal connected-account grants because older versions cannot enforce their source tenant; ordinary MCP connections remain.
 
-Mirage approval pauses pin account identities and credential generations. Changing either while a run waits requires a new run and approval. Routine source reviews bind the same generations, and terminal writes and commands require routine effect consent even when per-mount write approvals are disabled.
+Mirage approval pauses pin account identities and credential generations. Changing either while a run waits requires a new run and approval. Routine access reviews bind the same generations, and terminal writes and commands count as changes for a routine: they ask unless its review lets them run freely, even when per-mount write approvals are disabled.
 
 Removing a member permanently revokes their personal grants issued through this organization; inviting them back requires new consent.
+
+
+Built-in Google, Microsoft, Slack and IMAP connections also work here. See [built-in integrations](integrations.md) for setup, account selection, capabilities, workflow operations, knowledge sync and durable change feeds.
 
 ## Bounded discovery and run inspection { #bounded-discovery }
 
@@ -1716,7 +1732,7 @@ Named-agent Improve lookup checks every agent page before selecting a match or r
 
 ## AI client plugin and lifecycle tools
 
-Use the [AI client guide](https://vstorm-co.github.io/agenticos/howto/operate-with-ai/) to install the plugin, configure
+Use the [AI client guide](https://os.t3.group/help/howto/operate-with-ai/) to install the plugin, configure
 dependencies, release agents through evals and environments, or install reviewed
 solution bundles. Contract-1 discovery distinguishes server features from granted
 scopes. Vault reference discovery returns IDs and metadata, never values or hints;

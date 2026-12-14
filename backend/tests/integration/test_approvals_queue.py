@@ -520,7 +520,7 @@ class TestWhatTheQueueSays:
 
         assert rows[0].triggered_by_email is None
         assert rows[0].triggered_by_user_id is None
-        assert rows[0].asked_in_chat == ChatAsker("slack", "Ana", "Support")
+        assert rows[0].asked_in_chat == ChatAsker("slack", "Ana", "Support", handle=None)
 
     async def test_a_stranger_without_a_display_name_falls_back_to_the_handle(self, db) -> None:
         org, owner = await _org(db)
@@ -533,7 +533,27 @@ class TestWhatTheQueueSays:
 
         rows, _ = await ApprovalService(db).list_approvals(_ctx(org, owner))
 
-        assert rows[0].asked_in_chat == ChatAsker("slack", "@ana", None)
+        assert rows[0].asked_in_chat == ChatAsker("slack", "@ana", None, handle="ana")
+
+    @pytest.mark.security
+    async def test_a_whatsapp_strangers_call_shows_the_masked_number_and_never_the_full_one(
+        self, db
+    ) -> None:
+        org, owner = await _org(db)
+        agent = await _agent(db, org)
+        publisher = await _user(db)
+        run = await _chat_run(
+            db, org, agent, publisher=publisher, username="•••• 1234", with_bot=False
+        )
+        identity = await db.get(ChannelIdentity, run.channel_identity_id)
+        assert identity is not None
+        identity.platform = "whatsapp"
+        await db.flush()
+        await _approval(db, org, run)
+
+        rows, _ = await ApprovalService(db).list_approvals(_ctx(org, owner))
+
+        assert rows[0].asked_in_chat == ChatAsker("whatsapp", "Ana", None, handle="•••• 1234")
 
     async def test_a_stranger_with_neither_name_nor_handle_is_named_by_platform_id(
         self, db
@@ -548,7 +568,9 @@ class TestWhatTheQueueSays:
         rows, _ = await ApprovalService(db).list_approvals(_ctx(org, owner))
 
         assert identity is not None
-        assert rows[0].asked_in_chat == ChatAsker("slack", identity.platform_user_id, "Support")
+        assert rows[0].asked_in_chat == ChatAsker(
+            "slack", identity.platform_user_id, "Support", handle=None
+        )
 
     async def test_a_linked_members_call_still_names_them(self, db) -> None:
         org, owner = await _org(db)
@@ -793,6 +815,118 @@ class TestNarrowingTheQueue:
         )
 
         assert ([row.id for row in rows], total) == ([recent.id], 1)
+
+    async def test_one_runs_calls_for_a_workflow_steps_run_view(self, db) -> None:
+        org, owner = await _org(db)
+        agent = await _agent(db, org)
+        step_run = await _run(db, org, agent, started_by=owner)
+        own = await _approval(db, org, step_run)
+        await _approval(db, org, await _run(db, org, agent, started_by=owner))
+
+        rows, total = await ApprovalService(db).list_approvals(
+            _ctx(org, owner), filters=ApprovalFilters(run_ids=[step_run.id])
+        )
+
+        assert ([row.id for row in rows], total) == ([own.id], 1)
+
+    async def test_one_agents_calls(self, db) -> None:
+        org, owner = await _org(db)
+        clerk, sorter = await _agent(db, org), await _agent(db, org, name="Sorter")
+        clerks = await _approval(db, org, await _run(db, org, clerk, started_by=owner))
+        await _approval(db, org, await _run(db, org, sorter, started_by=owner))
+
+        rows, total = await ApprovalService(db).list_approvals(
+            _ctx(org, owner), filters=ApprovalFilters(agent_id=clerk.id)
+        )
+
+        assert ([row.id for row in rows], total) == ([clerks.id], 1)
+
+    async def test_one_tools_calls_by_capability_id_not_the_name_the_model_called(self, db) -> None:
+        """A binding may rename a tool, so `tool` reads `capability_tool_id`:
+        the row the model called by another name matches, and rows whose
+        `tool_id` merely spells the same string - another capability's, or
+        no capability's - do not."""
+        org, owner = await _org(db)
+        agent = await _agent(db, org)
+        run = await _run(db, org, agent, started_by=owner)
+        renamed = await _approval(
+            db, org, run, tool_id="mail_the_customer", capability_tool_id="send_email"
+        )
+        await _approval(db, org, run, tool_id="send_email", capability_tool_id="delete_file")
+        await _approval(db, org, run, tool_id="send_email", capability_tool_id=None)
+
+        rows, total = await ApprovalService(db).list_approvals(
+            _ctx(org, owner), filters=ApprovalFilters(tool="send_email")
+        )
+
+        assert ([row.id for row in rows], total) == ([renamed.id], 1)
+
+    async def test_agent_and_tool_together_with_the_existing_filters_stay_in_the_tenant(
+        self, db
+    ) -> None:
+        org, owner = await _org(db)
+        other_org, other_owner = await _org(db)
+        clerk, sorter = await _agent(db, org), await _agent(db, org, name="Sorter")
+        foreign = await _agent(db, other_org)
+        decided = ApprovalStatus.APPROVED.value
+        target = await _approval(
+            db,
+            org,
+            await _run(db, org, clerk, started_by=owner),
+            capability_tool_id="send_email",
+            status=decided,
+        )
+        # Each decoy fails exactly one of the filters below, the last by
+        # belonging to another organization altogether.
+        pending = await _approval(
+            db,
+            org,
+            await _run(db, org, clerk, started_by=owner),
+            capability_tool_id="send_email",
+        )
+        await _approval(
+            db,
+            org,
+            await _run(db, org, sorter, started_by=owner),
+            capability_tool_id="send_email",
+            status=decided,
+        )
+        await _approval(
+            db,
+            org,
+            await _run(db, org, clerk, started_by=owner),
+            capability_tool_id="delete_file",
+            status=decided,
+        )
+        await _approval(
+            db,
+            other_org,
+            await _run(db, other_org, foreign, started_by=other_owner),
+            capability_tool_id="send_email",
+            status=decided,
+        )
+        service = ApprovalService(db)
+
+        rows, total = await service.list_approvals(
+            _ctx(org, owner),
+            filters=ApprovalFilters(
+                statuses=[decided],
+                triggered_by_user_id=owner.id,
+                agent_id=clerk.id,
+                tool="send_email",
+            ),
+        )
+        # Neither filter reaches across the tenant on its own either.
+        by_tool, tool_total = await service.list_approvals(
+            _ctx(org, owner), filters=ApprovalFilters(tool="send_email")
+        )
+        by_foreign_agent, foreign_total = await service.list_approvals(
+            _ctx(org, owner), filters=ApprovalFilters(agent_id=foreign.id)
+        )
+
+        assert ([row.id for row in rows], total) == ([target.id], 1)
+        assert ([row.id for row in by_tool], tool_total) == ([pending.id], 1)
+        assert (by_foreign_agent, foreign_total) == ([], 0)
 
     async def test_a_call_a_live_voice_call_decides_is_left_out_when_asked(self, db) -> None:
         org, owner = await _org(db)

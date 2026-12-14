@@ -19,7 +19,14 @@ import {
   wholeCatalogProviders,
   type Rules,
 } from "./public-catalog-guard";
-import { LOCALES, isFinishedBuild, leakIn, needlesFor, scanBuild } from "./public-catalog-leak";
+import {
+  LOCALES,
+  NEEDLE_EXEMPTIONS,
+  isFinishedBuild,
+  leakIn,
+  needlesFor,
+  scanBuild,
+} from "./public-catalog-leak";
 
 /**
  * That a signed-out visitor is not sent the gated catalog (#205).
@@ -258,19 +265,39 @@ describe("a provider that would send the whole catalog", () => {
 
 /* ---------------------------------------------------------------- the build */
 
+const TEST_ONLY_SHARED_COPY = "Skip to the main content of the page";
+const TEST_ONLY_EXECUTIVE_LABEL = "Executive Summary";
+const TEST_FIXTURE_NEEDLE_EXEMPTIONS: Readonly<Record<string, string>> = {
+  [TEST_ONLY_SHARED_COPY]:
+    "Fixture-only duplicate of common.skip; absent from production messages/en.json.",
+  [TEST_ONLY_EXECUTIVE_LABEL]:
+    "Fixture-only public-shell duplicate for this guard case; production Betty label remains gated.",
+};
+
 const BETTY = {
   title: "Pipeline of the quarter and how it was built",
   note: "Everything the operator wrote about the migration plan",
   unicode: "Zażółć gęślą jaźń: raport miesięczny dla zespołu",
   short: "Save",
-  // Said again by another namespace, so it says nothing about who may read it.
-  sharedWithCommon: "Skip to the main content of the page",
+  sharedWithCommon: TEST_ONLY_SHARED_COPY,
 };
 const CATALOG = {
-  common: { save: "Save", skip: "Skip to the main content of the page" },
+  common: { save: "Save", skip: TEST_ONLY_SHARED_COPY },
   betty: BETTY,
 };
-const needles = needlesFor(CATALOG, ["betty"]);
+
+function fixtureNeedlesFor(
+  catalog: Parameters<typeof needlesFor>[0],
+  gated: Parameters<typeof needlesFor>[1],
+) {
+  const catalogNeedles = needlesFor(catalog, gated);
+  return {
+    ...catalogNeedles,
+    texts: catalogNeedles.texts.filter((text) => !TEST_FIXTURE_NEEDLE_EXEMPTIONS[text]),
+  };
+}
+
+const needles = fixtureNeedlesFor(CATALOG, ["betty"]);
 
 function build(overrides: Record<string, string> = {}) {
   const dir = join(scratch, `b${counter++}`, ".next");
@@ -422,24 +449,99 @@ describe("a finished build holds no gated text", () => {
     expect(scanBuild(build({ "server/app/en/login.html": line }), quoted).leaks).toHaveLength(1);
   });
 
+  it("exempts only documented shared labels and still finds a sentence beside them", () => {
+    expect(TEST_FIXTURE_NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toContain("common.skip");
+    expect(NEEDLE_EXEMPTIONS[CATALOG.common.skip]).toBeUndefined();
+    expect(TEST_FIXTURE_NEEDLE_EXEMPTIONS[TEST_ONLY_EXECUTIVE_LABEL]).toContain("Fixture-only");
+    expect(NEEDLE_EXEMPTIONS[TEST_ONLY_EXECUTIVE_LABEL]).toBeUndefined();
+    const labelCatalog = {
+      betty: {
+        tab: TEST_ONLY_EXECUTIVE_LABEL,
+        note: "A sentence only this namespace holds",
+      },
+    };
+    expect(needlesFor(labelCatalog, ["betty"]).texts).toContain(TEST_ONLY_EXECUTIVE_LABEL);
+    const labelled = fixtureNeedlesFor(labelCatalog, ["betty"]);
+    const clean = build({
+      "static/chunks/a.js": `var a=${JSON.stringify(TEST_ONLY_EXECUTIVE_LABEL)};`,
+    });
+    expect(scanBuild(clean, labelled).leaks).toEqual([]);
+    const leaky = build({ "static/chunks/a.js": 'var a="A sentence only this namespace holds";' });
+    expect(scanBuild(leaky, labelled).leaks).toHaveLength(1);
+  });
+
   it("matches short fixture values only as complete literals and template fragments", () => {
     const fixtureNeedles = needlesFor({}, ["betty"]);
     expect(fixtureNeedles.quotedTexts).toContain("fixture-actor");
     expect(fixtureNeedles.templateFragments).toContain("Fixture: ");
     expect(leakIn('var a="fixture-actor";', fixtureNeedles)).toHaveLength(1);
     expect(leakIn('var a="fixture-actor-extra";', fixtureNeedles)).toEqual([]);
-    expect(leakIn('var a=`Fixture: ${scoped} of ${source}`;', fixtureNeedles)).toHaveLength(1);
+    expect(leakIn("var a=`Fixture: ${scoped} of ${source}`;", fixtureNeedles)).toHaveLength(1);
   });
 
-  it("lets a plain label through and still finds a sentence beside it", () => {
-    const labelled = needlesFor(
-      { betty: { tab: "Executive Summary", note: "A sentence only this namespace holds" } },
+  it("keeps the production label while limiting the old exemption to fixtures", () => {
+    const label = needlesFor(
+      { betty: { label: "Capability coverage", tab: TEST_ONLY_EXECUTIVE_LABEL } },
       ["betty"],
     );
-    const clean = build({ "static/chunks/a.js": 'var a="Executive Summary";' });
-    expect(scanBuild(clean, labelled).leaks).toEqual([]);
-    const leaky = build({ "static/chunks/a.js": 'var a="A sentence only this namespace holds";' });
-    expect(scanBuild(leaky, labelled).leaks).toHaveLength(1);
+    expect(label.texts).toContain("Capability coverage");
+    expect(label.texts).toContain(TEST_ONLY_EXECUTIVE_LABEL);
+    expect(TEST_FIXTURE_NEEDLE_EXEMPTIONS[TEST_ONLY_EXECUTIVE_LABEL]).toContain("Fixture-only");
+    expect(NEEDLE_EXEMPTIONS[TEST_ONLY_EXECUTIVE_LABEL]).toBeUndefined();
+    expect(NEEDLE_EXEMPTIONS.Unassigned).toContain("chat.roomRouting.unassigned");
+  });
+
+  it("adds short executive source-copy needles to the public asset scan", () => {
+    const catalogNeedles = needlesFor(CATALOG, ["betty"]);
+    expect(catalogNeedles.quotedTexts).toContain("AI First");
+    expect(catalogNeedles.quotedTexts).toContain("Mean confidence");
+    expect(needles.texts).not.toContain("Mean confidence");
+    expect(leakIn('var a="AI First";', catalogNeedles)).toEqual(["text of 8 characters"]);
+    expect(leakIn('var a="AI Firstly";', catalogNeedles)).toEqual([]);
+  });
+
+  it("checks short readiness copy as a quoted literal and keeps plain labels", () => {
+    const catalog = {
+      betty: {
+        sourceCopy: {
+          readiness: {
+            defend: "Defend",
+            unassigned: "Unassigned",
+            coverage: "Capability coverage",
+          },
+        },
+      },
+      chat: { roomRouting: { unassigned: "Unassigned" } },
+    };
+    const ordinary = needlesFor(catalog, []);
+    const sourceCopy = needlesFor(catalog, ["betty"]);
+    expect(leakIn('const decision="Defend";', ordinary)).toEqual([]);
+    expect(leakIn('const decision="Defend";', sourceCopy)).toEqual(["text of 6 characters"]);
+    expect(NEEDLE_EXEMPTIONS.Unassigned).toContain("chat.roomRouting.unassigned");
+    expect(sourceCopy.quotedTexts).not.toContain("Unassigned");
+    expect(sourceCopy.texts).toContain("Capability coverage");
+    expect(leakIn("const event=startingMonitor; const read=listMonitors;", sourceCopy)).toEqual([]);
+    expect(leakIn('const status="Unassigned";', sourceCopy)).toEqual([]);
+    expect(leakIn('const label="Capability coverage";', sourceCopy)).toContain(
+      "text of 19 characters",
+    );
+  });
+
+  it("adds short internal source-copy needles to the public asset scan", () => {
+    const catalog = {
+      betty: { internalSourceCopy: { scenario: { draftName: "Draft {number}" } } },
+    };
+    const ordinary = needlesFor(catalog, []);
+    const sourceCopy = needlesFor(catalog, ["betty"]);
+    expect(leakIn('const name="Draft {number}"', ordinary)).toEqual([]);
+    expect(leakIn('const name="Draft {number}"', sourceCopy)).toEqual([]);
+    expect(sourceCopy.quotedTexts).toContain("Draft ");
+    expect(sourceCopy.templateFragments).toContain("Draft ");
+    expect(leakIn("const name=`Draft ${number}`", sourceCopy)).toEqual(["text of 6 characters"]);
+    expect(leakIn('const name="Draft "+number', sourceCopy)).toEqual(["text of 6 characters"]);
+    expect(sourceCopy.quotedTexts).toContain("Why path");
+    expect(leakIn('const label="Source: Why path";', sourceCopy)).toEqual([]);
+    expect(leakIn('const label="Why path";', sourceCopy)).toContain("text of 9 characters");
   });
 
   it("names the file, so a reader knows where to look", () => {

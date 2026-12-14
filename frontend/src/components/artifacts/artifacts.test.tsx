@@ -92,6 +92,9 @@ vi.mock("@/hooks/use-artifact-actions", async (importActual) => {
   const idle = {
     pending: null,
     paused: [],
+    agentRuns: [],
+    answered: () => {},
+    dismiss: () => {},
     cancel: () => {},
     confirm: async () => {},
     onLoad: () => {},
@@ -99,6 +102,8 @@ vi.mock("@/hooks/use-artifact-actions", async (importActual) => {
   return { useArtifactActions: () => idle, useAskingGate: actual.useAskingGate };
 });
 vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args) } }));
+// The frame's App task half has its own tests (`app-task-frame.test.tsx`).
+vi.mock("@/hooks/use-app-tasks", () => ({ useAppTaskActions: () => ({}) }));
 
 function version(number: number, overrides: Partial<ArtifactVersion> = {}): ArtifactVersion {
   return {
@@ -191,7 +196,7 @@ describe("the frame", () => {
       isLoading: false,
       data: { url: "https://x/c/t", nonce: "n", live: false, version: version(2) },
     });
-    render(<ArtifactFrame artifactId="a1" versionId="v2" title="Report" />);
+    renderLive(<ArtifactFrame artifactId="a1" versionId="v2" title="Report" />);
     expect(useArtifactViewMock).toHaveBeenCalledWith("a1", "v2", true, false);
     // A page with no bindings asks for nothing.
     expect(useArtifactDataMock).toHaveBeenCalledWith("a1", "v2", false);
@@ -200,7 +205,7 @@ describe("the frame", () => {
 
   it("says a pruned or withdrawn version is not available", () => {
     useArtifactViewMock.mockReturnValue({ isLoading: false, data: undefined });
-    render(<ArtifactFrame artifactId="a1" versionId="gone" title="Report" />);
+    renderLive(<ArtifactFrame artifactId="a1" versionId="gone" title="Report" />);
     expect(screen.getByText("This version is not available")).toBeInTheDocument();
     expect(screen.queryByTitle("Report")).toBeNull();
   });
@@ -225,7 +230,7 @@ describe("the frame", () => {
         </>
       );
     }
-    render(
+    renderLive(
       <Profiler id="artifact-bridge" onRender={() => (commits += 1)}>
         <Host />
       </Profiler>,
@@ -236,7 +241,7 @@ describe("the frame", () => {
 
   it("shows a skeleton while the address is minted", () => {
     useArtifactViewMock.mockReturnValue({ isLoading: true, data: undefined });
-    const { container } = render(<ArtifactFrame artifactId="a1" versionId={null} title="R" />);
+    const { container } = renderLive(<ArtifactFrame artifactId="a1" versionId={null} title="R" />);
     expect(container.querySelector("iframe")).toBeNull();
   });
 });
@@ -385,7 +390,7 @@ function renderLive(ui: ReactElement) {
     <QueryClientProvider client={client}>{node}</QueryClientProvider>
   );
   const result = render(wrap(ui));
-  return { client, rerender: (next: ReactElement) => result.rerender(wrap(next)) };
+  return { ...result, client, rerender: (next: ReactElement) => result.rerender(wrap(next)) };
 }
 
 /** The frame once its address is in, loaded, with its window's inbox watched. */

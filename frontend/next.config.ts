@@ -8,7 +8,9 @@ import createNextIntlPlugin from "next-intl/plugin";
 // somebody's browser and nothing else (#1039, #1416). Only the static ones are
 // set here: `headers()` runs at build, and the Content-Security-Policy names
 // the deployment's public origins, which exist at runtime, so
-// `src/middleware.ts` stamps that one.
+// `src/middleware.ts` stamps that one. Public help has its own static policy.
+import { readHelpRedirects } from "./help-redirects";
+import { helpContentSecurityPolicy } from "./src/lib/help-routing";
 import { staticSecurityHeaders } from "./src/lib/security-headers";
 // The same relative-import bargain, and for a sharper reason: written out, the
 // list went stale the moment a third locale shipped and German bookmarks 404'd.
@@ -55,12 +57,12 @@ const MOVED_ROUTES: readonly {
   // now, with connection state on the row it belongs to. That page is the Apps
   // tab of Connectors, which also holds the channels, remote agents, vault and
   // sandboxes that used to sit as their own nav entries.
-  { from: "/mcp-servers", to: "/connectors" },
   { from: "/channels", to: "/connectors/channels" },
   { from: "/remote-agents", to: "/connectors/remote-agents" },
   { from: "/vault", to: "/connectors/vault" },
   { from: "/sandboxes", to: "/connectors/sandboxes" },
   { from: "/settings/integrations", to: "/connectors" },
+  { from: "/settings/connected-accounts", to: "/connectors" },
   // The organization's integrations page rendered the same two components over
   // the same rows as `/kb/{id}`, and the only thing it could show that a
   // collection's page cannot is an integration assigned to no collection yet.
@@ -90,6 +92,18 @@ const MOVED_ROUTES: readonly {
     has: [{ type: "query", key: "tab", value: "early-insights" }],
   },
   { from: "/betty/workforce-strategy", to: "/betty/account-vision" },
+  // The same retired page under the dashboard's app address.
+  {
+    from: "/apps/betty/workforce-strategy",
+    to: "/apps/betty/insights-to-be-tested",
+    has: [{ type: "query", key: "tab", value: "summary" }],
+  },
+  {
+    from: "/apps/betty/workforce-strategy",
+    to: "/apps/betty/insights-to-be-tested",
+    has: [{ type: "query", key: "tab", value: "early-insights" }],
+  },
+  { from: "/apps/betty/workforce-strategy", to: "/apps/betty/account-vision" },
 ];
 
 export const nextConfig: NextConfig = {
@@ -114,8 +128,7 @@ export const nextConfig: NextConfig = {
     // `/pl/settings/providers` are URLs someone can hold, so both are matched.
     // These run before the next-intl middleware, which then normalises the
     // locale on the destination.
-    return MOVED_ROUTES.flatMap(({ from, to, has }) => {
-      // Rows without a condition get no `has` key at all, so Next sees the same shape as before.
+    const moved = MOVED_ROUTES.flatMap(({ from, to, has }) => {
       const condition = has ? { has } : {};
       return [
         { source: from, destination: to, ...condition, permanent: false },
@@ -127,6 +140,7 @@ export const nextConfig: NextConfig = {
         },
       ];
     });
+    return [...(await readHelpRedirects()), ...moved];
   },
 
   // Security headers
@@ -136,12 +150,18 @@ export const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: [...staticSecurityHeaders],
       },
-      // The Betty section is for a granted few, behind a server check (#205), and
-      // sign-up is open: keep crawlers out of it, at any locale prefix. The page
-      // metadata says the same; a header also covers a response with no page.
+      // Betty pages are permission-gated and should stay out of public search results.
       {
         source: `/:locale(${locales.join("|")})?/betty/:path*`,
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: `/:locale(${locales.join("|")})?/apps/betty/:path*`,
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/help/:path*",
+        headers: [{ key: "Content-Security-Policy", value: helpContentSecurityPolicy }],
       },
       // Webmail renders email HTML on another origin, and browsers require
       // CORS on font responses even when the email itself is publicly viewable.

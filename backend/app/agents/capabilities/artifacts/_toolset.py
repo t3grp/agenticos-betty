@@ -20,7 +20,7 @@ import re
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, ValidationError
@@ -54,6 +54,7 @@ from app.schemas.artifact import (
     WorkflowLogData,
     WorkflowLogDisclosure,
 )
+from app.services import artifact_react
 from app.services.artifact_lint import lint_page
 
 if TYPE_CHECKING:
@@ -65,6 +66,13 @@ logger = logging.getLogger(__name__)
 _FORMATS: dict[str, ArtifactMediaType] = {
     "html": ArtifactMediaType.HTML,
     "markdown": ArtifactMediaType.MARKDOWN,
+    "react": ArtifactMediaType.REACT,
+}
+
+_FORMAT_NAMES: dict[ArtifactMediaType, Literal["html", "markdown", "react"]] = {
+    ArtifactMediaType.HTML: "html",
+    ArtifactMediaType.MARKDOWN: "markdown",
+    ArtifactMediaType.REACT: "react",
 }
 
 _SUFFIXES: dict[str, ArtifactMediaType] = {
@@ -75,14 +83,16 @@ _SUFFIXES: dict[str, ArtifactMediaType] = {
 }
 
 _ONE_SOURCE = (
-    "Pass exactly one of `path` (a workspace file), `content` (the whole page) or "
-    "`edits` (changes to the page already published under this name)."
+    "Pass exactly one of `path` (a workspace file), `content` (the whole page), "
+    "`project` (a React project file map) or `edits` (changes to the page "
+    "already published under this name)."
 )
 
 _NO_AGENT = (
     "Publishing is not available here: this run has no saved agent to publish under. "
     "Tell the user the page could not be published, and give them the content instead."
 )
+_NO_PUBLISHER: Final = "Pages cannot be published from this conversation."
 _NO_READER = (
     "Reading a published page is not available here: nobody is signed in on this "
     "surface, so there is no one the page could be opened for."
@@ -121,9 +131,22 @@ _LOAD_THE_GUIDE = (
     "components, then publish again under the same name."
 )
 
-PAGE_CONTRACT = f"""\
-Every HTML page you publish with `publish_artifact` follows this contract.
+_REACT_LEAD = f"""\
+New artifacts are React apps by default here: publish a `project` file map
+from the `{PAGES_GUIDE}` guide's React template (Tailwind utilities and
+components, no custom CSS, no helper text); preview desktop and phone,
+light and dark. HTML is the explicit fallback: pass `format="html"` only
+when the person asked for HTML; updating an existing HTML page stays HTML.
+A new HTML page without `format="html"` is steered back to React. HTML
+pages follow the contract below.
+"""
 
+_HTML_LEAD = """\
+Publish new artifacts as HTML pages on the kit below. Every HTML page you
+publish with `publish_artifact` follows this contract.
+"""
+
+_HTML_CONTRACT = f"""\
 Skeleton, in this order:
 <!doctype html>
 <html lang="en">  <!-- the reader's language -->
@@ -166,6 +189,33 @@ Static, so it stays in the cached prefix; short, because it is paid on every
 request. The skill holds the rest, and `tests/test_artifacts_capability.py` holds
 every class named here to `agenticos-4.css`."""
 
+
+def page_contract(*, react_builder_enabled: bool) -> str:
+    """The standing instruction for this deployment's builder state (#411).
+
+    Flag on: new artifacts default to React and HTML is the explicit
+    fallback. Flag off: the HTML contract alone, byte-for-byte the path
+    deployments without the builder have always had - no React steering
+    toward a publish that would be refused. The flag is deployment-static,
+    so either text stays in the cached prompt prefix.
+    """
+    if not react_builder_enabled:
+        return _HTML_LEAD + "\n" + _HTML_CONTRACT
+    # Flag on, the HTML skeleton would be paid on every request for a
+    # fallback path: the guide carries it, and the contract keeps only
+    # the rules that must hold even when the guide is not loaded.
+    return _REACT_LEAD + f"""
+HTML fallback rules: build from kit classes only (`lib/agenticos-4.css`,
+`main.ao-page`, semantic sections, `table.ao-table` in
+`div.ao-table-wrap`), no `<style>` block or class of your own and no
+look-setting inline style, unless the person supplied a brand. Load the
+`{PAGES_GUIDE}` guide before your first artifact either way.
+"""
+
+
+PAGE_CONTRACT = page_contract(react_builder_enabled=False)
+"""The flag-off contract, kept as the importable default for tests and docs."""
+
 READ_LIMIT = 100_000
 """How much of a page `read_artifact` returns, in characters.
 
@@ -205,7 +255,7 @@ class PublishedArtifactResult(BaseModel):
     )
     actions: list[ActionDisclosure] | Literal["kept"] = Field(
         default_factory=list,
-        description="The workflows the page may start, or `kept` when carried unchanged",
+        description="The workflows and agents the page may start, or `kept` when carried unchanged",
     )
     consent: Literal["not_needed", "pending", "consented", "declined", "withdrawn"] = Field(
         default="not_needed",
@@ -227,7 +277,7 @@ class ListedPage(BaseModel):
     name: str
     title: str
     version: int
-    format: Literal["html", "markdown"]
+    format: Literal["html", "markdown", "react"]
     live: bool
     bindings: list[str]
     visibility: str
@@ -299,6 +349,7 @@ def build_artifacts_toolset(
     *,
     table_grants: Mapping[UUID, frozenset[str]],
     workflow_ids: frozenset[UUID] = frozenset(),
+    agent_ids: frozenset[UUID] = frozenset(),
     screenshot: bool = True,
 ) -> FunctionToolset[AgentDeps]:
     """The artifact tools, `publish_artifact` reading from the run's workspace when it has one.
@@ -317,7 +368,8 @@ def build_artifacts_toolset(
         path: str | None = None,
         content: str | None = None,
         edits: list[ArtifactEdit] | None = None,
-        format: Literal["html", "markdown"] | None = None,  # noqa: A002 - the model's word for it
+        project: dict[str, str] | None = None,
+        format: Literal["html", "markdown", "react"] | None = None,  # noqa: A002
         bindings: dict[str, AnyBindingRequest] | None = None,
         actions: list[ActionRequest] | None = None,
     ) -> str:
@@ -370,16 +422,37 @@ def build_artifacts_toolset(
         `lib/agenticos-3.css`, `lib/agenticos-3.js`, `lib/agenticos-2.css`, `lib/agenticos-2.js`, `lib/agenticos-1.css` and `lib/agenticos-map-1.js` stay served for pages published
         against them; build new pages on version 4. Follow the page
         contract in your instructions: doctype and viewport, `main.ao-page`, the header,
-        readable semantic sections and tables with `<thead>`. Use the kit for working
-        defaults, then choose a deliberate visual direction for the audience and supplied
-        brand. Custom CSS, palettes, typography and original illustrations are supported;
-        verify contrast, responsive layouts and every control. The console's neutral
-        appearance is not a mandatory theme for generated Apps. Before building a page, load the
+        readable semantic sections and tables with `<thead>`. Build from the kit's classes
+        and tokens; no `<style>` block or class of your own, and no inline style that sets
+        the look, unless the person supplied a brand or design that needs one - the same
+        rule the contract and the guide state, for every genre. Verify contrast, responsive
+        layouts and every control. Before building a page, load the
         `artifact-pages` skill if it is listed - it has the templates and every
         component. Links to other sites work: the person is asked before one opens.
         For tabular numbers you only want shown in the chat, use `create_chart` instead.
 
-        Pass exactly one of `path`, `content` or `edits`.
+        A React app instead of a static page: pass `project`, a file map
+        (`{"src/App.tsx": "...", "src/index.css": "...", "artifact.json":
+        "{\"title\": \"...\", \"template\": \"react-shadcn@1\"}"}`), or the same
+        map as JSON in `content` with `format="react"`. The platform builds it
+        server-side (Tailwind + shadcn template; imports only from `react`,
+        `react-dom`, `lucide-react`, the shadcn dependencies and relative
+        files under `src/` - no `package.json`, no URLs) and serves the built
+        document in the same sandbox, with the same bindings and actions. This
+        is the default path for new artifacts. Style with Tailwind utilities
+        and the template's components (shadcn patterns plus the vendored Arc UI
+        free MIT components); custom CSS - an extra stylesheet, your own
+        selectors in `src/index.css`, a `<style>` block, look-setting inline
+        style - is refused at publish, as are off-allowlist imports. The one
+        exception is a brand the person supplied, declared with
+        `"brand": true` in `artifact.json`. No helper text: labels, values and
+        state carry the interface. A build failure returns structured errors
+        (file, line, message) and publishes nothing; fix and publish again.
+        Where the deployment has not enabled the builder, the publish is
+        refused and an HTML page is the fallback. Preview a React app before
+        calling it done: it is drawn desktop and phone, light and dark.
+
+        Pass exactly one of `path`, `content`, `project` or `edits`.
 
         Args:
             name: The page's handle within this agent - lower-case letters, digits and
@@ -391,8 +464,17 @@ def build_artifacts_toolset(
             content: The whole page, when you have no workspace or it is short.
             edits: Exact replacements in the page already published under `name`, applied
                 in order. Each `old` must appear exactly once.
-            format: `html` or `markdown`. Inferred from `path`'s extension; for
-                `content` it defaults to `html`. An edit keeps the page's format.
+            project: A React project as `{path: source}` - `src/App.tsx`
+                default-exporting the app, `artifact.json` naming the
+                `react-shadcn@1` template, components under
+                `src/components/ui/`. Built server-side; see above.
+            format: `html`, `markdown` or `react`. Inferred from `path`'s
+                extension; for `content` it defaults to `html`, and `react`
+                reads `content` (or a `.json` file at `path`) as the project
+                JSON. An edit keeps the page's format. Where the React
+                builder is enabled, a new artifact sent as HTML needs the
+                explicit `format="html"` fallback or it is steered to a
+                React project; updating an existing HTML page needs neither.
             bindings: Live data for an HTML page, as `{name: query}`. A query names a
                 `table` (id or exact name, from `list_tables`) or a saved `view` (id or
                 exact name, from `list_views`), whose filters and sort are copied - later
@@ -417,12 +499,16 @@ def build_artifacts_toolset(
                 digits and `_`; a field may be named as its column is labelled (`Status`,
                 `Created At`). Omit to keep the page's current bindings - the usual case
                 when changing a page's look. `{}` removes them.
-            actions: Workflows a member may start from the page, at most 5, as
-                `[{"workflow": id or exact name, "label": "Approve"}]`. Only workflows
-                from `list_workflows` (bound to this agent) that start from a Manual or
-                API trigger, and that the person you act for may run. The member confirms
-                every run. Omit to keep the current ones; `[]` removes them. Needs a
-                person behind the run.
+            actions: Workflows or agents a member may start from the page, at most 5,
+                as `[{"workflow": id or exact name, "label": "Approve"}]` or
+                `[{"agent": id or exact name, "label": "Review"}]`. A workflow must be one
+                from `list_workflows` (bound to this agent) that starts from a Manual or
+                API trigger; an agent must be one of your subagents. Either must be one
+                the person you act for may run. An agent action takes the person's
+                `prompt` and the App task's `files`, runs in one conversation per task,
+                and may ask the person questions on the page. The member confirms every
+                run. Omit to keep the current ones; `[]` removes them. Needs a person
+                behind the run.
 
         Returns:
             A JSON reference to the published page - its `url`, the `version` number,
@@ -438,8 +524,8 @@ def build_artifacts_toolset(
             the person this run is for until they share it. `consent` says whether the
             page's owner has agreed to share this version's data: `pending` means
             everyone else still sees what `audience` says until the owner confirms it in
-            the console - tell the person so. `actions` lists each declared workflow by its
-            name and label, or `kept`.
+            the console - tell the person so. `actions` lists each declared workflow or
+            agent by its name and label, or `kept`.
         """
         # Function-local: `app.services.artifact` imports virtual tables, which reach this
         # package through the factory (an import cycle).
@@ -448,10 +534,16 @@ def build_artifacts_toolset(
         deps = ctx.deps
         if deps.organization_id is None or deps.agent_id is None:
             return _NO_AGENT
-        if sum(source is not None for source in (path, content, edits)) > 1:
+        if deps.acts_as_agent:
+            return _NO_PUBLISHER
+        if sum(source is not None for source in (path, content, edits, project)) > 1:
             return steer(ctx, _ONE_SOURCE)
+        if project is not None and format not in (None, "react"):
+            return steer(ctx, "`project` is a React project; leave `format` out or pass `react`.")
         owner_user_id = UUID(deps.user_id) if deps.user_id else None
         expected_version: int | None = None
+        project_files: dict[str, str] | None = None
+        data = b""
 
         if edits is not None:
             if not edits:
@@ -471,11 +563,21 @@ def build_artifacts_toolset(
             if format is not None and _FORMATS[format] != source.media_type:
                 return steer(ctx, "An edit keeps the page's format. Leave `format` out.")
             try:
-                data = apply_edits(source.text, edits).encode("utf-8")
+                edited = apply_edits(source.text, edits)
             except ValueError as missed:
                 return steer(ctx, str(missed))
             media_type = source.media_type
             expected_version = source.version_number
+            if media_type == ArtifactMediaType.REACT:
+                try:
+                    project_files = artifact_react.parse_project(edited)
+                except ValueError as invalid:
+                    return steer(ctx, str(invalid))
+            else:
+                data = edited.encode("utf-8")
+        elif project is not None:
+            media_type = ArtifactMediaType.REACT
+            project_files = project
         else:
             found = _media_type(path, format)
             # The enum first: it is a `StrEnum`, so a `str` check would match both.
@@ -509,18 +611,64 @@ def build_artifacts_toolset(
                         ctx,
                         f"There is no file at {path!r}, or it is empty. Check the path with `ls`.",
                     )
+            if media_type == ArtifactMediaType.REACT:
+                try:
+                    project_files = artifact_react.parse_project(data.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError) as invalid:
+                    return steer(ctx, str(invalid) or "The React project is not valid UTF-8 JSON.")
+
+        if project_files is not None:
+            # Build before anything is written: a failure returns the
+            # structured errors and publishes nothing. The builder itself
+            # refuses while ARTIFACT_REACT_BUILDER_ENABLED is off.
+            built = await artifact_react.build_envelope(project_files)
+            if not isinstance(built, bytes):
+                return steer(ctx, artifact_react.format_errors(built))
+            data = built
+            if title is None:
+                title = artifact_react.manifest_title(project_files)
 
         problem = artifacts.publish_problem(name=name, media_type=media_type, data=data)
         if problem is not None:
             return steer(ctx, problem)
         warnings: list[str] = []
+        # Slice 5 default (#411): with the builder on, a new artifact sent as
+        # HTML without the explicit `format="html"` fallback is steered to a
+        # React project. Updating an existing HTML page stays HTML, edits
+        # keep their format, and on the last attempt the page goes out with
+        # the advice as a warning. Flag off: this block never runs and the
+        # HTML path is unchanged.
+        if (
+            settings.ARTIFACT_REACT_BUILDER_ENABLED
+            and edits is None
+            and media_type == ArtifactMediaType.HTML
+            and format != "html"
+        ):
+            current = await artifacts.current_format(
+                organization_id=deps.organization_id,
+                agent_id=deps.agent_id,
+                reader_user_id=owner_user_id,
+                run_id=deps.run_id,
+                name=name,
+            )
+            if current != ArtifactMediaType.HTML:
+                advice = (
+                    "New artifacts are React apps by default on this deployment. "
+                    f"Rebuild this as a `project` file map from the `{PAGES_GUIDE}` "
+                    "guide's React template and publish again under the same name. "
+                    "HTML is the explicit fallback: pass `format=\"html\"` only "
+                    "when the person asked for an HTML page."
+                )
+                if not ctx.last_attempt:
+                    return steer(ctx, advice)
+                warnings.append(advice)
         # Once per run, and only for a whole page: an edit changes a page that
         # already exists. On the last attempt a steer would end the call without
         # publishing, so the page goes out and the advice rides along instead.
         nonlocal guided
         if (
             edits is None
-            and media_type == ArtifactMediaType.HTML
+            and media_type in (ArtifactMediaType.HTML, ArtifactMediaType.REACT)
             and not guided
             and _guide_unloaded(ctx)
         ):
@@ -547,6 +695,7 @@ def build_artifacts_toolset(
                 table_grants=table_grants,
                 actions=actions,
                 workflow_ids=workflow_ids,
+                agent_ids=agent_ids,
             )
         except AuthorizationError as refused:
             # A refusal, so returned rather than steered: the name is somebody
@@ -643,7 +792,7 @@ def build_artifacts_toolset(
 
         Returns:
             JSON: `pages`, newest publication first, each with its `name`, `title`,
-            current `version`, `format` (`html` or `markdown`), `live` and the names of
+            current `version`, `format` (`html`, `markdown` or `react`), `live` and the names of
             its `bindings`, `visibility` (`private`, `team` or `org`), `public` (a
             public link is on), `published_at`, its console `url`, and `may_edit` -
             whether publishing under that name from this run updates it rather than
@@ -677,7 +826,7 @@ def build_artifacts_toolset(
                     name=item.name,
                     title=item.title,
                     version=item.version_number,
-                    format="html" if item.media_type == ArtifactMediaType.HTML else "markdown",
+                    format=_FORMAT_NAMES[item.media_type],
                     live=bool(item.bindings),
                     bindings=item.bindings,
                     visibility=item.visibility,
@@ -852,8 +1001,9 @@ def build_artifacts_toolset(
     async def preview_artifact(ctx: RunContext[AgentDeps], name: str) -> str | ToolReturn:
         """See a page you published as somebody opening it would: a picture, and what went wrong.
 
-        Use after publishing or changing an HTML page, before telling the person it is
-        done, and whenever they say it looks wrong. The page is drawn 1280 pixels wide,
+        Use after publishing or changing a page, before telling the person it is
+        done, and whenever they say it looks wrong. The page is drawn 1280 pixels wide
+        (a React app also at 390 pixels, each in light and dark),
         with the live data the person this run is for would be served (in a group
         chat, or for a run nobody answers for, without data), and checked as `publish_artifact` checks it. Fix what the
         report names, publish again and preview once more. Not for reading the page's
@@ -896,22 +1046,40 @@ def build_artifacts_toolset(
             )
         except NotFoundError as missing:
             return missing.message
+        # A React app is checked the way its readers meet it: desktop and
+        # phone, light and dark. Other formats keep the one desktop draw.
+        variants: list[tuple[str, int, Literal["light", "dark"]]] = (
+            [
+                ("desktop light", 1280, "light"),
+                ("desktop dark", 1280, "dark"),
+                ("phone light", 390, "light"),
+                ("phone dark", 390, "dark"),
+            ]
+            if preview.media_type == ArtifactMediaType.REACT
+            else [("desktop light", 1280, "light")]
+        )
+        draws: list[tuple[str, Rendered]] = []
         drawn: Rendered | None = None
         try:
-            drawn = await renderer.render(
-                renderer.RenderRequest(
-                    document=preview.document,
-                    nonce=preview.nonce,
-                    bindings=preview.bindings,
-                    injected_lines=preview.injected_lines,
+            for label, width, appearance in variants:
+                one = await renderer.render(
+                    renderer.RenderRequest(
+                        document=preview.document,
+                        nonce=preview.nonce,
+                        bindings=preview.bindings,
+                        injected_lines=preview.injected_lines,
+                        width=width,
+                        appearance=appearance,
+                    )
                 )
-            )
+                draws.append((label, one))
         except ConfigurationError as absent:
             logger.info("artifact_preview_without_renderer", extra={"reason": absent.message})
             outcome = _NO_RENDERER
         except ExternalServiceError as failed:
             outcome = f"Screenshot: not taken - {failed.message}"
         else:
+            drawn = _merged_draws([one for _, one in draws])
             outcome = _drawn_outcome(drawn, screenshot=screenshot)
         problems = (
             lint_page(preview.source, bound=preview.binding_names)
@@ -919,15 +1087,24 @@ def build_artifacts_toolset(
             else []
         )
         report = _preview_report(preview, drawn, problems=problems, outcome=outcome)
-        if drawn is None or drawn.image is None or not screenshot:
+        if len(draws) > 1:
+            views = ", ".join(
+                f"{label} {one.width}x{one.shown_height or '?'}"
+                + (" (timed out)" if one.timed_out else "")
+                for label, one in draws
+            )
+            report = f"{report}\nViews drawn: {views}."
+        pictures = [(label, one) for label, one in draws if one.image is not None]
+        if not pictures or not screenshot:
             return report
-        return ToolReturn(
-            return_value=report,
-            content=[
-                f"`{preview.name}`, version {preview.version_number}, as drawn:",
-                BinaryContent(data=drawn.image, media_type="image/jpeg"),
-            ],
-        )
+        content: list[str | BinaryContent] = [
+            f"`{preview.name}`, version {preview.version_number}, as drawn:"
+        ]
+        for label, one in pictures:
+            if len(pictures) > 1:
+                content.append(f"{label}:")
+            content.append(BinaryContent(data=one.image or b"", media_type="image/jpeg"))
+        return ToolReturn(return_value=report, content=content)
 
     toolset: FunctionToolset[AgentDeps] = FunctionToolset()
     toolset.add_function(publish_artifact, takes_ctx=True)
@@ -955,6 +1132,39 @@ def _audience_note(published: PublishedArtifact) -> str | None:
     return (
         f"The audience still sees v{published.audience_version} until {owner} confirms this "
         "version's data in the console."
+    )
+
+
+def _merged_draws(draws: list[Rendered]) -> Rendered:
+    """Several draws as one report subject: findings unioned, first picture kept.
+
+    Width and height stay the first (desktop light) draw's, which is what
+    the report's size line describes; the per-view sizes are listed apart.
+    """
+    from app.services.artifact_render import Rendered as _Rendered
+
+    first = draws[0]
+
+    def union(field: str) -> list[str]:
+        seen: list[str] = []
+        for one in draws:
+            for note in getattr(one, field):
+                if note not in seen and len(seen) < 10:
+                    seen.append(note)
+        return seen
+
+    return _Rendered(
+        image=first.image,
+        width=first.width,
+        height=first.height,
+        shown_height=first.shown_height,
+        asked=any(one.asked for one in draws),
+        timed_out=all(one.timed_out for one in draws),
+        errors=union("errors"),
+        console=union("console"),
+        policy=union("policy"),
+        blocked=union("blocked"),
+        dialogs=union("dialogs"),
     )
 
 
@@ -1035,4 +1245,8 @@ def _preview_report(
 
 
 def _extension(media_type: ArtifactMediaType) -> str:
-    return "HTML" if media_type == ArtifactMediaType.HTML else "Markdown"
+    return {
+        ArtifactMediaType.HTML: "HTML",
+        ArtifactMediaType.MARKDOWN: "Markdown",
+        ArtifactMediaType.REACT: "React app",
+    }[media_type]

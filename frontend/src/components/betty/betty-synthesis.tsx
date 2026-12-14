@@ -50,6 +50,7 @@ function heroCell(data: SynthesisData, id: string): AggregateCell | null {
 
 function SynthesisPanelView({ panel, data }: { panel: SynthesisPanel; data: SynthesisData }) {
   const t = useTranslations("betty.synthesis");
+  const tSourceCopy = useTranslations("betty.sourceCopy");
   const title = t(`panels.${panel.id}`);
   if (panel.status === "gated") {
     return (
@@ -77,11 +78,19 @@ function SynthesisPanelView({ panel, data }: { panel: SynthesisPanel; data: Synt
               key={row.label}
               className="grid gap-1 border-t border-[var(--betty-border)] pt-3 first:border-t-0 first:pt-0"
             >
-              <dt className="text-xs text-[var(--betty-text-muted)]">{row.label}</dt>
+              <dt className="text-xs text-[var(--betty-text-muted)]">
+                {tSourceCopy(`synthesis.fundamentals.${row.label}`)}
+              </dt>
               <dd className="text-xl font-semibold text-[var(--betty-text)] tabular-nums">
-                <CellText cell={row.value} />
+                {row.value.kind === "sourceCopy" ? (
+                  tSourceCopy(`synthesis.values.${row.value.key}`)
+                ) : (
+                  <CellText cell={row.value} />
+                )}
               </dd>
-              <dd className="text-sm text-[var(--betty-text-muted)]">{row.detail}</dd>
+              <dd className="text-sm text-[var(--betty-text-muted)]">
+                {row.detailKey ? tSourceCopy(`synthesis.details.${row.detailKey}`) : row.detail}
+              </dd>
             </div>
           ))}
         </dl>
@@ -108,6 +117,7 @@ function SynthesisPanelView({ panel, data }: { panel: SynthesisPanel; data: Synt
 export function BettySynthesis() {
   const t = useTranslations("betty.synthesis");
   const tBetty = useTranslations("betty");
+  const tSourceCopy = useTranslations("betty.sourceCopy");
   const scope = parseBettyScope(useSearchParams());
   const query = useBettySynthesis(scope.country);
   if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
@@ -138,8 +148,7 @@ export function BettySynthesis() {
             </a>
           ))}
         </p>
-        {/* i18n-exempt: source chapter-nav label from country-report-view.tsx. */}
-        <nav aria-label="Report chapters" className="flex flex-wrap gap-2">
+        <nav aria-label={tSourceCopy("synthesis.reportChapters")} className="flex flex-wrap gap-2">
           {SYNTHESIS_BLOCKS.map((block) => (
             <a
               key={block.id}

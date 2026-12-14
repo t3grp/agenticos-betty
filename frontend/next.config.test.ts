@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import * as helpRedirects from "./help-redirects";
 import { nextConfig } from "./next.config";
+import { helpContentSecurityPolicy } from "./src/lib/help-routing";
 import { locales } from "./src/lib/locales";
 
 it("uses the same public build identity after config reloads in build workers", async () => {
@@ -78,5 +80,41 @@ describe("workforce strategy redirects", () => {
         permanent: false,
       },
     ]);
+  });
+});
+
+describe("bundled help configuration", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("adds only published help aliases beside existing app redirects", async () => {
+    vi.spyOn(helpRedirects, "readHelpRedirects").mockResolvedValue([
+      { source: "/help", destination: "/help/index.html", permanent: false },
+    ]);
+    const redirects = await nextConfig.redirects?.();
+    expect(redirects).toContainEqual({
+      source: "/help",
+      destination: "/help/index.html",
+      permanent: false,
+    });
+    expect(redirects).toContainEqual({
+      source: "/settings/providers",
+      destination: "/connectors/vault",
+      permanent: false,
+    });
+    expect(nextConfig.skipTrailingSlashRedirect).toBeUndefined();
+  });
+
+  it("limits the Material policy to help without changing application or file framing", async () => {
+    const rules = await nextConfig.headers?.();
+    expect(rules?.find((rule) => rule.source === "/help/:path*")?.headers).toEqual([
+      { key: "Content-Security-Policy", value: helpContentSecurityPolicy },
+    ]);
+    expect(rules?.find((rule) => rule.source === "/(.*)")?.headers).not.toContainEqual(
+      expect.objectContaining({ key: "Content-Security-Policy" }),
+    );
+    expect(rules?.find((rule) => rule.source === "/api/files/:path*")?.headers).toContainEqual({
+      key: "Content-Security-Policy",
+      value: "frame-ancestors 'self'",
+    });
   });
 });

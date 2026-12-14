@@ -182,10 +182,10 @@ describe("readiness aggregate adapter", () => {
 
 describe("skills-gap quadrant", () => {
   it("applies the source decision bands", () => {
-    expect(decisionForQuadrant(80, 10)).toBe("Hire urgently");
-    expect(decisionForQuadrant(80, 60)).toBe("Defend");
-    expect(decisionForQuadrant(30, 60)).toBe("Monitor");
-    expect(decisionForQuadrant(30, 10)).toBe("Deprioritize");
+    expect(decisionForQuadrant(80, 10)).toBe("hireUrgently");
+    expect(decisionForQuadrant(80, 60)).toBe("defend");
+    expect(decisionForQuadrant(30, 60)).toBe("monitor");
+    expect(decisionForQuadrant(30, 10)).toBe("deprioritize");
   });
   it("ranks the top 8 by market demand then displays the top 5", () => {
     const rows = Array.from({ length: 10 }, (_, index) => ({
@@ -203,7 +203,7 @@ describe("skills-gap quadrant", () => {
     expect(displayed).toHaveLength(5);
     expect(displayed.map((point) => point.demand)).toEqual([100, 90, 80, 70, 60]);
     expect(displayed[0]?.demandIndex).toBe(100);
-    expect(displayed[0]?.decision).toBe("Defend");
+    expect(displayed[0]?.decision).toBe("defend");
   });
   it("indexes supply and demand against the maxima within the ranked 8", () => {
     const data = buildReadinessData(READINESS_TABLE_FIXTURES);
@@ -215,7 +215,7 @@ describe("skills-gap quadrant", () => {
     ]);
     expect(displayed[0]).toMatchObject({ supplyIndex: 100, demandIndex: 100 });
     expect(displayed[1]).toMatchObject({ supplyIndex: 75, demandIndex: 56 });
-    expect(displayed[1]?.decision).toBe("Monitor");
+    expect(displayed[1]?.decision).toBe("monitor");
   });
   it("never ranks pooled totals, out-of-scope rows, or zero-demand capabilities", () => {
     const { ranked } = buildSkillsGapQuadrant([
@@ -378,7 +378,7 @@ describe("readiness edge cases", () => {
   const row = (values: Record<string, unknown>) => ({ key: "synthetic", withheld: false, values });
 
   it("treats missing quadrant indexes as zero", () => {
-    expect(decisionForQuadrant(undefined, null)).toBe("Deprioritize");
+    expect(decisionForQuadrant(undefined, null)).toBe("deprioritize");
   });
 
   it("ranks quadrant rows by key and label, and withholds a capability with no supply value", () => {
@@ -410,7 +410,7 @@ describe("readiness edge cases", () => {
     // withheld too: neither is ranked, plotted or decided.
     expect(ranked.map((point) => [point.capability, point.supply, point.decision])).toEqual([
       // Alone among the ranked rows, Known indexes to 100 on both axes: the decision is Defend.
-      ["Known", 10, "Defend"],
+      ["Known", 10, "defend"],
     ]);
     // Both are counted, not dropped silently.
     expect(unplotted).toBe(1);
@@ -588,9 +588,9 @@ describe("readiness edge cases", () => {
     });
     expect(rows).toEqual([
       { label: "A / B", value: 5 },
-      { label: "Diagnostic 2", value: 3 },
+      { label: "", value: 3, fallbackIndex: 2 },
       { label: "Named", value: 40 },
-      { label: "Diagnostic 4", value: 2 },
+      { label: "", value: 2, fallbackIndex: 4 },
     ]);
     expect(diagnosticChartRows({ rows: "nope" })).toEqual([]);
     expect(diagnosticChartRows({})).toEqual([]);
@@ -633,8 +633,9 @@ describe("readiness edge cases", () => {
     expect(groups[0]?.charts.map((chart) => [chart.id, chart.title, chart.percentOnly])).toEqual([
       ["c1", "Shares", true],
       ["c2", "c2", false],
-      ["Exploration 3", "Exploration 3", false],
+      ["chart-3", "", false],
     ]);
+    expect(groups[0]?.charts[2]?.fallbackTitleIndex).toBe(3);
   });
 
   it("picks the newest diagnostics source and accepts an object payload", async () => {

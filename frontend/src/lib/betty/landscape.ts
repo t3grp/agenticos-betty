@@ -4,6 +4,8 @@ import type { BettyRow } from "./tables-source";
 
 export type LandscapePoint = {
   label: string;
+  displayCopy?: "mobilityOnGcp" | "mobilityOffGcp" | "programme";
+  displayValue?: string;
   count: number | null;
   percent: number | null;
   value?: number | null;
@@ -293,17 +295,19 @@ export function latestLandscapeSnapshot(rows: BettyRow[]): BettyRow[] {
 }
 
 function aggregatePoint(
-  label: string,
+  label: string | Pick<LandscapePoint, "label" | "displayCopy" | "displayValue">,
   row: BettyRow,
   countField: string,
   percentField?: string,
 ): LandscapePoint {
+  const labelText = typeof label === "string" ? label : label.label;
   return {
     ...landscapePoint(
-      label,
+      labelText,
       row.withheld === true ? null : row[countField],
       percentField ? row[percentField] : null,
     ),
+    ...(typeof label === "string" ? {} : label),
     pooled: row.pooled === true,
     withheld: row.withheld === true,
   };
@@ -449,17 +453,24 @@ function visibleNativeCount(row: BettyRow | undefined, column: string): number |
   return !row || row.withheld === true ? null : landscapeCount(row[column]);
 }
 
-function retentionLabel(signal: string, value: string): string {
-  // Match the frozen module's exported category labels.
+function retentionLabel(
+  signal: string,
+  value: string,
+): Pick<LandscapePoint, "label" | "displayCopy" | "displayValue"> {
+  // Match source values here; the view translates fixed display labels from the gated catalog.
   if (/^mobility \(gcp\)$/i.test(signal)) {
-    // i18n-exempt: source-defined aggregate category label, like other imported category labels.
-    if (/^(yes|y)$/i.test(value)) return "On GCP mobility";
-    // i18n-exempt: source-defined aggregate category label.
-    if (/^(no|n)$/i.test(value)) return "Not on GCP mobility";
+    if (/^(yes|y)$/i.test(value))
+      return { label: `${signal}: ${value}`, displayCopy: "mobilityOnGcp" };
+    if (/^(no|n)$/i.test(value))
+      return { label: `${signal}: ${value}`, displayCopy: "mobilityOffGcp" };
   }
-  // i18n-exempt: source-defined aggregate category label prefix.
-  if (/programme/i.test(signal)) return "Programme: " + value.replace(/^P\d+\s*-\s*/, "");
-  return signal + ": " + value;
+  if (/programme/i.test(signal))
+    return {
+      label: `${signal}: ${value}`,
+      displayCopy: "programme",
+      displayValue: value.replace(/^P\d+\s*-\s*/, ""),
+    };
+  return { label: `${signal}: ${value}` };
 }
 
 function splitSupOrgName(raw: string): { name: string; manager: string | null } {

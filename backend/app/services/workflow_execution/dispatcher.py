@@ -867,7 +867,7 @@ async def _resolve_call(
             stands_in = "reused"
         if known is None and run.mode == WorkflowRunMode.TEST.value:
             known = node.pinned_output
-            stands_in = "pinned"
+            stands_in = "reused" if str(node.id) in (run.reused_node_ids or ()) else "pinned"
     if known is not None:
         return _ResolvedCall(
             graph=graph,
@@ -1208,6 +1208,8 @@ async def begin_attempt(
         started_at=now,
         reserved_usd=reserved,
         receipt_only=call.stands_in == "reused",
+        # `disabled` and `failure` have a presentation of their own.
+        stand_in=call.stands_in if call.stands_in in ("reused", "pinned") else None,
         agent_run_id=node_run.waiting_agent_run_id,
     )
     await workflow_run_repo.update_node_run(
@@ -2153,6 +2155,7 @@ async def _settle_loaded(
             result=result,
             stands_in=begun.stands_in,
             now=now,
+            node_input=_logged_input(begun),
         )
     if isinstance(result, Failed):
         if begun.stands_in == "failure":
@@ -2165,9 +2168,16 @@ async def _settle_loaded(
                 node_run=node_run,
                 error=result.error,
                 now=now,
+                node_input=_logged_input(begun),
             )
         return await _settle_failed(
-            db, run=run, node_run=node_run, attempt=attempt, result=result, now=now
+            db,
+            run=run,
+            node_run=node_run,
+            attempt=attempt,
+            result=result,
+            now=now,
+            node_input=_logged_input(begun),
         )
     if isinstance(result, ScriptActionRequest):
         return await _park_script(db, run, node_run, result, now)
@@ -2526,6 +2536,13 @@ async def _record_attempt(
     )
 
 
+def _logged_input(begun: BegunAttempt) -> dict[str, Any] | None:
+    """What the step was called with, as a Quick Log line may read it."""
+    if begun.handler_input is None:
+        return None
+    return begun.handler_input.model_dump(mode="json")
+
+
 async def _settle_completed(
     db: AsyncSession,
     *,
@@ -2535,6 +2552,7 @@ async def _settle_completed(
     result: Completed[Any],
     stands_in: StandIn | None,
     now: datetime,
+    node_input: dict[str, Any] | None = None,
 ) -> list[tuple[UUID, UUID]]:
     if definition.id == FOREACH:
         # The loop's handler only froze its list: the loop itself stays
@@ -2571,6 +2589,7 @@ async def _settle_completed(
             definition=definition,
             output=result.output.model_dump(mode="json"),
             is_pinned=stands_in == "pinned",
+            node_input=node_input,
         )
     return await _advance(
         db,
@@ -2798,6 +2817,7 @@ async def _settle_failed(
     attempt: NodeAttempt,
     result: Failed,
     now: datetime,
+    node_input: dict[str, Any] | None = None,
 ) -> list[tuple[UUID, UUID]]:
     """Retry a failure the node's schedule still allows, or fail the node for good.
 
@@ -2845,7 +2865,13 @@ async def _settle_failed(
         return []
 
     return await _fail_for_good(
-        db, run=run, graph=graph, node_run=node_run, error=result.error, now=now
+        db,
+        run=run,
+        graph=graph,
+        node_run=node_run,
+        error=result.error,
+        now=now,
+        node_input=node_input,
     )
 
 
@@ -2857,6 +2883,7 @@ async def _fail_for_good(
     node_run: NodeRun,
     error: WorkflowError,
     now: datetime,
+    node_input: dict[str, Any] | None = None,
 ) -> list[tuple[UUID, UUID]]:
     """A node that will not run again failed: route it, let its loop absorb it, or end the run.
 
@@ -2888,7 +2915,13 @@ async def _fail_for_good(
         # Only a failure that leaves by the `error` port follows the log's `outputs`.
         routed = error.bypassable and node.routes_errors
         await quick_log.log_failed(
-            db, run=run, graph=graph, node_run=node_run, error=error, routed=routed
+            db,
+            run=run,
+            graph=graph,
+            node_run=node_run,
+            error=error,
+            routed=routed,
+            node_input=node_input,
         )
     if graph is None or node is None or not error.bypassable:
         await _fail_node_and_run(db, run=run, node_run=node_run, error=error, now=now)

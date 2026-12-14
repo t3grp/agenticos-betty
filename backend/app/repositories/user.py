@@ -43,9 +43,7 @@ async def get_by_id(db: AsyncSession, user_id: UUID) -> User | None:
 async def get_by_id_fresh(db: AsyncSession, user_id: UUID) -> User | None:
     """Get user by ID, replacing any stale identity-map value with the database row."""
     result = await db.execute(
-        select(User)
-        .where(User.id == user_id)
-        .execution_options(populate_existing=True)
+        select(User).where(User.id == user_id).execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 

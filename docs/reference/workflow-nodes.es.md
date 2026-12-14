@@ -1,9 +1,6 @@
 ---
-source_sha: "ef2bff0c583c"
+source_sha: "e4db0c6a5543"
 ---
-
----
-source_sha: "1546de1333c1"---
 
 # Nodos de workflow { #workflow-nodes }
 
@@ -54,7 +51,7 @@ superficie en `triggered_by`.
 ::: app.workflows.contracts.io.WorkflowInputPayload
 
 Sus **campos de entrada** convierten la entrada en un contrato. Un campo tiene un
-nombre, un tipo - texto, lista de textos, número, número entero, sí o no, fecha u opción - y si es
+nombre, un tipo - texto, lista de textos, número, número entero, sí o no, fecha, opción, archivo o archivos - y si es
 obligatorio. Sin campos ni esquema, un run acepta cualquier objeto JSON. Con campos, **Start a
 run** pide cada uno por su nombre, un run cuya entrada omite uno, envía uno del tipo
 equivocado o uno no declarado se rechaza antes de empezar con
@@ -72,6 +69,17 @@ El formulario elimina los espacios en blanco de los extremos de cada línea y de
 Una lista obligatoria vacía necesita un elemento; una lista opcional vacía se omite. Los valores de la API
 se conservan exactamente, incluidos los espacios en blanco y las cadenas vacías. El mismo tipo de campo
 está disponible en los triggers Manual, Form y Called by a workflow.
+
+**Archivo** (`file`) y **Archivos** (`files`, hasta 20) reciben archivos que aporta una
+[tarea de App](../artifacts.md#app-tasks), o archivos subidos al iniciar el run:
+**Start a run** y **Test draft** los piden desde el disco, y la API los recibe con
+[`POST /api/v1/workflow-runs/with-files`](../api.md#running-a-workflow). Los pasos
+siguientes leen cada uno como una referencia de archivo - `{kind, file_id, content_type,
+byte_size}` - que abren los pasos de archivos y los pasos de agent. Un archivo subido pasa a
+ser uno de los archivos propios del run, así que lo elimina la retención de runs. Una
+referencia escrita a mano en la entrada se rechaza con `file_not_supplied` antes de que
+exista el run. Un reintento y un workflow al que llama el run reciben los mismos archivos.
+Un trigger Form no puede declararlos.
 
 ::: app.workflows.contracts.fields.InputField
 
@@ -827,10 +835,18 @@ hilo con un `:`, o un hilo de Telegram que no es un número, hace fallar el paso
 
 ## agent.run { #agent-run }
 
-Pregunta a un agent publicado, en la versión exacta que fija el paso, a través
+Pregunta a un agent publicado, en la versión exacta que fija el paso o, con
+`agent.follow_live`, en la versión que esté live cuando se ejecuta el paso, a través
 del mismo runner que el chat y la API, con el presupuesto, las aprobaciones, los
-guardrails y el historial de runs del agent. El run se registra con la superficie
-`workflow`. Las `sources` enlazadas se añaden al prompt como contexto numerado.
+guardrails y el historial de runs del agent.
+
+Una versión live que no puede ejecutarse
+(el agent se archivó, nunca se publicó, está desactivado o el principal del run perdió
+`agents:run`) hace fallar el paso con el motivo del registro; nunca recurre a una
+versión anterior. El run del agent registra la versión que respondió, y la vista del
+run la muestra como «live (vN)».
+
+El run se registra con la superficie `workflow`. Las `sources` enlazadas se añaden al prompt como contexto numerado.
 Una llamada a una herramienta que requiere aprobación detiene el paso, y la
 decisión reanuda el mismo run del agent.
 
@@ -851,8 +867,18 @@ Un agent con un formato de respuesta propio pasa su objeto como `structured`.
 `structured_output_schema` pide otra forma en su lugar: el agent se ejecuta con
 ese esquema, y una respuesta que lo incumple vuelve al modelo para corregirla. El
 objeto se comprueba una vez más antes de que se ejecute nada después. Un agent que
-nunca produce uno que encaje hace fallar el paso con `AGENT_RUN_FAILED`, y una
-respuesta sin objeto donde se pidió uno, con `STRUCTURED_OUTPUT_MISMATCH`.
+nunca produce uno que encaje hace fallar el paso con `AGENT_RUN_FAILED`, y el
+mensaje de error nombra la regla que incumplió la última respuesta, o dice que el
+modelo siguió respondiendo de otra forma. Nunca cita la respuesta. Una respuesta
+sin objeto donde se pidió uno hace fallar el paso con `STRUCTURED_OUTPUT_MISMATCH`.
+
+Un modelo al que no se le puede forzar una llamada a una herramienta mientras
+piensa, como Claude, que piensa por defecto desde la familia 5, recibe el esquema
+por la salida nativa de JSON schema de su proveedor en lugar de por una
+herramienta `answer`. Un esquema que una gramática estricta no puede expresar, por
+ejemplo con un valor JSON libre o límites numéricos, se envía siempre como
+herramienta no estricta. Ese modelo puede responderlo con texto y recibir otro
+intento.
 
 | Cómo terminó el run del agent | Resultado del paso |
 |---|---|
@@ -861,7 +887,7 @@ respuesta sin objeto donde se pidió uno, con `STRUCTURED_OUTPUT_MISMATCH`.
 | Esperando respuesta | Espera a la persona y reanuda la misma conversación |
 | Presupuesto superado | `AGENT_BUDGET_EXCEEDED` |
 | Bloqueado por un guardrail | `AGENT_GUARDRAIL_BLOCKED` |
-| En otro caso | `AGENT_RUN_FAILED` |
+| En otro caso | `AGENT_RUN_FAILED`, con el motivo que guardó el run |
 
 Los `attachments` vinculados son imágenes de los archivos del run - una descarga,
 una página de PDF renderizada, una foto transformada - que se muestran al agent como
@@ -1455,8 +1481,22 @@ concede nada. Los archivos de un run se listan y se descargan desde su página.
 | `convert.csv_to_json` | Un archivo CSV como archivo JSON de filas | write |
 | `convert.json_to_csv` | Una lista JSON de objetos planos como archivo CSV | write |
 | `convert.text_to_file` | Texto como archivo TXT | write |
+| `convert.markdown_to_email` | Markdown como cuerpo de un correo, con las imágenes de tablas y documentos adjuntas en línea | read |
 | `convert.pdf_to_png` | Páginas elegidas de un PDF como imágenes PNG | write |
 | `image.transform` | Recorta, redimensiona, gira o convierte una imagen | write |
+
+`convert.markdown_to_email` convierte una celda de texto enriquecido o la respuesta
+de un agente en el cuerpo de un correo. Cada imagen que el texto muestra desde una
+tabla, o desde un documento de una base de conocimiento como `picture:<id>`, se lee
+como el principal de la ejecución y se adjunta en línea, nombrada en el HTML con
+`cid:`; una imagen pública `https://` se deja como está.
+
+`body` y `attachments`
+tienen la forma en que Microsoft Graph acepta un mensaje, así que se vinculan
+directamente al `message` del paso de Outlook *Send mail* o *Create draft*. Una
+imagen que la ejecución no puede leer da `EMAIL_IMAGE_NOT_FOUND`, y unas imágenes
+que suman más de 3 MiB dan `EMAIL_IMAGES_TOO_LARGE`, por debajo de los 4 MB que
+Graph acepta en una petición.
 
 Una descarga sigue las mismas reglas de SSRF y credenciales que `http.request`, hasta
 cinco redirecciones. Su cuerpo se cuenta a medida que llega y se rechaza por encima de

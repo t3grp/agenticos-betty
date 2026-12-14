@@ -54,7 +54,7 @@ For Outlook, the creation form can also name a shared mailbox the connected acco
 
 The notification defaults to in-app. Its **Notify members** step can select the
 other supported notification channels, subject to each recipient's preferences
-and private-channel consent. The [awaited-reply step](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#flow-await-reply)
+and private-channel consent. The [awaited-reply step](https://os.t3.group/help/reference/workflow-nodes/#flow-await-reply)
 keeps matching, pause/correction, cancellation and deadline semantics.
 
 Run history fills the available page area by default, without an expansion control. The catalog fills the available page area. Pagination appears only when there is another page. File import has a labelled upload area that accepts a file picker or a dropped JSON file.
@@ -178,7 +178,7 @@ Workspace**, **Microsoft 365**), which is also where **Connect** and an untested
 connection are shown. The sign-in tools (`start_google_auth`, `login`,
 `verify-login`) are not offered.
 
-Picking an entry adds an [MCP call](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#mcp-call) already
+Picking an entry adds an [MCP call](https://os.t3.group/help/reference/workflow-nodes/#mcp-call) already
 set to that connection and tool, so stored workflows and the node's contract do not
 change. The entry never hides what it is: it carries an **MCP** badge and the
 connection's name, and the tool's own name stands on its own line under it, with the
@@ -309,7 +309,7 @@ published version, a run and a comparison show the saved size without handles.
 ## Configuring a node { #configuring-a-node }
 
 What each node does, what it is configured with and what its failures mean is in
-the [node reference](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/). The console names each step, its ports and
+the [node reference](https://os.t3.group/help/reference/workflow-nodes/). The console names each step, its ports and
 its settings in the reader's language; the reference, the API and an exported workflow keep
 the English names.
 
@@ -343,7 +343,12 @@ Any other parameter - a number, a choice, a switch, a list typed as JSON - is it
 own control, and **Data** beside it takes the value from an earlier step instead.
 **Data** lists only the values reachable here that carry a compatible type, grouped
 by step, each with the kind of value it holds, and says **No compatible upstream
-outputs** when there are none. The parameter then shows what it reads - *Run an
+outputs** when there are none.
+
+It is a searchable tree: steps start folded, except the
+ones the field already reads from or a template names, and a search opens the
+matches. A nested field opens with its arrow. A text parameter's preview keeps its
+line breaks and folds long text behind **Show more**. The parameter then shows what it reads - *Run an
 agent › text* - and **×** goes back to a typed value.
 
 A required parameter with no value yet is a validation problem, flagged on the step
@@ -427,12 +432,19 @@ showed. **Data** offers free-form values to any parameter too, with **Field insi
 it** for the path. Holding a dragged field near the top or bottom of the form scrolls
 it, so a parameter out of view can be reached.
 
-**Keep as test data** keeps the output on the step, and **Set test data** types some
-in as a JSON object of at most 64,000 bytes. A test run hands test data on instead of
+**Pin step** keeps the output on the step, and **Edit pinned data** types some
+in as a JSON object of at most 64,000 bytes. A test run hands pinned data on instead of
 running the step, so a slow model call or a write to a live system is made once and
-reused. A step that decides the route never keeps test data, and publishing strips
-it all: a published version always runs its steps. A pin icon marks the card, and
-**Remove test data** takes it away.
+reused. A step that decides the route cannot be pinned, and publishing strips
+every pin: a published version always runs its steps. A pin icon marks the card, and
+**Unpin step** takes it away. **Pin step** and **Unpin step** are also in the step's
+right-click menu. Pinning or unpinning does not mark the draft as changed.
+
+When a pinned step's settings change after it was pinned, **Edited since pinned**
+shows under the card, in the step's dialog and in the pin popover, because the pinned
+data may no longer match what the step would make. Nothing is unpinned for you. Moving,
+renaming or switching the step off does not count, and pins made before this check
+existed never warn.
 
 **Test step** runs the step alone, and is the pane's main button while there is no
 data yet. The run keeps only the step and the steps leading to it, and each of those
@@ -451,9 +463,9 @@ step names a real thing your organization has:
 
 | Picker | What it pins |
 |---|---|
-| **Agent** and **Version** | An agent, by its face and description, then one of its published versions, with the live one marked and each one's date and release note. Changing the agent clears the pinned version, because a version belongs to one agent. The step's card then shows the agent's face and "name · v3" |
+| **Agent** and **Version** | An agent, by its face and description, then one of its published versions, with the live one marked and each one's date and release note, or **Always the live version**. Changing the agent clears the pinned version, because a version belongs to one agent. The step's card then shows the agent's face and "name · v3", or "name · live" |
 | **Table** and **Columns** | A [virtual table](virtual-tables.md), then the columns the step reads — scoped to that table's current schema |
-| **Secret** | A [vault](https://vstorm-co.github.io/agenticos/secrets/) secret, by reference. A step stores the secret's id, never its value |
+| **Secret** | A [vault](https://os.t3.group/help/secrets/) secret, by reference. A step stores the secret's id, never its value |
 | **MCP server** and **Tool** | One of the organization's [MCP servers](mcp.md), with its service's mark, then one of the tools it listed when last tested. Choosing it needs the right to edit the workflow - by role or by a grant on it, as publishing the step does - not `mcp:manage`; only a member who manages servers can test one or add another |
 
 Each picker disambiguates same-named rows with context and marks a reference
@@ -491,7 +503,7 @@ cases, and trying them needs `workflows:edit`, like testing the draft.
 
 ### Catalog agents { #an-agent-configured-in-the-step }
 
-**Run an agent** selects a published agent from the catalog. Choosing it pins its current published version; the version picker can choose an older one. A published workflow keeps that immutable pin. For an existing incomplete step, **Use published version** fills the missing pin before testing. Create or edit agents in the Agent Builder.
+**Run an agent** selects a published agent from the catalog. Choosing it pins its current published version; the version picker can choose an older one, or **Always the live version**. A pinned version is immutable: a published workflow keeps running it. **Always the live version** runs whichever version is live when the step runs, the one the agent's default environment serves. If that version cannot run, the step fails with the reason and never falls back to an older one. The run card shows "live (v4)", the version that answered. For an existing incomplete step, **Use published version** fills the missing pin before testing. Create or edit agents in the Agent Builder.
 
 Older graphs containing an agent configured inside a step remain executable. The editor preserves that configuration until you deliberately replace it with a catalog agent. New inline agents cannot be built in workflows. **Max cost (USD)** still caps an execution alongside the other applicable budgets.
 
@@ -505,7 +517,7 @@ of failing the run. **Tries** is how often the step is attempted in all, and **W
 between tries** and **First wait** set the pause between attempts. A step whose call
 is not safe to repeat, such as running an agent, says so and is never retried.
 **Time limit** cuts a call off after that many seconds. What each setting does at
-run time is in the [node reference](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#error-handling).
+run time is in the [node reference](https://os.t3.group/help/reference/workflow-nodes/#error-handling).
 
 A binding to a value with no declared shape - a loop's current item, a trigger's
 payload - offers a **Field inside it** box under the source, where you type the path
@@ -520,12 +532,30 @@ step. Hover a card and choose **+ Log**: a **LOG** strip docks outside the card'
 side, the step's output handles move to the strip's outer edge, and each output that
 is logged has a bar. Remove the quick log to stop logging that step.
 
-The **message** is a template of 1 to 500 characters, `{{step}} → {{outcome}}` by
-default. It can use `{{step}}`, the step's name, and `{{outcome}}`, the output the
-step left by. It can also use the step's output fields by their path, such as
-`{{record.id}}`, and `{{error.code}}` and `{{error.message}}` for a failure. A
-reference that does not resolve renders empty, and so does a list index: paths go
-through objects only.
+The **message** is a template of 1 to 500 characters,
+`{{step}} → {{outcome}}: {{output}}{{error}}` by default, so a line shows what the step
+handed on or why it failed. It can use:
+
+| Reference | Writes |
+|---|---|
+| `{{step}}` | The step's name |
+| `{{outcome}}` | The output the step left by, or `error` |
+| `{{output}}`, `{{output.record.id}}` | The step's whole output as compact JSON, or one field of it |
+| `{{input}}`, `{{input.prompt}}` | What the step was called with, or one field of it |
+| `{{error}}` | The error message of a failed step |
+| `{{error.code}}`, `{{error.message}}` | The error's code or message |
+
+A bare path such as `{{record.id}}` reads the output, as `{{output.record.id}}` does.
+A step whose output has a field named `output` or `input` reads it through the root,
+as `{{output.output}}`. A reference that does not resolve renders empty, and so does a
+list index: paths go through objects only. The input is known when the step finishes
+or fails in its own try; a loop's closing line and a result that arrived late have no
+input, so `{{input}}` writes nothing there. A line is cut at 2,000 characters.
+
+Typing `{{` in the message lists `step`, `outcome`, `output`, `input` and `error`;
+keep typing and the step's own fields appear, each with what it holds. **{ }** beside
+the message inserts one of the five at the cursor. A reference the step cannot have is
+underlined.
 
 **Outputs** picks which outcomes write a line. By default every output does; tick
 fewer to log only those, and remove the quick log to log nothing. A quick log is not
@@ -542,7 +572,7 @@ No line is written for a step that was skipped, switched off or never started, o
 that a [retry from the failed step](#running-a-workflow) reused instead of running.
 A log never changes a run: a message that cannot be written is dropped and the run
 goes on as it would have. A test run writes its lines too, marked as a test, and a
-line from a step that handed on pinned test data is marked as pinned.
+line from a pinned step is marked as pinned.
 
 Lines are kept with their run and removed with it when history retention removes the
 run (see [Workflow settings](#workflow-settings)). Read them on the
@@ -559,7 +589,7 @@ charge, including in a test run.
 These three steps are disabled by default and enabled separately by your
 deployment administrator. A disabled step is absent from the add palette; a
 saved graph keeps its definition but cannot execute that step. The
-[node reference](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#asset-input) names the deployment
+[node reference](https://os.t3.group/help/reference/workflow-nodes/#asset-input) names the deployment
 settings and the typed inputs and outputs.
 
 ### Choose a file, model and provider key { #media-configuration }
@@ -673,7 +703,7 @@ their loop: deleting the loop deletes its whole body, and copying it copies the 
 
 The step picker and the binding sources follow the scope you are in, and a step in a body may read
 anything that ran before the loop. What the loop does is in the
-[node reference](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#loops).
+[node reference](https://os.t3.group/help/reference/workflow-nodes/#loops).
 
 ### Parallel branches { #parallel-branches }
 
@@ -697,7 +727,7 @@ by name as `branches`, so later steps read `branches.<name>`; each wire has a
 **Branch name**. Publishing refuses it when an input may not run, naming it, or
 when only one input ever can. Connecting a second leg to a merge picks the setting
 the graph needs, and renaming a branch name carries the steps that read it, in one
-undo. The details are in the [node reference](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#logic-if-and-logic-merge).
+undo. The details are in the [node reference](https://os.t3.group/help/reference/workflow-nodes/#logic-if-and-logic-merge).
 
 Publishing also refuses a graph with two **Output** steps, or two **Respond to
 webhook** steps, that can both run in one run, and an **Error handler** that two
@@ -724,7 +754,7 @@ settles.
 How many branches run at once is set by the worker, not by the run. There is no
 per-run limit, so the branches of one run may take every workflow slot of a worker,
 `WORKER_WORKFLOW_CONCURRENCY` (five by default, see
-[Configuration](https://vstorm-co.github.io/agenticos/configuration/)), and the rest queue. A run someone is waiting on
+[Configuration](https://os.t3.group/help/configuration/)), and the rest queue. A run someone is waiting on
 goes ahead of one that started itself. A fan-out of many branches in one run
 therefore slows other runs on that worker; keep it as wide as the work needs.
 
@@ -810,7 +840,7 @@ nothing is published until you publish the draft again. Undo starts over from th
 restored graph. If someone changed the draft since you opened it, the restore is
 refused with the same conflict banner a save raises, rather than discarding their
 edit. Restoring needs `workflows:edit` on the workflow, and an archived workflow
-cannot be restored. Each restore is recorded in the [audit log](https://vstorm-co.github.io/agenticos/governance/) as
+cannot be restored. Each restore is recorded in the [audit log](https://os.t3.group/help/governance/) as
 `workflow.version_restored`.
 
 **Compare with draft** in a version's preview draws the version and the draft on
@@ -898,8 +928,29 @@ and a branch the run did not take fades. A failed step shows its error under its
 card and shakes once. A connection says how many items went along it when the step
 before handed on a list, and a bar at the bottom says how the run stands, with
 **Open run** for its page. While the run goes on, the square beside **Test draft** stops
-it, with no question asked. The canvas keeps the run once it ends; the next edit
-hides it and leaves a bar saying the graph changed since, still with **Open run**. A step that waited and went on counts one try, not two. **Test draft** waits while an edit is still saving, and says why it cannot
+it, with no question asked. The canvas keeps the run once it ends, and editing the
+draft keeps its step states: a step edited since the run, or added, shows none, and
+the bar says **Draft changed since last run**, still with **Open run**. Moving a card,
+renaming it or pinning data does not count as an edit.
+
+When a test run fails, the bar offers **Continue**. It starts a test run of the
+current draft from the failed step: the steps before it that you have not changed
+since hand on what they output in the failed run, reading **Reused**, and the failed
+step and everything after it run. So you fix a step and go on from it without running
+the earlier ones again.
+
+Steps that decide the route - a branch, a loop, an approval,
+a decision - run again, so an approval asks again and a decision may take another
+way. A failure inside a loop continues from the loop.
+
+A loop before the failed step
+runs its whole body again for every item, so an email, a request or a table write
+inside it happens again; an edit inside a loop's body counts as an edit to the loop. **Continue** is not offered when
+the trigger itself failed or the run's input holds a file. **Test draft** always runs
+from the start, and **Retry from failed step** reruns the failed run's own version. In
+the runs list a continued run reads **Draft (test) · continued from** its step.
+
+A step that waited and went on counts one try, not two. **Test draft** waits while an edit is still saving, and says why it cannot
 run while the draft has problems.
 
 **Runs** in the editor's header, and the runs icon on a workflow's card, open its
@@ -935,7 +986,7 @@ Figures are per step and per day, not per kind of message. To compare categories
 each one to its own approval step.
 
 How much an edit changed is measured once, when the person decides, by the same scorer
-as [`text.compare`](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#text-compare), by character: `0` when
+as [`text.compare`](https://os.t3.group/help/reference/workflow-nodes/#text-compare), by character: `0` when
 they approved the proposal unchanged on a step that can be edited, up to `1` when
 nothing of it is left. A step that cannot be edited, a rejection and an expiry have no
 such figure. An edit decided before approvals were measured has none either and is left
@@ -946,7 +997,7 @@ The same figures arrive over the API in the stats' `approvals` block. Across eve
 workflow you can see, over the dates you choose, `GET
 /api/v1/workflow-approvals/stats?from=2026-10-01&to=2026-10-31` gives the totals and the
 five workflows with the most requests, and the dashboard's [**Approval
-outcomes**](https://vstorm-co.github.io/agenticos/console/#the-dashboard) card shows them.
+outcomes**](https://os.t3.group/help/console/#the-dashboard) card shows them.
 
 The dashboard's **Workflows** card adds the same up across every workflow you can
 see, over the period the dashboard is set to: runs, failures, cost and the five
@@ -969,11 +1020,30 @@ on the canvas; skipped steps appear faded. Clicking a loop step's row shows its
 input and output in that iteration. A run still going
 refreshes itself every couple of seconds, and **Cancel run** stops it, and withdraws the timers its waiting steps had queued. Its **Files** list what its steps stored - a download, a rendered page, a script's output - each one downloadable.
 
-A run waiting on an [**Ask for approval**](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#human-approval)
-step shows in the **Approvals** tab of Activity. When the step is set to **Let the
-approver edit** and has a proposal bound, such as a drafted reply, the approver
-changes it in an editor there, with **Restore original** and **Show changes**, and
-approves their version. The step then hands on `final`, `original` and `edited`, so
+When a workflow agent asks you a question, open **Answer** from
+[Inbox](https://os.t3.group/help/console/#the-inbox) under **All** or **Urgent**. The link opens the run
+and focuses the waiting step's answer form. If several steps are waiting, each
+has its own entry. You are also notified: the person a question is put to gets a
+**Workflow approvals and questions** notification that names the agent and the
+workflow and opens the run.
+
+A run waiting on an [**Ask for approval**](https://os.t3.group/help/reference/workflow-nodes/#human-approval)
+step shows in **Inbox** for its approver and in the **Approvals** tab of Activity.
+Select **Review proposal** to open the document and decide from the review dialog.
+Markdown opens as formatted text. When the step allows editing, select **Edit**
+to change the Markdown, or edit a plain-text proposal directly. Use
+**Restore original** or **Show changes** before approving your version.
+
+While a run waits on a person, its page says so. In the step list a waiting step
+reads **Waiting for a decision** or **Waiting for an answer** under its time.
+**Waiting on your decision**, above the canvas, lists what you may decide there:
+the request of an **Ask for approval** step or of a write through
+[**Call an MCP tool**](https://os.t3.group/help/reference/workflow-nodes/#mcp-call), and a tool call that an
+agent step's agent stopped on. That last one is the agent's own approval, decided
+by the people the agent's approval settings allow, so it is also in the
+**Approvals** tab. Questions keep their answer form below.
+
+The step then hands on `final`, `original` and `edited`, so
 a later step sends what the person approved. A decider the step does not name sees
 the proposal read-only, and a request decided with a changed version
 shows an **Edited** badge under **Decided**.
@@ -1000,12 +1070,9 @@ linked. **Runs** on the workflows list shows every workflow's runs together. On 
 run's page, clicking a step shows its **Input** and **Output** from that run. The lines a step's
 [quick log](#quick-log) wrote show under the step.
 
-**Retry from failed step** starts a new run of the same version and input in which
-each step that succeeded hands on what it handed on before, so only the failed
-step and what it did not reach run; completed steps reuse their confirmed outputs,
-including the completed calls of a Python block, so it need not repeat their writes.
-A loop runs again and reuses each item's steps that had succeeded. A Resume link is
-generated anew: an old run's link cannot wake this run.
+**Retry from failed step** starts a new run with the same version and input. It reuses completed steps and the completed calls of a Python block, so it need not repeat their writes. Loops run again and reuse successful steps for each item. A Resume link is generated anew: an old run's link cannot wake this run. A reused step reads **Reused**, never **Running**, with the time it took in the run that ran it and a link to that run; the run's summary counts the reused steps. A step that handed on pinned data in a test run reads **Pinned**.
+
+A failed **Run an agent** step shows **Open agent run**, which opens the agent's own run with every model and tool call up to the failure, and an **Error reference** to quote when asking about it.
 
 **Debug in editor** pins
 what each step outside a loop handed on in that run onto the draft's steps, so a
@@ -1037,8 +1104,11 @@ stopped is marked **Finished after the run stopped**, and a retry reuses it.
 **Logs**, under **More** in the editor's header, lists what the workflow's quick logs
 wrote across its runs, newest first: when, the step, its outcome and the message. Narrow
 the lines by **Step**, **Outcome** and **Written** (the last hour, day, week or 30
-days), search the message, and turn on **Include test runs**, which are left out until
-you do. To see one run's lines, paste its id into **Run**, or type the first few
+days), and search the message. Test runs are listed by default, since a quick log
+is most useful while testing: the **Test runs** switch beside the search hides them.
+**Last run only** shows the lines of the newest run that wrote any, and follows a new
+run as it starts. Alerts count real runs only, whatever the page shows. To see one
+run's lines, paste its id into **Run**, or type the first few
 characters of it (at least four); **Show only this run** on a line fills it in, and
 **See in Logs** on a run's page opens the log filtered to that run. A line opens the run
 that wrote it. In the run view, each step's own lines sit under it, in the order they
@@ -1068,7 +1138,7 @@ holds up to 25 rules, and a switch on each pauses one.
 **Who is told** is the workflow's **owner**, which a new rule starts with, the
 organization's **admins**, or **specific people** you pick; a person who has left the
 organization is skipped. Each of them gets a notification in the bell and an email, as
-their own [notification preferences](https://vstorm-co.github.io/agenticos/governance/#alerts) allow, and one who can no
+their own [notification preferences](https://os.t3.group/help/governance/#alerts) allow, and one who can no
 longer view the workflow no longer sees it. The notification says how many lines
 matched, and its link opens the Logs page filtered to the rule's step and outcomes. A
 rule with an outcome that the live version's step does not have is flagged in the list.
@@ -1091,14 +1161,21 @@ other trigger has a door of its own. A test run of the draft takes any trigger, 
 
 **Manual** is the trigger a person starts with **Test draft**; **API request** is the one a system calls, and **Trigger** shows its endpoint and a sample request. Give either its **Input fields** and a run asks for what it needs: **Test draft** and **Start a run** show a form with one box per field instead of the JSON, typed as the
 field is, and an API call whose input does not fit is refused with the fields that
-are wrong. See [core.input](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#core-input).
+are wrong. See [core.input](https://os.t3.group/help/reference/workflow-nodes/#core-input).
+
+Where there are no input fields, the dialog asks for JSON. A mistake names its line, its
+column and how to fix it, and **Format JSON** tidies what you typed. With fields, each
+box shows its type. The dialog starts with the input of your last test. **Keep this input
+for test runs** pins it to the trigger, so **Test draft** then starts at once with the
+kept values. It asks again when the kept input holds a file or the server refuses it.
+**Change test input** in the pinned steps popover opens the dialog again.
 
 For nested objects and arrays, configure an optional JSON Schema Draft 2020-12
 `input_schema` on **Manual**, **API request** or **Called by a workflow** instead
 of simple fields. The schema is saved with the published version, and every run
 must satisfy that version's contract before it starts. API and MCP callers can
 inspect the same contract before sending input. See
-[JSON Schema input contracts](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#json-schema-input-contracts)
+[JSON Schema input contracts](https://os.t3.group/help/reference/workflow-nodes/#json-schema-input-contracts)
 for configuration, references and validation errors. Existing simple-field inputs
 and workflows without a contract keep their behavior.
 
@@ -1138,7 +1215,7 @@ The source picker links to **Event sources**, which is also available in the sid
 
 New **Webhook** steps in the workflow editor start by asking you to choose or create an event source. Drafts can be saved and tested with pasted JSON before a source is selected, but publishing requires a source or an explicit choice of **Dedicated endpoint**. Choose a dedicated endpoint when the sender needs a synchronous response. Existing dedicated steps keep their settings and URLs.
 
-In a **Webhook** trigger, choose an existing **Event source** or create one. Publishing subscribes that specific workflow entry to the source; later publications keep the subscription when the source and entry are unchanged. Give senders the source's webhook URL, not a URL for the workflow entry. The source holds the credentials, outside the workflow definition. Its other routines and workflows receive the same authenticated events independently. [Event sources](https://vstorm-co.github.io/agenticos/triggers/#reusable-event-sources) explains the URL, providers, authentication, permissions, pause and retention.
+In a **Webhook** trigger, choose an existing **Event source** or create one. Publishing subscribes that specific workflow entry to the source; later publications keep the subscription when the source and entry are unchanged. Give senders the source's webhook URL, not a URL for the workflow entry. The source holds the credentials, outside the workflow definition. Its other routines and workflows receive the same authenticated events independently. [Event sources](https://os.t3.group/help/triggers/#reusable-event-sources) explains the URL, providers, authentication, permissions, pause and retention.
 
 You can replace a source you can no longer use with one you can use; the live subscription changes on publish. Pinning a sample changes the workflow draft and requires edit access.
 
@@ -1235,7 +1312,7 @@ The link is the page's only credential and survives every publish of the same no
 pausing the trigger closes the page. Answers that do not fit are named on the page
 and start nothing, a hidden box catches scripts, and each form takes at most
 `RATE_LIMIT_FORM_SUBMISSIONS_PER_MINUTE` answers a minute. See
-[trigger.form](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#trigger-form).
+[trigger.form](https://os.t3.group/help/reference/workflow-nodes/#trigger-form).
 
 ### From GitHub { #from-github }
 
@@ -1254,7 +1331,7 @@ the member who published the workflow, with the `event`, `action`, `repository`,
 `sender` and the whole `payload`. A redelivery answers with its first run, and
 anything else - GitHub's `ping` included - is skipped. **New secret** replaces the
 secret and registers the hook again where the account set it up. See
-[trigger.github](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#trigger-github).
+[trigger.github](https://os.t3.group/help/reference/workflow-nodes/#trigger-github).
 
 ### From an email { #from-an-email }
 
@@ -1284,9 +1361,9 @@ mailbox's `message_id`, and the thread the message belongs to: `thread_id`, the
 `received_at` and the `html` body. The sender writes the three header fields, so a
 reply can be threaded with them but they prove nothing about who sent it. A message
 read twice starts its run once, and one the organization had no room to run yet is read again a minute later. See
-[trigger.gmail](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#trigger-gmail). To read the `html` body
+[trigger.gmail](https://os.t3.group/help/reference/workflow-nodes/#trigger-gmail). To read the `html` body
 as text, links or what a CSS selector picks, bind it to
-[`html.parse`](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#html-parse).
+[`html.parse`](https://os.t3.group/help/reference/workflow-nodes/#html-parse).
 
 An **Outlook** trigger does the same for the organization's Microsoft 365 mailbox,
 connected through the **Outlook** portal. Microsoft Graph is read one folder at a
@@ -1333,7 +1410,7 @@ WHERE e.adapter = 'outlook'
 The run gets the same fields as a Gmail
 run, with `labels` holding the message's categories and `mailbox` the shared
 mailbox it came from. See
-[trigger.outlook](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#trigger-outlook).
+[trigger.outlook](https://os.t3.group/help/reference/workflow-nodes/#trigger-outlook).
 
 Both mail triggers take outside input: anyone can send the mailbox a message, so
 bind what the run does with it as you would for a webhook.
@@ -1374,7 +1451,7 @@ trigger's bot, with `channel_id` and `thread_id` bound, when the two platforms m
 bot's messages start one workflow at most, and listening to a bot needs `channels:manage`, checked again
 at every message: once the publisher loses it, the bot's own agent answers instead.
 A voice note arrives as its transcript; other attachments are not handed on. See
-[trigger.channel_message](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#trigger-channel-message).
+[trigger.channel_message](https://os.t3.group/help/reference/workflow-nodes/#trigger-channel-message).
 
 ### When another workflow calls it { #when-another-workflow-calls-it }
 
@@ -1425,7 +1502,7 @@ unlinked channel sender, an agent event trigger's delivery) starts none.
 
 ### From an app { #from-an-app }
 
-A [published page](https://vstorm-co.github.io/agenticos/artifacts/#actions) can start a workflow that its agent has bound
+A [published page](https://os.t3.group/help/artifacts/#actions) can start a workflow that its agent has bound
 and that starts from **Manual** or **API request**. The page only asks. The member
 viewing it is shown a dialog with the workflow's own name and every input value, and
 the run starts only when they confirm. It is theirs: their access, their budget and
@@ -1462,7 +1539,7 @@ deciding it.
 Nothing else is exactly once. An HTTP call, an upload or a file write may be made
 again after such a stop, so a receiving system that must not see a request twice
 needs an idempotency key of its own. Each step's retry promise is listed in the
-[node reference](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/).
+[node reference](https://os.t3.group/help/reference/workflow-nodes/).
 
 | What you see | Why | What to do |
 |---|---|---|

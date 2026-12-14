@@ -117,14 +117,12 @@ it("renders the agent questions from the top insight, with the source's fallback
   ]);
   hook.mockReturnValue({ isPending: false, isError: false, data });
   render(<BettyInternal />);
-  expect(
-    screen.getByText("What is the strongest workforce planning signal right now?"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("questions.strongestSignal.prompt")).toBeInTheDocument();
   expect(screen.getByText("Hiring is outpacing training")).toBeInTheDocument();
   expect(screen.getByText("Fund the training pipeline")).toBeInTheDocument();
-  expect(screen.getByText("Emerging requirements are being tracked.")).toBeInTheDocument();
+  expect(screen.getByText("questions.emergingCapability.fallback")).toBeInTheDocument();
   expect(screen.getByText("why/atp_hc_fact")).toBeInTheDocument();
-  expect(screen.getByText("Approved insight stream")).toBeInTheDocument();
+  expect(screen.getByText("questions.strongestSignal.source")).toBeInTheDocument();
 });
 
 it("renders the provenance summary, withholding the file total while a count is withheld", () => {

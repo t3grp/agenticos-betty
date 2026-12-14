@@ -1,9 +1,6 @@
 ---
-source_sha: "c6c6f2da587d"
+source_sha: "eccbee21b4d0"
 ---
-
----
-source_sha: "d19feb65124c"---
 
 # Konfiguracja { #configuration }
 
@@ -63,13 +60,17 @@ Konfiguracja odrzuca nieustawiony `VAULT_MASTER_KEY` poza `local`/`development`.
 | `MODELS_CACHE_DIR` | `./models_cache` | Katalog na cache modeli ML |
 | `MEDIA_DIR` | `./media` | Katalog na przesłane pliki |
 | `MAX_UPLOAD_SIZE_MB` | `50` | Limit dokumentu w knowledge base i liczba, z której wyprowadzany jest opisany niżej sufit całego żądania. Dokument tej wielkości jest dzielony na chunki i embedowany, a nie trzymany w jednym kawałku |
+| `APP_TASK_SCRATCH_DAYS` | `0` | Ile dni [zadanie aplikacji](artifacts.md#app-tasks) może leżeć nieruszone, zanim jego własne kopie plików wejściowych zostaną usunięte. `0` zachowuje je do usunięcia zadania. Odpowiedzi, historia i dostarczone pliki zostają; pliki projektu nigdy nie są ruszane |
 | `CHAT_MAX_UPLOAD_SIZE_MB` | `10` | Co można załączyć w czacie. Ma własne ustawienie zamiast tego powyżej, bo załącznik do agenta bez workspace'u jest wklejany w całości do promptu — więc obie powierzchnie zawodzą inaczej przy tym samym rozmiarze. Kiedyś było to zahardkodowane 10 MiB, którego żaden operator nie mógł podnieść ([#498](https://github.com/vstorm-co/agenticos/issues/498)); kontener frontendu czyta ten sam `CHAT_MAX_UPLOAD_SIZE_MB` w czasie działania, więc daj obu kontenerom jedną wartość albo composer odrzuci plik, który serwer by przyjął |
 | `EMBED_MAX_UPLOAD_SIZE_MB` | `5` | Co **obcy** może przesłać na hostowaną stronę. Sufit nałożony na `CHAT_MAX_UPLOAD_SIZE_MB`, nigdy sposób na jego obejście |
 | `ML_MAX_UPLOAD_SIZE_MB` | `25` | Ile może wysłać jedno wywołanie [usług ML](ml-services.md) — dokument do sparsowania, skan do rozpoznania, nagranie do transkrypcji. Własne ustawienie, bo bajty są parsowane albo wysyłane do silnika w obrębie jednego żądania, a nie zapisywane, więc limit dotyczy tego, ile może zająć pojedyncze synchroniczne wywołanie. Stoi na 25 MB klienta transkrypcji, najniższym limicie silnika za tą powierzchnią |
 | `ML_MAX_CONCURRENT_PARSES` | `4` | Ile dokumentów jeden worker parsuje naraz na potrzeby [usług ML](ml-services.md). Limit tempa liczy starty i nie widzi tego, co wciąż trwa, więc bez tego minutowy przydział wywołań OCR to tyle samo rozpoznawań w locie. Powyżej tej liczby wywołujący dostaje odmowę z `Retry-After`, a nie miejsce w kolejce |
+| `DOCLING_MAX_RESULT_MB` | `256` | Największy wynik Doclinga, jaki worker czyta, co najmniej `1`. Przy włączonym opisie obrazów obrazy przychodzą w wyniku, a cały wynik jest parsowany w pamięci, przy około dwukrotności jego rozmiaru; 40-stronicowy dokument z 30 obrazami to około 90 MB. Większy wynik odrzuca dokument i podaje nazwę tego ustawienia. Zobacz [Opis obrazów](file-processing.md#image-description) |
 | `BROWSER_CDP_ALLOWED_HOSTS` | `[]` (empty) | Nazwy hostów, na których agent może prowadzić Chromium. `cdp_url` pochodzi ze speca agenta, który pisze każdy z uprawnieniem `edit` na tym agencie, więc adres jest kontrolowany przez tenanta, a żądanie wykonuje to wdrożenie — powód, dla którego jest to allowlista, a nie guard SSRF, przez który przechodzi każdy inny adres podany przez tenanta. Ten guard dopuszcza wyłącznie adresy _publiczne_, więc odrzuca izolowaną usługę przeglądarki w sieci samego wdrożenia, którą [capability](reference/capabilities.md#browser-automation) każe uruchomić, a przyjmuje debugger CDP wystawiony do internetu, co jest gorsze. Dopasowanie jest dokładne i niewrażliwe na wielkość liter, bez globów. Pusta wartość odrzuca automatyzację przeglądarki całkowicie |
+| `EXTRA_CAPABILITY_PACKAGES` | `[]` (empty) | Pakiety capability, które to wdrożenie dodaje do wbudowanych, jako lista JSON ścieżek importu: `["acme_capabilities.weather"]`. Każdy jest importowany obok wbudowanych i rejestruje się przez ten sam `@register`, więc fork dostarcza własne capability bez edytowania wspólnej listy importów. Pakiet musi być importowalny przez backend, a nazwa, która się nie importuje albo niczego nie rejestruje, jest głośno odrzucana przy pierwszym odczycie rejestru. Pusta wartość to dokładnie zestaw wbudowany. Zobacz [Capability we własnym pakiecie](howto/add-capability.md#a-capability-in-your-own-package) |
 | `SMS_LINK_MAX_AGE_DAYS` | `90` | Jak długo numer telefonu pozostaje powiązany z kontem, zanim osoba musi go połączyć ponownie. Numer można przepisać lub przejąć, więc powiązanie SMS wygasa; `0` zostawia powiązania na zawsze. |
 | `MIRAGE_ALLOWED_HOSTS` | `[]` (empty) | Nazwy hostów, z którymi folder [wirtualnego terminala](reference/capabilities.md#mirage) może się połączyć, gdy autor wpisuje adres: serwer SSH, host w DSN Postgresa albo MongoDB, serwer IMAP. Adres pochodzi ze speca agenta albo z sekretu, który spec wskazuje, a połączenie nawiązuje to wdrożenie. Dopasowanie jest dokładne i niewrażliwe na wielkość liter. Publikacja sprawdza wpisany host, a każdy run sprawdza hosty w sekretach. Pusta wartość nie dopuszcza żadnego wpisanego adresu. Usługi ze stałym API, takie jak Dysk, GitHub i Notion, nie potrzebują wpisu |
+| `ODOO_ALLOWED_HOSTS` | `[]` | Dokładne hosty HTTPS Odoo, które mogą otrzymać klucze API baz; pusta lista blokuje wszystkie. Sprawdzane przy połączeniu i każdym żądaniu. |
 | `COMPUTER_DAEMON_ALLOWED_HOSTS` | `[]` (empty) | Nazwy hostów, na których agent z [obsługą komputera](reference/capabilities.md#computer-use) może prowadzić pulpit `computerd`. `daemon_url` jest w specu agenta, a run wysyła token daemona pod adres, który on wskazuje, więc to ta sama lista dozwolonych co `BROWSER_CDP_ALLOWED_HOSTS`: dokładne dopasowanie bez rozróżniania wielkości liter, bez globów. Sprawdzana przy publikacji i ponownie za każdym razem, gdy run otwiera daemona, więc usunięcie hosta zatrzymuje agentów już opublikowanych. Token nie jest ustawieniem: należy do organizacji i leży w jej vaulcie, więc każda organizacja może wskazać dozwolony host, a wejdzie tylko ta, która ma token tego pulpitu. Pusta odmawia backendu daemon; pulpit w sandboksie agenta nie potrzebuje wpisu |
 | `BROWSER_SIGN_IN_CDP_URL` | `""` (empty) | Przeglądarka, w której osoba loguje się do strony z **Ustawienia → Logowania**, gdzie żaden agent jej nie wskazuje - usługa `browser` z compose to `http://browser:9222`. Jej host musi być w `BROWSER_CDP_ALLOWED_HOSTS`. Strona musi mieć publiczny adres i oglądać ją może tylko osoba, która ją otworzyła. Puste ukrywa tę opcję |
 | `BROWSER_TEACHING_ENABLED` | `false` | Zezwala na nagrywanie **Naucz zadania** w przeglądarce wskazanej przez `BROWSER_SIGN_IN_CDP_URL`, tylko dla organizacji z `BROWSER_TEACHING_ORGANIZATION_IDS`. Nagrywanie zapisuje kroki strukturalne, gdy osoba uruchomienia trzyma kartę; nie zapisuje wpisanych wartości, tekstu strony, ścieżki ani zapytania URL, plików cookie ani zrzutów ekranu. Sesje są usuwane po 24 godzinach, niezależnie od tego ustawienia |
@@ -94,6 +95,12 @@ Konfiguracja odrzuca nieustawiony `VAULT_MASTER_KEY` poza `local`/`development`.
 | `WORKSPACE_ARCHIVE_MAX_MEMBER_BYTES` | `52428800` (50 MiB) | Najwięcej, do ilu może się rozpakować jeden plik w załączonym archiwum — tyle rozpakowywanie trzyma naraz w pamięci |
 | `CHAT_PARSED_TEXT_MAX_CHARS` | `1000000` | Limit przechowywanego wyciągniętego tekstu, żeby małe ZIP/OLE nie rozdęło wiersza |
 | `CHAT_PROMPT_TEXT_MAX_CHARS` | `200000` | Limit na plik dla sparsowanego tekstu wklejanego do promptu bez workspace'u |
+| `CHAT_ATTACHMENT_READ_WAIT_SECONDS` | `120` | Jak długo tura czeka na załącznik, który połączenie parsera dokumentów jeszcze czyta, od 0 do 900. Po tym czasie tura idzie dalej, a agent dowiaduje się, że tekst jest jeszcze czytany. Krótko, bo tura trzyma swoją transakcję bazy danych, gdy czeka; konsola wstrzymuje Wyślij do końca odczytu, więc to oczekiwanie dotyczy API, kanałów i widżetów |
+| `CHAT_ATTACHMENT_READ_MAX_PAGES` | `300` | Ile stron jednego załącznika czatu czyta połączenie parsera dokumentów |
+| `CHAT_ATTACHMENT_READ_TIMEOUT_SECONDS` | `1800` | Jak długo zadanie w tle czeka na połączenie parsera dokumentów przy jednym załączniku czatu |
+| `CHAT_ATTACHMENT_READS_PER_MINUTE` | `20` | Ile załączników czatu jedna osoba może wysłać do połączenia parsera dokumentów na minutę. Kolejny nie jest czytany i kończy się błędem z powodem; następna wiadomość tej osoby o pliku go czyta |
+| `CHAT_ATTACHMENT_ORG_READS_PER_MINUTE` | `60` | Ile załączników czatu jedna organizacja może wysłać do swoich połączeń parsera dokumentów na minutę, niezależnie od tego, kto je przesyła, łącznie z gośćmi hostowanej strony. Kolejny nie jest czytany i kończy się błędem z powodem; następna wiadomość o pliku go czyta |
+| `CHAT_EXTRA_UPLOAD_EXTENSIONS` | puste | Rozszerzenia oddzielone przecinkami, które czat przyjmuje oprócz wbudowanych, np. `parquet,bin`. Taki plik jest zapisywany bez tekstu: agent z workspace'em dostaje plik, a agent bez niego dowiaduje się, że nie może go przeczytać. Wbudowane rozszerzenie wymienione tutaj zachowuje swój czytnik |
 | `CHAT_TURN_TEXT_MAX_CHARS` | `500000` | Zbiorczy limit tekstu załączników w jednej turze |
 | `DEFAULT_ORG_MONTHLY_BUDGET_USD` | `100` | Miesięczny sufit wydatków, z którym startuje **nowa** organizacja, w USD, żeby nie była o jednego rozbieganego agenta od zaskakującego rachunku. Obowiązuje tylko przy tworzeniu; istniejące organizacje pozostają nietknięte i każdej organizacji można później wyczyścić limit. Musi być dodatni; zostaw **pusty**, aby organizacje startowały bez limitu (starsza postawa opt-in) |
 | `STAV_NOK_PER_USD` | puste | Kurs NOK za USD utrzymywany przez operatora do kosztów naliczonych przez Stav. Skończony i dodatni; np. `10` dzieli NOK przez 10 (przykład, nie bieżący kurs). Kwoty w USD i rachunki na kwotę zero nie wymagają kursu. Prawidłowa niezerowa kwota bez dostępnego kursu zachowuje pierwotną kwotę i walutę, pozostaje niewyceniona i blokuje kolejne żądania z limitem; nie zastępuje jej cena katalogowa |
@@ -193,6 +200,8 @@ zasadę, jej egzekwowanie w API i awaryjne wymuszenie operatora
 | `GOOGLE_CLIENT_SECRET` | (empty) | Client secret Google OAuth2 |
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8000/api/v1/oauth/google/callback` | URL callbacku OAuth2 |
 | `FRONTEND_URL` | `http://localhost:3000` | URL frontendu dla przekierowań OAuth2 |
+| `OAUTH_BRIDGE_URL` | puste | Opcjonalny zaufany broker OAuth przez HTTPS dla kont natywnych; zobacz [Kontynuuj z AgenticOS](integrations.md#continue-with-agenticos). Pusta wartość oznacza własne credentials dostawcy. |
+| `OAUTH_BRIDGE_ACCESS_KEY` | puste | Klucz instancji wydany po weryfikacji; wnioski na dev@vstorm.co. Tylko dla backendu. Bez klucza wspólna opcja jest ukryta. |
 | `DESKTOP_DEEP_LINK_SCHEME` | `agenticos` | Schemat, który rejestruje shell desktopowy dla logowania przekazanego przeglądarce systemowej ([Desktop](desktop.md#signing-in)). Callback buduje z niego przekierowanie, więc to ustawienie, a nie coś, co wybiera wołający |
 
 Skąd wziąć tę parę: [konsola Google Cloud](https://console.cloud.google.com/) →
@@ -209,6 +218,23 @@ tokenami sesji: token w URL-u przekierowania trafia do paska adresu, do logu
 dostępu serwera frontendu i do `Referer` następnego żądania same-origin, a refresh
 token jest ważny przez tydzień. Frontend wymienia kod na parę tokenów
 serwer–serwer pod `POST /api/v1/oauth/exchange`, które realizuje go dokładnie raz.
+
+### Logowanie przez GitHub { #github-sign-in }
+
+Po skonfigurowaniu poświadczeń backendu dodaj `github` do `OAUTH_PROVIDERS`
+frontendu. Do logowania w konsoli użyj osobnej aplikacji GitHub OAuth App.
+Dostęp agentów do repozytoriów konfiguruje się osobno.
+
+| Ustawienie backendu | Przeznaczenie |
+| --- | --- |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Poświadczenia GitHub OAuth App |
+| `GITHUB_REDIRECT_URI` | Domyślnie: `http://localhost:8000/api/v1/oauth/github/callback` |
+
+Zarejestruj dokładny adres callbacku w aplikacji GitHub OAuth App. Logowanie
+prosi o zakres `user:email` i odczytuje potwierdzony główny adres z
+`/user/emails`, także gdy adres jest prywatny. Obowiązują PKCE oraz dotychczasowe
+zasady zaproszeń, rejestracji i sesji. Po zalogowaniu backend odrzuca token
+dostawcy.
 
 ### Logowanie jednokrotne (generyczne OIDC) { #single-sign-on-generic-oidc }
 
@@ -841,8 +867,10 @@ organizacji albo — dla wszystkich organizacji — przez administratora wdroże
 `LITEPARSE_OCR_SERVER_URL` też zniknęła. Żadna z nich nie była widoczna dla
 tenanta, o którego dokumentach decydowała.
 
-Załączniki w czacie są czytane PyMuPDF-em i nie są konfigurowalne: załącznik nie
-należy do żadnej kolekcji, więc nie ma zapisanej konfiguracji do odczytania.
+Załączniki czatu czyta czytnik wybrany przez organizację w jej ustawieniach,
+który spec agenta może nadpisać: czytniki wbudowane, połączenie parsera
+dokumentów albo brak czytnika. Zob.
+[Kto czyta załącznik](file-processing.md#who-reads-an-attachment).
 
 ### Synchronizacja Google Drive { #google-drive-sync }
 
@@ -1425,7 +1453,7 @@ API powinno nosić sufit, to osobna decyzja, nie ta.
 | `WORKFLOW_EMAIL_MAX_PER_DEPLOYMENT_PER_HOUR` | `1000` | Unikalni odbiorcy e-maili workflow w całym deploymencie; [email.send](reference/workflow-nodes.md#email-send) |
 | `RATE_LIMIT_MAP_TILES_PER_MINUTE` | `600` | Kafelki map, które jeden adres może pobrać przez [ścieżkę kafelków](artifacts.md#visuals) deploymentu, **na adres**. Mapa to kilkadziesiąt kafelków, a przesuwanie dodaje kolejne; limit nie pozwala zrobić z deploymentu darmowego proxy do serwera kafelków |
 | `RATE_LIMIT_EMBED_UPLOAD_PER_MINUTE` | `5` | Pliki, które odwiedzający może zapisać na hostowanej stronie. Liczone **na adres i na klucz odwiedzającego**, a pozwolić muszą oba — klucz bije przeglądarka, więc liczenie tylko jego niczego nie ogranicza |
-| `RATE_LIMIT_ML_PER_MINUTE` | `30` | [Usługi ML](ml-services.md), na wywołującego. Te endpointy wykonują pracę synchronicznie, więc nieograniczony wywołujący zajmuje pulę parsowania, a nie budżet |
+| `RATE_LIMIT_ML_PER_MINUTE` | `30` | [Usługi ML](ml-services.md), na wywołującego. Te endpointy wykonują pracę synchronicznie, więc nieograniczony wywołujący zajmuje pulę parsowania, a nie budżet. **Test** połączenia z usługą liczy się do tego samego limitu, we własnym koszyku |
 | `RATE_LIMIT_DICTATION_PER_MINUTE` | `10` | [Dyktowanie w czacie](ml-services.md#dictation-in-chat), na osobę, na osobnym liczniku, żeby dyktowanie i integracja wywołująca usługi ML nie zużywały sobie nawzajem limitu. Każde dyktowanie to wywołanie płatnego providera organizacji |
 | `RATE_LIMIT_VOICE_PREVIEW_PER_MINUTE` | `6` | [Odsłuchanie głosu](voice.md#turn-it-on) w Builderze, na osobę. Każdy podgląd spoza cache to krótka płatna sesja u providera realtime agenta, poza wszystkimi budżetami modelu; raz odsłuchany głos jest trzymany w cache przez tydzień |
 | `RATE_LIMIT_EMBED_DICTATION_PER_MINUTE` | `6` | [Dyktowanie w widżecie lub na hostowanej stronie](channels.md#dictation-on-a-widget-or-a-hosted-page), na adres, a w widżecie `jwt` także na odwiedzającego. Każde dyktowanie to wywołanie płatnego providera organizacji, poza każdym budżetem modelu |

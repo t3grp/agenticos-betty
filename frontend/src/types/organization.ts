@@ -10,6 +10,13 @@ import type {
 // reaches the UI via /me/permissions, never hardcoded here.
 export type OrgRole = "owner" | "admin" | "builder" | "operator" | "member" | "viewer";
 
+export interface MemberSetupPolicy {
+  hide_models: boolean;
+  hide_first_task: boolean;
+  start_agent_id: string | null;
+  default_model_profile_id: string | null;
+}
+
 /**
  * Who made a membership - in an organization or in a group.
  *
@@ -81,6 +88,7 @@ export interface Organization {
   currency?: string | null;
   chat_home_defaults?: ChatHomeOverrides | null;
   onboarding_reminders?: OnboardingReminderOverrides | null;
+  member_setup?: MemberSetupPolicy | null;
   id: string;
   name: string;
   slug: string;
@@ -136,6 +144,12 @@ export interface Organization {
    * take it is `approvals:decide`, which is a different question.
    */
   chat_may_waive_approvals: boolean;
+  /**
+   * Whether a routine's creator may let it trust its agent: follow the agent's
+   * future access without a new review. Who may then choose it is
+   * `approvals:decide`, and only for a schedule. Absent on older servers: off.
+   */
+  routines_may_trust_agent?: boolean;
   /** Absent on older servers: public viewers show the footer by default. */
   public_agenticos_attribution?: boolean;
   /** Whether a page's data may reach anonymous visitors of its public link or embeds. */
@@ -158,6 +172,19 @@ export interface Organization {
   speech_to_text_language: string | null;
   /** The longest dictation in seconds (10-600); the composer's timer stops there. */
   dictation_max_seconds: number;
+  /**
+   * How many agents may take part in one console chat: the one it started with
+   * and those brought in with `@`. Absent on older servers, which allow one.
+   */
+  max_agents_per_chat?: number;
+  /**
+   * What reads the documents attached to the organization's chats: the built-in
+   * reader, a document parser connection, or nothing (an agent gets the file
+   * alone). An agent's spec may choose otherwise. Absent on older servers: built-in.
+   */
+  attachment_reader?: AttachmentReaderKind;
+  /** The document parser connection, while `attachment_reader` is `connection`. */
+  attachment_reader_connection_id?: string | null;
   created_at: string;
   updated_at: string | null;
 }
@@ -296,3 +323,6 @@ export interface InviteMemberInput {
   email: string;
   role: OrgRole;
 }
+
+/** What reads a chat attachment's text: the built-in reader, a parser connection, or nothing. */
+export type AttachmentReaderKind = "builtin" | "connection" | "none";

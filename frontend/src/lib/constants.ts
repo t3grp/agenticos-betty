@@ -12,6 +12,8 @@ export const ROUTES = {
   WORK: "/work",
   CHAT: "/chat",
   BETTY: "/betty",
+  // The Betty dashboard as a built-in app under /apps; /betty still serves.
+  BETTY_APP: "/apps/betty",
   CHAT_BOARD: "/chat/board",
   INBOX: "/inbox",
   AGENT_MESSAGES: "/agent-messages",
@@ -91,6 +93,7 @@ export const ROUTES = {
   /** A new chat in a project, starting with its default agent. */
   PROJECT_CHAT: (id: string) => `/chat?project=${id}`,
   ARTIFACTS: "/apps",
+  MARKETPLACE: "/marketplace",
   ARTIFACT_DETAIL: (id: string) => `/apps/${id}`,
   ORG_SETTINGS: (id: string) => `/orgs/${id}/settings`,
   BILLING: "/billing",
@@ -108,7 +111,7 @@ export const ROUTES = {
 // The published documentation. A self-hosted deployment can serve its own copy
 // with `make docs`, but a panel cannot know whether one is running - so the
 // links point at the canonical site.
-export const DOCS_URL = "https://vstorm-co.github.io/agenticos";
+export const DOCS_URL = "https://os.t3.group/help";
 
 /**
  * Documentation a control links to, anchored on the section that answers it.

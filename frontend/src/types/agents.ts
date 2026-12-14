@@ -7,6 +7,7 @@
  * backend will reject at publish.
  */
 
+import type { AttachmentReaderKind } from "./organization";
 import type { PromotionOverride } from "@/types/promotion-gate";
 import type { SecretRequirement } from "./secrets";
 import type { Visibility } from "./sharing";
@@ -442,6 +443,13 @@ export type StarterIcon =
 export type StarterIcons = Record<string, StarterIcon>;
 export type StarterTitles = Record<string, string>;
 
+/** An agent's own chat attachment reader: built-in, a parser connection, or none. */
+export interface AttachmentReaderSpec {
+  kind: AttachmentReaderKind;
+  /** The document parser connection; set exactly when `kind` is `connection`. */
+  connection_id?: string | null;
+}
+
 export interface AgentSpec {
   /**
    * Stamped by the server, never authored here.
@@ -458,6 +466,11 @@ export interface AgentSpec {
   /** The system prompt; `{{name}}` is filled in when each run starts (#2065). */
   instructions: string;
   skip_document_text_companions?: boolean;
+  /**
+   * What reads documents attached in this agent's chats, instead of the
+   * organization's choice. Absent or null follows the organization.
+   */
+  attachment_reader?: AttachmentReaderSpec | null;
   /** Custom variables the instructions may use. Optional here, always on the wire. */
   variables?: PromptVariableSpec[];
   /** Up to four first messages an empty chat offers. Optional here, always on the wire. */
@@ -593,6 +606,16 @@ export interface Agent {
   can_publish?: boolean;
   /** Whether other systems may reach it over A2A, by its agent card (#2092). */
   a2a_enabled?: boolean;
+  /**
+   * When an operator paused this agent (#219), or null/absent when it is not
+   * paused. While set, new runs and triggers are refused and a running
+   * agent's next tool call is refused; resuming clears it.
+   */
+  paused_at?: string | null;
+  /** Who paused it; null/absent when not paused. */
+  paused_by_user_id?: string | null;
+  /** Why it was paused, as the operator wrote it. */
+  pause_reason?: string | null;
   /** How many members hold an explicit grant. Filled by the listing only. */
   shared_user_count?: number;
   /** Surfaces with an active binding ("slack", "telegram", ...). Listing only. */
@@ -626,6 +649,8 @@ export interface Agent {
    * only.
    */
   context_window_tokens?: number | null;
+  /** Explicit window from the published compaction binding. Listing only. */
+  compaction_window_override?: number | null;
   /**
    * The model the published version runs on, so the chat's model picker can open
    * showing what the conversation is on and offer a way back after an override.
@@ -820,6 +845,36 @@ export interface AgentVersion {
   overrides?: PromotionOverride[];
 }
 
+/** An agent whose published version pins this one as a delegate. */
+export interface AgentCaller {
+  agent_id: string;
+  name: string;
+  /** The pinned version's number; null when that version no longer exists. */
+  pinned_version: number | null;
+  /** The pin is behind this agent's current version. */
+  stale: boolean;
+  /** Whether you may republish it - which moving its pin takes. */
+  can_publish: boolean;
+}
+
+export interface AgentCallerList {
+  items: AgentCaller[];
+  /** Callers you may not see. A publish never moves them. */
+  hidden: number;
+}
+
+/** A caller republished with its pin moved onto the version just published. */
+export interface CallerUpdated {
+  agent_id: string;
+  name: string;
+  version: number;
+}
+
+/** What publishing answers: the new version, and the callers moved onto it. */
+export interface AgentPublished extends AgentVersion {
+  callers_updated: CallerUpdated[];
+}
+
 /** One version with the spec it froze - what a diff is read from. */
 export interface AgentVersionDetail extends AgentVersion {
   spec: AgentSpec;
@@ -929,6 +984,7 @@ export interface ToolParameterSchema {
 
 /** The subset of JSON Schema the generated forms understand. */
 export interface JsonSchema {
+  "x-integration-provider"?: "google" | "microsoft" | "slack" | "imap" | "odoo";
   type?: string;
   title?: string;
   description?: string;

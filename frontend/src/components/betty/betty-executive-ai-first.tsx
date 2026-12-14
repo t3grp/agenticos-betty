@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { useBettyExecutiveAi } from "@/hooks/use-betty-executive-ai";
+import { buildMaturityRubricNames } from "@/lib/betty/executive-ai";
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import type { BettyCountryCode } from "@/lib/betty/types";
 
@@ -11,11 +12,14 @@ import type { BettyCountryCode } from "@/lib/betty/types";
  * The source label for a question's evidence source (`executive-ai-first.tsx`).
  * A question with no recorded source reads as unknown, never as external data.
  */
-function sourceLabel(source: "int" | "ext" | "both" | null, unknown: string): string {
-  if (source === "both") return "Internal + external data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
-  if (source === "int") return "Internal data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
-  if (source === "ext") return "External data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
-  return unknown;
+function sourceLabel(
+  source: "int" | "ext" | "both" | null,
+  labels: { both: string; internal: string; external: string; unknown: string },
+): string {
+  if (source === "both") return labels.both;
+  if (source === "int") return labels.internal;
+  if (source === "ext") return labels.external;
+  return labels.unknown;
 }
 
 type Filter = "all" | "gap";
@@ -32,7 +36,8 @@ type Filter = "all" | "gap";
 export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }) {
   const t = useTranslations("betty");
   const locale = useLocale();
-  const query = useBettyExecutiveAi();
+  const rubricNames = buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`));
+  const query = useBettyExecutiveAi(rubricNames);
   const [filter, setFilter] = useState<Filter>("all");
 
   if (query.isPending) {
@@ -52,15 +57,13 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
   const data = query.data;
   const aiFirst = data?.aiFirst ?? null;
   if (data === null || aiFirst === null) {
-    // i18n-exempt: pending-state copy; the catalog key is listed in betty-docs/port-notes-a.md.
     return (
-      <section aria-label="AI First" className="grid gap-3">
-        {/* i18n-exempt: pending-state copy; the aggregate name is data, the catalog key is listed in betty-docs/port-notes-a.md. */}
+      <section aria-label={t("executive.ai.first.ariaLabel")} className="grid gap-3">
         <h2 className="text-base font-semibold text-[var(--betty-text)]">
-          AI-first questions: Not available
+          {t("executive.ai.first.unavailableTitle")}
         </h2>
         <p className="text-sm text-[var(--betty-text-muted)]">
-          The AI reference aggregate is not imported yet.
+          {t("executive.ai.aggregateUnavailable")}
         </p>
       </section>
     );
@@ -78,23 +81,18 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
       : null;
 
   return (
-    // i18n-exempt: source tab label from executive-ai-first.tsx.
-    <section aria-label="AI First" className="grid gap-6">
+    <section aria-label={t("executive.ai.first.ariaLabel")} className="grid gap-6">
       <header className="grid gap-1">
-        {/* i18n-exempt: source hero copy from executive-ai-first.tsx; the count is data. */}
         <h2 className="text-2xl font-semibold tracking-tight text-[var(--betty-text)]">
-          AI-first workforce questions
+          {t("executive.ai.first.title")}
         </h2>
-        {/* i18n-exempt: source hero copy from executive-ai-first.tsx; the count is data. */}
         <p className="text-sm text-[var(--betty-text-muted)]">
-          {statements.length} executive questions connect internal evidence with external market
-          intelligence and make remaining data gaps explicit.
+          {t("executive.ai.first.summary", { count: statements.length })}
         </p>
         {aiFirst.scope !== "" && aiFirst.scope !== country ? (
           <p>
             <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs font-medium text-[var(--betty-accent-500)]">
-              {/* i18n-exempt: source scope chip from executive-ai-first.tsx; the scope code is data. */}
-              Regional ({aiFirst.scope})
+              {t("executive.ai.first.scope", { scope: aiFirst.scope })}
             </span>
           </p>
         ) : null}
@@ -107,19 +105,22 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
         ) : null}
       </header>
 
-      {/* i18n-exempt: source stat labels and details from executive-ai-first.tsx; values are data. */}
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[
-          { label: "Priority questions", value: String(statements.length), detail: null },
           {
-            label: "Data gaps",
-            value: String(gaps.length),
-            detail: "Questions with a Betty AI data gap.",
+            label: t("executive.ai.first.priorityQuestions"),
+            value: String(statements.length),
+            detail: null,
           },
           {
-            label: "Mean confidence",
+            label: t("executive.ai.first.dataGaps"),
+            value: String(gaps.length),
+            detail: t("executive.ai.first.dataGapsDetail"),
+          },
+          {
+            label: t("executive.ai.first.meanConfidence"),
             value: meanConfidence === null ? "—" : `${meanConfidence}%`,
-            detail: "Mean of the published confidence values.",
+            detail: t("executive.ai.first.meanConfidenceDetail"),
           },
         ].map((item) => (
           <div
@@ -138,14 +139,18 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
       </dl>
 
       <article className="grid gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
-        {/* i18n-exempt: source panel title from executive-ai-first.tsx. */}
-        <h3 className="text-base font-semibold text-[var(--betty-text)]">Questions</h3>
-        {/* i18n-exempt: source filter labels from executive-ai-first.tsx; the count is data. */}
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter questions">
+        <h3 className="text-base font-semibold text-[var(--betty-text)]">
+          {t("executive.ai.first.questions")}
+        </h3>
+        <div
+          className="flex flex-wrap gap-2"
+          role="group"
+          aria-label={t("executive.ai.first.filterQuestions")}
+        >
           {(
             [
-              ["all", `All ${statements.length}`],
-              ["gap", "Data gaps"],
+              ["all", t("executive.ai.first.filterAll", { count: statements.length })],
+              ["gap", t("executive.ai.first.dataGaps")],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -178,21 +183,26 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
               <p className="flex flex-wrap gap-1.5 pl-11">
                 {item.confidence === null ? null : (
                   <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs text-[var(--betty-text-muted)]">
-                    {/* i18n-exempt: confidence value label; the number is data. */}
-                    Confidence {item.confidence}%
+                    {t("executive.ai.first.confidence", { value: item.confidence })}
                   </span>
                 )}
                 <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs text-[var(--betty-text-muted)]">
-                  {sourceLabel(item.sources, t("executive.ai.sourceUnknown"))}
+                  {sourceLabel(item.sources, {
+                    both: t("executive.ai.first.sourceBoth"),
+                    internal: t("executive.ai.first.sourceInternal"),
+                    external: t("executive.ai.first.sourceExternal"),
+                    unknown: t("executive.ai.sourceUnknown"),
+                  })}
                 </span>
                 {item.gap ? (
                   <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs font-medium text-[var(--betty-accent-500)]">
-                    {/* i18n-exempt: source chip label from executive-ai-first.tsx. */}
-                    Betty AI data gap
+                    {t("executive.ai.first.dataGap")}
                   </span>
                 ) : null}
                 <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs text-[var(--betty-text-muted)]">
-                  {item.dimension}
+                  {item.dimensionKey === null
+                    ? item.dimension
+                    : t(`executive.ai.rubric.${item.dimensionKey}.name`)}
                 </span>
               </p>
             </li>
@@ -200,16 +210,16 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
         </ol>
         {shown.length === 0 ? (
           <p className="text-sm text-[var(--betty-text-muted)]">
-            {/* i18n-exempt: empty-filter copy; the catalog key is listed in betty-docs/port-notes-a.md. */}
-            No questions match this filter.
+            {t("executive.ai.first.noQuestionsMatch")}
           </p>
         ) : null}
       </article>
 
       {data.refreshedAt === null ? null : (
         <p className="text-xs text-[var(--betty-text-faint)]">
-          {/* i18n-exempt: provenance label; the date is data. */}
-          Refreshed {formatBettyTimestamp(locale, data.refreshedAt)} SGT.
+          {t("executive.ai.refreshed", {
+            time: formatBettyTimestamp(locale, data.refreshedAt),
+          })}
         </p>
       )}
     </section>

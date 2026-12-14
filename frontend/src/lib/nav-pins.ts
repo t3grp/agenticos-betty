@@ -1,7 +1,7 @@
 import { NAV_GROUPS, navSectionFor, type NavGroup, type NavItem } from "@/lib/nav-sections";
 
 /**
- * The sidebar a person sees: four fixed entries, the items they pinned, the
+ * The sidebar a person sees: the items they pinned, the
  * page they are on when it is neither, and a More panel holding the rest.
  *
  * Pure functions over `NAV_GROUPS`, so the sidebar, its tests and the pin
@@ -10,24 +10,43 @@ import { NAV_GROUPS, navSectionFor, type NavGroup, type NavItem } from "@/lib/na
  * `isVisible` (permissions plus the role's navigation choices) on each render.
  */
 
-/** The group with no heading is the fixed one: Home, Chat, Inbox and Agent messages. */
-const FIXED_ITEMS: readonly NavItem[] = NAV_GROUPS.filter(
-  (group) => group.labelKey === null,
-).flatMap((group) => group.items);
-const LISTED_GROUPS: readonly NavGroup[] = NAV_GROUPS.filter((group) => group.labelKey !== null);
+const LISTED_GROUPS: readonly NavGroup[] = NAV_GROUPS;
 
 /** A stable id for an entry. The label key is what role navigation choices already store. */
 export function navItemId(item: NavItem): string {
   return item.labelKey;
 }
 
-const FIXED_IDS: ReadonlySet<string> = new Set(FIXED_ITEMS.map(navItemId));
+// Everything shows by default; only an explicit unpin hides an entry. The
+// current format therefore stores the unpinned ids, so an entry added after
+// a person saved their list shows for them too instead of waiting for a pin.
+// The V2 format stored the shown ids; it is read as-is, preserving its
+// unpins, and rewritten as V3 on the next toggle. Lists saved before V2 came
+// from the old pin-to-show model, so they reset to showing every section.
+const FORMAT_MARKER_V2 = "navPinsFormatV2";
+const FORMAT_MARKER = "navPinsFormatV3";
+export const defaultPinIds = (): string[] =>
+  NAV_GROUPS.flatMap((group) => group.items.map(navItemId));
+export function effectivePins(ids: readonly string[], hasPreferences?: boolean): string[] {
+  if (hasPreferences === false) return defaultPinIds();
+  if (ids.includes(FORMAT_MARKER)) {
+    const unpinned = new Set(ids.filter((id) => id !== FORMAT_MARKER));
+    return defaultPinIds().filter((id) => !unpinned.has(id));
+  }
+  if (ids.includes(FORMAT_MARKER_V2)) return ids.filter((id) => id !== FORMAT_MARKER_V2);
+  return defaultPinIds();
+}
+/** The stored form of the shown ids: the marker plus everything not shown. */
+export function storedPins(ids: readonly string[]): string[] {
+  const shown = new Set(ids);
+  return [FORMAT_MARKER, ...defaultPinIds().filter((id) => !shown.has(id))];
+}
 
 const PINNABLE: ReadonlyMap<string, NavItem> = new Map(
   LISTED_GROUPS.flatMap((group) => group.items.map((item) => [navItemId(item), item])),
 );
 
-/** Whether an id names an entry that can be pinned: known, and not one of the fixed four. */
+/** Whether an id names a known entry that can be pinned. */
 export function isPinnable(id: string): boolean {
   return PINNABLE.has(id);
 }
@@ -44,7 +63,7 @@ export type SidebarSection = MoreSection;
 export type NavLayout = {
   fixed: NavItem[];
   pinned: NavItem[];
-  /** The page being viewed, when it is neither fixed nor pinned; shown only while on it. */
+  /** The unpinned page being viewed, shown only while on it. */
   current: NavItem | null;
   /** Visible pinned/current items grouped in More-panel order. */
   sidebarSections: SidebarSection[];
@@ -62,7 +81,7 @@ export function buildNavLayout({
   isVisible: (item: NavItem) => boolean;
   isAdmin: boolean;
 }): NavLayout {
-  const fixed = FIXED_ITEMS.filter(isVisible);
+  const fixed: NavItem[] = [];
 
   const visibleById = new Map<string, NavItem>();
   const visibleSections: MoreSection[] = [];
@@ -81,13 +100,7 @@ export function buildNavLayout({
   }
 
   const here = navSectionFor(pathname)?.item;
-  const current =
-    here &&
-    visibleById.has(navItemId(here)) &&
-    !FIXED_IDS.has(navItemId(here)) &&
-    !pinned.includes(here)
-      ? here
-      : null;
+  const current = here && visibleById.has(navItemId(here)) && !pinned.includes(here) ? here : null;
 
   const sidebarSections = visibleSections.flatMap(({ labelKey, items: visibleItems }) => {
     const sectionIds = new Set(visibleItems.map(navItemId));

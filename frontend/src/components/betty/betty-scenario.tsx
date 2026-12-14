@@ -25,6 +25,7 @@ export function BettyScenario() {
 
 function BettyScenarioWorkspace({ simulator }: { simulator: PlanningSimulatorState }) {
   const t = useTranslations("betty.planning");
+  const tCopy = useTranslations("betty.internalSourceCopy");
   const search = useSearchParams();
   const scope = parseBettyScope(search);
   const query = useBettyPlanning("scenario", scope);
@@ -90,8 +91,7 @@ function BettyScenarioWorkspace({ simulator }: { simulator: PlanningSimulatorSta
         type="button"
         onClick={() =>
           saveDraft({
-            // i18n-exempt: Default browser-local draft label; the translated key betty.planning.drafts.name is owed in the shared catalog (see betty-docs/port-notes-c.md §5).
-            name: `Draft ${drafts.length + 1}`,
+            name: tCopy("scenario.draftName", { number: drafts.length + 1 }),
             country: scope.country,
             snapshot,
             mix: simulator.mix,

@@ -31,7 +31,9 @@ def _open_without_redirect(request: urllib.request.Request, *, timeout: int):
     if urllib.parse.urlsplit(request.full_url).scheme != "https":
         raise ValueError("Workflow import requests must use HTTPS")
     opener = urllib.request.build_opener(_RejectRedirect)
-    return opener.open(request, timeout=timeout)
+    return opener.open(  # noqa: S310 - HTTPS is required above and redirects are rejected.
+        request, timeout=timeout
+    )
 
 
 def _prepare(package: pathlib.Path) -> dict:
@@ -75,7 +77,7 @@ def import_drafts(
     paths = sorted(package.glob("*.v7.workflow.json"))
     for index, path in enumerate(paths):
         payload = path.read_bytes()
-        request = urllib.request.Request(  # noqa: S310 - `_import_url` enforces HTTPS above.
+        request = urllib.request.Request(
             url,
             data=payload,
             headers={

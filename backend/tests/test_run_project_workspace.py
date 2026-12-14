@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
-from pydantic_ai.workspaces import WorkspaceUnavailableError
+from pydantic_ai.workspaces import WorkspaceUnavailableError, WrapperWorkspace
 
 from app.agents.audience import RunAudience
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
@@ -1410,3 +1410,107 @@ async def test_live_gateway_preflight_runs_before_any_command_or_mount_lease(
         assert not (tmp_path / "command-ran").exists()
         selector._project_mount.directory.assert_not_awaited()
     assert resolve.await_args.kwargs["ensure_default"] is False
+
+
+async def test_a_project_file_is_presented_where_it_is_kept_without_a_copy(
+    setup: SimpleNamespace,
+) -> None:
+    """#3686: the card names the stored project file; nothing is written."""
+    project_id = uuid4()
+    await setup.selector.select(project_id)
+    await setup.project.make_dir("Quotes")
+    await setup.project.write_bytes("Quotes/proposal.xlsx", b"PK\x03\x04binary")
+    before = await setup.project.list_dir("Quotes")
+
+    answer = json.loads(await setup.selector.present("Quotes/proposal.xlsx", project=True))
+
+    assert answer["presented_file"] == {
+        "origin": {
+            "kind": "project",
+            "project_id": str(project_id),
+            "workspace_id": None,
+            "task_id": None,
+        },
+        "path": "Quotes/proposal.xlsx",
+        "name": "proposal.xlsx",
+        "size": 10,
+    }
+    assert await setup.project.list_dir("Quotes") == before
+    assert await setup.project.read_bytes("Quotes/proposal.xlsx") == b"PK\x03\x04binary"
+
+
+async def test_an_agent_workspace_file_is_presented_by_its_workspace(
+    setup: SimpleNamespace,
+) -> None:
+    workspace_id = uuid4()
+    setup.selector.agent_workspace_id = workspace_id
+    await setup.original.write_bytes("report.pdf", b"%PDF-1.7")
+
+    answer = json.loads(await setup.selector.present("report.pdf"))
+
+    assert answer["presented_file"]["origin"] == {
+        "kind": "agent",
+        "workspace_id": str(workspace_id),
+        "project_id": None,
+        "task_id": None,
+    }
+    assert answer["presented_file"]["name"] == "report.pdf"
+    assert answer["presented_file"]["size"] == 8
+
+
+async def test_a_workspace_the_console_cannot_address_presents_nothing(
+    setup: SimpleNamespace,
+) -> None:
+    await setup.original.write_bytes("report.pdf", b"%PDF")
+    with pytest.raises(BadRequestError, match="cannot be shown"):
+        await setup.selector.present("report.pdf")
+
+
+class _MountedAtWorkspace(WrapperWorkspace):
+    """A document worked in from `/workspace`, as a sandbox's volume is mounted."""
+
+    async def working_dir(self) -> str:
+        return "/workspace"
+
+
+async def test_a_file_outside_the_working_directory_is_not_presented(
+    setup: SimpleNamespace,
+) -> None:
+    """The console reads a workspace from its working directory down, so a card for
+    `/scratch/report.pdf` would be one whose Download can never find its file."""
+    setup.selector.agent_workspace_id = uuid4()
+    setup.selector.original = _MountedAtWorkspace(setup.original)
+    await setup.original.write_bytes("/scratch/report.pdf", b"%PDF")
+    await setup.original.write_bytes("/workspace/report.pdf", b"%PDF")
+
+    with pytest.raises(BadRequestError, match="Copy it into the workspace"):
+        await setup.selector.present("/scratch/report.pdf")
+    answer = json.loads(await setup.selector.present("/workspace/report.pdf"))
+    assert answer["presented_file"]["path"] == "/workspace/report.pdf"
+
+
+@pytest.mark.parametrize("path", ["node_modules/report.pdf", ".agenticos/report.pdf"])
+async def test_a_file_the_file_browser_hides_is_not_presented(
+    setup: SimpleNamespace, path: str
+) -> None:
+    """The listing leaves toolchain and platform folders out, and the card would
+    call the file deleted the moment its turn ended."""
+    setup.selector.agent_workspace_id = uuid4()
+    await setup.original.write_bytes(path, b"%PDF")
+
+    with pytest.raises(BadRequestError, match="Copy it into the workspace"):
+        await setup.selector.present(path)
+
+
+async def test_presenting_needs_a_file_that_exists_and_is_not_a_folder(
+    setup: SimpleNamespace,
+) -> None:
+    from app.agents.capabilities.sandbox._present import presented
+
+    setup.selector.agent_workspace_id = uuid4()
+    await setup.original.make_dir("out")
+    with pytest.raises(BadRequestError, match="folder"):
+        await setup.selector.present("out")
+    assert "No file exists" in await presented(setup.selector, "missing.xlsx", project=False)
+    assert "Select a project" in await presented(setup.selector, "a.xlsx", project=True)
+    assert "cannot be shown as cards" in await presented(None, "a.xlsx", project=False)

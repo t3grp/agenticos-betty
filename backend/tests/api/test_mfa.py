@@ -20,6 +20,7 @@ from app.main import app
 from app.repositories import deployment_settings_repo
 from app.repositories import session as session_repo
 from app.repositories import user as user_repo
+from app.services import mfa
 from app.services.user import SignInLinkUse
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
@@ -129,6 +130,42 @@ async def _enable(client: AsyncClient, enrollment: dict[str, str]) -> list[str]:
     return result.json()["recovery_codes"]
 
 
+async def test_recovery_codes_rotate_after_password_and_factor_confirmation(client, member):
+    recovery = await _enable(client, await _enroll(client))
+    old_hashes = set(member.user.totp_recovery_hashes)
+    member.audit.reset_mock()
+    path = f"{_AUTH}/mfa/totp/recovery-codes/rotate"
+
+    refused = await client.post(path, json={"password": "wrong-password", "code": recovery[0]})
+    assert refused.status_code == 401
+    assert set(member.user.totp_recovery_hashes) == old_hashes
+
+    response = await client.post(path, json={"password": _PASSWORD, "code": recovery[0]})
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert set(response.json()) == {"recovery_codes"}
+    codes = response.json()["recovery_codes"]
+    assert len(codes) == len(set(codes)) == 10
+    assert all(len(code) == 32 for code in codes)
+    hashes = {mfa._recovery_hash(code) for code in codes}
+    assert set(member.user.totp_recovery_hashes) == hashes
+    assert old_hashes.isdisjoint(hashes)
+    assert not any(code in response.text for code in recovery)
+    assert all(digest not in response.text for digest in old_hashes)
+
+    refused_old_code = await client.post(path, json={"password": _PASSWORD, "code": recovery[1]})
+    assert refused_old_code.status_code == 401
+    assert set(member.user.totp_recovery_hashes) == hashes
+    assert [call.kwargs["action"] for call in member.audit.await_args_list] == [
+        "user.mfa_recovery_code_redeemed",
+        "user.mfa_recovery_codes_rotated",
+    ]
+    assert all("details" not in call.kwargs for call in member.audit.await_args_list)
+    assert not any(
+        value in str(member.audit.await_args_list) for value in [*recovery, *codes, *old_hashes]
+    )
+
+
 def _opened_with(created: AsyncMock) -> str | None:
     return created.await_args.kwargs["sign_in_method"]
 
@@ -145,7 +182,11 @@ async def _password_step(client: AsyncClient) -> str:
 
 async def test_enrollment_encrypts_seed_and_revokes_old_sessions(client, member):
     status = await client.get(f"{_AUTH}/mfa")
-    assert status.json() == {"available": True, "enabled": False}
+    assert status.json() == {
+        "available": True,
+        "enabled": False,
+        "legacy_recovery_codes": False,
+    }
     enrollment = await _enroll(client)
     assert enrollment["provisioning_uri"].startswith("otpauth://totp/")
     assert all(enrollment["manual_key"] not in value for value in member.store.values.values())
@@ -164,7 +205,11 @@ async def test_enrollment_encrypts_seed_and_revokes_old_sessions(client, member)
     )
     assert member.user.credential_version == 1
     member.revoked.assert_awaited_once()
-    assert (await client.get(f"{_AUTH}/mfa")).json() == {"available": True, "enabled": True}
+    assert (await client.get(f"{_AUTH}/mfa")).json() == {
+        "available": True,
+        "enabled": True,
+        "legacy_recovery_codes": False,
+    }
 
 
 async def test_password_and_email_link_require_the_second_factor_and_spend_recovery_once(
@@ -323,7 +368,11 @@ async def test_login_refuses_an_account_deactivated_after_password_verification(
 
 async def test_oauth_only_account_cannot_enable_a_local_factor(client, member):
     member.user.hashed_password = None
-    assert (await client.get(f"{_AUTH}/mfa")).json() == {"available": False, "enabled": False}
+    assert (await client.get(f"{_AUTH}/mfa")).json() == {
+        "available": False,
+        "enabled": False,
+        "legacy_recovery_codes": False,
+    }
     result = await client.post(f"{_AUTH}/mfa/totp/enroll", json={"password": _PASSWORD})
     assert result.status_code == 401
 

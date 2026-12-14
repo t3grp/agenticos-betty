@@ -82,6 +82,19 @@ function LandscapePanel({
   countryOnly?: boolean;
 }) {
   const t = useTranslations("betty.landscape");
+  const tSourceCopy = useTranslations("betty.sourceCopy");
+  const label = (row: LandscapePoint) => {
+    switch (row.displayCopy) {
+      case "mobilityOnGcp":
+        return tSourceCopy("landscape.mobilityOnGcp");
+      case "mobilityOffGcp":
+        return tSourceCopy("landscape.mobilityOffGcp");
+      case "programme":
+        return tSourceCopy("landscape.programme", { value: row.displayValue ?? "" });
+      default:
+        return row.label;
+    }
+  };
   const value = (row: LandscapePoint) =>
     row.count === null || row.withheld
       ? null
@@ -135,7 +148,7 @@ function LandscapePanel({
             return (
               <tr key={`${row.label}-${index}`} className="border-t border-[var(--betty-border)]">
                 <th scope="row" className="w-3/4 py-3 pr-4 text-left font-normal">
-                  <span>{row.label}</span>
+                  <span>{label(row)}</span>
                   {numeric !== null && panel.unit !== "ratio" && (
                     <span
                       aria-hidden="true"
@@ -159,7 +172,7 @@ function LandscapePanel({
       {unknown.length > 0 && (
         <p className="mt-3 text-sm text-[var(--betty-text-muted)]">
           {t("unknownCategories", {
-            categories: unknown.map((row) => `${row.label}: ${display(row)}`).join(", "),
+            categories: unknown.map((row) => `${label(row)}: ${display(row)}`).join(", "),
           })}
         </p>
       )}

@@ -13,7 +13,8 @@ const ALLOWED_AMBIGUOUS: ReadonlyArray<{ path: string; name: string; reason: str
   {
     path: "pages.channels.botTokenHintMatrix",
     name: "MAS",
-    reason: "Tool name, not the organisation: the sentence says the homeserver runs MAS, which is Matrix Authentication Service (mas-cli).",
+    reason:
+      "Tool name, not the organisation: the sentence says the homeserver runs MAS, which is Matrix Authentication Service (mas-cli).",
   },
 ];
 

@@ -33,7 +33,11 @@ def test_raw_tables_are_not_imported() -> None:
 
 
 # The PG02 rollups are query entries under their existing names, so bindings still read them.
-SUPPRESSED_ROLLUPS = {"dashboard_country_count_rollup", "dashboard_service_line_mix_rollup"}
+SUPPRESSED_ROLLUPS = {
+    "dashboard_country_count_rollup",
+    "dashboard_service_line_mix_rollup",
+    "dashboard_workforce_scope_rollup",
+}
 
 
 def test_every_query_entry_is_a_keyed_single_select_named_agg() -> None:
