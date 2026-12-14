@@ -59,7 +59,7 @@ export default function MarketplacePage() {
     <div className="mx-auto w-full max-w-6xl space-y-6 p-6">
       <PageHeader title={t("title")} />
       {catalog.isLoading ? (
-        <CatalogLoading />
+        <CatalogLoading kind="resource" />
       ) : catalog.isError ? (
         <ErrorState />
       ) : (
@@ -99,7 +99,7 @@ export default function MarketplacePage() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {plan.isLoading ? (
-                    <CatalogLoading />
+                    <CatalogLoading kind="resource" />
                   ) : plan.data ? (
                     <>
                       <section>
