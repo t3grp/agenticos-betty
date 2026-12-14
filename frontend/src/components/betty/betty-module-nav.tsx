@@ -5,15 +5,24 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   BarChart3,
+  Building2,
   ClipboardList,
   FlaskConical,
+  Globe,
+  GraduationCap,
+  Layers,
   LayoutGrid,
   Lightbulb,
+  ListChecks,
   ListFilter,
   Network,
   Newspaper,
+  Route,
+  SlidersHorizontal,
+  Target,
   TrendingUp,
   Triangle,
+  Users,
   Workflow,
   type LucideIcon,
 } from "lucide-react";
@@ -28,20 +37,30 @@ import {
 } from "@/lib/betty/modules";
 
 type NavEntry = { key: string; icon: LucideIcon; module?: BettyModuleId };
-/** Frozen t3grp/Betty 93d3354 dashboard-nav.ts, including Monthly Perspective. */
+/**
+ * Every built module is a rail destination, grouped as the frozen
+ * t3grp/Betty 93d3354 dashboard-nav.ts groups them, with the modules that
+ * rail left out placed beside their parent views: skills views under
+ * Intelligence after Readiness, commercial views after Market, Action in
+ * the playbook, Synthesis in the foresight studio, Source Controls with
+ * the top system entries. Canvas and Monthly Perspective are not built
+ * modules, so they stay disabled; Knowledge stays hidden.
+ */
 const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
   {
     entries: [
       { key: "about", icon: Workflow, module: "architecture" },
       { key: "dataFlow", icon: Network, module: "data-flow" },
+      { key: "internal", icon: SlidersHorizontal, module: "internal" },
     ],
   },
   {
     heading: "foresight",
     entries: [
       { key: "canvas", icon: Lightbulb },
-      { key: "insights", icon: FlaskConical },
+      { key: "insights", icon: FlaskConical, module: "insights-to-be-tested" },
       { key: "monthly", icon: Newspaper },
+      { key: "synthesis", icon: Layers, module: "synthesis" },
     ],
   },
   {
@@ -50,7 +69,13 @@ const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
       { key: "exec", icon: LayoutGrid, module: "exec" },
       { key: "landscape", icon: BarChart3, module: "landscape" },
       { key: "readiness", icon: ListFilter, module: "readiness" },
+      { key: "skillsGap", icon: Target, module: "skills-gap" },
+      { key: "reskilling", icon: GraduationCap, module: "reskilling" },
       { key: "market", icon: TrendingUp, module: "market" },
+      { key: "pipeline", icon: Route, module: "pipeline" },
+      { key: "clients", icon: Users, module: "clients" },
+      { key: "ddssSea", icon: Globe, module: "ddss-sea" },
+      { key: "accountVision", icon: Building2, module: "account-vision" },
     ],
   },
   {
@@ -58,6 +83,7 @@ const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
     entries: [
       { key: "planning", icon: ClipboardList, module: "automation" },
       { key: "scenario", icon: Workflow, module: "scenario" },
+      { key: "action", icon: ListChecks, module: "action" },
     ],
   },
   {

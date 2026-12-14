@@ -49,6 +49,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Changed
 
+- List every built Betty module in the dashboard rail: Skills Gap, Reskilling, Demand Pipeline, Clients, DDSS Demand, Account Vision, Insights to be tested, Action Planning, Executive Synthesis and Source Controls join the ten modules the rail already showed, each marking itself current. Knowledge stays hidden.
 - Cache the Cloud Build image layers in Artifact Registry (a `buildcache` tag beside each image, written with `ignore-error` so a failed cache write cannot fail a release). A release now rebuilds only the layers whose inputs changed. It is untested until the next release run: if the cache import or export fails, the build is cold, which is how it ran before.
 - CI: the backend tests, the four frontend shards and their coverage merge run on Boat (`boat-large` for the backend tests, `boat` for the rest); lint, build, the e2e shards and the other jobs stay on the OVH runners, and the e2e shards still run one at a time. The repository variable `HEAVY_RUNNER` (JSON of a `runs-on` value; `HEAVY_RUNNER_LARGE` for the backend tests alone) moves those jobs to other runners with no pull request, and unset means Boat.
 - CI: the frontend and e2e shards now start only after `lint-frontend` and `build-frontend` pass, so a lint or type error no longer runs every shard first. No test is removed; a skipped shard still fails `test-frontend` and `e2e`.

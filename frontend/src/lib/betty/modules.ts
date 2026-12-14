@@ -121,9 +121,10 @@ export function bettyModuleForPath(pathname: string): BettyModuleId | null {
   );
 }
 
-/** The frozen rail groups skill views under Readiness and commercial views under Market. */
+/**
+ * The rail lists every built module, so each module is its own rail
+ * destination and marks itself current.
+ */
 export function bettyNavigationModule(id: BettyModuleId): BettyModuleId {
-  if (id === "skills-gap" || id === "reskilling") return "readiness";
-  if (id === "pipeline" || id === "clients") return "market";
   return id;
 }
