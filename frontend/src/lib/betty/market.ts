@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { latestLandscapeSnapshot } from "./landscape";
 import type { BettyScope } from "./scope";
+import { readBettyDdssMarket } from "@/lib/tables-api";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 
 export type MarketModule = "market" | "pipeline" | "clients" | "ddss-sea";
@@ -8,7 +9,6 @@ export type MarketRow = { key: string; values: Record<string, unknown>; withheld
 export type MarketData = {
   slices: Record<string, MarketRow[]>;
   snapshot: string | null;
-  competitorSnapshot?: string | null;
 };
 export const CLIENT_AGGREGATE_SLICES = [
   "postingKpis",
@@ -27,35 +27,6 @@ const MARKET_ROW_COLUMNS = [
 ];
 const payloadSchema = z.record(z.string(), z.unknown());
 export const emptyMarket = (): MarketData => ({ slices: {}, snapshot: null });
-
-async function readCompetitorRows(country: string): Promise<BettyRow[]> {
-  try {
-    const rows: BettyRow[] = [];
-    for (let skip = 0; skip <= 10_000; skip += 100) {
-      const page = await readBettyRows("agg_market_native", {
-        columns: MARKET_ROW_COLUMNS,
-        filters: [
-          { column: "country_code", op: "eq", value: country },
-          { column: "sector_scope", op: "eq", value: "all" },
-          { column: "slice_key", op: "in", value: ["__scope__", "competitorWatch"] },
-        ],
-        limit: 100,
-        skip,
-      });
-      rows.push(...page);
-      if (page.length < 100) return rows;
-    }
-  } catch (error) {
-    if (
-      error instanceof BettyTableError &&
-      /is not in AgenticOS Tables|has no column/.test(error.message)
-    )
-      return [];
-    throw error;
-  }
-  // i18n-exempt: diagnostic exception displayed through the translated loading error.
-  throw new BettyTableError("Competitor aggregate exceeds Tables paging bound");
-}
 
 /** Scope markers remove records retained by keyed imports, including an empty new snapshot. */
 export function buildMarketData(rows: BettyRow[], country: string): MarketData {
@@ -211,10 +182,18 @@ export async function fetchBettyMarket(
   scope: BettyScope,
 ): Promise<MarketData> {
   if (scope.sector !== "all") return emptyMarket();
+  if (moduleId === "ddss-sea") {
+    const snapshot = await readBettyDdssMarket();
+    const rows: BettyRow[] = snapshot.rows.map((row) => ({
+      ...row,
+      payload: JSON.stringify(row.payload),
+    }));
+    return buildScopedMarketData(rows, scope.country, moduleId);
+  }
   const rows: BettyRow[] = [];
   for (let skip = 0; skip <= 10_000; skip += 100) {
     const page = await readBettyRows(
-      moduleId === "ddss-sea" ? "agg_ddss_native" : "agg_market_native",
+      "agg_market_native",
       {
         columns: [
           "country_code",
@@ -245,12 +224,6 @@ export async function fetchBettyMarket(
     rows.push(...page);
     if (page.length < 100) {
       const data = buildScopedMarketData(rows, scope.country, moduleId);
-      if (moduleId === "ddss-sea") {
-        const competitorRows = await readCompetitorRows(scope.country);
-        const competitorData = buildMarketData(competitorRows, scope.country);
-        data.competitorSnapshot = competitorData.snapshot;
-        data.slices.competitorWatch = competitorData.slices.competitorWatch ?? [];
-      }
       return data;
     }
   }

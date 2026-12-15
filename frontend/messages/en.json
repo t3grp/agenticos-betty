@@ -35132,16 +35132,9 @@
       "snapshot": "Snapshot: {date}",
       "ddssSnapshot": "DDSS snapshot: {date}",
       "ddssSnapshotUnavailable": "DDSS snapshot date unavailable",
+      "ddssBreakdownsDeferred": "Role breakdowns, role filters, and competitor panels are temporarily deferred while their cross-slice privacy is reviewed. Only the overall demand-role total is available.",
       "competitorSnapshot": "Competitor snapshot: {date}",
       "competitorSnapshotUnavailable": "Competitor snapshot date unavailable",
-      "roleFilters": {
-        "title": "Role filters",
-        "status": "Role status",
-        "priority": "Role priority",
-        "allStatuses": "All statuses",
-        "allPriorities": "All priorities",
-        "note": "Status and priority filters apply to panels with matching role breakdowns. Other evidence panels remain at their full aggregate."
-      },
       "marketTitle": "Market Signals",
       "pipelineTitle": "Demand Pipeline",
       "clientsTitle": "Clients",

@@ -3928,20 +3928,24 @@ tables:
        ||coalesce((select jsonb_object_agg(k,v) from jsonb_each((select payload from keyed k where k.slice_key=safe.slice_key and k.group_key=safe.group_key limit 1)) e(k,v) where k in ('signal_type','flow_direction','location_type','sector')),'{}'::jsonb)
        ||jsonb_object_agg(metric,case when withheld then 'null'::jsonb else to_jsonb(n) end),bool_and(withheld)
        from safe where pooled group by slice_key,row_key,group_key
-      ), disclosure_safe as materialized (
-       -- Five distinct demand-role records is the minimum publishable cell. The
-       -- linked slices can be filtered and differenced across totals, priorities,
-       -- recruiting, urgent, status and skill/client breakdowns, so their numeric
-       -- measures stay withheld until a safe complement analysis covers every
-       -- cross-slice/filter combination. Apply this before snapshot writes; the
-       -- fresh scope marker makes readers ignore any older keyed snapshot rows.
+       ), disclosure_safe as materialized (
+       -- Cross-slice filters can reveal a small role group by subtraction. Keep
+       -- only the overall role total (five or more); defer every linked breakdown
+       -- until a complement analysis covers every cross-slice/filter combination.
+       -- The dashboard endpoint selects the current marker first, then projects
+       -- this one field before returning any DDSS payload to the browser.
        select p.slice_key,p.row_key,
-       case when p.slice_key=any(array['countryCounts','gapFunnel','channelCounts','priorityCounts','sectorPulse','skillHeatmap','totals','clusterGap','agingPressure','statusCounts','recruitingStatus','recruitingPriority','recruitingSkills','recruitingClients','urgentStatus','urgentPriority','urgentSkills','urgentClients','skillDemand','clientHotspots','priorityClients','actionSignals']) then
-         p.payload||coalesce((select jsonb_object_agg(key,'null'::jsonb) from jsonb_each(p.payload) where jsonb_typeof(value)='number'),'{}'::jsonb)
-         ||jsonb_build_object('_withheld_fields',coalesce(p.payload->'_withheld_fields','[]'::jsonb)||coalesce((select jsonb_agg(key) from jsonb_each(p.payload) where jsonb_typeof(value)='number'),'[]'::jsonb))
-       else p.payload end as payload,
-       p.withheld or p.slice_key=any(array['countryCounts','gapFunnel','channelCounts','priorityCounts','sectorPulse','skillHeatmap','totals','clusterGap','agingPressure','statusCounts','recruitingStatus','recruitingPriority','recruitingSkills','recruitingClients','urgentStatus','urgentPriority','urgentSkills','urgentClients','skillDemand','clientHotspots','priorityClients','actionSignals']) as withheld
-       from published p
+       p.payload||coalesce((select jsonb_object_agg(key,'null'::jsonb) from jsonb_each(p.payload) where jsonb_typeof(value)='number'),'{}'::jsonb)
+       ||jsonb_build_object('_withheld_fields',coalesce(p.payload->'_withheld_fields','[]'::jsonb)||coalesce((select jsonb_agg(key) from jsonb_each(p.payload) where jsonb_typeof(value)='number'),'[]'::jsonb)) as payload,
+       true as withheld
+       from published p where p.slice_key<>'totals'
+       union all
+       select 'totals',md5(t.payload::text),
+       jsonb_build_object('demand_roles',case when t.role_count>=5 then t.payload->'demand_roles' else 'null'::jsonb end,
+         '_withheld_fields',case when t.role_count>=5 then '["overdue_roles","critical_roles","high_roles","mean_aging_days"]'::jsonb
+           else '["demand_roles","overdue_roles","critical_roles","high_roles","mean_aging_days"]'::jsonb end),
+       t.role_count<5
+       from (select payload,coalesce((payload->>'demand_roles')::int,0) as role_count from source_rows where slice_key='totals') t
       ), snapshot_rows as (
        select *,false as scope_marker from disclosure_safe
        union all select '__scope__','__scope__','{}'::jsonb,true,true

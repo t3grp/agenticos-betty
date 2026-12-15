@@ -1,12 +1,11 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyMarket } from "@/hooks/use-betty-market";
-import { marketNumber, type MarketModule } from "@/lib/betty/market";
+import type { MarketModule } from "@/lib/betty/market";
 import { marketPanels, MARKET_TABS, DDSS_TABS } from "@/lib/betty/market-panels";
 import { parseBettyScope } from "@/lib/betty/scope";
-import { BettyDdssRoleFilters } from "./betty-ddss-role-filters";
 import { BettyMarketDepth } from "./betty-market-depth";
 import { BettyMarketPanel } from "./betty-market-panel";
 
@@ -36,12 +35,6 @@ export function BettyMarket({
   const urlTab = search.get("tab");
   const [chosen, setChosen] = useState<string | null>(null);
   const [lastUrl, setLastUrl] = useState(urlTab);
-  const [roleStatus, setRoleStatus] = useState("all");
-  const [rolePriority, setRolePriority] = useState("all");
-  useEffect(() => {
-    setRoleStatus("all");
-    setRolePriority("all");
-  }, [scope.country]);
   if (lastUrl !== urlTab) {
     setLastUrl(urlTab);
     setChosen(null);
@@ -58,7 +51,10 @@ export function BettyMarket({
   if (query.isError) return <p role="alert">{t("loadError")}</p>;
   if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
   const panels = marketPanels(moduleId).filter(
-    (panel) => active === "data-gallery" || panel.tabs.includes(active),
+    (panel) =>
+      moduleId === "ddss-sea"
+        ? active === "overview" && panel.id === "totals"
+        : active === "data-gallery" || panel.tabs.includes(active),
   );
   return (
     <section className="min-w-0 space-y-6">
@@ -104,51 +100,33 @@ export function BettyMarket({
         ))}
       </div>
       {moduleId === "ddss-sea" && (
-        <BettyDdssRoleFilters
-          data={query.data}
-          roleStatus={roleStatus}
-          rolePriority={rolePriority}
-          onRoleStatusChange={setRoleStatus}
-          onRolePriorityChange={setRolePriority}
-        />
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--betty-border)] p-4 text-sm text-[var(--betty-text-muted)]"
+        >
+          {t("ddssBreakdownsDeferred")}
+        </p>
       )}
       {Object.values(query.data.slices).every((rows) => rows.length === 0) && (
         <p role="status">{t("empty")}</p>
       )}
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         {panels.map((panel) => {
+          const visiblePanel =
+            moduleId === "ddss-sea" && panel.id === "totals"
+              ? {
+                  ...panel,
+                  metrics: panel.metrics.filter((metric) => metric.field === "demand_roles"),
+                }
+              : panel;
           const rows = (query.data.slices[panel.slice] ?? []).filter(
             (row) => {
               if (panel.filter && row.values[panel.filter.field] !== panel.filter.value) return false;
               if (moduleId !== "ddss-sea") return true;
-              if (
-                roleStatus !== "all" &&
-                panel.labels.includes("role_status") &&
-                row.values.role_status !== roleStatus
-              )
-                return false;
-              if (
-                rolePriority !== "all" &&
-                panel.labels.includes("priority") &&
-                row.values.priority !== rolePriority
-              )
-                return false;
               return true;
             },
           );
-          const marketPanel = <BettyMarketPanel panel={panel} rows={rows} />;
-          if (moduleId !== "ddss-sea" || panel.slice !== "competitorWatch")
-            return <BettyMarketPanel key={panel.id} panel={panel} rows={rows} />;
-          return (
-            <div key={panel.id} className="min-w-0 space-y-2">
-              <p className="text-xs text-[var(--betty-text-muted)]">
-                {query.data.competitorSnapshot
-                  ? t("competitorSnapshot", { date: query.data.competitorSnapshot })
-                  : t("competitorSnapshotUnavailable")}
-              </p>
-              {marketPanel}
-            </div>
-          );
+          return <BettyMarketPanel key={panel.id} panel={visiblePanel} rows={rows} />;
         })}
       </div>
       {showDepth && <BettyMarketDepth data={query.data} />}

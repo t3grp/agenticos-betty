@@ -41,6 +41,24 @@ export interface TableListQuery {
   limit?: number;
 }
 
+export type BettyMarketSnapshotRow = {
+  country_code: string;
+  sector_scope: string;
+  slice_key: string;
+  row_key: string;
+  payload: Record<string, unknown>;
+  withheld: boolean;
+  snapshot_at: string;
+  scope_marker: boolean;
+};
+
+export type BettyMarketSnapshotRead = { rows: BettyMarketSnapshotRow[] };
+
+/** DDSS dashboard data already selected and projected by the authenticated server. */
+export function readBettyDdssMarket(): Promise<BettyMarketSnapshotRead> {
+  return apiClient.get<BettyMarketSnapshotRead>("/betty-market/ddss-sea");
+}
+
 export function listTables(query: TableListQuery = {}): Promise<TableList> {
   const params: Record<string, string> = {};
   if (query.search) params.q = query.search;
