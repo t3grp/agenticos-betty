@@ -37,6 +37,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -45,7 +46,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import psycopg2
 import yaml
@@ -246,6 +247,16 @@ class SourceTable:
         return "aggregate query over " + SCHEMA if self.query else f"{SCHEMA}.{self.name}"
 
 
+@dataclass(frozen=True)
+class SnapshotRange:
+    offset: int
+    size: int
+
+
+class SnapshotValidationError(ValueError):
+    """A safe scheduled-import rejection that never includes source row values."""
+
+
 def check_query(name: str, query: str) -> str:
     """The aggregate's SQL, if it is one plain SELECT. The read-only transaction is the real guard."""
     text = query.strip().rstrip(";").strip()
@@ -341,6 +352,138 @@ def external_id(row: dict[str, Any], key: list[str], seen: dict[str, int]) -> st
     if len(ident) > MAX_EXTERNAL_ID:
         ident = "h:" + hashlib.sha1(ident.encode(), usedforsecurity=False).hexdigest()
     return ident
+
+
+def snapshot_scheduled_table(
+    conn: Any,
+    table: SourceTable,
+    snapshot: BinaryIO,
+    *,
+    max_rows: int,
+    max_snapshot_bytes: int,
+    snapshot_bytes_used: int,
+) -> tuple[SnapshotRange, int]:
+    """Validate key identities and spool bounded, normalized rows for the scheduled writer."""
+    names = [column for column, _ in table.columns]
+    order = (" order by " + ", ".join(f'"{key}"' for key in table.key)) if table.key else ""
+    start = snapshot.tell()
+    written = 0
+    row_count = 0
+    seen_ids: set[str] = set()
+    cur = conn.cursor(name=f"validate_{table.name}"[:60])
+    cur.itersize = BATCH
+    try:
+        cur.execute(f"select * from {table.source}{order}")  # noqa: S608 - mapping is repository configuration
+        for values in cur:
+            row_count += 1
+            if row_count > max_rows:
+                raise SnapshotValidationError("source exceeds the configured row limit")
+            row = dict(zip(names, values, strict=True))
+            if any(
+                row[key] is None or (isinstance(row[key], str) and not row[key].strip())
+                for key in table.key
+            ):
+                raise SnapshotValidationError("key contains a null or blank component")
+            ident = external_id(row, table.key, {})
+            if ident in seen_ids:
+                raise SnapshotValidationError("duplicate final record identity")
+            seen_ids.add(ident)
+            try:
+                cells = [
+                    [index, converted]
+                    for index, name in enumerate(names)
+                    if (converted := cell(row[name], table.types[name])) is not None
+                ]
+                encoded = (
+                    json.dumps([ident, cells], separators=(",", ":"), ensure_ascii=False) + "\n"
+                ).encode()
+            except (TypeError, ValueError):
+                raise SnapshotValidationError("source row cannot be snapshotted") from None
+            if snapshot_bytes_used + written + len(encoded) > max_snapshot_bytes:
+                raise SnapshotValidationError("validated snapshot exceeds the configured byte limit")
+            if snapshot.write(encoded) != len(encoded):
+                raise OSError("short write to scheduled snapshot")
+            written += len(encoded)
+    finally:
+        cur.close()
+    table.rows = row_count
+    return SnapshotRange(start, written), written
+
+
+def load_scheduled_snapshot(
+    api: Api,
+    table: SourceTable,
+    table_id: str,
+    ids: dict[str, str],
+    res: Result,
+    max_record_bytes: int,
+    snapshot: BinaryIO,
+    snapshot_range: SnapshotRange,
+) -> set[str]:
+    """Write only the rows captured and validated before any scheduled destination mutation."""
+    names = [column for column, _ in table.columns]
+    current: set[str] = set()
+    batch: list[dict[str, Any]] = []
+
+    def flush() -> bool:
+        if not batch:
+            return True
+        try:
+            out = api.call(
+                "POST",
+                f"/tables/{table_id}/records/batch",
+                {"records": batch, "update_existing": True},
+            )
+        except ApiError as exc:
+            if exc.code in STOP_CODES or exc.status in (401, 403):
+                res.stop = "quota" if exc.code == "QUOTA_EXCEEDED" else f"error {exc.code}"
+                res.first_error = res.first_error or exc.code
+                return False
+            res.failed += len(batch)
+            res.first_error = res.first_error or exc.code
+            batch.clear()
+            return True
+        quota = [failure for failure in out["failed"] if failure["code"] == "QUOTA_EXCEEDED"]
+        other = [failure for failure in out["failed"] if failure["code"] != "QUOTA_EXCEEDED"]
+        res.created += out["created"]
+        res.updated += out.get("updated", 0)
+        res.failed += len(other)
+        res.unchanged += len(batch) - out["created"] - out.get("updated", 0) - len(out["failed"])
+        if other:
+            res.first_error = res.first_error or other[0]["code"]
+        batch.clear()
+        if quota:
+            res.stop = "quota"
+            return False
+        return True
+
+    remaining = snapshot_range.size
+    stopped = False
+    snapshot.seek(snapshot_range.offset)
+    while remaining:
+        line = snapshot.readline()
+        if not line or len(line) > remaining:
+            raise ValueError("validated scheduled snapshot is incomplete")
+        remaining -= len(line)
+        try:
+            ident, indexed_cells = json.loads(line)
+            cells = {ids[names[index]]: value for index, value in indexed_cells}
+        except (IndexError, KeyError, TypeError, ValueError):
+            raise ValueError("validated scheduled snapshot is invalid") from None
+        current.add(ident)
+        if record_size(cells) > max_record_bytes:
+            res.too_large += 1
+            continue
+        batch.append({"external_id": ident, "values": cells})
+        if len(batch) == BATCH and not flush():
+            stopped = True
+            break
+    if not stopped and not flush():
+        stopped = True
+    res.not_written = max(table.rows - res.accounted(), 0)
+    if res.not_written and not res.stop:
+        res.stop = "source changed during the run"
+    return current
 
 
 def record_size(values: dict[str, Any]) -> int:
@@ -601,6 +744,9 @@ def main() -> int:
     conn = psycopg2.connect(source_url, options="-c default_transaction_read_only=on")
     conn.set_session(readonly=True)
     scheduled_tables: dict[str, SourceTable] = {}
+    scheduled_snapshots: dict[str, SnapshotRange] = {}
+    scheduled_snapshot_file = tempfile.TemporaryFile(mode="w+b") if args.keyed_only else None
+    snapshot_bytes_used = 0
     if args.keyed_only:
         preflight_bytes = 0
         preflight_error = ""
@@ -618,10 +764,9 @@ def main() -> int:
                         table = describe(cur, name, entry["key"])
                     if table is not None:
                         classify(cur, table)
-            except (psycopg2.Error, ValueError) as exc:
+            except (psycopg2.Error, ValueError):
                 conn.rollback()
-                detail = str(exc).strip().splitlines()
-                preflight_error = f"{name}: {detail[0] if detail else 'source preflight failed'}"
+                preflight_error = f"{name}: scheduled source preflight failed"
                 break
             conn.commit()
             if table is None:
@@ -642,10 +787,43 @@ def main() -> int:
                 preflight_error = f"{name}: estimated total would pass {mb(budget)} storage"
             if preflight_error:
                 break
+            try:
+                if scheduled_snapshot_file is None:
+                    raise ValueError("scheduled snapshot file is unavailable")
+                snapshot_range, snapshot_size = snapshot_scheduled_table(
+                    conn,
+                    table,
+                    scheduled_snapshot_file,
+                    max_rows=(
+                        min(max_rows, args.max_agg_rows) if table.query else max_rows
+                    ),
+                    max_snapshot_bytes=budget,
+                    snapshot_bytes_used=snapshot_bytes_used,
+                )
+                conn.commit()
+            except SnapshotValidationError as exc:
+                conn.rollback()
+                preflight_error = f"{name}: {exc}"
+                break
+            except (OSError, OverflowError, psycopg2.Error, TypeError, ValueError):
+                conn.rollback()
+                preflight_error = f"{name}: scheduled source validation failed"
+                break
+            scheduled_snapshots[name] = snapshot_range
+            snapshot_bytes_used += snapshot_size
             preflight_bytes += table.est_bytes
             scheduled_tables[name] = table
+        if not preflight_error:
+            try:
+                if scheduled_snapshot_file is None:
+                    raise ValueError("scheduled snapshot file is unavailable")
+                scheduled_snapshot_file.flush()
+            except (OSError, ValueError):
+                preflight_error = "scheduled snapshot could not be finalized"
         if preflight_error:
             conn.close()
+            if scheduled_snapshot_file is not None:
+                scheduled_snapshot_file.close()
             print(
                 f"scheduled import refused before destination writes: {preflight_error}",
                 file=sys.stderr,
@@ -727,7 +905,21 @@ def main() -> int:
         )
         try:
             table_id, ids = ensure_table(api, label, table)
-            current = load(api, conn, table, table_id, ids, res, args.max_record_bytes)
+            if args.keyed_only:
+                if scheduled_snapshot_file is None:
+                    raise ValueError("scheduled snapshot file is unavailable")
+                current = load_scheduled_snapshot(
+                    api,
+                    table,
+                    table_id,
+                    ids,
+                    res,
+                    args.max_record_bytes,
+                    scheduled_snapshot_file,
+                    scheduled_snapshots[name],
+                )
+            else:
+                current = load(api, conn, table, table_id, ids, res, args.max_record_bytes)
             if replace and not res.stop:
                 prune(api, table_id, current, res)
         except ApiError as exc:
@@ -738,6 +930,8 @@ def main() -> int:
             conn.commit()
         print(res.line(), flush=True)
     conn.close()
+    if scheduled_snapshot_file is not None:
+        scheduled_snapshot_file.close()
 
     total = Result("total")
     for r in results:
