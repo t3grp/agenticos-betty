@@ -487,6 +487,11 @@ def main() -> int:
     parser.add_argument("--yaml", type=Path, default=DEFAULT_YAML)
     parser.add_argument("--only", help="import just this source table")
     parser.add_argument(
+        "--keyed-only",
+        action="store_true",
+        help="scheduled mode: import only supported entries with explicit keys",
+    )
+    parser.add_argument(
         "--max-rows",
         type=int,
         default=env_int("TABLES_MAX_RECORDS_PER_TABLE", DEFAULT_MAX_ROWS),
@@ -524,15 +529,130 @@ def main() -> int:
         )
 
     config = yaml.safe_load(args.yaml.read_text())
+    if args.keyed_only and (
+        not isinstance(config, dict)
+        or not isinstance(config.get("prefix"), str)
+        or not isinstance(config.get("tables"), list)
+    ):
+        sys.exit("scheduled import refused: unsupported dashboard table configuration")
+
     prefix, max_rows = config["prefix"], args.max_rows
     budget, planned = args.max_storage_bytes, 0
     entries = config["tables"]
+    if args.keyed_only:
+        if any(
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("name"), str)
+            or not entry["name"].strip()
+            or (
+                "query" in entry
+                and (
+                    not isinstance(entry["query"], str)
+                    or not entry["query"].strip()
+                )
+            )
+            for entry in entries
+        ):
+            sys.exit("scheduled import refused: unsupported dashboard table entry")
+        names = [entry["name"] for entry in entries]
+        if len(set(names)) != len(names):
+            sys.exit("scheduled import refused: duplicate dashboard table names")
+        unsupported_modes = [
+            entry["name"]
+            for entry in entries
+            if "mode" in entry and entry["mode"] != "replace"
+        ]
+        if unsupported_modes:
+            sys.exit(
+                "scheduled import refused: unsupported mode for "
+                + ", ".join(unsupported_modes)
+            )
+        excluded = [entry["name"] for entry in entries if entry.get("mode") == "replace"]
+        entries = [entry for entry in entries if entry.get("mode") != "replace"]
+        if excluded:
+            print(
+                "scheduled import excluded replace-mode tables: " + ", ".join(excluded),
+                flush=True,
+            )
+    if args.keyed_only and args.only is not None and not args.only.strip():
+        sys.exit("scheduled import refused: --only must name a nonempty table")
     if args.only:
         entries = [e for e in entries if e["name"] == args.only]
+        if args.keyed_only and not entries:
+            sys.exit(f"scheduled import refused: no keyed table selected for --only {args.only!r}")
+    if args.keyed_only:
+        invalid_keys = [
+            entry["name"]
+            for entry in entries
+            if not isinstance(entry.get("key"), list)
+            or not entry["key"]
+            or any(not isinstance(key, str) or not key.strip() for key in entry["key"])
+            or len(set(entry["key"])) != len(entry["key"])
+        ]
+        if invalid_keys:
+            sys.exit(
+                "scheduled import refused: missing or unsupported key for "
+                + ", ".join(invalid_keys)
+            )
+        if not entries:
+            sys.exit("scheduled import refused: keyed table selection is empty")
     api = None if args.dry_run else Api(api_url, token)
 
     conn = psycopg2.connect(source_url, options="-c default_transaction_read_only=on")
     conn.set_session(readonly=True)
+    scheduled_tables: dict[str, SourceTable] = {}
+    if args.keyed_only:
+        preflight_bytes = 0
+        preflight_error = ""
+        for entry in entries:
+            name = entry["name"]
+            label = prefix + name
+            if len(label) > MAX_LABEL:
+                preflight_error = f"{name}: name over {MAX_LABEL} characters"
+                break
+            try:
+                with conn.cursor() as cur:
+                    if "query" in entry:
+                        table = describe_query(cur, name, entry["query"], entry["key"])
+                    else:
+                        table = describe(cur, name, entry["key"])
+                    if table is not None:
+                        classify(cur, table)
+            except (psycopg2.Error, ValueError) as exc:
+                conn.rollback()
+                detail = str(exc).strip().splitlines()
+                preflight_error = f"{name}: {detail[0] if detail else 'source preflight failed'}"
+                break
+            conn.commit()
+            if table is None:
+                preflight_error = f"{name}: source table not found or query has no columns"
+                break
+            missing_key = [key for key in table.key if key not in dict(table.columns)]
+            if missing_key:
+                preflight_error = f"{name}: key columns not found: {missing_key}"
+            elif table.query and table.rows > args.max_agg_rows:
+                preflight_error = (
+                    f"{name}: aggregate returns {table.rows} rows > {args.max_agg_rows}"
+                )
+            elif len(table.columns) > MAX_COLUMNS:
+                preflight_error = f"{name}: {len(table.columns)} columns > {MAX_COLUMNS}"
+            elif table.rows > max_rows:
+                preflight_error = f"{name}: {table.rows} rows > {max_rows} per table"
+            elif preflight_bytes + table.est_bytes > budget:
+                preflight_error = f"{name}: estimated total would pass {mb(budget)} storage"
+            if preflight_error:
+                break
+            preflight_bytes += table.est_bytes
+            scheduled_tables[name] = table
+        if preflight_error:
+            conn.close()
+            print(
+                f"scheduled import refused before destination writes: {preflight_error}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 1
+
     results: list[Result] = []
     for entry in entries:
         name = entry["name"]
@@ -540,23 +660,26 @@ def main() -> int:
         replace = entry.get("mode") == "replace"
         res = Result(name)
         results.append(res)
-        try:
-            with conn.cursor() as cur:
-                if entry.get("query"):
-                    table = describe_query(cur, name, entry["query"], entry.get("key") or [])
-                else:
-                    table = describe(cur, name, [] if replace else entry.get("key") or [])
-                if table is not None:
-                    classify(cur, table)
-        except (psycopg2.Error, ValueError) as exc:
-            # One bad entry (a wrong column, a refused query) must not stop the others: roll back
-            # its short transaction, report it, and let the run exit 1 at the end.
-            conn.rollback()
-            res.skip = f"FAILED: {str(exc).strip().splitlines()[0]}"
-            res.errored = True
-            print(res.line(), flush=True)
-            continue
-        conn.commit()  # a short transaction per step: none stays open while the API is slow
+        if args.keyed_only:
+            table = scheduled_tables[name]
+        else:
+            try:
+                with conn.cursor() as cur:
+                    if entry.get("query"):
+                        table = describe_query(cur, name, entry["query"], entry.get("key") or [])
+                    else:
+                        table = describe(cur, name, [] if replace else entry.get("key") or [])
+                    if table is not None:
+                        classify(cur, table)
+            except (psycopg2.Error, ValueError) as exc:
+                # One bad entry (a wrong column, a refused query) must not stop the others: roll back
+                # its short transaction, report it, and let the run exit 1 at the end.
+                conn.rollback()
+                res.skip = f"FAILED: {str(exc).strip().splitlines()[0]}"
+                res.errored = True
+                print(res.line(), flush=True)
+                continue
+            conn.commit()  # a short transaction per step: none stays open while the API is slow
         if table is None:
             res.skip = f"not found in {SCHEMA}"
             print(res.line(), flush=True)
