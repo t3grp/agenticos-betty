@@ -104,6 +104,10 @@ The config refuses an unset `VAULT_MASTER_KEY` outside `local`/`development`.
 | `DEFAULT_ORG_CURRENCY` | `USD` | Default organization currency when deployment settings do not override it. USD if unset; the currency must have a rate. This does not change the units of existing prices or USD limits. |
 | `CURRENCY_RATES` | `{"USD":"1"}` | JSON object of currency units per USD, for example `{"USD":"1","EUR":"0.9","PLN":"4"}`. Include USD at exactly 1; rates must be finite and positive. Administration settings override this document. |
 
+With `BETTY_VIEWER_SCOPES_ENFORCED=false`, existing Betty-table reads and record edits keep their unscoped behavior. The reserved-name guard is a write-only exception: renames from or to `Betty · ` are refused regardless of the switch, while ordinary-name renames and description edits remain available. Enabling the switch applies viewer grants to row reads and edits, exports, media, and public artifact reads.
+
+Before enabling the switch, reconcile every protected table by stable table ID and current name; verify each expected ID still has the `Betty · ` prefix. Then apply migration `0437_betty_viewer_scopes` and map grants. Disabling the switch restores unscoped reads but does not reopen reserved-name renames.
+
 For production channel pictures, set `VISUAL_RENDER_CDP_URL=http://visual-render:9222` and `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` in `backend/.env`. `scripts/deploy.sh` then enables the `visuals` profile in `docker-compose-prod.yml`; for a manual start, add `--profile visuals`.
 
 Interactive public browsing needs a separate browser: set `BROWSER_SIGN_IN_CDP_URL=http://browser:9222`, `BROWSER_EGRESS_PROXY=http://browser-egress:3128` and `BROWSER_CDP_ALLOWED_HOSTS=["browser","visual-render"]`. Deployment enables the `browser` profile. Agents using **Built in** inherit `BROWSER_SIGN_IN_CDP_URL` when their own `cdp_url` is empty. The interactive browser has only proxy egress; Squid refuses private and metadata destinations. Keep `VISUAL_RENDER_CDP_URL=http://visual-render:9222` for isolated drawing. A missing agent domain restriction permits public sites; an explicit domain list still applies.
