@@ -28,7 +28,7 @@ FROM base AS builder
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
-COPY frontend/ .
+COPY frontend/ ./
 COPY --from=help /site ./public/help
 
 # No build arguments: the public URLs and limits the browser needs are runtime
@@ -53,6 +53,12 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+
+# Refresh the Debian runtime packages flagged in the frontend image inventory.
+RUN apt-get update \
+ && apt-get install -y --only-upgrade --no-install-recommends \
+    libc-bin libc6 libssl3t64 openssl openssl-provider-legacy zlib1g \
+ && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --system --uid 1001 nextjs
 
