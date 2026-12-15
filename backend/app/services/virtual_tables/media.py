@@ -24,7 +24,6 @@ from app.services.rag_document import RAGDocumentService
 from app.services.virtual_tables._base import Operations
 from app.services.virtual_tables.exceptions import InvalidRecordError
 from app.services.virtual_tables.quotas import enforce_storage, lock_storage
-from app.services.virtual_tables.row_policy import view_expression
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
@@ -176,23 +175,15 @@ class MediaOperations(Operations):
     ) -> VirtualTableMedia:
         """Recheck table access on every read, including archived tables."""
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        if is_scoped_betty_table(table):
+            # No trusted row-to-media association is stored; JSON text matches can
+            # mistake an incidental mention for a visible picture reference.
+            raise NotFoundError(message="Table image not found", details={"media_id": media_id})
         media = await virtual_table_repo.get_media(
             self.db, organization_id=ctx.organization_id, table_id=table_id, media_id=media_id
         )
         if media is None:
             raise NotFoundError(message="Table image not found", details={"media_id": media_id})
-        if is_scoped_betty_table(table):
-            visible = await view_expression(self.db, ctx, table, await self._columns(table))
-            if not await virtual_table_repo.media_has_visible_reference(
-                self.db,
-                organization_id=ctx.organization_id,
-                table_id=table_id,
-                media_id=media_id,
-                extra=visible,
-            ):
-                raise NotFoundError(
-                    message="Table image not found", details={"media_id": media_id}
-                )
         return media
 
     async def discard_image(self, ctx: AuthContext, table_id: UUID, media_id: UUID) -> None:

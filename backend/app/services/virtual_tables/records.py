@@ -1290,6 +1290,20 @@ class RecordOperations(Operations):
                 raise InvalidQueryError("columns", "Export only the table's live columns")
             chosen = [live[column_id] for column_id in query.columns]
         filters, sort = _clauses(columns, RecordQuery(filters=query.filters, sort=query.sort))
+        export_columns = {column.id for column in chosen}
+        export_columns.update(condition.column_id for condition in query.filters)
+        if sort.column_id is not None:
+            export_columns.add(sort.column_id)
+        for linked_table_id in reach(columns, export_columns).linked:
+            linked_table = await virtual_table_repo.get_table(
+                self.db, linked_table_id, organization_id=ctx.organization_id
+            )
+            if linked_table is not None and await export_allowed(
+                self.db, ctx, linked_table
+            ) is False:
+                raise AuthorizationError(
+                    message="This Betty scope does not allow exporting linked table data"
+                )
         filters = await self._authorized_filters(ctx, columns, filters)
         search = _search(columns, query.search)
         extra = await view_expression(self.db, ctx, table, columns)

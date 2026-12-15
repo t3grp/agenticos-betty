@@ -1546,31 +1546,6 @@ async def get_media(
     )
 
 
-async def media_has_visible_reference(
-    db: AsyncSession,
-    *,
-    organization_id: UUID,
-    table_id: UUID,
-    media_id: UUID,
-    extra: ColumnElement[bool] | None = None,
-) -> bool:
-    """Whether a readable current row refers to this table image."""
-    values_text = cast(VirtualTableRecord.values, Text)
-    url = f"%/api/tables/{table_id}/media/{media_id}%"
-    legacy = f"%picture:{media_id}%"
-    visible_record = (
-        select(1)
-        .where(
-            VirtualTableRecord.organization_id == organization_id,
-            VirtualTableRecord.table_id == table_id,
-            or_(values_text.ilike(url), values_text.ilike(legacy)),
-            *([] if extra is None else [extra]),
-        )
-        .exists()
-    )
-    return bool(await db.scalar(select(visible_record)))
-
-
 async def delete_unused_media(
     db: AsyncSession, *, organization_id: UUID, table_id: UUID, media_id: UUID
 ) -> None:
