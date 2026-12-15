@@ -473,8 +473,6 @@ def load_scheduled_snapshot(
         current.add(ident)
         if record_size(cells) > max_record_bytes:
             res.too_large += 1
-            if len(res.too_large_keys) < SAMPLE_KEYS:
-                res.too_large_keys.append(ident)
             continue
         batch.append({"external_id": ident, "values": cells})
         if len(batch) == BATCH and not flush():
@@ -796,7 +794,9 @@ def main() -> int:
                     conn,
                     table,
                     scheduled_snapshot_file,
-                    max_rows=max_rows,
+                    max_rows=(
+                        min(max_rows, args.max_agg_rows) if table.query else max_rows
+                    ),
                     max_snapshot_bytes=budget,
                     snapshot_bytes_used=snapshot_bytes_used,
                 )
@@ -813,6 +813,13 @@ def main() -> int:
             snapshot_bytes_used += snapshot_size
             preflight_bytes += table.est_bytes
             scheduled_tables[name] = table
+        if not preflight_error:
+            try:
+                if scheduled_snapshot_file is None:
+                    raise ValueError("scheduled snapshot file is unavailable")
+                scheduled_snapshot_file.flush()
+            except (OSError, ValueError):
+                preflight_error = "scheduled snapshot could not be finalized"
         if preflight_error:
             conn.close()
             if scheduled_snapshot_file is not None:
