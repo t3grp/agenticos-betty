@@ -198,6 +198,7 @@ from app.services.artifact_public_data import (
     public_version,
     void_public_data,
 )
+from app.services.betty_viewer_scopes import is_scoped_betty_name
 from app.services.artifact_requests import (
     file_audience_request,
     name_of,
@@ -4050,7 +4051,13 @@ class ArtifactService:
         current = view.version is not None and view.version.id == version.id
         return ArtifactData(
             bindings=await self._read_page(
-                artifact, version, view, can_edit=can_edit, current=current, rows=rows
+                artifact,
+                version,
+                view,
+                can_edit=can_edit,
+                current=current,
+                rows=rows,
+                scope_ctx=ctx,
             ),
             current=current,
             read_at=datetime.now(UTC),
@@ -4067,6 +4074,7 @@ class ArtifactService:
         isolate_failures: bool = False,
         shared: PublicReads | None = None,
         rows: bool = True,
+        scope_ctx: AuthContext | None = None,
     ) -> dict[str, AnyBindingData]:
         """Every binding of `version` read as the page's owner, shaped for one viewer.
 
@@ -4105,9 +4113,17 @@ class ArtifactService:
                             else await self._read_log(owner, binding, deadline, rows=rows)
                         )
                     elif not rows:
-                        reads[binding.name] = await self._read_reasons(owner, binding, deadline)
+                        reads[binding.name] = await self._read_reasons(
+                            owner,
+                            binding,
+                            deadline,
+                            scope_ctx=scope_ctx,
+                            require_scope_ctx=True,
+                        )
                     elif shared is None:
-                        reads[binding.name] = await self._read_binding(owner, binding, deadline)
+                        reads[binding.name] = await self._read_binding(
+                            owner, binding, deadline, scope_ctx=scope_ctx
+                        )
                     else:
                         reads[binding.name] = await self._read_shared(
                             shared, owner, binding, deadline
@@ -4153,6 +4169,9 @@ class ArtifactService:
         source = await self._binding_source(owner, binding, deadline)
         if isinstance(source, Unavailable):
             return source
+        if is_scoped_betty_name(source.name):
+            # A cached read made before scope enforcement must not serve public pages.
+            return self._unavailable(binding, Unavailable("public_link"))
         kept = shared.lookup(binding.name)
         if kept is not None:
             return kept
@@ -4163,13 +4182,21 @@ class ArtifactService:
         if gate.locked():
             return Unavailable("busy")
         async with gate:
-            read = await self._read_rows(owner, binding, source, deadline)
+            read = await self._read_rows(
+                owner, binding, source, deadline, require_scope_ctx=True
+            )
         if isinstance(read, BindingRows):
             shared.store(binding.name, read)
         return read
 
     async def _read_reasons(
-        self, owner: AuthContext, binding: ArtifactBinding, deadline: ReadDeadline
+        self,
+        owner: AuthContext,
+        binding: ArtifactBinding,
+        deadline: ReadDeadline,
+        *,
+        scope_ctx: AuthContext | None,
+        require_scope_ctx: bool,
     ) -> BindingRows | Unavailable:
         """A binding as the page's own read finds it, with no records loaded.
 
@@ -4181,16 +4208,31 @@ class ArtifactService:
         source = await self._binding_source(owner, binding, deadline)
         if isinstance(source, Unavailable):
             return source
-        return await self._read_rows(owner, binding, source, deadline, max_records=0)
+        return await self._read_rows(
+            owner,
+            binding,
+            source,
+            deadline,
+            max_records=0,
+            scope_ctx=scope_ctx,
+            require_scope_ctx=require_scope_ctx,
+        )
 
     async def _read_binding(
-        self, owner: AuthContext, binding: ArtifactBinding, deadline: ReadDeadline
+        self,
+        owner: AuthContext,
+        binding: ArtifactBinding,
+        deadline: ReadDeadline,
+        *,
+        scope_ctx: AuthContext | None,
     ) -> BindingRows | Unavailable:
         """One binding's page query read as the page's `owner`, or why it reads nothing."""
         source = await self._binding_source(owner, binding, deadline)
         if isinstance(source, Unavailable):
             return source
-        return await self._read_rows(owner, binding, source, deadline)
+        return await self._read_rows(
+            owner, binding, source, deadline, scope_ctx=scope_ctx, require_scope_ctx=True
+        )
 
     async def _binding_source(
         self, owner: AuthContext, binding: ArtifactBinding, deadline: ReadDeadline
@@ -4223,6 +4265,8 @@ class ArtifactService:
         deadline: ReadDeadline,
         *,
         max_records: int | None = None,
+        scope_ctx: AuthContext | None = None,
+        require_scope_ctx: bool = False,
     ) -> BindingRows | Unavailable:
         """The rows of a binding whose `source` is known, at most `max_records` of them."""
         if deadline.remaining_ms() <= 0:
@@ -4247,6 +4291,8 @@ class ArtifactService:
                     ),
                     max_bytes=settings.ARTIFACT_DATA_MAX_BYTES,
                     deadline=deadline,
+                    scope_ctx=scope_ctx,
+                    require_scope_ctx=require_scope_ctx,
                 )
                 # Only on success: a statement stopped by its timeout aborts the
                 # savepoint, and rolling that back restores the setting by itself.
@@ -4647,6 +4693,7 @@ class ArtifactService:
                         can_edit=can_edit,
                         current=True,
                         isolate_failures=True,
+                        scope_ctx=reader,
                     )
         except RateLimitError:
             return busy

@@ -18,6 +18,7 @@ from app.core.permissions import AuthContext, Perm
 from app.db.models.virtual_table import VirtualTable, VirtualTableMedia
 from app.repositories import virtual_table_repo
 from app.schemas.virtual_table import CellValue, ColumnDef
+from app.services.betty_viewer_scopes import is_scoped_betty_table
 from app.services.file_storage import sniff_image_header
 from app.services.rag_document import RAGDocumentService
 from app.services.virtual_tables._base import Operations
@@ -173,7 +174,11 @@ class MediaOperations(Operations):
         self, ctx: AuthContext, table_id: UUID, media_id: UUID
     ) -> VirtualTableMedia:
         """Recheck table access on every read, including archived tables."""
-        await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        if is_scoped_betty_table(table):
+            # No trusted row-to-media association is stored; JSON text matches can
+            # mistake an incidental mention for a visible picture reference.
+            raise NotFoundError(message="Table image not found", details={"media_id": media_id})
         media = await virtual_table_repo.get_media(
             self.db, organization_id=ctx.organization_id, table_id=table_id, media_id=media_id
         )

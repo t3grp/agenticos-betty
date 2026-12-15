@@ -1,5 +1,5 @@
 ---
-source_sha: "eccbee21b4d0"
+source_sha: "b629eda66283"
 ---
 
 # Configuración { #configuration }
@@ -59,6 +59,7 @@ La configuración rechaza un `VAULT_MASTER_KEY` sin fijar fuera de
 | `API_V1_STR` | `/api/v1` | Prefijo de la versión de la API |
 | `DEBUG` | `false` | Activa el modo de depuración (errores detallados, recarga automática) |
 | `ENVIRONMENT` | `local` | Uno de: `development`, `local`, `staging`, `production` |
+| `BETTY_VIEWER_SCOPES_ENFORCED` | `false` | Aplica los permisos guardados de país, sector y familia de puestos a las tablas de Betty. Primero aplique la migración `0437_betty_viewer_scopes` y asigne los permisos a los miembros; después, un permiso ausente o no válido devuelve cero filas. |
 | `TIMEZONE` | `UTC` | Zona horaria IANA (p. ej. `UTC`, `Europe/Warsaw`, `America/New_York`) |
 | `MODELS_CACHE_DIR` | `./models_cache` | Directorio para los modelos de ML cacheados |
 | `MEDIA_DIR` | `./media` | Directorio para los archivos subidos |
@@ -109,6 +110,10 @@ La configuración rechaza un `VAULT_MASTER_KEY` sin fijar fuera de
 | `STAV_NOK_PER_USD` | vacío | NOK por USD mantenidas por el operador para los costes facturados por Stav. Finito y positivo; por ejemplo, `10` divide NOK entre 10 (ejemplo, no tipo actual). Los importes en USD y los importes de cero no requieren un tipo de cambio. Una factura válida distinta de cero sin tipo utilizable conserva su importe y moneda, queda sin precio y bloquea nuevas solicitudes con límite; no se sustituye por el catálogo |
 | `DEFAULT_ORG_CURRENCY` | `USD` | Moneda predeterminada de la organización sin ajuste de despliegue. USD si no se configura; debe tener un tipo de cambio. No cambia las unidades de precios ni límites USD existentes. |
 | `CURRENCY_RATES` | `{"USD":"1"}` | Objeto JSON de unidades de moneda por USD, por ejemplo `{"USD":"1","EUR":"0.9","PLN":"4"}`. USD debe ser exactamente 1; tipos finitos y positivos. La administración sustituye este documento. |
+
+Con `BETTY_VIEWER_SCOPES_ENFORCED=false`, las lecturas de tablas Betty y las ediciones de registros conservan su comportamiento anterior sin filtrar. La reserva de nombres es una excepción limitada a escrituras: se rechazan los cambios de nombre desde o hacia `Betty · ` independientemente del interruptor; los cambios de nombres normales y las descripciones siguen permitidos. Al activar el interruptor, los permisos se aplican a la lectura y edición de filas, las exportaciones, los medios y las lecturas de artefactos públicos.
+
+Antes de activar el interruptor, concilie cada tabla protegida mediante su ID estable y su nombre actual; compruebe que cada ID esperado conserva el prefijo `Betty · `. Aplique después la migración `0437_betty_viewer_scopes` y asigne los permisos. Al apagar el interruptor vuelven las lecturas sin filtrar, pero no se habilitan los cambios de nombre reservados.
 
 Para enviar imágenes a canales en producción, configura `VISUAL_RENDER_CDP_URL=http://visual-render:9222` y `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` en `backend/.env`. `scripts/deploy.sh` activa entonces el perfil `visuals` en `docker-compose-prod.yml`; para iniciar manualmente, añade `--profile visuals`.
 

@@ -1,5 +1,5 @@
 ---
-source_sha: "eccbee21b4d0"
+source_sha: "b629eda66283"
 ---
 
 # Konfiguracja { #configuration }
@@ -56,6 +56,7 @@ Konfiguracja odrzuca nieustawiony `VAULT_MASTER_KEY` poza `local`/`development`.
 | `API_V1_STR` | `/api/v1` | Prefiks wersji API |
 | `DEBUG` | `false` | Włącza tryb debugowania (szczegółowe błędy, auto-reload) |
 | `ENVIRONMENT` | `local` | Jedno z: `development`, `local`, `staging`, `production` |
+| `BETTY_VIEWER_SCOPES_ENFORCED` | `false` | Stosuje zapisane uprawnienia kraju, branży i rodziny stanowisk do tabel Betty. Najpierw zastosuj migrację `0437_betty_viewer_scopes` i przypisz uprawnienia członkom; po włączeniu brakujące lub nieprawidłowe uprawnienia zwracają zero wierszy. |
 | `TIMEZONE` | `UTC` | Strefa czasowa IANA (np. `UTC`, `Europe/Warsaw`, `America/New_York`) |
 | `MODELS_CACHE_DIR` | `./models_cache` | Katalog na cache modeli ML |
 | `MEDIA_DIR` | `./media` | Katalog na przesłane pliki |
@@ -106,6 +107,10 @@ Konfiguracja odrzuca nieustawiony `VAULT_MASTER_KEY` poza `local`/`development`.
 | `STAV_NOK_PER_USD` | puste | Kurs NOK za USD utrzymywany przez operatora do kosztów naliczonych przez Stav. Skończony i dodatni; np. `10` dzieli NOK przez 10 (przykład, nie bieżący kurs). Kwoty w USD i rachunki na kwotę zero nie wymagają kursu. Prawidłowa niezerowa kwota bez dostępnego kursu zachowuje pierwotną kwotę i walutę, pozostaje niewyceniona i blokuje kolejne żądania z limitem; nie zastępuje jej cena katalogowa |
 | `DEFAULT_ORG_CURRENCY` | `USD` | Domyślna waluta organizacji, gdy ustawienia wdrożenia jej nie nadpisują. Domyślnie USD; waluta musi mieć kurs. Nie zmienia jednostek istniejących cen ani limitów USD. |
 | `CURRENCY_RATES` | `{"USD":"1"}` | Obiekt JSON jednostek waluty za USD, np. `{"USD":"1","EUR":"0.9","PLN":"4"}`. USD musi wynosić dokładnie 1; kursy muszą być skończone i dodatnie. Ustawienia administracyjne nadpisują ten dokument. |
+
+Przy `BETTY_VIEWER_SCOPES_ENFORCED=false` odczyty tabel Betty i edycje rekordów zachowują dotychczasowe zachowanie bez filtrowania. Rezerwacja nazw jest wyjątkiem dotyczącym wyłącznie zapisu: zmiana nazwy z prefiksem `Betty · ` lub na ten prefiks jest odrzucana niezależnie od przełącznika; zwykłe nazwy i zmiany opisów nadal można edytować. Po włączeniu przełącznika zakres uprawnień obejmuje odczyt i edycję wierszy, eksporty, multimedia oraz odczyt publicznych artefaktów.
+
+Przed włączeniem przełącznika uzgodnij każdą chronioną tabelę po jej stałym ID i bieżącej nazwie; sprawdź, czy każde oczekiwane ID nadal ma prefiks `Betty · `. Następnie zastosuj migrację `0437_betty_viewer_scopes` i przypisz uprawnienia. Wyłączenie przełącznika przywraca niefiltrowane odczyty, ale nie odblokowuje zmian chronionych nazw.
 
 Aby wysyłać grafiki na kanały w produkcji, ustaw `VISUAL_RENDER_CDP_URL=http://visual-render:9222` i `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` w `backend/.env`. `scripts/deploy.sh` włącza wtedy profil `visuals` w `docker-compose-prod.yml`; przy ręcznym uruchomieniu dodaj `--profile visuals`.
 

@@ -77,6 +77,7 @@ from app.repositories import eval_suite as eval_suite_repo
 from app.repositories import improvement as improvement_repo
 from app.repositories import knowledge_gap as knowledge_gap_repo
 from app.repositories import promotion_gate as promotion_gate_repo
+from app.repositories import betty_viewer_scope as betty_viewer_scope_repo
 from app.repositories import virtual_table as virtual_table_repo
 from app.repositories import table_view as table_view_repo
 from app.repositories import memory as memory_repo
@@ -208,6 +209,7 @@ __all__ = [
     "skill_check_repo",
     "skill_merge_repo",
     "virtual_table_repo",
+    "betty_viewer_scope_repo",
     "table_view_repo",
     "memory_repo",
     "outcome_repo",

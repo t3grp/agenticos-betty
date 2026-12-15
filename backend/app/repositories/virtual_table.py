@@ -636,7 +636,12 @@ async def update_record_body(
 
 
 async def get_records_by_ids(
-    db: AsyncSession, record_ids: Collection[UUID], *, table_id: UUID, organization_id: UUID
+    db: AsyncSession,
+    record_ids: Collection[UUID],
+    *,
+    table_id: UUID,
+    organization_id: UUID,
+    extra: ColumnElement[bool] | None = None,
 ) -> list[VirtualTableRecord]:
     """The records of one table among `record_ids`; an id it does not hold is left out."""
     found: list[VirtualTableRecord] = []
@@ -647,6 +652,7 @@ async def get_records_by_ids(
                 VirtualTableRecord.id.in_(ids[start : start + _REWRITE_BATCH]),
                 VirtualTableRecord.table_id == table_id,
                 VirtualTableRecord.organization_id == organization_id,
+                *([] if extra is None else [extra]),
             )
         )
         found.extend(result.scalars())
@@ -1235,6 +1241,7 @@ async def get_record_cells_by_ids(
     table_id: UUID,
     organization_id: UUID,
     keys: Sequence[str],
+    extra: ColumnElement[bool] | None = None,
 ) -> list[RecordCells]:
     """The records among `record_ids` with only their cells under `keys`, in no set order.
 
@@ -1253,7 +1260,10 @@ async def get_record_cells_by_ids(
             record.created_by,
             record.updated_by,
             _projected(keys),
-        ).where(_among(record_ids, table_id, organization_id))
+        ).where(
+            _among(record_ids, table_id, organization_id),
+            *([] if extra is None else [extra]),
+        )
     )
     return [RecordCells(*row) for row in result.all()]
 

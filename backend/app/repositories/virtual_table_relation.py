@@ -278,6 +278,7 @@ async def linked_ids(
     table_id: UUID,
     revisions: Mapping[UUID, int | None],
     column_ids: Sequence[UUID],
+    extra: ColumnElement[bool] | None = None,
 ) -> dict[UUID, dict[UUID, list[str]]]:
     """Ordered canonical IDs, including empty cells for every declared requested link.
 
@@ -307,6 +308,7 @@ async def linked_ids(
             VirtualTableRecord.organization_id == organization_id,
             VirtualTableRecord.table_id == table_id,
             VirtualTableRecord.id.in_(revisions),
+            *([] if extra is None else [extra]),
         )
         .order_by(VirtualTableRecordLink.position)
     )

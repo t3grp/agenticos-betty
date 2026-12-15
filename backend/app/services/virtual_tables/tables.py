@@ -45,6 +45,10 @@ from app.schemas.virtual_table import (
     TableUpdate,
 )
 from app.services.access import TABLE, accessible_ids, visible_resource_ids
+from app.services.betty_viewer_scopes import (
+    is_betty_table_name,
+    is_scoped_betty_table,
+)
 from app.services.sharing import SharingService
 from app.services.task_access import table_audience
 from app.services.virtual_tables._base import Operations
@@ -235,7 +239,7 @@ class TableOperations(Operations):
         columns = await virtual_table_repo.current_columns(self.db, tables=items)
         visibility: dict[UUID, ColumnElement[bool] | bool] = {}
         for item in items:
-            if item.row_policy is None:
+            if item.row_policy is None and not is_scoped_betty_table(item):
                 continue
             try:
                 extra = await view_expression(
@@ -330,6 +334,13 @@ class TableOperations(Operations):
         self._ensure_live(table)
         await self._ensure_manages_board(ctx, table)
         changes = writable(data, over=VirtualTable)
+        new_name = changes.get("name")
+        if (
+            isinstance(new_name, str)
+            and new_name != table.name
+            and (is_betty_table_name(table.name) or is_betty_table_name(new_name))
+        ):
+            raise AuthorizationError(message="Betty table names are reserved and cannot be changed")
         if data.default_view_id is not None:
             view = await table_view_repo.get(
                 self.db, organization_id=ctx.organization_id, view_id=data.default_view_id

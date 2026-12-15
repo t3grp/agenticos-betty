@@ -52,6 +52,7 @@ The config refuses an unset `VAULT_MASTER_KEY` outside `local`/`development`.
 | `API_V1_STR` | `/api/v1` | API version prefix |
 | `DEBUG` | `false` | Enable debug mode (verbose errors, auto-reload) |
 | `ENVIRONMENT` | `local` | One of: `development`, `local`, `staging`, `production` |
+| `BETTY_VIEWER_SCOPES_ENFORCED` | `false` | Apply stored country, industry and role-family grants to Betty-prefixed Tables. Apply migration `0437_betty_viewer_scopes` and map member grants first; when enabled, a missing or unusable grant shows no rows. |
 | `TIMEZONE` | `UTC` | IANA timezone (e.g. `UTC`, `Europe/Warsaw`, `America/New_York`) |
 | `MODELS_CACHE_DIR` | `./models_cache` | Directory for cached ML models |
 | `MEDIA_DIR` | `./media` | Directory for uploaded files |
@@ -102,6 +103,10 @@ The config refuses an unset `VAULT_MASTER_KEY` outside `local`/`development`.
 | `STAV_NOK_PER_USD` | empty | Operator-maintained NOK per USD for Stav billed costs. Finite and positive; for example, `10` divides NOK by 10 (illustrative, not a current rate). USD and zero-value bills need no rate. A valid nonzero bill without a usable rate retains its original amount and currency, remains unpriced and blocks further capped requests; it does not fall back to catalog pricing |
 | `DEFAULT_ORG_CURRENCY` | `USD` | Default organization currency when deployment settings do not override it. USD if unset; the currency must have a rate. This does not change the units of existing prices or USD limits. |
 | `CURRENCY_RATES` | `{"USD":"1"}` | JSON object of currency units per USD, for example `{"USD":"1","EUR":"0.9","PLN":"4"}`. Include USD at exactly 1; rates must be finite and positive. Administration settings override this document. |
+
+With `BETTY_VIEWER_SCOPES_ENFORCED=false`, existing Betty-table reads and record edits keep their unscoped behavior. The reserved-name guard is a write-only exception: renames from or to `Betty · ` are refused regardless of the switch, while ordinary-name renames and description edits remain available. Enabling the switch applies viewer grants to row reads and edits, exports, media, and public artifact reads.
+
+Before enabling the switch, reconcile every protected table by stable table ID and current name; verify each expected ID still has the `Betty · ` prefix. Then apply migration `0437_betty_viewer_scopes` and map grants. Disabling the switch restores unscoped reads but does not reopen reserved-name renames.
 
 For production channel pictures, set `VISUAL_RENDER_CDP_URL=http://visual-render:9222` and `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` in `backend/.env`. `scripts/deploy.sh` then enables the `visuals` profile in `docker-compose-prod.yml`; for a manual start, add `--profile visuals`.
 

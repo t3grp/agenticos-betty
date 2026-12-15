@@ -1,5 +1,5 @@
 ---
-source_sha: "eccbee21b4d0"
+source_sha: "b629eda66283"
 ---
 
 # Konfiguration { #configuration }
@@ -58,6 +58,7 @@ Die Konfiguration lehnt einen nicht gesetzten `VAULT_MASTER_KEY` außerhalb von 
 | `API_V1_STR` | `/api/v1` | Präfix der API-Version |
 | `DEBUG` | `false` | Debug-Modus einschalten (ausführliche Fehler, Auto-Reload) |
 | `ENVIRONMENT` | `local` | Eines von: `development`, `local`, `staging`, `production` |
+| `BETTY_VIEWER_SCOPES_ENFORCED` | `false` | Wendet gespeicherte Länder-, Branchen- und Rollenfamilien-Berechtigungen auf Betty-Tabellen an. Zuerst Migration `0437_betty_viewer_scopes` ausführen und Mitgliederberechtigungen zuordnen; danach führt eine fehlende oder ungültige Berechtigung zu null Zeilen. |
 | `TIMEZONE` | `UTC` | IANA-Zeitzone (z. B. `UTC`, `Europe/Warsaw`, `America/New_York`) |
 | `MODELS_CACHE_DIR` | `./models_cache` | Verzeichnis für zwischengespeicherte ML-Modelle |
 | `MEDIA_DIR` | `./media` | Verzeichnis für hochgeladene Dateien |
@@ -108,6 +109,10 @@ Die Konfiguration lehnt einen nicht gesetzten `VAULT_MASTER_KEY` außerhalb von 
 | `STAV_NOK_PER_USD` | leer | Vom Betreiber gepflegte NOK pro USD für von Stav berechnete Kosten. Endlich und positiv; etwa `10` teilt NOK durch 10 (nur ein Beispiel, kein aktueller Kurs). USD-Beträge und Rechnungsbeträge von null benötigen keinen Kurs. Eine gültige Rechnung ungleich null ohne verwendbaren Kurs behält Betrag und Währung, bleibt unbepreist und blockiert weitere gedeckelte Anfragen; der Katalog ersetzt sie nicht |
 | `DEFAULT_ORG_CURRENCY` | `USD` | Standardwährung der Organisation ohne Überschreibung durch die Bereitstellung. Standard USD; die Währung benötigt einen Kurs. Bestehende Preise und USD-Limits behalten ihre Einheiten. |
 | `CURRENCY_RATES` | `{"USD":"1"}` | JSON-Objekt mit Währungseinheiten pro USD, etwa `{"USD":"1","EUR":"0.9","PLN":"4"}`. USD muss genau 1 sein; Kurse müssen endlich und positiv sein. Administrationseinstellungen überschreiben dieses Dokument. |
+
+Bei `BETTY_VIEWER_SCOPES_ENFORCED=false` behalten vorhandene Betty-Tabellenlesezugriffe und Datensatzänderungen ihr bisheriges unbeschränktes Verhalten. Die Namensreservierung ist eine reine Schreibbeschränkung: Umbenennungen von oder zu `Betty · ` werden unabhängig vom Schalter abgelehnt; Umbenennungen gewöhnlicher Namen und Beschreibungsänderungen bleiben möglich. Bei aktiviertem Schalter gelten die Mitgliederberechtigungen für Zeilenlese- und Schreibzugriffe, Exporte, Medien und öffentliche Artefaktlesezugriffe.
+
+Vor dem Aktivieren müssen alle geschützten Tabellen anhand ihrer stabilen Tabellen-ID und ihres aktuellen Namens abgeglichen werden. Prüfen Sie, dass jede erwartete ID weiterhin das Präfix `Betty · ` trägt. Führen Sie dann Migration `0437_betty_viewer_scopes` aus und ordnen Sie die Berechtigungen zu. Das Ausschalten stellt unbeschränkte Lesezugriffe wieder her, gibt Umbenennungen geschützter Namen aber nicht frei.
 
 Für Bilder in Produktionskanälen setzen Sie `VISUAL_RENDER_CDP_URL=http://visual-render:9222` und `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` in `backend/.env`. `scripts/deploy.sh` aktiviert dann das Profil `visuals` in `docker-compose-prod.yml`; beim manuellen Start ergänzen Sie `--profile visuals`.
 
