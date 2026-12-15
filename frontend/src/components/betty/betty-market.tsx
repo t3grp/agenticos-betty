@@ -51,7 +51,10 @@ export function BettyMarket({
   if (query.isError) return <p role="alert">{t("loadError")}</p>;
   if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
   const panels = marketPanels(moduleId).filter(
-    (panel) => active === "data-gallery" || panel.tabs.includes(active),
+    (panel) =>
+      moduleId === "ddss-sea"
+        ? active === "overview" && panel.id === "totals"
+        : active === "data-gallery" || panel.tabs.includes(active),
   );
   return (
     <section className="min-w-0 space-y-6">
@@ -71,11 +74,17 @@ export function BettyMarket({
                   : "marketTitle",
           )}
         </h1>
-        {query.data.snapshot && (
+        {query.data.snapshot ? (
           <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
-            {t("snapshot", { date: query.data.snapshot })}
+            {t(moduleId === "ddss-sea" ? "ddssSnapshot" : "snapshot", {
+              date: query.data.snapshot,
+            })}
           </p>
-        )}
+        ) : moduleId === "ddss-sea" ? (
+          <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
+            {t("ddssSnapshotUnavailable")}
+          </p>
+        ) : null}
       </header>
       <div className="flex gap-2 overflow-x-auto pb-2">
         {tabs.map((tab) => (
@@ -90,15 +99,34 @@ export function BettyMarket({
           </button>
         ))}
       </div>
+      {moduleId === "ddss-sea" && (
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--betty-border)] p-4 text-sm text-[var(--betty-text-muted)]"
+        >
+          {t("ddssBreakdownsDeferred")}
+        </p>
+      )}
       {Object.values(query.data.slices).every((rows) => rows.length === 0) && (
         <p role="status">{t("empty")}</p>
       )}
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         {panels.map((panel) => {
+          const visiblePanel =
+            moduleId === "ddss-sea" && panel.id === "totals"
+              ? {
+                  ...panel,
+                  metrics: panel.metrics.filter((metric) => metric.field === "demand_roles"),
+                }
+              : panel;
           const rows = (query.data.slices[panel.slice] ?? []).filter(
-            (row) => !panel.filter || row.values[panel.filter.field] === panel.filter.value,
+            (row) => {
+              if (panel.filter && row.values[panel.filter.field] !== panel.filter.value) return false;
+              if (moduleId !== "ddss-sea") return true;
+              return true;
+            },
           );
-          return <BettyMarketPanel key={panel.id} panel={panel} rows={rows} />;
+          return <BettyMarketPanel key={panel.id} panel={visiblePanel} rows={rows} />;
         })}
       </div>
       {showDepth && <BettyMarketDepth data={query.data} />}

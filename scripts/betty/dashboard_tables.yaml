@@ -3286,14 +3286,16 @@ tables:
                 and (countries.country_code::text is null or s.country_code = countries.country_code)
               order by s.country_code, s.sentiment_topic, s.metric_value desc) q
       union all
+      -- No distinct-record denominator is published for competitor metrics; do not expose or rank by them.
       select 'competitorWatch'::text as slice_key,to_jsonb(q) as payload from (select
                 b.m4_batch_id as batch_id,
                 w.country_code,
                 w.competitor_name,
                 w.sector_tag,
-                w.talent_flow_share,
+                null::numeric as talent_flow_share,
+                jsonb_build_array('talent_flow_share') as _withheld_fields,
                 w.evp_summary,
-                w.demand_overlap_count,
+                null::numeric as demand_overlap_count,
                 w.boolean_search,
                 w.source_file_name,
                 w.as_of_date
@@ -3302,7 +3304,7 @@ tables:
               where w.approval_status is distinct from 'rejected'
                 and b.approval_status is distinct from 'rejected'
                 and (countries.country_code::text is null or w.country_code = countries.country_code)
-              order by w.demand_overlap_count desc nulls last, w.talent_flow_share desc nulls last) q
+              order by w.competitor_name) q
       union all
       select 'tensionScores'::text as slice_key,to_jsonb(q) as payload from (select
                 b.m4_batch_id as batch_id,
@@ -3752,14 +3754,16 @@ tables:
        and s.row_key=case when c.n>0 and c.n<5 then '__other__'||md5(c.group_key) else c.row_key end group by 1,2
       ), published as (
        select k.slice_key,k.row_key,k.payload||coalesce(r.payload,'{}'::jsonb)
-       ||case when k.slice_key in ('glassdoorEmployeeViews','glassdoorGlobalBenchmark') and (r.hidden_fields ? 'current_review_count' or r.hidden_fields ? 'former_review_count') then jsonb_build_object('current_review_count',null,'former_review_count',null)
+       ||case when k.slice_key='competitorWatch' then jsonb_build_object('talent_flow_share',null,'demand_overlap_count',null)
+       when k.slice_key in ('glassdoorEmployeeViews','glassdoorGlobalBenchmark') and (r.hidden_fields ? 'current_review_count' or r.hidden_fields ? 'former_review_count') then jsonb_build_object('current_review_count',null,'former_review_count',null)
        when k.slice_key='sectorReviewSignals' and (r.hidden_fields ? 'review_required_count' or r.hidden_fields ? 'auto_confirmed_count') then jsonb_build_object('review_required_count',null,'auto_confirmed_count',null) else '{}'::jsonb end
        ||case when r.any_hidden then coalesce((
        select jsonb_object_agg(key,'null'::jsonb) from jsonb_each(k.payload) where key<>all(array['employee_count','hire_count','departure_count','open_job_count','flow_count','value_count','demand_overlap_count','one_year_hire_count','posting_count','company_count','source_count','skill_count','review_required_count','classified_count','auto_confirmed_count','total_skill_tagged_postings','ai_related_postings','data_related_postings','cloud_related_postings','security_related_postings','pay_posting_count','current_count','prior_count','review_count','overall_count','work_life_balance_count','culture_and_values_count','diversity_and_inclusion_count','career_opportunities_count','compensation_and_benefits_count','senior_leadership_count','role_count','open_roles','gap_roles','priority_account_count','demand_roles','overdue_roles','critical_roles','high_roles','with_pipeline','aging_roles','actual_value','current_review_count','former_review_count']) and
        (jsonb_typeof(value)='number' or key in ('first_posted','last_posted','earliest_review_date','latest_review_date','passed'))),'{}'::jsonb) else '{}'::jsonb end
        ||jsonb_build_object('_withheld_fields',coalesce(r.hidden_fields,'[]'::jsonb)
        ||case when r.any_hidden then coalesce((select jsonb_agg(key) from jsonb_each(k.payload) where (jsonb_typeof(value)='number' and not (coalesce(r.payload,'{}'::jsonb) ? key)) or key in ('first_posted','last_posted','earliest_review_date','latest_review_date','passed')),'[]'::jsonb) else '[]'::jsonb end
-       ||case when k.slice_key in ('glassdoorEmployeeViews','glassdoorGlobalBenchmark') and (r.hidden_fields ? 'current_review_count' or r.hidden_fields ? 'former_review_count') then jsonb_build_array('current_review_count','former_review_count')
+       ||case when k.slice_key='competitorWatch' then jsonb_build_array('talent_flow_share','demand_overlap_count')
+       when k.slice_key in ('glassdoorEmployeeViews','glassdoorGlobalBenchmark') and (r.hidden_fields ? 'current_review_count' or r.hidden_fields ? 'former_review_count') then jsonb_build_array('current_review_count','former_review_count')
        when k.slice_key='sectorReviewSignals' and (r.hidden_fields ? 'review_required_count' or r.hidden_fields ? 'auto_confirmed_count') then jsonb_build_array('review_required_count','auto_confirmed_count') else '[]'::jsonb end) as payload,false as withheld
        from keyed k left join redacted r using(slice_key,row_key) where not coalesce(r.all_hidden,false)
        union all
@@ -3924,8 +3928,26 @@ tables:
        ||coalesce((select jsonb_object_agg(k,v) from jsonb_each((select payload from keyed k where k.slice_key=safe.slice_key and k.group_key=safe.group_key limit 1)) e(k,v) where k in ('signal_type','flow_direction','location_type','sector')),'{}'::jsonb)
        ||jsonb_object_agg(metric,case when withheld then 'null'::jsonb else to_jsonb(n) end),bool_and(withheld)
        from safe where pooled group by slice_key,row_key,group_key
+       ), disclosure_safe as materialized (
+       -- Cross-slice filters can reveal a small role group by subtraction. Keep
+       -- only the overall role total (five or more); defer every linked breakdown
+       -- until a complement analysis covers every cross-slice/filter combination.
+       -- The dashboard endpoint selects the current marker first, then projects
+       -- this one field before returning any DDSS payload to the browser.
+       select p.slice_key,p.row_key,
+       p.payload||coalesce((select jsonb_object_agg(key,'null'::jsonb) from jsonb_each(p.payload) where jsonb_typeof(value)='number'),'{}'::jsonb)
+       ||jsonb_build_object('_withheld_fields',coalesce(p.payload->'_withheld_fields','[]'::jsonb)||coalesce((select jsonb_agg(key) from jsonb_each(p.payload) where jsonb_typeof(value)='number'),'[]'::jsonb)) as payload,
+       true as withheld
+       from published p where p.slice_key<>'totals'
+       union all
+       select 'totals',md5(t.payload::text),
+       jsonb_build_object('demand_roles',case when t.role_count>=5 then t.payload->'demand_roles' else 'null'::jsonb end,
+         '_withheld_fields',case when t.role_count>=5 then '["overdue_roles","critical_roles","high_roles","mean_aging_days"]'::jsonb
+           else '["demand_roles","overdue_roles","critical_roles","high_roles","mean_aging_days"]'::jsonb end),
+       t.role_count<5
+       from (select payload,coalesce((payload->>'demand_roles')::int,0) as role_count from source_rows where slice_key='totals') t
       ), snapshot_rows as (
-       select *,false as scope_marker from published
+       select *,false as scope_marker from disclosure_safe
        union all select '__scope__','__scope__','{}'::jsonb,true,true
       ), stamped as materialized (
        select countries.country_code as country_code,'all'::text as sector_scope,slice_key,row_key,payload,withheld,

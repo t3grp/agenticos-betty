@@ -1,16 +1,30 @@
 import { z } from "zod";
 import { latestLandscapeSnapshot } from "./landscape";
 import type { BettyScope } from "./scope";
+import { readBettyDdssMarket } from "@/lib/tables-api";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 
 export type MarketModule = "market" | "pipeline" | "clients" | "ddss-sea";
 export type MarketRow = { key: string; values: Record<string, unknown>; withheld: boolean };
-export type MarketData = { slices: Record<string, MarketRow[]>; snapshot: string | null };
+export type MarketData = {
+  slices: Record<string, MarketRow[]>;
+  snapshot: string | null;
+};
 export const CLIENT_AGGREGATE_SLICES = [
   "postingKpis",
   "companySectorSplit",
   "sectorPulse",
 ] as const;
+const MARKET_ROW_COLUMNS = [
+  "country_code",
+  "sector_scope",
+  "slice_key",
+  "row_key",
+  "payload",
+  "withheld",
+  "snapshot_at",
+  "scope_marker",
+];
 const payloadSchema = z.record(z.string(), z.unknown());
 export const emptyMarket = (): MarketData => ({ slices: {}, snapshot: null });
 
@@ -31,6 +45,25 @@ export function buildMarketData(rows: BettyRow[], country: string): MarketData {
       key: String(row.row_key),
       values,
       withheld: row.withheld === true,
+    });
+  }
+  if (data.slices.competitorWatch) {
+    data.slices.competitorWatch = data.slices.competitorWatch.map((row) => {
+      if (marketNumber(row, "demand_overlap_count", true) !== null) return row;
+      const withheldFields = Array.isArray(row.values._withheld_fields)
+        ? row.values._withheld_fields.filter(
+            (field): field is string => typeof field === "string",
+          )
+        : [];
+      return {
+        ...row,
+        values: {
+          ...row.values,
+          _withheld_fields: [
+            ...new Set([...withheldFields, "demand_overlap_count", "talent_flow_share"]),
+          ],
+        },
+      };
     });
   }
   if (data.slices.glassdoorSegments)
@@ -149,10 +182,18 @@ export async function fetchBettyMarket(
   scope: BettyScope,
 ): Promise<MarketData> {
   if (scope.sector !== "all") return emptyMarket();
+  if (moduleId === "ddss-sea") {
+    const snapshot = await readBettyDdssMarket();
+    const rows: BettyRow[] = snapshot.rows.map((row) => ({
+      ...row,
+      payload: JSON.stringify(row.payload),
+    }));
+    return buildScopedMarketData(rows, scope.country, moduleId);
+  }
   const rows: BettyRow[] = [];
   for (let skip = 0; skip <= 10_000; skip += 100) {
     const page = await readBettyRows(
-      moduleId === "ddss-sea" ? "agg_ddss_native" : "agg_market_native",
+      "agg_market_native",
       {
         columns: [
           "country_code",
@@ -181,7 +222,10 @@ export async function fetchBettyMarket(
       },
     );
     rows.push(...page);
-    if (page.length < 100) return buildScopedMarketData(rows, scope.country, moduleId);
+    if (page.length < 100) {
+      const data = buildScopedMarketData(rows, scope.country, moduleId);
+      return data;
+    }
   }
   // i18n-exempt: diagnostic exception displayed through the translated loading error.
   throw new BettyTableError("Market aggregate exceeds Tables paging bound");
