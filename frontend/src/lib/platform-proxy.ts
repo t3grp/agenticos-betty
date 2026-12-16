@@ -109,6 +109,20 @@ function describingHeaders(source: Headers): Headers {
   return headers;
 }
 
+/** Reject encoded separators and traversal segments before constructing the upstream URL. */
+function hasUnsafeProxyPath(pathname: string): boolean {
+  if (/%2f/i.test(pathname)) return true;
+
+  return pathname.split("/").some((segment) => {
+    try {
+      const decoded = decodeURIComponent(segment);
+      return decoded === "." || decoded === "..";
+    } catch {
+      return true;
+    }
+  });
+}
+
 /**
  * Handlers forwarding `/api/<path>` to `/api/v1/<path>`, unchanged.
  *
@@ -121,6 +135,10 @@ export function platformProxy(options: { streamRequest?: boolean } = {}): ProxyH
     const accessToken = request.cookies.get(ACCESS_TOKEN_COOKIE)?.value;
     if (!accessToken) {
       return bffRefusal("NOT_AUTHENTICATED", 401);
+    }
+
+    if (hasUnsafeProxyPath(request.nextUrl.pathname)) {
+      return bffRefusal("FILE_NOT_FOUND", 404);
     }
 
     const path = request.nextUrl.pathname.replace(/^\/api/, "");
