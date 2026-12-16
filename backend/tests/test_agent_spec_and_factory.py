@@ -44,8 +44,6 @@ from app.agents.factory import (
     DEFAULT_MAX_STEPS,
     DEFAULT_MODEL_TIMEOUTS,
     BuiltAgent,
-    OutputSchemaRetry,
-    _fits_schema,
     _model_settings_values,
     answer_text,
     build_agent,

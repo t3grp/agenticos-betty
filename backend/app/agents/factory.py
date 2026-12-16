@@ -837,15 +837,27 @@ def build_agent(
     # Fork default timeouts sit under every candidate's own profile settings,
     # as they sat under the primary's before the chain carried settings per
     # model: a profile or spec value still wins.
+    # Model-only runs (workflow model steps) must not let provider settings
+    # inject tools or request fields: filter every candidate's params and the
+    # spec overrides through the same boundary the pre-chain merge applied.
+    def _candidate_params(params: Mapping[str, Any]) -> dict[str, Any]:
+        return _model_settings_values(params, {}, model_only=model_only)
+
     model_spec = replace(
         model_spec,
-        params={**DEFAULT_MODEL_TIMEOUTS, **model_spec.params},
+        params=_candidate_params(model_spec.params),
         fallbacks=[
-            entry._replace(params={**DEFAULT_MODEL_TIMEOUTS, **entry.params})
-            for entry in model_spec.fallbacks
+            entry._replace(params=_candidate_params(entry.params)) for entry in model_spec.fallbacks
         ],
     )
-    chain = build_chain(model_spec, ModelSettings(**spec.model_settings.model_dump()))
+    overrides = spec.model_settings.model_dump()
+    if model_only:
+        overrides = {
+            key: value
+            for key, value in overrides.items()
+            if key != "extra_body" and not key.endswith("_native_tools")
+        }
+    chain = build_chain(model_spec, ModelSettings(**overrides))
     capabilities.extend(chain.capabilities())
     budget.serving_provider = lambda model: (
         None if (candidate := chain.serving(model)) is None else candidate.provider

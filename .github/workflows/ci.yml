@@ -6,9 +6,6 @@ run-name: "${{ (inputs.only_job && inputs.only_job != 'all') && format('CI (only
 
 # CI is manual-only in BettyOS. See docs/ci.md for the authorized workflow dispatch.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-  merge_group:
   workflow_dispatch:
     inputs:
       only_job:
@@ -629,7 +626,7 @@ jobs:
     # see cannot move a parse. No apt (#879): the harness fetches the one OCR model
     # it reads from GitHub itself, pinned by its digest.
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.backend != 'false' }}
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

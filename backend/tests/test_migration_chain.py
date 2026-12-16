@@ -272,6 +272,10 @@ def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> N
     # The merge joins the Betty and upstream release histories at one head.
     assert sorted(chain.get_heads()) == ["0469_merge_t3_v11250"]
     assert chain.get_revision("0469_merge_t3_v11250").down_revision == (
+        "0436_merge_t3_v11200",
+        "0468_merge_t3_v11232",
+    )
+    assert chain.get_revision("0436_merge_t3_v11200").down_revision == (
         "0415_merge_t3_v11110",
         "0435_react_artifact_versions",
     )
