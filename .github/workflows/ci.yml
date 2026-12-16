@@ -222,7 +222,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           # Caches `~/.cache/uv`, keyed on `**/uv.lock`. Without it every job
@@ -351,7 +351,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
@@ -498,7 +498,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
@@ -616,6 +616,47 @@ jobs:
         env:
           PG_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: make ci-diagnostics PG_PORT="$PG_PORT"
+
+  parsing-eval:
+    # The parsing benchmark (#3993): every PDF in `evals/parsing/pdf/` through
+    # PyMuPDF and LiteParse, with and without OCR, against `baseline.json`. A crash,
+    # a hang, or a parse that reads worse than the stored score fails here rather
+    # than in somebody's knowledge base. No model is called, so it costs minutes,
+    # not money. The same backend gate as the suite: a change the backend cannot
+    # see cannot move a parse. No apt (#879): the harness fetches the one OCR model
+    # it reads from GitHub itself, pinned by its digest.
+    needs: changes
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.15
+
+      - name: Install dependencies
+        run: uv sync --directory backend --dev
+
+      - name: Parse the benchmark and compare it with the baseline
+        run: make eval-parsing-check
+
+      - name: Retain the benchmark report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parsing-eval
+          path: evals/parsing/results/
+          retention-days: 14
+          if-no-files-found: ignore
 
   lint-frontend:
     needs: changes
@@ -995,7 +1036,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
@@ -1322,7 +1363,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
@@ -1389,7 +1430,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true

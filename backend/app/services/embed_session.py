@@ -280,6 +280,8 @@ _ALWAYS = frozenset(
         "model_request_start",
         "part_start",
         "text_delta",
+        # Carries no content: it takes back what this socket already sent.
+        "response_replaced",
         "final_result",
         "complete",
         "error",
@@ -682,18 +684,9 @@ class EmbedSession:
     async def _files(self, db: AsyncSession, attached: Sequence[UUID]) -> list[ChatFile]:
         """The rows behind the ids this frame named, narrowed to ones it may use.
 
-        Two conditions, and between them they are what stops a frame from
-        attaching a file that is not this visitor's to attach. The row must belong
-        to the member who published this embed - which is who `accept_upload`
-        attributes an upload to, and is the owner the repository read is scoped
-        by (#706) - and it must not already hang off a message, so a file cannot
-        be replayed into a second turn or into somebody else's thread.
-
-        That is proportionate rather than complete, and the reason it is enough is
-        the id: `uuid4` is 122 random bits, so "an id from another visitor" is a
-        value nobody can produce without having been handed it. Anything narrower
-        would need a column recording which visitor uploaded what, which is a row
-        that exists to re-state what the message it ends up on already says.
+        Match the publisher, organization and page. Only a file awaiting a
+        message is eligible. A visitor still needs the unguessable file ID
+        returned by the upload endpoint.
 
         A dropped id is logged and the turn goes ahead. The alternative is refusing
         somebody their answer over a stale id in a composer. A page whose
@@ -707,7 +700,13 @@ class EmbedSession:
             if self.embed.owner_user_id is None
             else await chat_file_repo.get_many(db, attached, user_id=self.embed.owner_user_id)
         )
-        usable = [row for row in rows if row.message_id is None]
+        usable = [
+            row
+            for row in rows
+            if row.message_id is None
+            and row.source_embed_id == self.embed.id
+            and row.organization_id == self.embed.organization_id
+        ]
         if len(usable) != len(attached):
             logger.info(
                 "embed_attachment_refused",
@@ -1744,14 +1743,18 @@ WIDGET_JS = r"""(function () {
       var token = window.AgenticOSToken;
       if (token) url += "?token=" + encodeURIComponent(token);
       socket = new WebSocket(url);
-      // The dashboard's own frame vocabulary, of which this reads seven: the
+      // The dashboard's own frame vocabulary, of which this reads a few: the
       // answer as it streams, the steps the agent takes ("tool_call", without
       // their arguments), the documents it drew on when the operator shows them,
       // and the frames that end a turn. The reasoning is ignored on purpose.
       socket.onmessage = function (event) {
         var frame = JSON.parse(event.data);
         var data = frame.data || {};
-        if (frame.type === "model_request_start") { current(); return; }
+        if (frame.type === "model_request_start") { var r = current(); r.mark = r.answer.length; return; }
+        if (frame.type === "response_replaced") {
+          if (turn) { turn.answer = turn.answer.slice(0, turn.mark || 0); draw(turn, true); }
+          return;
+        }
         if (frame.type === "tool_call") { step(current(), data); return; }
         if (frame.type === "tool_result") {
           var chip = turn && turn.chips[data.tool_call_id];

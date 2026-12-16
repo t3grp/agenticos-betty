@@ -42,9 +42,11 @@ const CHOICES: Record<ColumnTypeName, FilterChoice[]> = {
   multi_agent: ["contains", "empty", "not_empty"],
   multi_select: ["contains", "empty", "not_empty"],
   link: ["empty", "not_empty"],
+  file: ["empty", "not_empty"],
   lookup: [],
   rollup: [],
   formula: [],
+  autonumber: ["eq", "ne", "lt", "lte", "gt", "gte"],
 };
 
 /** Whether a column can be filtered on at all: a worked-out one cannot. */

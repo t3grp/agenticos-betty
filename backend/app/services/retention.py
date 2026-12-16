@@ -60,6 +60,7 @@ from app.repositories import (
     retention_repo,
 )
 from app.repositories import rag_document_picture as document_picture_repo
+from app.repositories import rag_model_call as rag_call_repo
 from app.schemas.retention import RetentionRead, RetentionUpdate
 from app.services.sandbox_workspace import SandboxWorkspaceService
 
@@ -314,7 +315,10 @@ class RetentionService:
         result = SweepResult(organization_id=organization_id)
         for name in RETENTION_CLASSES:
             days = policy[name]
-            if days is None or name == AUDIT:
+            # `table_files` sweeps with the table data below: a column's own
+            # period expires files even where the organization set none, so
+            # it cannot be skipped on a missing org period like other classes.
+            if days is None or name == AUDIT or name == "table_files":
                 continue
             cutoff = moment - timedelta(days=days)
             try:
@@ -328,11 +332,15 @@ class RetentionService:
                     extra={"organization_id": str(organization_id), "retention_class": name},
                 )
                 result.failed.append(name)
-        await self._sweep_table_data(organization_id, moment, result)
+        await self._sweep_table_data(organization_id, moment, result, policy)
         return result
 
     async def _sweep_table_data(
-        self, organization_id: UUID, moment: datetime, result: SweepResult
+        self,
+        organization_id: UUID,
+        moment: datetime,
+        result: SweepResult,
+        policy: dict[RetentionClass, int | None],
     ) -> None:
         """Virtual Tables' receipts, dispatched outbox rows and history, and staged BEE batches, on the
         deployment's terms. A staged BEE batch expires at its own `expires_at` and is deleted once it has.
@@ -399,6 +407,60 @@ class RetentionService:
                     extra={"organization_id": str(organization_id), "retention_class": name},
                 )
                 result.failed.append(name)
+        await self._sweep_expired_record_files(
+            organization_id, moment, result, max_batches, policy["table_files"]
+        )
+
+    async def _sweep_expired_record_files(
+        self,
+        organization_id: UUID,
+        moment: datetime,
+        result: SweepResult,
+        max_batches: int,
+        org_days: int | None,
+    ) -> None:
+        """Record files past the retention their column or organization set (#472).
+
+        `expires_at` was stamped at upload with the shorter period then in
+        force; `org_days` is the organization's resolved `table_files`
+        period now, applied by age so shortening it reaches older files.
+        The sweep removes the row, its cell reference and - through the
+        durable cleanup job queued in this transaction - the stored object.
+        Counted as `table_files`, never named. A file under no stated
+        period is kept until its record is deleted.
+        """
+        from app.repositories import virtual_table_repo
+        from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
+
+        try:
+            for _ in range(max_batches):
+                async with self.db.begin_nested():
+                    removed = await virtual_table_repo.delete_expired_record_files(
+                        self.db,
+                        organization_id=organization_id,
+                        cutoff=moment,
+                        limit=BATCH,
+                        created_before=(
+                            moment - timedelta(days=org_days) if org_days is not None else None
+                        ),
+                    )
+                    if removed:
+                        await queue_external_state_cleanup(
+                            self.db,
+                            [],
+                            [],
+                            required_paths=removed,
+                            organization_id=organization_id,
+                        )
+                self._count(result, "table_files", len(removed))
+                if len(removed) < BATCH:
+                    break
+        except Exception:
+            logger.exception(
+                "retention_class_failed",
+                extra={"organization_id": str(organization_id), "retention_class": "table_files"},
+            )
+            result.failed.append("table_files")
 
     @staticmethod
     def _count(result: SweepResult, name: str, removed: int) -> None:
@@ -432,6 +494,14 @@ class RetentionService:
                 break
 
         if name == "runs":
+            for _ in range(MAX_BATCHES):
+                async with self.db.begin_nested():
+                    deleted = await rag_call_repo.delete_expired(
+                        self.db, organization_id=result.organization_id, cutoff=cutoff, limit=BATCH
+                    )
+                self._count(result, "rag_model_calls", deleted)
+                if deleted < BATCH:
+                    break
             for _ in range(MAX_BATCHES):
                 async with self.db.begin_nested():
                     took = await retention_repo.delete_finished_device_waits(

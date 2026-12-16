@@ -16,10 +16,12 @@ import type {
   AttachmentReaderKind,
   Organization,
   OrganizationList,
+  OrganizationMalwareScan,
   CreateOrganizationInput,
   ProactivityChanges,
   VoiceSettingsUpdate,
   TextToSpeechSettingsUpdate,
+  TableFileLimitChanges,
   WelcomeDmChanges,
 } from "@/types";
 
@@ -267,6 +269,15 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setTableFileLimits = useCallback(
+    async (id: string, changes: TableFileLimitChanges): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, changes);
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setAttachmentReader = useCallback(
     async (
       id: string,
@@ -327,6 +338,39 @@ export function useOrganizations() {
 
   // Five fields in one request, because the server validates them together: a
   // provider without its model, or `server` without either, is refused whole.
+  const setMalwareScan = useCallback(
+    async (id: string, settings: OrganizationMalwareScan): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        malware_scan: settings,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
+  const setGraphMailboxEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        graph_mailbox_enabled: enabled,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
+  const setTailscaleEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        tailscale_enabled: enabled,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setVoiceSettings = useCallback(
     async (
       id: string,
@@ -390,10 +434,14 @@ export function useOrganizations() {
     setWelcomeDm,
     setChatApprovalWaiver,
     setMaxAgentsPerChat,
+    setTableFileLimits,
     setAttachmentReader,
     setRoutinesMayTrustAgent,
     setPublicAttribution,
     setPublicLiveData,
+    setMalwareScan,
+    setGraphMailboxEnabled,
+    setTailscaleEnabled,
     setMfaPolicy,
     setVoiceSettings,
     deleteOrg,

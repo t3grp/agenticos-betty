@@ -15,6 +15,7 @@ export const ROUTES = {
   // The Betty dashboard as a built-in app under /apps; /betty still serves.
   BETTY_APP: "/apps/betty",
   CHAT_BOARD: "/chat/board",
+  TODAY: "/today",
   INBOX: "/inbox",
   AGENT_MESSAGES: "/agent-messages",
   PROFILE: "/profile",
@@ -42,12 +43,10 @@ export const ROUTES = {
   CONNECTOR_DEVICES: "/connectors/devices",
   RAG: "/rag",
   RAG_DETAIL: (id: string) => `/rag/${id}`,
-  RAG_SEARCH: "/rag?tab=search",
   ADMIN: "/admin",
   ADMIN_USERS: "/admin/users",
   ADMIN_ORGANIZATIONS: "/admin/organizations",
   ADMIN_SYSTEM: "/admin/system",
-  ADMIN_BACKGROUND_JOBS: "/admin/background-jobs",
   ADMIN_SETTINGS: "/admin/settings",
   ORGS: "/orgs",
   ORGS_CREATE: "/orgs?create=1",
@@ -88,6 +87,7 @@ export const ROUTES = {
   DATASET_DETAIL: (id: string) => `/datasets/${id}`,
   TABLES: "/tables",
   TABLE_DETAIL: (id: string) => `/tables/${id}`,
+  TABLE_RECORD: (tableId: string, recordId: string) => `/tables/${tableId}/records/${recordId}`,
   PROJECTS: "/projects",
   PROJECT_DETAIL: (id: string) => `/projects/${id}`,
   /** A new chat in a project, starting with its default agent. */

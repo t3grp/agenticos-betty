@@ -10,7 +10,7 @@
 
 # The optional Tailscale runtime is a userspace child process, with no host TUN
 # device or privileged container. Its version is pinned by go.mod/go.sum.
-FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS tailscale-broker
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS tailscale-broker
 ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0
@@ -113,10 +113,12 @@ WORKDIR /app
 # `git` is the Git sync connector's transport (#987): it clones a repository's
 # documentation sparse and partial, which no Python client does as cheaply.
 # `ca-certificates` is what it verifies the host's certificate against.
+# `postgresql-client` lets the deploy backup pg_dump from this container:
+# the database container has no internet route for the Blob upload.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-core libreoffice-writer libreoffice-calc libreoffice-impress \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-pol \
-    git ca-certificates ffmpeg tini \
+    git ca-certificates ffmpeg tini postgresql-client \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # What `gssapi` loads at run time, for an image built with the `kerberos` extra.

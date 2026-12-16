@@ -88,6 +88,7 @@ from app.services.workflow_execution import (
     admission,
     bee_gate,
     budget,
+    channel_buttons,
     cleanup,
     context,
     delivery,
@@ -121,6 +122,8 @@ from app.workflows.contracts.io import (
     NodeOutputRef,
     TableIORef,
     TemplateValue,
+    filter_value_index,
+    output_index,
     output_refs,
     target_path,
 )
@@ -149,6 +152,7 @@ from app.workflows.graph.validate import (
     owner_chain,
     set_aside,
 )
+from app.workflows.nodes import _expr
 from app.workflows.nodes.control_foreach import (
     ForeachConfig,
     ForeachItemError,
@@ -481,10 +485,13 @@ def _read_output(ref: NodeOutputRef, outputs: dict[UUID, dict[str, Any] | None])
     if stored.get("status") != wanted:
         value = None
     for part in ref.field_path:
-        # A dynamic value may stop being an object partway through the path.
-        # Treat that as missing; the target schema decides whether it accepts null.
-        value = value.get(part) if isinstance(value, dict) else None
-    return value
+        # A missing row follows the same contract as a missing object field.
+        if isinstance(value, (list, tuple)):
+            index = output_index(part)
+            value = value[index] if index is not None and index < len(value) else None
+        else:
+            value = value.get(part) if isinstance(value, dict) else None
+    return _expr.evaluate(ref.expression, value) if ref.expression is not None else value
 
 
 def _placeholder_text(value: Any) -> str:
@@ -561,13 +568,37 @@ def _resolve_io(
     for binding in graph.bindings:
         if binding.target_node_id != node.id:
             continue
-        value = (
-            _render_template(
-                binding.source, outputs, graph=graph, node_id=node.id, field=binding.target_field
+        try:
+            value = (
+                _render_template(
+                    binding.source,
+                    outputs,
+                    graph=graph,
+                    node_id=node.id,
+                    field=binding.target_field,
+                )
+                if isinstance(binding.source, TemplateValue)
+                else _resolve_source(binding.source, outputs)
             )
-            if isinstance(binding.source, TemplateValue)
-            else _resolve_source(binding.source, outputs)
-        )
+        except _expr.ExpressionError as exc:
+            raise InvalidBindingError(
+                node_instance_id=node.id, field=binding.target_field, expression_failed=True
+            ) from exc
+        row = filter_value_index(definition.id, binding.target_field)
+        if row is not None:
+            # Copy on write. Different iterations share the saved graph, never their operands.
+            filters = config_overrides.get("filters", node.config.get("filters"))
+            if (
+                value is None
+                or not isinstance(filters, list)
+                or row >= len(filters)
+                or not isinstance(filters[row], dict)
+            ):
+                raise InvalidBindingError(node_instance_id=node.id, field=binding.target_field)
+            updated = list(filters)
+            updated[row] = {**filters[row], "value": value}
+            config_overrides["filters"] = updated
+            continue
         field, key = target_path(binding.target_field)
         # No owner cannot happen for a published graph - rule 9
         # (`_binding_target_field_problems`) already refused it at publish.
@@ -1241,6 +1272,7 @@ async def begin_attempt(
         node_run_id=node_run.id,
         node_instance_id=context_id,
         attempt_no=attempt_no,
+        button_wake=await channel_buttons.resume(db, node_run, latest),
         script_resume=call.script_resume,
         auth=auth,
         resumed_agent_run_id=node_run.waiting_agent_run_id,
@@ -2760,7 +2792,10 @@ async def _settle_waiting(
             db,
             run=run,
             node_run_id=node_run.id,
-            available_at=result.resume_at,
+            available_at=None
+            if isinstance(result, channel_buttons.ButtonWait)
+            and await channel_buttons.selection(db, attempt, result) is not None
+            else result.resume_at,
         )
         return
     await refresh_run_status(db, run=run)

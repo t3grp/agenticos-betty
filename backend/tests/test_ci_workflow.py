@@ -202,6 +202,8 @@ ORIGINAL_CONDITIONS = {
     "e2e": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false'",
     "security": "github.event_name != 'pull_request'",
     "docs": "!cancelled() && github.event_name != 'pull_request'",
+    "test-shard": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
+    "parsing-eval": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
     "checked-source": "github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success'",
 }
 

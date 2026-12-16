@@ -63,9 +63,29 @@ export interface ProactivityChanges {
 }
 
 /** What the welcome-message settings send. */
+/** What the table-file limits settings send: named fields change, null removes a cap. */
+export interface TableFileLimitChanges {
+  table_file_max_bytes?: number | null;
+  table_file_max_per_cell?: number | null;
+  table_file_allowed_extensions?: string[] | null;
+}
+
 export interface WelcomeDmChanges {
   welcome_dm_enabled?: boolean;
   welcome_dm_text?: string | null;
+}
+
+/** Malware-scan parameters an Owner or Admin sets for the organization (#471). */
+export interface OrganizationMalwareScan {
+  enabled: boolean;
+  /** The organization's own clamd host, inside the deployment allowlist ceiling. */
+  host: string | null;
+  port: number;
+  max_bytes: number;
+  timeout_seconds: number;
+  max_signature_age_hours: number;
+  /** Sniffed media types allowed to be scanned; empty allows any. */
+  allowed_content_types: string[];
 }
 
 export interface OrganizationTextToSpeech {
@@ -136,7 +156,7 @@ export interface Organization {
   welcome_dm_text?: string | null;
   /**
    * Whether a chat session here may grant standing consent to gated tool calls -
-   * `approve_all` in the composer's approval control. Off unless somebody who
+   * `approve_everything` in the composer's approval control. Off unless somebody who
    * holds `approvals:decide` turned it on: without a ceiling a Builder's
    * deliberate gate is one click from nothing in every conversation.
    *
@@ -154,6 +174,15 @@ export interface Organization {
   public_agenticos_attribution?: boolean;
   /** Whether a page's data may reach anonymous visitors of its public link or embeds. */
   public_live_data: boolean;
+  /** Whether workflow steps may poll a Microsoft Graph mailbox here, read-only. Absent on older servers: off. */
+  graph_mailbox_enabled?: boolean;
+  /** Whether members here may enroll and use Tailscale network connections. Absent on older servers: off. */
+  tailscale_enabled?: boolean;
+  /**
+   * This organization's malware-scan parameters (#471). Absent on older
+   * servers: off. The clamd host is null for members without `org:settings`.
+   */
+  malware_scan?: OrganizationMalwareScan;
   /**
    * A provider from the speech-to-text catalog: the default agents and channel
    * bots inherit when they transcribe with a provider.
@@ -177,6 +206,12 @@ export interface Organization {
    * and those brought in with `@`. Absent on older servers, which allow one.
    */
   max_agents_per_chat?: number;
+  /** Cap on one table record file, in bytes; null/absent is no organization cap. */
+  table_file_max_bytes?: number | null;
+  /** Cap on files in one table cell; null/absent is no organization cap. */
+  table_file_max_per_cell?: number | null;
+  /** Record-file extensions this organization accepts; null/absent is the platform list. */
+  table_file_allowed_extensions?: string[] | null;
   /**
    * What reads the documents attached to the organization's chats: the built-in
    * reader, a document parser connection, or nothing (an agent gets the file

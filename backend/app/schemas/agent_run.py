@@ -11,6 +11,7 @@ from app.db.models.agent_run import PartialReason
 from app.schemas.base import BaseSchema
 from app.schemas.conversation import MessageRead
 from app.schemas.eval_run import EvalCaseLinkRead
+from app.schemas.run_outcome import RunOutcomeRead
 
 
 class VoiceChainRead(BaseSchema):
@@ -227,6 +228,13 @@ class AgentRunRead(BaseSchema):
         description=(
             "The skills the run opened or read, among those the caller may see. Sent on "
             "the single-run read only"
+        ),
+    )
+    outcomes: list[RunOutcomeRead] = Field(
+        default_factory=list,
+        description=(
+            "What came of the run, as reported after it ended, the latest observed first. "
+            "Sent on the single-run read only"
         ),
     )
     origin: RunOriginRead | None = Field(
@@ -570,9 +578,14 @@ class ApprovalRead(BaseSchema):
             "How it was decided, which is not the same question as what was "
             "decided. `click` is somebody reading the arguments and pressing a "
             "button; `standing` is a conversation that had waived approvals in "
-            "advance, by the account `decided_by_user_id` names. Both are "
+            "advance, by the account `decided_by_user_id` names; `plan` is that "
+            "person's click on a plan listing this exact call. All are "
             "`approved`, and the record is only a record if it says which"
         ),
+    )
+    plan_approval_id: UUID | None = Field(
+        default=None,
+        description="The plan approval this call ran under, when `decided_via` is `plan`.",
     )
     note: str | None = None
     created_at: datetime | None = None
@@ -774,6 +787,13 @@ class CostSummary(BaseSchema):
         default=None, description="Start of the window these figures cover"
     )
     to_date: datetime | None = Field(default=None, description="End of it, or null for 'up to now'")
+    window_cost_usd: Decimal = Field(
+        description="Organization spend in the selected window, including ingestion, direct workflow charges and retained costs from deleted runs."
+    )
+    window_retained_usd: Decimal = Field(
+        description="Part of window_cost_usd retained by month after run deletion. "
+        "A partial month includes all retained charges for that month and can overstate the total."
+    )
     month_to_date_usd: Decimal
     partial_run_count: int = Field(
         default=0,

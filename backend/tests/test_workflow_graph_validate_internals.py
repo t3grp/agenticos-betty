@@ -6,9 +6,9 @@ to reach them would be more contrived than informative.
 """
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Annotated, Any
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -797,6 +797,25 @@ def test_an_error_handler_whose_branches_do_not_validate_offers_only_default():
     assert [port.id for port in ports[handle.id]] == ["in", "default"]
 
 
+def test_indexed_paths_follow_a_records_item_schema():
+    class _Rows(BaseModel):
+        records: tuple[str, ...]
+        scores: list[int]
+        pair: tuple[str, int]
+
+    ports = (Port(id="out", label="Out", kind="output", schema=_Rows),)
+    assert _resolve_field_path(ports, "out", ("records", "0")) is str
+    assert _resolve_field_path(ports, "out", ("scores", "17")) is int
+    for path in (
+        ("records", "-1"),
+        ("records", "name"),
+        ("pair", "1"),
+        ("scores", "01"),
+        ("records", "0", "x"),
+    ):
+        assert _resolve_field_path(ports, "out", path) is _UNKNOWN
+
+
 def test_a_path_through_a_union_of_two_types_leads_nowhere():
     class _Choice(BaseModel):
         value: int | str
@@ -840,8 +859,25 @@ def test_a_read_that_is_safe_to_repeat_may_retry():
         (tuple[int, ...], list[Any], True),
         (list[str], tuple[str, ...], True),
         (tuple[str, ...], list[int], False),
+        # A `files` input field carries `Annotated[FileRef, Field(strict=False)]`
+        # elements; the metadata is not part of what the binding carries.
+        (list[Annotated[str, "strict=False"]], tuple[str, ...], True),
+        (Annotated[list[str], "min_length=1"], tuple[str, ...], True),
+        # A UUID crosses a binding as its JSON string spelling, both ways.
+        (str, UUID, True),
+        (UUID, str, True),
+        (str, int, False),
     ],
-    ids=["tuple-into-open-list", "list-into-tuple", "wrong-element"],
+    ids=[
+        "tuple-into-open-list",
+        "list-into-tuple",
+        "wrong-element",
+        "annotated-element",
+        "annotated-list",
+        "text-into-uuid",
+        "uuid-into-text",
+        "text-into-int",
+    ],
 )
 def test_a_list_and_a_tuple_bind_to_each_other_by_what_they_hold(source, target, fits):
     assert _types_compatible(source, target) is fits

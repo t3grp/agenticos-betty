@@ -332,6 +332,7 @@ class ModelProfileRead(BaseSchema, TimestampSchema):
             secret_id=self.secret_id,
             base_url=self.base_url,
             runs_without_key=self.runs_without_key,
+            params=self.params if isinstance(self.params, dict) else None,
         )
 
 

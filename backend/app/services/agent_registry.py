@@ -60,6 +60,7 @@ from app.agents.capabilities.skills import SkillBody
 from app.agents.capabilities.subagents import SubagentsConfig
 from app.agents.mcp import PLATFORM_MCP_PREFIX, prefix_collisions
 from app.agents.model_resolver import is_decision_api, lacks_key
+from app.agents.output_schema import output_schema_problems
 from app.agents.spec import (
     SPEC_VERSION,
     AgentSpec,
@@ -256,6 +257,7 @@ DEFAULT_GRANTED_SCOPES = frozenset(
         "tables:read",
         "tables:write",
         "workflows:run",
+        "networks:use",
         "computer:use",
     }
 )
@@ -688,6 +690,19 @@ def _variable_problems(spec: AgentSpec) -> _SpecProblems:
         prompt_variables.PERSON_TIME_ZONE,
     ) and not prompt_variables.is_time_zone(spec.time_zone):
         refuse("time_zone", f"'{spec.time_zone}' is not a time zone")
+    return problems
+
+
+def _output_schema_problems(spec: AgentSpec) -> _SpecProblems:
+    """An answer format the answer validator cannot take.
+
+    Refused here and never when loading a spec: a version stored before this
+    rule runs with the unsupported keyword relaxed (`runnable_output_schema`).
+    """
+    problems = _SpecProblems()
+    if spec.output_schema is not None:
+        for problem in output_schema_problems(spec.output_schema):
+            problems.refuse("output_schema", problem)
     return problems
 
 
@@ -1490,15 +1505,16 @@ def _platform_tool_approval_problems(ref: PlatformMcpServerRef) -> list[str]:
     A name its server does not offer is the same silence as a capability's
     mistyped `tool_approval`: the tool the author meant to gate, or to let run,
     behaves as the binding's default and nobody is told. A `never` on a tool that
-    always asks would be dropped at run time just as silently.
+    always asks would be dropped at run time just as silently, unless the tool is
+    one a conversation with the person may release (`WAIVABLE`).
     """
     # Imported here: the platform's tools reach workflow execution, whose node
     # handlers import this module back.
-    from app.services.platform_mcp import platform_tool_catalog
+    from app.services.platform_mcp import agent_platform_tool_catalog
 
-    catalog = platform_tool_catalog()
+    catalog = agent_platform_tool_catalog()
     offered = {tool.name for tool in catalog}
-    always = {tool.name for tool in catalog if tool.always_asks}
+    always = {tool.name for tool in catalog if tool.always_asks and not tool.waivable}
     problems: list[str] = []
     if unknown := sorted(set(ref.tool_approval) - offered):
         problems.append(
@@ -2112,8 +2128,7 @@ class AgentRegistryService:
                             installed=slugify(template.name) in taken,
                         )
                         for template in industry.templates
-                        if not hide_architect
-                        or template.key != agent_templates.ARCHITECT_KEY
+                        if not hide_architect or template.key != agent_templates.ARCHITECT_KEY
                     ],
                 )
                 for industry in agent_templates.catalog()
@@ -2182,8 +2197,8 @@ class AgentRegistryService:
 
         It starts as the organization's own AgenticOS agent does: its
         instructions, which lead with the agent's own `{{agent_name}}`, and
-        whatever of its common capabilities, skills, platform tools, starters and budget
-        the caller left empty. Computer use, browser and coding remain explicit choices
+        whatever of its common capabilities, skills, platform tools, starters, budget
+        and unattended approval the caller left empty. Computer use, browser and coding remain explicit choices
         outside the shipped AgenticOS. The author then edits the first paragraph and
         switches off what this agent should not do. Asked for rather than implied
         by an empty spec: an integration creating a bare agent over the API is
@@ -2216,6 +2231,8 @@ class AgentRegistryService:
             update["starters"] = list(template.starters)
         if spec.budget is None and template.budget_usd is not None:
             update["budget"] = {"monthly_usd": template.budget_usd}
+        if "unattended_approval" not in spec.model_fields_set:
+            update["unattended_approval"] = template.unattended_approval
         return AgentSpec.model_validate({**spec.model_dump(), **update})
 
     async def install_template(
@@ -2274,6 +2291,7 @@ class AgentRegistryService:
                 if template.budget_usd is not None
                 else None
             ),
+            unattended_approval=template.unattended_approval,
             starters=list(template.starters),
         )
         agent = await self.create(ctx, spec, visibility=visibility, slug=slugify(template.name))
@@ -2888,6 +2906,7 @@ class AgentRegistryService:
         problems.add(await self._speech_to_text_problems(ctx, spec.speech_to_text))
         problems.add(await self._voice_problems(ctx, spec.voice))
         problems.merge(_variable_problems(spec))
+        problems.merge(_output_schema_problems(spec))
 
         problems.add(await _sandbox_problems(self.db, ctx, spec), fix=USE_STATE_WORKSPACE)
         problems.add(_coding_agent_problems(spec))
@@ -3216,6 +3235,7 @@ class AgentRegistryService:
             secret_id=profile.secret_id,
             base_url=profile.base_url,
             runs_without_key=profile.runs_without_key,
+            params=(p if isinstance(p := getattr(profile, "params", None), dict) else None),
         ):
             # Its key was deleted from the vault, which leaves the profile in
             # place with nothing to authenticate with (#2478). Every run on it
@@ -3270,6 +3290,7 @@ class AgentRegistryService:
                 secret_id=fallback.secret_id,
                 base_url=fallback.base_url,
                 runs_without_key=fallback.runs_without_key,
+                params=(p if isinstance(p := getattr(fallback, "params", None), dict) else None),
             ):
                 # A run would skip it, so an outage the chain exists for would
                 # find nothing to fall back on - said here rather than then.
@@ -4264,6 +4285,7 @@ class AgentRegistryService:
             )
             problems.add(personal_model_problems(as_agent))
         problems.merge(_variable_problems(as_agent))
+        problems.merge(_output_schema_problems(as_agent))
         problems.add(
             await _computer_use_sandbox_problems(self.db, ctx, _inheriting(as_agent, shared))
         )
@@ -5134,9 +5156,7 @@ class AgentRegistryService:
         )
         return updated
 
-    async def pause(
-        self, ctx: AuthContext, agent_id: UUID, *, reason: str | None = None
-    ) -> Agent:
+    async def pause(self, ctx: AuthContext, agent_id: UUID, *, reason: str | None = None) -> Agent:
         """Pause an agent: no new runs or triggers, and a running agent stops
         at its next tool call (#219).
 

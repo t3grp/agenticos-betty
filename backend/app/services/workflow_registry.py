@@ -59,6 +59,7 @@ from app.schemas.workflow import (
     WorkflowDraftCheck,
     WorkflowDraftUpdate,
     WorkflowEntryInputSchema,
+    WorkflowExpressionResult,
     WorkflowInputSchema,
     WorkflowLastRun,
     WorkflowList,
@@ -102,6 +103,7 @@ from app.workflows.graph.model import (
     jsonb_value_fits,
 )
 from app.workflows.graph.validate import derive_scopes, graph_size_problems, validate_graph
+from app.workflows.nodes import _expr
 from app.workflows.nodes._triggers import WebhookTriggerConfig
 from app.workflows.nodes.core_input._handler import TriggerInputConfig, effective_input_schema
 from app.workflows.python_actions import (
@@ -419,16 +421,42 @@ class WorkflowRegistryService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def node_catalog(self) -> NodeCatalog:
+    @staticmethod
+    def check_expression(expression: str) -> WorkflowExpressionResult:
+        """Parse using the same restricted language as publication, without reading any output."""
+        try:
+            _expr.check(expression)
+        except _expr.ExpressionError as exc:
+            return WorkflowExpressionResult(error=str(exc))
+        return WorkflowExpressionResult(error=None)
+
+    async def node_catalog(
+        self,
+        ctx: AuthContext | None = None,
+        *,
+        definition_id: str | None = None,
+        compact: bool = False,
+    ) -> NodeCatalog:
         """Every registered node, for the editor's palette.
 
-        Deployment-wide and gated by `Perm.WORKFLOWS_VIEW` alone - like
-        `CapabilityCatalog`, there is no resource here for a grant to widen.
+        Gated by `Perm.WORKFLOWS_VIEW` alone - like `CapabilityCatalog`,
+        there is no resource here for a grant to widen. A definition an
+        organization switches on for itself is available only in an
+        organization that has; with no caller organization it reads
+        unavailable, which is also its default.
         """
         from app.services.agent_registry import DEFAULT_GRANTED_SCOPES
 
         definitions = all_node_definitions()
         call_names = catalog_call_names(definitions, DEFAULT_GRANTED_SCOPES)
+        organization_available: dict[tuple[str, int], bool] = {}
+        asked: dict[int, bool] = {}
+        for definition in definitions:
+            check = definition.available_for_organization
+            if check is not None:
+                if id(check) not in asked:
+                    asked[id(check)] = ctx is not None and await check(self.db, ctx.organization_id)
+                organization_available[(definition.id, definition.version)] = asked[id(check)]
         items = [
             NodeCatalogEntry(
                 id=definition.id,
@@ -438,15 +466,17 @@ class WorkflowRegistryService:
                 description=definition.description,
                 kind=definition.kind,
                 config_schema=definition.config_schema.model_json_schema()
-                if definition.config_schema
+                if not compact and definition.config_schema
                 else None,
                 input_schema=definition.input_schema.model_json_schema()
-                if definition.input_schema
+                if not compact and definition.input_schema
                 else None,
                 output_schema=definition.output_schema.model_json_schema()
-                if definition.output_schema
+                if not compact and definition.output_schema
                 else None,
-                ports=[
+                ports=[]
+                if compact
+                else [
                     NodeCatalogPort(
                         id=port.id,
                         label=port.label,
@@ -458,13 +488,17 @@ class WorkflowRegistryService:
                 effect_kind=definition.effect_kind,
                 retry_guarantee=definition.retry_guarantee,
                 scopes=sorted(definition.scopes),
-                available=definition.available() if definition.available else True,
+                available=(
+                    (definition.available() if definition.available else True)
+                    and organization_available.get((definition.id, definition.version), True)
+                ),
                 python_callable=python_callable(definition),
                 python_name=call_names.get((definition.id, definition.version)),
                 loop_body_only=definition.loop_body_only,
                 exclusive_branches=definition.exclusive_branches,
             )
             for definition in definitions
+            if definition_id is None or definition.id == definition_id
         ]
         return NodeCatalog(items=items, total=len(items))
 

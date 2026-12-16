@@ -63,9 +63,7 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   if (!chunks.length) return {};
   try {
     const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    return typeof parsed === "object" && parsed !== null
-      ? (parsed as Record<string, unknown>)
-      : {};
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
   } catch {
     return {};
   }
@@ -137,7 +135,7 @@ const server = createServer(async (request, response) => {
     const body = await readJson(request);
     const session = String(body.session_uri ?? "");
     const match = session.match(/^synthetic-(approve|deny)-(ca_e2e_[a-z]+_\d+)$/);
-    const account = match ? accounts.get(match[2]) : undefined;
+    const account = match ? accounts.get(match[2]!) : undefined;
     if (!match || !account || account.sessionConsumed || account.userId !== body.user_id) {
       return send(response, 400, { detail: "identity session did not match" });
     }
@@ -163,7 +161,7 @@ const server = createServer(async (request, response) => {
 
   const remove = path.match(/^\/api\/v3\.1\/connected_accounts\/(ca_e2e_[a-z]+_\d+)$/);
   if (request.method === "DELETE" && remove) {
-    if (!accounts.delete(remove[1])) return send(response, 404, { detail: "not found" });
+    if (!accounts.delete(remove[1]!)) return send(response, 404, { detail: "not found" });
     return send(response, 200, {});
   }
 

@@ -40,12 +40,13 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from mcp.shared.auth import OAuthToken
 from pydantic import SecretStr, TypeAdapter
+from pydantic_ai.toolsets import CombinedToolset
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -78,6 +79,10 @@ from app.agents.spec import (
 )
 from app.core.audit import record_audit
 from app.core.background import spawn_after_commit
+from app.core.business_central_credential import (
+    BusinessCentralCredential,
+    BusinessCentralSettings,
+)
 from app.core.config import settings
 from app.core.exceptions import (
     AlreadyExistsError,
@@ -132,9 +137,13 @@ from app.services.mcp_catalog import get_entry
 from app.services.notifications import NotificationService
 from app.services.organization_secret import OrganizationSecretService
 from app.services.portals import github_app, github_oauth, google_oauth, microsoft_oauth
+from app.services.portals.exceptions import PortalWriteNotGranted
 from app.services.portals.github_app import GitHubAppPortalAdapter
 from app.services.resource_usage import agents_using_mcp
 from app.services.sharing import SharingService
+
+if TYPE_CHECKING:
+    from app.services.platform_mcp._projects import ProjectMcpContext
 
 logger = logging.getLogger(__name__)
 
@@ -2158,7 +2167,7 @@ class McpConnectionService:
         )
         redirect_uri = _oauth_redirect_uri()
         state = secrets.token_urlsafe(32)
-        scopes = list(portal.read_scopes)
+        scopes = [*portal.read_scopes, *portal.write_scopes]
         code_verifier: str | None = None
         if isinstance(creds, MicrosoftOAuthAppSecret):
             pkce = mcp_oauth.new_pkce()
@@ -2183,6 +2192,8 @@ class McpConnectionService:
                 redirect_uri=redirect_uri,
                 scopes=scopes,
                 state=state,
+                # A mailbox may need a different account even with a single Google session.
+                select_account=True,
             )
         payload = McpOAuthPayload(
             # A portal grant points at the API it reads rather than at an MCP
@@ -3057,6 +3068,189 @@ class McpConnectionService:
             raise AuthorizationError(message="This Odoo account needs to be connected again")
         return payload.integration_odoo
 
+    async def connect_business_central_account(
+        self,
+        ctx: AuthContext,
+        *,
+        credential: BusinessCentralCredential,
+        label: str,
+        write: bool,
+        settings: BusinessCentralSettings | None = None,
+        connection_id: UUID | None = None,
+    ) -> McpConnection:
+        """Seal one pinned Business Central company as an organization account.
+
+        Organization-only by design (one organization per company): there is
+        no personal variant, and `write` (unposted-draft creation) is an
+        explicit opt-in that defaults off at the API schema.
+        """
+        refuse_binding_while_impersonating("Connecting an account")
+        from app.repositories import member_repo
+        from app.services.integrations.business_central import identify
+
+        if (
+            await member_repo.get_active(
+                self.db, organization_id=ctx.organization_id, user_id=ctx.subject_id
+            )
+            is None
+        ):
+            raise AuthorizationError(
+                message="Connecting an account requires current organization membership"
+            )
+        existing = await self._reconnect_account(
+            ctx,
+            connection_id,
+            provider="business_central",
+            auth_type="business_central",
+            for_organization=True,
+        )
+        settings = settings or BusinessCentralSettings()
+        await identify(credential, settings=settings)
+        payload = McpOAuthPayload(
+            server_url="https://api.businesscentral.dynamics.com",
+            started_at=_now_epoch(),
+            authorization_endpoint="",
+            token_endpoint=credential.token_url,
+            client_id=str(credential.client_id),
+            resource="https://api.businesscentral.dynamics.com/.default",
+            redirect_uri="",
+            provider="business_central",
+            integration_write_enabled=write,
+            integration_business_central=credential,
+            integration_business_central_settings=settings,
+            account_source_organization_id=ctx.organization_id,
+        )
+        sealed = seal(payload.model_dump_json(), scope=VaultScope.organization(ctx.organization_id))
+        row = existing or await mcp_connection_repo.create_org_scoped(
+            self.db,
+            organization_id=ctx.organization_id,
+            created_by_user_id=ctx.subject_id,
+            name=f"business-central-account-{uuid4().hex}",
+            label=label or credential.environment[:64],
+            url="https://api.businesscentral.dynamics.com",
+            sealed_token=sealed.ciphertext,
+            secret_key_version=sealed.key_version,
+            allowed_tools=None,
+            catalog_key="business_central",
+            purpose="account",
+            auth_type="business_central",
+            account_source_organization_id=ctx.organization_id,
+        )
+        saved = await mcp_connection_repo.update(
+            self.db,
+            db_connection=row,
+            update_data={
+                "url": "https://api.businesscentral.dynamics.com",
+                "auth_type": "business_central",
+                "auth_token": None,
+                "secret_key_version": sealed.key_version,
+                "is_enabled": True,
+                "oauth_state": None,
+                "oauth_pending_payload": None,
+                "poll_cursor": None,
+                "last_error": None,
+                "label": label or row.label,
+                "account_source_organization_id": ctx.organization_id,
+                "authorization_generation": uuid4(),
+                "oauth_payload": sealed.ciphertext,
+                "granted_scopes": (
+                    ["business_central:read", "business_central:write"]
+                    if write
+                    else ["business_central:read"]
+                ),
+                "account_email": f"{credential.environment}/{credential.company_id}",
+                "last_status": "ok",
+            },
+        )
+        return await self._record_native_connection(ctx, saved)
+
+    def integration_business_central_credential(
+        self, account: McpConnection, *, organization_id: UUID
+    ) -> tuple[BusinessCentralCredential, BusinessCentralSettings]:
+        """The pinned credential and parameters, only for its own organization."""
+        if (
+            account.auth_type != "business_central"
+            or account.scope != "org"
+            or account.organization_id != organization_id
+            or account_source_organization(account) != organization_id
+            or not account.is_enabled
+        ):
+            raise AuthorizationError(
+                message="This is not an authorized Business Central account for this organization"
+            )
+        payload = _decode_payload(account, account.oauth_payload)
+        if payload is None or payload.integration_business_central is None:
+            raise AuthorizationError(
+                message="This Business Central account needs to be connected again"
+            )
+        return (
+            payload.integration_business_central,
+            payload.integration_business_central_settings or BusinessCentralSettings(),
+        )
+
+    def business_central_parameters(self, account: McpConnection) -> dict | None:
+        """Non-secret parameters for the console; None for other providers."""
+        if account.catalog_key != "business_central":
+            return None
+        payload = _decode_payload(account, account.oauth_payload)
+        if payload is None or payload.integration_business_central is None:
+            return None
+        credential = payload.integration_business_central
+        return {
+            "tenant_id": credential.tenant_id,
+            "environment": credential.environment,
+            "company_id": credential.company_id,
+            "client_id": credential.client_id,
+            "write": payload.integration_write_enabled,
+            "is_enabled": account.is_enabled,
+            "settings": payload.integration_business_central_settings or BusinessCentralSettings(),
+        }
+
+    async def update_business_central_account(
+        self,
+        ctx: AuthContext,
+        account_id: UUID,
+        *,
+        write: bool | None,
+        is_enabled: bool | None,
+        label: str | None,
+        settings: BusinessCentralSettings | None,
+    ) -> McpConnection:
+        """Edit enablement, drafting opt-in and limits without the secret."""
+        refuse_binding_while_impersonating("Updating an account")
+        from app.services.integrations.business_central import validate_settings
+
+        account = await self.get_org_account(ctx, account_id)
+        if account.catalog_key != "business_central" or account.auth_type != "business_central":
+            raise AuthorizationError(message="This is not a Business Central account")
+        payload = _decode_payload(account, account.oauth_payload)
+        if payload is None or payload.integration_business_central is None:
+            raise AuthorizationError(
+                message="This Business Central account needs to be connected again"
+            )
+        if settings is not None:
+            validate_settings(settings)
+            payload = payload.model_copy(update={"integration_business_central_settings": settings})
+        if write is not None:
+            payload = payload.model_copy(update={"integration_write_enabled": write})
+        sealed = seal(payload.model_dump_json(), scope=VaultScope.organization(ctx.organization_id))
+        effective_write = payload.integration_write_enabled
+        return await mcp_connection_repo.update(
+            self.db,
+            db_connection=account,
+            update_data={
+                "oauth_payload": sealed.ciphertext,
+                "secret_key_version": sealed.key_version,
+                "granted_scopes": (
+                    ["business_central:read", "business_central:write"]
+                    if effective_write
+                    else ["business_central:read"]
+                ),
+                **({"is_enabled": is_enabled} if is_enabled is not None else {}),
+                **({"label": label} if label is not None else {}),
+            },
+        )
+
     async def connect_slack_token(
         self,
         ctx: AuthContext,
@@ -3687,6 +3881,7 @@ class McpConnectionService:
             payload = _payload_pinned_to_google(
                 connection, payload.model_copy(update={"client_secret": org_secret})
             )
+        previous_refresh = None
         if payload.bridge_url:
             from app.services.integrations import bridge
 
@@ -3725,8 +3920,8 @@ class McpConnectionService:
                 live = _decode_payload(connection, connection.oauth_payload)
                 if live is not None and live.refresh_token:
                     if connection.purpose != "account":
-                        # Keep polling grants working when re-consent omits a refresh token.
-                        payload = payload.model_copy(update={"refresh_token": live.refresh_token})
+                        # Wait for the mailbox identity before retaining offline access.
+                        previous_refresh = live.refresh_token
                     else:
                         # The account picker can switch identities, and the displayed
                         # address is not proof that the old token belongs to this grant.
@@ -3806,7 +4001,14 @@ class McpConnectionService:
                 else None
             )
             if not _same_account(poll_cursor, fresh):
+                if previous_refresh and connection.portal_key in portal_catalog.MAILBOX_PORTAL_KEYS:
+                    raise OAuthError(
+                        "Could not confirm the same mailbox. Reconnect and allow offline access "
+                        "to replace the existing account."
+                    )
                 poll_cursor = fresh
+        if previous_refresh:
+            payload = payload.model_copy(update={"refresh_token": previous_refresh})
         connection = await mcp_connection_repo.update(
             self.db,
             db_connection=connection,
@@ -4241,6 +4443,26 @@ class McpConnectionService:
             return None
         return await _oauth_access_token(grant)
 
+    async def portal_write_token(self, *, organization_id: UUID, portal_key: str) -> str | None:
+        """A live access token for a step that changes mail the poll reads.
+
+        As `portal_read_token`, and `None` for the same reasons, but the grant must
+        also hold the portal's `write_scopes`. A grant consented before those were
+        asked for keeps polling; only writing waits for the reconnect.
+
+        Raises:
+            PortalWriteNotGranted: The grant does not hold the write scopes.
+        """
+        grant = await mcp_connection_repo.get_portal_grant(
+            self.db, organization_id=organization_id, portal_key=portal_key
+        )
+        if grant is None or not grant.is_enabled:
+            return None
+        portal = portal_catalog.BY_KEY[portal_key]
+        if not portal_catalog.covers_scopes(portal.write_scopes, grant.granted_scopes or ()):
+            raise PortalWriteNotGranted(details={"portal_key": portal_key})
+        return await _oauth_access_token(grant)
+
     async def reply_mailbox_token(
         self,
         ctx: AuthContext,
@@ -4637,6 +4859,12 @@ class ResolvedMcpToolsets:
     """Each tool an organization connection serves, by the name the model calls,
     mapped to that connection. Filled as the run lists its tools, so read it once
     the run has run - it is what the transcript records each call against."""
+    project_context: ProjectMcpContext | None = None
+
+
+def _held(spec: McpServerSpec, writes_ask: bool) -> McpServerSpec:
+    """`spec` with every call not declared read-only asking afresh, where `writes_ask`."""
+    return replace(spec, writes_ask=True) if writes_ask else spec
 
 
 async def build_toolsets_for_agent(
@@ -4647,12 +4875,16 @@ async def build_toolsets_for_agent(
     sender_user_id: UUID | None = None,
     test_connections: Mapping[UUID, UUID | None] | None = None,
     platform_credential: str | None = None,
+    include_project_workspace: bool = False,
     personal_sources: Mapping[UUID, McpSourceIdentity] | None = None,
     organization_sources: Mapping[UUID, McpSourceIdentity] | None = None,
     taken_names: Mapping[str, str] | None = None,
     recheck_sources: bool = False,
     agent_id: UUID | None = None,
     allow_mcp_apps: bool = False,
+    with_the_person: bool = False,
+    read_alone: bool = True,
+    quotes_others: bool = False,
 ) -> ResolvedMcpToolsets:
     """Agent toolsets for a published agent: exactly the servers its spec names.
 
@@ -4699,6 +4931,14 @@ async def build_toolsets_for_agent(
     inside :class:`~app.agents.mcp.LeftOutOnClash`, which leaves it out of a step
     where one of its tool names is taken (#2890).
 
+    `with_the_person` is a run in a conversation with the person it is for, where
+    the platform binding's `never` on a waivable tool stands (`platform_spec`).
+    `read_alone` is a run whose answer only its person reads; elsewhere the
+    platform server leaves out the tools reading their own day and accounts.
+    `quotes_others` is a run whose input quotes other people: every call to any
+    bound server that does not declare it only reads asks the person afresh,
+    whatever the binding says - the platform's own and every external one alike.
+
     `recheck_sources` guards delegated external runs against connected-account
     revocation or narrowing before each tool call, using a fresh session.
 
@@ -4741,6 +4981,9 @@ async def build_toolsets_for_agent(
                     allowed_tools=ref.allowed_tools,
                     approval="all" if ref.approval == "all" else "writes",
                     tool_approval=ref.tool_approval,
+                    with_the_person=with_the_person,
+                    read_alone=read_alone,
+                    quotes_others=quotes_others,
                 )
                 specs.append(spec)
                 bindings[id(spec)] = "this platform's own server"
@@ -4756,7 +4999,10 @@ async def build_toolsets_for_agent(
                 organization_id=organization_id,
             )
             for account in own:
-                own_spec = _bound(account.spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps)
+                own_spec = _held(
+                    _bound(account.spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps),
+                    quotes_others,
+                )
                 specs.append(own_spec)
                 bindings[id(own_spec)] = f"each person's own {ref.catalog_key}"
                 reaches[id(own_spec)] = AccountNote(
@@ -4785,7 +5031,9 @@ async def build_toolsets_for_agent(
                 found=found,
             )
             if spec is not None:
-                spec = _bound(spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps)
+                spec = _held(
+                    _bound(spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps), quotes_others
+                )
                 specs.append(spec)
                 bindings[id(spec)] = f"the connection {spec.name!r}"
             continue
@@ -4842,6 +5090,7 @@ async def build_toolsets_for_agent(
             authorization_generation=connection.authorization_generation,
             agent_id=agent_id,
             binding_key=binding_key(ref),
+            writes_ask=quotes_others,
         )
         specs.append(spec)
         bindings[id(spec)] = f"the connection {connection.name!r}"
@@ -4910,7 +5159,16 @@ async def build_toolsets_for_agent(
             )
         )
     toolsets: list[Any] = []
+    project_context = None
     for spec, toolset in attached:
+        if include_project_workspace and spec.in_process:
+            from app.services.platform_mcp._projects import ProjectMcpContext, project_mcp_toolset
+
+            context = ProjectMcpContext()
+            projects = project_mcp_toolset(context, spec)
+            if projects is not None:
+                project_context = context
+                toolset = CombinedToolset([toolset, projects])
         guarded = _guarded(toolset, spec, binding=bindings[id(spec)], taken=taken_names)
         if (recheck_sources or spec.recheck_source) and spec.source_connection_id is not None:
             guarded = AuthorityChecked(
@@ -4940,6 +5198,7 @@ async def build_toolsets_for_agent(
             if spec.managed_app_name is not None
         ],
         origins=origins,
+        project_context=project_context,
         sources={
             spec.source_connection_id: McpSourceIdentity(
                 endpoint_hash=hashlib.sha256((spec.source_url or spec.url).encode()).hexdigest(),

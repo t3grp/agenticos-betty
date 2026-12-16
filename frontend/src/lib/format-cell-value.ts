@@ -51,11 +51,14 @@ export function formatCellValue(
     case "formula":
       // A formula answers with whatever it works out - a yes or no reads as one.
       return typeof value === "boolean" ? boolLabel(value) : scalarText(value, locale);
+    case "autonumber":
+      return numberKey(column, value);
     case "lookup":
       return Array.isArray(value)
         ? value.map((item) => scalarText(item, locale)).join(listSeparator(locale))
         : scalarText(value, locale);
     case "link":
+    case "file":
       // Ids name nothing to a reader; `recordCellText` names them from the record.
       return Array.isArray(value) ? String(value.length) : "";
     case "rating":
@@ -74,6 +77,12 @@ export function formatCellValue(
     default:
       return scalarText(value, locale);
   }
+}
+
+/** An automatic number as it is shown: `AOS-431` with a prefix, `431` without; `number_key`. */
+export function numberKey(column: Pick<ColumnDef, "prefix">, value: CellValue): string {
+  if (typeof value !== "number") return "";
+  return column.prefix ? `${column.prefix}-${value}` : String(value);
 }
 
 const scientificFormats = new Map<string, Intl.NumberFormat>();
@@ -186,6 +195,9 @@ export function recordCellText(
     );
   if (column.type === "link") {
     return (record.links?.[column.id] ?? []).map((linked) => linked.label).join(", ");
+  }
+  if (column.type === "file") {
+    return (record.files?.[column.id] ?? []).map((file) => file.filename).join(", ");
   }
   return formatCellValue(column, record.values[column.id] ?? null, boolLabel, locale, display);
 }
