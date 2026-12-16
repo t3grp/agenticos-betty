@@ -22,7 +22,7 @@ vi.mock("@/lib/file-access", async (importOriginal) => ({
   saveBlob: vi.fn(),
 }));
 vi.mock("@/components/kb/file-viewer", () => ({
-  FileViewer: ({
+  SnapshotViewer: ({
     kbId,
     doc,
     onClose,
@@ -33,6 +33,22 @@ vi.mock("@/components/kb/file-viewer", () => ({
   }) => (
     <div data-testid="viewer">
       <span>{`${kbId}:${doc.id}`}</span>
+      <button onClick={onClose}>close-viewer</button>
+    </div>
+  ),
+}));
+vi.mock("@/components/kb/parse-preview-dialog", () => ({
+  DocumentPreviewDialog: ({
+    kbId,
+    document,
+    onClose,
+  }: {
+    kbId: string;
+    document: { id: string };
+    onClose: () => void;
+  }) => (
+    <div data-testid="viewer">
+      <span>{`${kbId}:${document.id}`}</span>
       <button onClick={onClose}>close-viewer</button>
     </div>
   ),
