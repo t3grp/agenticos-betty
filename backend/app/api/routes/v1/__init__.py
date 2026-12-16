@@ -16,6 +16,7 @@ from app.api.routes.v1 import (
     health,
     mcp_oauth,
     network_connections,
+    network_targets,
     public_openapi,
 )
 from app.api.routes.v1 import admin_users, auth, mfa, users
@@ -29,6 +30,7 @@ from app.api.routes.v1 import accepted_queued_messages
 from app.api.routes.v1 import room_thread_context
 from app.api.routes.v1 import conversation_message_pins
 from app.api.routes.v1 import admin_conversations
+from app.api.routes.v1 import me_agenda
 from app.api.routes.v1 import me_channel_link
 from app.api.routes.v1 import me_whatsapp_personal
 from app.api.routes.v1 import me_connected_accounts
@@ -337,6 +339,7 @@ v1_router.include_router(
 )
 v1_router.include_router(me_suggestions.router, prefix="/me/suggestions", tags=["me:suggestions"])
 v1_router.include_router(me_watches.router, prefix="/me/watches", tags=["me:watches"])
+v1_router.include_router(me_agenda.router, prefix="/me/agenda", tags=["me:agenda"])
 
 v1_router.include_router(
     me_channel_link.router, prefix="/me/channel-link", tags=["me:channel-link"]
@@ -446,6 +449,24 @@ from app.api.routes.v1 import personal_model_keys
 
 v1_router.include_router(
     network_connections.router, prefix="/network-connections", tags=["network-connections"]
+)
+v1_router.include_router(
+    network_targets.connection_router,
+    prefix="/network-connections",
+    tags=["network-targets"],
+)
+v1_router.include_router(
+    sharing.network_connection_sharing_router,
+    prefix="/network-connections",
+    tags=["network-connections:sharing"],
+)
+v1_router.include_router(
+    network_targets.router, prefix="/network-targets", tags=["network-targets"]
+)
+v1_router.include_router(
+    sharing.network_target_sharing_router,
+    prefix="/network-targets",
+    tags=["network-targets:sharing"],
 )
 
 v1_router.include_router(

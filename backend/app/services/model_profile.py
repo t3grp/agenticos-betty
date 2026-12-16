@@ -20,6 +20,7 @@ from app.agents.model_resolver import (
     ModelApi,
     ModelRegion,
     ModelRequestSpec,
+    ProfileFallback,
     ProviderSpec,
     ResolvedCredential,
     api_for_model,
@@ -50,6 +51,7 @@ from app.core.permissions import AuthContext, Perm
 from app.core.secret_kinds import (
     NOT_STORED_FOR_ADDRESS,
     NOT_STORED_FOR_ADDRESS_REASON,
+    ApiKeySecret,
     AwsCredentialsSecret,
     AzureOpenAISecret,
     GcpServiceAccountSecret,
@@ -82,6 +84,8 @@ from app.schemas.model_profile import (
 )
 from app.schemas.token_pricing import TokenPricing
 from app.services.access import AGENT, SECRET, accessible_ids, resolve_access
+from app.services.bifrost_model import configured as bifrost_configured
+from app.services.bifrost_model import is_managed as is_bifrost_managed
 from app.services.claude_subscription import ClaudeSubscriptionService, subscription_owner
 from app.services.currency import CurrencyService
 from app.services.model_catalog import CUSTOM_LISTINGS, CatalogModel, models_for
@@ -200,6 +204,7 @@ def usable_for_agents(profile: ModelProfile) -> bool:
         secret_id=profile.secret_id,
         base_url=profile.base_url,
         runs_without_key=profile.runs_without_key,
+        params=profile.params if isinstance(profile.params, dict) else None,
     )
 
 
@@ -377,7 +382,16 @@ class ModelProfileService:
 
     async def list_profiles(self, ctx: AuthContext) -> list[ModelProfile]:
         profiles = await credential_repo.list_profiles(self.db, organization_id=ctx.organization_id)
-        return [profile for profile in profiles if _profile_accessible(profile, ctx)]
+        visible = [profile for profile in profiles if _profile_accessible(profile, ctx)]
+        if any(is_bifrost_managed(profile) for profile in visible) and not (
+            bifrost_configured() and await self._bifrost_enabled(ctx.organization_id)
+        ):
+            visible = [profile for profile in visible if not is_bifrost_managed(profile)]
+        return visible
+
+    async def _bifrost_enabled(self, organization_id: UUID) -> bool:
+        org = await organization_repo.get_by_id(self.db, organization_id)
+        return org is not None and org.bifrost_model_enabled is True
 
     async def list_profile_views(self, ctx: AuthContext) -> list[ModelProfileRead]:
         """Picker views with one native-state read for this caller's own profiles."""
@@ -726,6 +740,10 @@ class ModelProfileService:
                 details={"permission": Perm.BUDGETS_MANAGE.value},
             )
         profile = await self._get_profile(ctx, profile_id)
+        if is_bifrost_managed(profile):
+            raise AuthorizationError(
+                message="The Bifrost model is managed by the deployment and cannot be edited"
+            )
         if changes.custom_pricing is not None:
             await CurrencyService(self.db).validate_pricing(changes.custom_pricing)
         spec = get_provider(profile.provider)
@@ -887,6 +905,11 @@ class ModelProfileService:
         # delete are then one step as far as those writes can see (#2478).
         await hold_subject(self.db, LockScope.MODEL_PROFILE_REFERENCES, ctx.organization_id)
         profile = await self._get_profile(ctx, profile_id)
+        if is_bifrost_managed(profile):
+            raise AuthorizationError(
+                message="The Bifrost model is managed by the deployment; "
+                "opt out in organization settings instead"
+            )
         users = await agent_repo.naming_model_profile(
             self.db, organization_id=ctx.organization_id, profile_id=profile_id
         )
@@ -1029,6 +1052,26 @@ class ModelProfileService:
         exchange_rates = await CurrencyService(self.db).rates_for(
             pricing, include_provider_rates=profile.provider == "stav"
         )
+        if is_bifrost_managed(profile):
+            if not await self._bifrost_enabled(organization_id):
+                raise AuthorizationError(
+                    message="The Bifrost model is turned off for this organization",
+                    details={"profile_id": str(profile.id)},
+                )
+            if not bifrost_configured() or settings.BIFROST_API_KEY is None:
+                raise ConfigurationError(
+                    message="Bifrost is not configured on this deployment "
+                    "(BIFROST_API_KEY / BIFROST_MODEL)"
+                )
+            return ResolvedCredential(
+                provider="bifrost",
+                custom_pricing=pricing,
+                exchange_rates=dict(exchange_rates),
+                profile_id=profile.id,
+                secret=ApiKeySecret(api_key=settings.BIFROST_API_KEY),
+                base_url=settings.BIFROST_BASE_URL,
+                api="chat",
+            )
         if profile.secret_id is None:
             if not lacks_key(
                 profile.provider,
@@ -1165,10 +1208,10 @@ class ModelProfileService:
                 ),
                 details={"profile_id": str(spec.profile_id)},
             )
-        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], person)]
+        usable = [entry for entry in spec.fallbacks if await _may_spend(entry.credential, person)]
         if person is None or not any(
             _personal_gateway(credential)
-            for credential in (spec.credential, *(entry[0] for entry in usable))
+            for credential in (spec.credential, *(entry.credential for entry in usable))
         ):
             return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
         # Subscription accounts are the runner's own: bound only now, to the
@@ -1177,8 +1220,12 @@ class ModelProfileService:
             spec,
             credential=await bind_to_person(self.db, spec.credential, ctx.organization_id, person),
             fallbacks=[
-                (await bind_to_person(self.db, credential, ctx.organization_id, person), model)
-                for credential, model in usable
+                entry._replace(
+                    credential=await bind_to_person(
+                        self.db, entry.credential, ctx.organization_id, person
+                    )
+                )
+                for entry in usable
             ],
         )
 
@@ -1213,7 +1260,7 @@ class ModelProfileService:
                 ),
                 details={"profile_id": str(spec.profile_id)},
             )
-        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], None)]
+        usable = [entry for entry in spec.fallbacks if await _may_spend(entry.credential, None)]
         return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
 
     async def profile_for_organization(
@@ -1286,7 +1333,7 @@ class ModelProfileService:
             )
         credential = await self.resolve_credential(organization_id, profile, ctx=ctx)
 
-        fallbacks: list[tuple[ResolvedCredential, str]] = []
+        fallbacks: list[ProfileFallback] = []
         fallback_ids = [UUID(pid) for pid in profile.fallback_profile_ids[:MAX_FALLBACK_DEPTH]]
         if native_decision and fallback_ids:
             raise BadRequestError(
@@ -1322,9 +1369,10 @@ class ModelProfileService:
                     continue
                 try:
                     fallbacks.append(
-                        (
+                        ProfileFallback(
                             await self.resolve_credential(organization_id, fallback, ctx=ctx),
                             fallback.model,
+                            dict(fallback.params),
                         )
                     )
                 except BadRequestError, AuthorizationError:

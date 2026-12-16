@@ -5,6 +5,7 @@ import {
   Bug,
   ChartNoAxesColumn,
   Building2,
+  CalendarClock,
   LayoutDashboard,
   MessagesSquare,
   Plug,
@@ -94,6 +95,7 @@ export const NAV_GROUPS: NavGroup[] = [
     domain: "use",
     items: [
       { labelKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
+      { labelKey: "today", href: ROUTES.TODAY, icon: CalendarClock },
       { labelKey: "chat", href: ROUTES.CHAT, icon: MessageSquare },
       {
         labelKey: "inbox",

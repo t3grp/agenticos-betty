@@ -163,13 +163,16 @@ class TestToolDeclarations:
     # assertions here are about names, not about search results.
     RESOURCES = {
         "kb_collection_names": ["kb_1"],
+        # The organization Tailscale switch, resolved by the runner; without
+        # it `network_targets` builds nothing.
+        "network_targets_enabled": True,
         # The credential the runner mints for the person a run acts for; without
         # one `platform` builds nothing, and its tools would escape the check.
         "platform_credential": SecretStr("aos_0123abcdsecret"),
         # Any object at all: `channel_tools` builds when a run is in a channel
         # and contributes nothing when it is not, and this test is about the
         # names it offers rather than what a platform answers.
-        CHANNEL_DIRECTORY_RESOURCE: SimpleNamespace(),
+        CHANNEL_DIRECTORY_RESOURCE: SimpleNamespace(adapter=SimpleNamespace(platform="slack")),
         "channel_actions": SimpleNamespace(),
         # The folders the runner resolved; one scratch folder needs no credential.
         MIRAGE_MOUNTS_RESOURCE: ResolvedTerminal(
@@ -308,6 +311,8 @@ class TestToolDeclarations:
         "system_reminders": {"goal_reanchor": {}},
         # Builds `None` naming no workflow: one named is what makes it offer its tools.
         "workflows": {"workflow_ids": ["00000000-0000-0000-0000-000000000002"]},
+        # Builds `None` naming no target: one named is what makes it offer its tool.
+        "network_targets": {"target_ids": ["00000000-0000-0000-0000-000000000002"]},
         # Members are required, with no default: one member is what makes the
         # config valid, and the widest shape - three - is what the builder must
         # still resolve without a model for any of them.
@@ -610,6 +615,8 @@ class TestReadOnlyDeclarations:
     WRITES = frozenset(
         {
             ("babysit_pr", "babysit_pr_stop"),
+            ("business_central", "business_central_create_draft"),
+            ("network_targets", "network_request"),
             ("gmail", "gmail_create_draft"),
             ("gmail", "gmail_send_message"),
             ("gmail", "gmail_modify_labels"),
@@ -731,6 +738,7 @@ class TestReadOnlyDeclarations:
             ("image_generation", "generate_image"),
             ("text_to_speech", "generate_speech"),
             ("follow_ups", "suggest_next_steps"),
+            ("follow_ups", "offer_buttons"),
             ("follow_ups", "propose_setup"),
             ("video_generation", "generate_video"),
             ("memory_files", "write_memory"),
@@ -739,8 +747,6 @@ class TestReadOnlyDeclarations:
             ("sandbox", "write_file"),
             ("sandbox", "edit_file"),
             ("sandbox", "execute"),
-            ("projects", "write_project_file"),
-            ("projects", "transfer_project_file"),
             ("visuals", "draw"),
             ("visuals", "revise_visual"),
             ("visuals", "read_visual"),
@@ -1500,12 +1506,8 @@ class TestConsoleCapabilityGuide:
         guide = self._guide("en")
 
         assert {
-            d.id: d.name
-            for d in all_capabilities()
-            if d.id not in DISCOVERED_CAPABILITY_IDS
-        } == {
-            cap_id: entry["name"] for cap_id, entry in guide.items()
-        }
+            d.id: d.name for d in all_capabilities() if d.id not in DISCOVERED_CAPABILITY_IDS
+        } == {cap_id: entry["name"] for cap_id, entry in guide.items()}
 
     def test_the_glossary_names_each_capability_as_the_console_does(self):
         """`docs/reference/glossary*.md` is the one list of names (#2075); a

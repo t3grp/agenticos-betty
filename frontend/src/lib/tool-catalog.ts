@@ -184,6 +184,52 @@ export interface ToolEntry {
  * there.
  */
 export const TOOL_CATALOG: Record<string, ToolEntry> = {
+  business_central_create_draft: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+
+  business_central_find_draft: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_accounts: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_currencies: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_dimension_values: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_dimensions: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_tax_groups: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_vendors: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_read_draft: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
   odoo_sales_confirm_orders: {
     kind: "write",
     render: "generic",
@@ -1285,51 +1331,13 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
   transfer_phone_call: { kind: "write", render: "generic", captionKey: "phoneTransferring" },
   end_phone_call: { kind: "write", render: "generic", captionKey: "phoneEnding" },
   run_workflow: { kind: "write", render: "generic", captionKey: "workflowRunning" },
+  // network_targets - a POST may change the far side, so it is a write.
+  network_request: { kind: "write", render: "generic", captionKey: "networkRequesting" },
   get_workflow_run: { kind: "read", render: "generic", captionKey: "workflowRunReading" },
 
-  // Projects return scoped metadata/text, not sandbox command output.
-  search_projects: {
-    kind: "search",
-    render: "generic",
-    verbs: { now: "lookingFor", done: "lookedFor" },
-  },
-  select_project_context: {
-    kind: "knowledge",
-    render: "generic",
-    captionKey: "selectingProjectContext",
-    displayNameKey: "selectedProjectContext",
-  },
-  list_project_files: {
-    kind: "list",
-    render: "generic",
-    verbs: { now: "listing", done: "listed" },
-  },
-  read_project_file: {
-    kind: "read",
-    render: "generic",
-    verbs: { now: "reading", done: "read" },
-  },
-  write_project_file: {
-    kind: "write",
-    render: "generic",
-    verbs: { now: "writing", done: "wrote" },
-  },
-  transfer_project_file: {
-    kind: "write",
-    render: "generic",
-    captionKey: "transferringProjectFile",
-    displayNameKey: "transferredProjectFile",
-  },
   // #3686 - an existing file shown as a card under the answer; the step stays a
   // line, the card is drawn with the turn's produced outputs.
   present_file: {
-    kind: "read",
-    render: "generic",
-    captionKey: "presentingFile",
-    displayNameKey: "presentedFile",
-    staysClosed: true,
-  },
-  present_project_file: {
     kind: "read",
     render: "generic",
     captionKey: "presentingFile",
@@ -1355,6 +1363,13 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
   },
 
   // follow_ups - next steps, drawn as buttons under the answer (#2301).
+  offer_buttons: {
+    kind: "tool",
+    render: "generic",
+    captionKey: "suggestingNextSteps",
+    displayNameKey: "nextSteps",
+    hidden: true,
+  },
   suggest_next_steps: {
     kind: "tool",
     render: "generic",
@@ -1749,6 +1764,51 @@ export const CHAT_TOOLS: Record<string, ToolEntry> = {
  * registers.
  */
 export const LEGACY_TOOLS: Record<string, ToolEntry> = {
+  // Saved transcripts from before project tools moved to AgenticOS MCP.
+  search_projects: {
+    kind: "search",
+    render: "generic",
+    verbs: { now: "lookingFor", done: "lookedFor" },
+  },
+  select_project_context: {
+    kind: "knowledge",
+    render: "generic",
+    captionKey: "selectingProjectContext",
+    displayNameKey: "selectedProjectContext",
+  },
+  list_project_files: {
+    kind: "list",
+    render: "generic",
+    verbs: { now: "listing", done: "listed" },
+  },
+  inspect_current_project_csv: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  read_project_file: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  write_project_file: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  transfer_project_file: {
+    kind: "write",
+    render: "generic",
+    captionKey: "transferringProjectFile",
+    displayNameKey: "transferredProjectFile",
+  },
+  present_project_file: {
+    kind: "read",
+    render: "generic",
+    captionKey: "presentingFile",
+    displayNameKey: "presentedFile",
+    staysClosed: true,
+  },
   // Retired Tables capability: saved approvals and transcripts still name these tools.
   // Reads are lookups, writes are edits; `delete_record` is `edit`
   // because `StepKind` has no delete, the same choice `delete_memory` makes.

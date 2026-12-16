@@ -125,8 +125,10 @@ from app.workflows.graph.errors import GraphValidationError
 from app.workflows.graph.model import WorkflowGraph, jsonb_value_fits
 from app.workflows.graph.step import step_subgraph
 from app.workflows.graph.validate import (
+    derive_scopes,
     file_binding_problems,
     graph_file_refs,
+    graph_size_problems,
     graph_table_refs,
     set_aside,
     validate_graph,
@@ -345,6 +347,7 @@ class WorkflowExecutionService:
         app_task_id: UUID | None = None,
         staged_files: Sequence[StagedFile] = (),
         uploads: Sequence[Upload] = (),
+        notify_when_done: bool = False,
     ) -> WorkflowRunRead:
         """Admit a new run of `workflow_id`'s current published version (or,
         in `test` mode, a snapshot of its current draft).
@@ -385,6 +388,9 @@ class WorkflowExecutionService:
         `uploads` are files a person sent for the selected trigger's file fields as
         they start the run: each is checked, its reference put in its field, and it
         becomes one of the run's files as the run is admitted.
+
+        `notify_when_done` tells the person the run acts for when it ends, in their
+        notifications with a link to it.
 
         Raises:
             NotFoundError: The workflow does not exist, or this caller may
@@ -438,7 +444,7 @@ class WorkflowExecutionService:
         ):
             raise NotFoundError(message="Workflow not found", details={"workflow_id": workflow_id})
         graph, workflow_version_id, draft_snapshot, budget_limit = await self._resolve_start_graph(
-            ctx, workflow, mode=mode
+            workflow, mode=mode
         )
         # The BEE gate refuses at admission too, so a run outside the pinned org
         # or through a non-API door is never queued (#245). Execution re-checks it.
@@ -476,9 +482,20 @@ class WorkflowExecutionService:
             raise WorkflowTriggerMismatchError(
                 workflow_id=workflow.id, trigger=workflow.live_trigger, door=triggered_by.value
             )
-        if len(entry_nodes(graph)) > 1 or selected.id != graph.entry_node_id:
+        if (
+            mode is WorkflowRunMode.TEST
+            or len(entry_nodes(graph)) > 1
+            or selected.id != graph.entry_node_id
+        ):
             graph = entry_graph(graph, selected.id)
-            if mode is WorkflowRunMode.TEST:
+        if mode is WorkflowRunMode.TEST:
+            # Check all publish-time rules on exactly the graph we will dispatch.
+            # Unrelated drafts can still be incomplete. Never validate against
+            # caller-supplied output in place of a step's own configuration.
+            if step is not None:
+                graph, _ = step_subgraph(derive_scopes(graph), step.node_id, {}, onward=step.onward)
+            graph = await validate_graph(self.db, ctx, graph)
+            if step is None:
                 draft_snapshot = graph.model_dump(mode="json")
         reused: frozenset[UUID] = frozenset()
         if step is not None:
@@ -534,6 +551,7 @@ class WorkflowExecutionService:
             project_id=project_id,
             app_task_id=app_task_id,
         )
+        run.notify_when_done = notify_when_done
         await staged_files_module.materialize(self.db, run, given)
         return _read(run)
 
@@ -1085,6 +1103,18 @@ class WorkflowExecutionService:
             },
         )
         return await self._read_detail(ctx, run, can_cancel=True)
+
+    async def notify_when_done(self, ctx: AuthContext, run_id: UUID) -> bool:
+        """Tell the caller when their run `run_id` ends; `False` once it has ended.
+
+        For an agent that stops waiting on a run it started: the person it acts for
+        hears of the ending instead. Only the run's own principal is marked.
+        """
+        if ctx.user_id is None:
+            return False
+        return await workflow_run_repo.notify_principal_when_done(
+            self.db, run_id=run_id, organization_id=ctx.organization_id, user_id=ctx.user_id
+        )
 
     async def get(self, ctx: AuthContext, run_id: UUID) -> WorkflowRunRead:
         run, workflow = await self._load_with_workflow(ctx, run_id, Perm.WORKFLOWS_VIEW)
@@ -1756,7 +1786,7 @@ class WorkflowExecutionService:
         )
 
     async def _resolve_start_graph(
-        self, ctx: AuthContext, workflow: Workflow, *, mode: WorkflowRunMode
+        self, workflow: Workflow, *, mode: WorkflowRunMode
     ) -> tuple[WorkflowGraph, UUID | None, dict[str, Any] | None, Decimal | None]:
         if mode is WorkflowRunMode.REAL:
             if workflow.current_version_id is None:
@@ -1780,15 +1810,11 @@ class WorkflowExecutionService:
             graph = WorkflowGraph.model_validate(workflow.draft_graph)
         except PydanticValidationError as exc:
             raise WorkflowNotRunnableError(workflow_id=workflow.id) from exc
-        # Unlike a published version, a draft is never required to have
-        # passed `validate_graph` - autosave writes it after every edit, not
-        # only valid ones. Run the same publish-time check here, so an invalid
-        # draft is refused at the start with the same field-scoped
-        # `GraphValidationError` `publish` itself raises - naming what the
-        # author has to fix - instead of a run being admitted only to fail at
-        # its first dispatch.
-        graph = await validate_graph(self.db, ctx, graph)
-        return graph, None, graph.model_dump(mode="json"), None
+        # Apply the global bounds before traversing even one branch of the draft.
+        problems = graph_size_problems(graph)
+        if problems:
+            raise GraphValidationError(problems)
+        return graph, None, None, None
 
     async def _record_resource_refs(self, run: WorkflowRun, graph: WorkflowGraph) -> None:
         """Record file and table bindings after admission rechecks file access."""

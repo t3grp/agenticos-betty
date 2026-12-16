@@ -96,6 +96,17 @@ MCP_CONNECTION = ResourceType(key="mcp_connection", view=Perm.MCP_USE, edit=Perm
 NETWORK_CONNECTION = ResourceType(
     key="network_connection", view=Perm.NETWORKS_VIEW, edit=Perm.NETWORKS_MANAGE
 )
+# A named service on a peer of an organization connection (#485). Private or
+# org visibility only - never team - and private by default, because org
+# visibility under a `shared` scope reaches its holders with no grant at all.
+# Grants are to a member or a group; there is no role subject, so a role
+# reaches a target only through these scopes.
+NETWORK_TARGET = ResourceType(
+    key="network_target",
+    view=Perm.NETWORKS_VIEW,
+    edit=Perm.NETWORKS_MANAGE,
+    visibilities=(Visibility.PRIVATE, Visibility.ORG),
+)
 
 
 # The grant level a member needs before a scope-based check is even consulted.
@@ -416,15 +427,24 @@ async def accessible_ids(
             if isinstance(resource, Skill) and not platform_skill_write_allowed(ctx, resource.name)
         )
     if resource_type is TABLE:
-        from app.services.task_access import table_access
+        from app.repositories import task as task_repo
+        from app.services.task_access import board_allows
 
-        for resource in resources:
-            if resource.organization_id == ctx.organization_id:
-                managed = await table_access(db, ctx, resource.id, perm)
-                if managed is True:
-                    allowed.add(resource.id)
-                elif managed is False:
-                    allowed.discard(resource.id)
+        # A task board's audience decides its table; read every board of the page at once.
+        boards = await task_repo.for_tables(
+            db,
+            [
+                resource.id
+                for resource in resources
+                if resource.organization_id == ctx.organization_id
+            ],
+            ctx.organization_id,
+        )
+        for table_id, board in boards.items():
+            if await board_allows(db, ctx, board, perm):
+                allowed.add(table_id)
+            else:
+                allowed.discard(table_id)
     return allowed
 
 

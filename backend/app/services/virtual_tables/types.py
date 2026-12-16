@@ -42,6 +42,8 @@ MAX_EMAIL = 254
 MAX_URL = 2_048
 MAX_RATING = 5
 MAX_LINKS = 100
+MAX_FILES = 10
+"""Files one file cell holds when the column sets no `file_limit`."""
 """Records one link cell names: a link is a reference, not a way to hold a list."""
 
 # Deliberately loose: one `@`, a dot in the domain, no spaces. Whether a mailbox
@@ -272,6 +274,26 @@ def _link(value: object, column: ColumnDef, writing: bool) -> CellValue:
     return linked
 
 
+def _file(value: object, column: ColumnDef, writing: bool) -> CellValue:
+    """Record-file ids of this record's own uploads. Existence is the service's question."""
+    if not isinstance(value, list):
+        raise CellProblem("Expected a list of file ids")
+    limit = column.file_limit or MAX_FILES
+    if len(value) > limit:
+        raise CellProblem(f"A cell holds at most {limit} files")
+    files = [_record_id(item) for item in value]
+    if len(set(files)) != len(files):
+        raise CellProblem("The same file is listed twice")
+    return files
+
+
+def _autonumber(value: object, column: ColumnDef, writing: bool) -> CellValue:
+    """A filter may compare a record's number; nothing may write one, the table gives it."""
+    if writing:
+        raise CellProblem("This number is given to each record automatically")
+    return _integer(value, column, writing)
+
+
 def _computed(value: object, column: ColumnDef, writing: bool) -> CellValue:
     raise CellProblem("This column is worked out from others and cannot be written")
 
@@ -331,9 +353,11 @@ COLUMN_TYPES: dict[ColumnTypeName, ColumnType] = {
             "multi_agent", SqlKind.ARRAY, frozenset({"contains", "is_null"}), False, _principals
         ),
         ColumnType("link", SqlKind.ARRAY, frozenset({"contains", "is_null"}), False, _link),
+        ColumnType("file", SqlKind.ARRAY, frozenset({"contains", "is_null"}), False, _file),
         ColumnType("lookup", SqlKind.TEXT, frozenset(), False, _computed, computed=True),
         ColumnType("rollup", SqlKind.TEXT, frozenset(), False, _computed, computed=True),
         ColumnType("formula", SqlKind.TEXT, frozenset(), False, _computed, computed=True),
+        ColumnType("autonumber", SqlKind.INTEGER, _ORDERED, True, _autonumber),
     )
 }
 
@@ -341,6 +365,10 @@ OPTION_TYPES: frozenset[ColumnTypeName] = frozenset({"single_select", "multi_sel
 COMPUTED_TYPES: frozenset[ColumnTypeName] = frozenset(
     name for name, column_type in COLUMN_TYPES.items() if column_type.computed
 )
+READ_ONLY_TYPES: frozenset[ColumnTypeName] = COMPUTED_TYPES | frozenset[ColumnTypeName](
+    {"autonumber"}
+)
+"""The types no write names: worked out when read, or numbered by the table on insert."""
 READ_THROUGH_LINK: frozenset[ColumnTypeName] = frozenset({"lookup", "rollup"})
 """The computed types that read the records a link column of the same table names."""
 SEARCHED_TYPES: frozenset[ColumnTypeName] = frozenset(
@@ -351,6 +379,10 @@ SEARCHED_TYPES: frozenset[ColumnTypeName] = frozenset(
 
 def validate_cell(column: ColumnDef, value: object) -> CellValue:
     """The value as it will be stored, or :class:`CellProblem`. `None` clears the cell."""
+    if column.type in READ_ONLY_TYPES:
+        # Before the empty fast path: a `null` would otherwise drop a record's
+        # number, or a worked-out cell, that no later write gives back.
+        return COLUMN_TYPES[column.type].validate(value, column, True)
     if value is None:
         if not column.nullable:
             raise CellProblem("This column cannot be empty")
@@ -384,7 +416,7 @@ def validate_filter(column: ColumnDef, op: FilterOp, value: FilterValue) -> Filt
         return operands
     if op == "contains" and column.type in {"multi_user", "multi_agent"}:
         return _principal(value, column, False)
-    if op == "contains" and column.type == "link":
+    if op == "contains" and column.type in ("link", "file"):
         return _record_id(value)
     if op == "contains" and column_type.kind is SqlKind.ARRAY:
         return _option_id(value, column, False)

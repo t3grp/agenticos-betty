@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -160,12 +161,13 @@ class Organization(Base, TimestampMixin):
     )
     # Whether that work happens at all. Off until an organization turns it on:
     # it spends money nobody asked for in the moment, so it is a decision, made
-    # with the model it runs on and when it runs beside it.
+    # with the model it runs on and when it runs beside it. (Upstream 1.121.0
+    # defaults it on for new organizations; the fork keeps it a decision.)
     proactive_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
-    # The model it runs on - chosen, never defaulted: turning it on without one
-    # is refused, and a profile deleted later switches it off in effect.
+    # The model it runs on - chosen, never defaulted: until there is one nothing
+    # that calls a model runs, and a profile deleted later switches it off.
     proactive_model_profile_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("model_profiles.id", ondelete="SET NULL"),
@@ -228,6 +230,8 @@ class Organization(Base, TimestampMixin):
     # Whether a routine's creator may let it follow its agent's future access
     # without a new review (`docs/design/routine-access.md`). Off by default:
     # it accepts changes nobody has seen yet, unlike a waiver of a named tool.
+    # (Upstream 1.121.0 defaults it on for new organizations; the fork keeps
+    # trust an operator's decision.)
     routines_may_trust_agent: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
@@ -251,6 +255,37 @@ class Organization(Base, TimestampMixin):
         Boolean, nullable=False, default=True, server_default="true"
     )
     public_live_data: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # Malware-scan parameters (#471): whether `file.malware_scan` steps may
+    # run here, the organization's own clamd host/port and its scan limits,
+    # as `app.services.malware_scan.MalwareScanSettings`. NULL is off with
+    # defaults. The endpoint must sit inside the deployment's
+    # OUTBOUND_PRIVATE_ALLOWLIST ceiling - checked on save and again, pinned,
+    # at scan time - so this column never widens what the deployment may dial.
+    malware_scan: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    # Whether workflow steps may poll a Microsoft Graph mailbox here (#469).
+    # Off until an Owner or Admin turns it on in organization settings, after
+    # the Entra application account (`Mail.Read` only) and its mailbox access
+    # policy are reviewed; off again refuses publish and execution at once
+    # and leaves the connected account and its vault credential alone.
+    graph_mailbox_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # Whether members here may enroll and use Tailscale network connections
+    # (#485). Off until an Owner or Admin turns it on in organization
+    # settings, and only ever inside the deployment's TAILSCALE_ENABLED
+    # ceiling: the effective gate is both. Off again refuses new enrollment
+    # and use at once; existing connections stay readable and can still be
+    # paused or revoked, and logout cleanup still settles.
+    # Whether the deployment-managed Bifrost model (#509) is available here.
+    # On by default so every organization gets it; an Owner/Admin may opt
+    # out, which hides the managed profile and refuses runs on it. The key
+    # and endpoint are deployment-scoped and never org-editable.
+    bifrost_model_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    tailscale_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
 
@@ -315,6 +350,18 @@ class Organization(Base, TimestampMixin):
 
     retention_days: Mapped[dict[str, int | None] | None] = mapped_column(JSONB, nullable=True)
 
+    # Caps on table record files (#472), null = this organization sets none.
+    # They only ever narrow a file column: the effective limit is the
+    # smallest of the column's, these, and the platform ceiling, and the
+    # allowed extensions intersect the platform list, which no parameter
+    # widens. How long files live is not here - that is the `table_files`
+    # class of `retention_days` above.
+    table_file_max_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    table_file_max_per_cell: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    table_file_allowed_extensions: Mapped[list[str] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
     # Navigation preferences only: authorization still comes from permissions
     # and resource grants. Null preserves the existing sidebar for every role.
     role_navigation: Mapped[dict[str, list[str]] | None] = mapped_column(JSONB, nullable=True)
@@ -362,6 +409,14 @@ class Organization(Base, TimestampMixin):
         CheckConstraint(
             "(speech_to_text_provider IS NULL) = (speech_to_text_model IS NULL)",
             name="ck_organization_speech_pair",
+        ),
+        CheckConstraint(
+            "table_file_max_bytes IS NULL OR table_file_max_bytes BETWEEN 1 AND 52428800",
+            name="ck_organization_table_file_max_bytes",
+        ),
+        CheckConstraint(
+            "table_file_max_per_cell IS NULL OR table_file_max_per_cell BETWEEN 1 AND 100",
+            name="ck_organization_table_file_max_per_cell",
         ),
         CheckConstraint(
             "dictation_max_seconds BETWEEN 10 AND 600",
@@ -422,6 +477,8 @@ class OrganizationMember(Base):
     onboarding_dismissed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    briefed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """When the person's last morning briefing went out here; the next one covers what came after."""
     onboarding_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

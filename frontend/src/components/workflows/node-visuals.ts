@@ -39,6 +39,7 @@ import {
   Mail,
   MessageSquareText,
   MessagesSquare,
+  Pencil,
   Play,
   Repeat,
   Reply,
@@ -53,6 +54,7 @@ import {
   Siren,
   Split,
   TableProperties,
+  Tag,
   Terminal,
   type LucideIcon,
   Ungroup,
@@ -151,9 +153,11 @@ const BY_ID: Record<string, NodeIcon> = {
   "loop.yield": ArrowLeftToLine,
   "error.handle": ShieldAlert,
   "error.raise": CircleX,
+  "network.request": Globe,
   "http.download": Download,
   "http.upload": Upload,
   "file.read": FileText,
+  "file.malware_scan": ShieldAlert,
   "file.write": FilePen,
   "text.extract": ScanText,
   "text.compare": Diff,
@@ -161,6 +165,9 @@ const BY_ID: Record<string, NodeIcon> = {
   "convert.csv_to_json": ArrowLeftRight,
   "convert.json_to_csv": ArrowLeftRight,
   "convert.markdown_to_email": Mail,
+  "graph_mailbox.poll": Mail,
+  "graph_mailbox.read_message": Mail,
+  "graph_mailbox.fetch_attachment": Download,
   "convert.text_to_file": File,
   "convert.pdf_to_png": FileImage,
   "image.transform": ImageIcon,
@@ -198,8 +205,10 @@ const BY_CATEGORY: Record<string, NodeIcon> = {
   control: Repeat,
   error: ShieldAlert,
   http: Globe,
+  network: Globe,
   mcp: brandMark("mcp"),
   email: Mail,
+  outlook: Mail,
   notification: Bell,
   people: UserCheck,
   debug: Bug,
@@ -209,7 +218,9 @@ const BY_CATEGORY: Record<string, NodeIcon> = {
 const PLATFORM_MARKS: Record<string, NodeIcon> = {
   slack: brandMark("slack"),
   mattermost: brandMark("mattermost"),
+  whatsapp: brandMark("whatsapp"),
   telegram: brandMark("telegram"),
+  teams: brandMark("microsoftteams"),
   // An app's group in the picker, which holds its trigger and its MCP actions.
   ...APP_MARKS,
 };
@@ -220,9 +231,11 @@ const PLATFORM_MARKS: Record<string, NodeIcon> = {
  */
 const OPERATION_ICONS: Record<string, NodeIcon> = {
   "message.send": Send,
+  "message.update": Pencil,
   "messages.read": MessageSquareText,
   "members.list": Users,
   "channels.find": Search,
+  "message.mark": Tag,
 };
 
 /** Where a step sorts within its group: a platform's operations in their own order. */
@@ -272,8 +285,10 @@ export const PICKER_SECTIONS = [
       "slack",
       "mattermost",
       "telegram",
+      "whatsapp",
       "mcp",
       "http",
+      "network",
       "email",
       "notification",
     ],

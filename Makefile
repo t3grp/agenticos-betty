@@ -1,4 +1,4 @@
-.PHONY: ci-diagnostics ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio ci-minio-up ci-minio-down install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom ci-media-inspector ci-browser-runtime-check test-backend-jobs-check test-backend-reports-check test-backend-merge test-backend-partition-check backend-file-times test-deployment build-frontend-unpack frontend-help test-backend-shard subscription-gateway-token
+.PHONY: ci-test-db-configure ci-media-inspector ci-browser-runtime-check test-backend-jobs-check test-backend-reports-check test-backend-merge test-backend-partition-check backend-file-times test-deployment test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack build-frontend-unpack frontend-help docker-test-db docker-test-db-down docker-minio install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom test-backend-shard subscription-gateway-token eval-parsing eval-parsing-check ci-diagnostics ci-minio-up ci-minio-down
 
 # === Environments ===========================================================
 # Three. The images are published to GHCR by `.github/workflows/images.yml`
@@ -210,7 +210,10 @@ stage-down: dev-server-down
 # them - `nginx/nginx.conf` is that template. With it, the containers join an
 # existing Traefik's network and carry the labels it discovers them by, which is
 # the shorter path where Traefik is already running. See docs/deploy.md.
-PROD_FILES := -f docker-compose-prod.yml $(if $(filter traefik,$(PROXY)),-f docker-compose-prod.traefik.yml)
+# The optional host updater's overlay, kept whenever backend/.env names its
+# runtime directory - a restart without it disconnects the console's update panel.
+UPDATER_FILES := $(if $(shell grep -s '^UPDATE_STATE_DIR=.' backend/.env),-f docker-compose-prod.updater.yml)
+PROD_FILES := -f docker-compose-prod.yml $(if $(filter traefik,$(PROXY)),-f docker-compose-prod.traefik.yml) $(UPDATER_FILES)
 # A project of its own, and this one is not tidiness. Compose derives the project
 # name from the directory, so both invocations were `agenticos` - and the
 # frontend one then reported the five backend containers as **orphans**, with
@@ -595,6 +598,25 @@ test-fast:
 	$(TEST_DB_START)
 	$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --no-cov -n auto --maxprocesses 4 --dist=worksteal
 
+# The contracts this platform holds with Pydantic AI, its graph, Harness and Skills:
+# Code Mode and its checkpoints, guardrails and reviewers, Skills, and nested
+# delegation. `.github/workflows/agent-frameworks.yml` runs it against the locked
+# tuple and the newest one the lock allows. Unit-level, so no database.
+AGENT_FRAMEWORK_TESTS := \
+	tests/test_code_mode.py tests/test_code_mode_errors.py tests/test_code_continuation.py \
+	tests/test_code_diagnostics.py \
+	tests/test_guardrails_capability.py tests/test_guardrails_answer_tools.py tests/test_run_reviewer.py \
+	tests/test_skills.py tests/test_capability_layout.py tests/test_read_skill_loader.py \
+	tests/test_skill_package_runtime.py \
+	tests/test_subagents_capability.py tests/test_subagents_library_contract.py \
+	tests/test_subagent_nested_resume.py tests/test_delegation_seams.py \
+	tests/test_gated_delegation_resume.py tests/test_delegate_partial_reason.py \
+	tests/test_tool_text_shape.py tests/test_loop_guard.py
+
+.PHONY: test-agent-frameworks
+test-agent-frameworks:
+	uv run --directory backend pytest $(AGENT_FRAMEWORK_TESTS) -q --no-cov -n auto --maxprocesses 4
+
 # Integration tests only. These talk to a real database: the throwaway one above.
 test-integration:
 	$(TEST_DB_START)
@@ -732,22 +754,18 @@ mobile-check:
 # the whole of it; the script's own 0/1/75 is for callers that invoke it directly.
 AUDIT_ATTEMPTS ?= 3
 AUDIT_TIMEOUT ?= 30
-# The backend case of the frontend's AUDIT_IGNORE below: a finding with no
-# fixed release anywhere in its chain is named here, with the condition that
-# removes it, and the audit ignores that advisory only.
-#   PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405, PYSEC-2026-4406:
-#   orjson 3.13.0 is the latest release and pip-audit reports no fix for any
-#   of the four, so there is nothing to bump to. Sherman decided on
-#   2026-12-11 to suppress these four advisories rather than leave the
-#   required Security Scan red on a finding nobody can act on. Remove this
-#   entry once a fixed orjson releases and the lockfile takes it.
-AUDIT_IGNORE_VULNS ?= PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
+# The temporary Mirage exception (#4029) applies only to the reviewed pair of
+# locked releases. Set AUDIT_PY_IGNORE= to run without any exceptions. On this
+# fork it currently yields nothing: the patched meteorjson compatibility
+# package replaces upstream orjson throughout the resolved dependency graph,
+# so there are no default advisory exclusions.
+AUDIT_PY_IGNORE ?= $(shell python3 scripts/audit_dependencies.py --mirage-exceptions backend/uv.lock)
 
 audit:
 	cd backend && uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
 	uv run --directory backend python3 ../scripts/audit_dependencies.py requirements-audit.txt \
 		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT) \
-		-- $(addprefix --ignore-vuln ,$(AUDIT_IGNORE_VULNS))
+		-- $(addprefix --ignore-vuln ,$(AUDIT_PY_IGNORE))
 
 # The frontend half of the same job. `make audit` reads `backend/uv.lock`; this
 # reads `frontend/bun.lock`, which nothing checked until #1415 - `bun audit` was
@@ -764,22 +782,10 @@ audit:
 # by an entry in `overrides` there. Both are in the tree at the moment this
 # target was added: `next` and `postcss` raised, `nanoid` and `js-yaml` pinned
 # forward through their parents.
-AUDIT_LEVEL ?= high
-# The other case is a finding with no fixed release anywhere in its chain: it
-# is named here with the path it arrives by and the condition that removes it,
-# and the audit ignores that advisory only.
-#   GHSA-vfj7-8cjw-p6xm (CVE-2026-93687): braces <= 3.0.3 has no patched release.
-#   It reaches the tree only through eslint-config-next > @next/eslint-plugin-next
-#   > fast-glob > micromatch, a lint-time dependency that the built console does
-#   not ship. Remove when braces publishes a fix or @next/eslint-plugin-next
-#   drops fast-glob. bun matches advisories by their GHSA id, not the CVE.
-#   GHSA-fc5q-39xc-vjpf (CVE-2026-112366): picomatch <= 4.0.7 has no fixed
-#   release. The locked paths are lint/build/test tools and next-intl's source
-#   watcher, absent from the standalone image. Next's bundled matcher is traced
-#   only by image pattern checks; this build has no remote patterns and the
-#   fixed local pattern **. Requests cannot supply glob patterns. Track #3102;
-#   remove after an upstream fix, and reassess if runtime patterns change.
-AUDIT_IGNORE ?= GHSA-vfj7-8cjw-p6xm GHSA-fc5q-39xc-vjpf
+# Include low and moderate findings so dependency regressions are not hidden.
+AUDIT_LEVEL ?= low
+# The former braces and picomatch advisories were withdrawn by GitHub.
+AUDIT_IGNORE ?=
 
 audit-frontend:
 	cd frontend && bun audit --audit-level=$(AUDIT_LEVEL) $(addprefix --ignore=,$(AUDIT_IGNORE))
@@ -893,6 +899,18 @@ EVAL_ARGS ?=
 eval-retrieval:
 	@uv run --directory backend python ../evals/retrieval/run.py $(EVAL_ARGS)
 
+# The parsing benchmark (#3993): PDFs from simple prose to scans, broken files and
+# hostile drawings, each parsed by PyMuPDF and LiteParse with and without OCR and
+# scored on its words, order, headings, lists and tables. No model is called.
+# `eval-parsing-check` fails on a crash or a score below `baseline.json`. The OCR
+# runner fetches its pinned Tesseract English model on the first run.
+# `docs/parsing-eval.md` has the cases, the measures and how to move the baseline.
+eval-parsing:
+	@uv run --directory backend python ../evals/parsing/run.py $(EVAL_ARGS)
+
+eval-parsing-check:
+	@uv run --directory backend python ../evals/parsing/run.py --check
+
 .PHONY: eval-personal
 eval-personal:
 	@uv run --directory backend python ../evals/personal/run.py $(EVAL_ARGS)
@@ -931,7 +949,7 @@ CHECK_DB_HOST ?= $(if $(POSTGRES_HOST),$(POSTGRES_HOST),127.0.0.1)
 # Where `test` reached its database: the throwaway one, or the one `CHECK_DB_PORT` names.
 INTEGRATION_DB_PORT = $(if $(TEST_DB_START),$(TEST_DB_PORT),$(CHECK_DB_PORT))
 
-check: lint test db-check test-frontend-cov build-frontend docs-build docs-slug-check audit audit-frontend licenses-check
+check: lint test db-check test-frontend-cov build-frontend docs-build docs-slug-check audit audit-frontend licenses-check eval-parsing-check
 	@echo ""
 	@echo "All checks passed — every CI job except e2e."
 	@if ! python3 -c 'import socket; socket.create_connection(("$(CHECK_DB_HOST)", $(INTEGRATION_DB_PORT)), 1).close()' 2>/dev/null; then \
@@ -1261,6 +1279,7 @@ help:
 	@echo "Development:"
 	@echo "  make run           Start dev server (with hot reload)"
 	@echo "  make test          Run tests"
+	@echo "  make test-agent-frameworks  The Pydantic AI and Harness contracts alone"
 	@echo "  make lint          Every static check: ruff, ty, eslint, prettier, tsc, the guards, codespell"
 	@echo "  make desktop-dev   Open the desktop shell against a console you name"
 	@echo "  make desktop-build Package the desktop shell for this machine"
@@ -1284,6 +1303,10 @@ help:
 	@echo "Retrieval evaluation (billed model calls - see docs/retrieval-eval.md):"
 	@echo "  make eval-personal    Validate the personal assistant corpus; EVAL_ARGS= passes options"
 	@echo "  make eval-retrieval   Measure knowledge retrieval on the docs; EVAL_ARGS= passes options"
+	@echo ""
+	@echo "Parsing benchmark (no model calls - see docs/parsing-eval.md):"
+	@echo "  make eval-parsing        Parse every benchmark PDF and write a report; EVAL_ARGS= passes options"
+	@echo "  make eval-parsing-check  The same, failing on a crash or a regression against the baseline"
 	@echo ""
 	@echo "Database:"
 	@echo "  make db-init       Initialize database (start + migrate)"

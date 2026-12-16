@@ -293,6 +293,30 @@ async def get_run_by_id_for_update(db: AsyncSession, run_id: UUID) -> WorkflowRu
     return result.scalar_one_or_none()
 
 
+async def notify_principal_when_done(
+    db: AsyncSession, *, run_id: UUID, organization_id: UUID, user_id: UUID
+) -> bool:
+    """Mark a run its principal `user_id` is told about when it ends, if it has not.
+
+    `False` when it has ended, or is not theirs. The path that ends a run holds its
+    row lock, so this waits for it and then finds the run ended: the run is never
+    both left unmarked and ended after the caller was told it would be marked.
+    """
+    ended = [status.value for status in WorkflowRunStatus if status.is_terminal]
+    result = await db.execute(
+        sql_update(WorkflowRun)
+        .where(
+            WorkflowRun.id == run_id,
+            WorkflowRun.organization_id == organization_id,
+            WorkflowRun.execution_principal_user_id == user_id,
+            WorkflowRun.status.not_in(ended),
+        )
+        .values(notify_when_done=True)
+        .returning(WorkflowRun.id)
+    )
+    return result.scalar_one_or_none() is not None
+
+
 @dataclass(frozen=True)
 class TaskWorkReader:
     """Which App tasks' runs a reader reads, beyond reaching their workflow (#3712).
@@ -2121,6 +2145,49 @@ async def cancel_live_outbox_for_node_runs(
         .returning(DispatchOutbox.id)
     )
     return result.scalars().all()
+
+
+async def active_button_attempt(
+    db: AsyncSession, *, node_run_id: UUID, organization_id: UUID, for_update: bool
+) -> tuple[NodeRun, NodeAttempt] | None:
+    """Read the step and latest attempt together, including during send settlement."""
+    ended = [status.value for status in WorkflowRunStatus if status.is_terminal]
+    query = (
+        select(NodeRun, NodeAttempt)
+        .join_from(NodeRun, WorkflowRun, WorkflowRun.id == NodeRun.workflow_run_id)
+        .join_from(NodeRun, NodeAttempt, NodeAttempt.node_run_id == NodeRun.id)
+        .where(
+            NodeRun.id == node_run_id,
+            NodeRun.organization_id == organization_id,
+            WorkflowRun.organization_id == organization_id,
+            WorkflowRun.status.not_in(ended),
+            NodeRun.status.in_([NodeRunStatus.WAITING.value, NodeRunStatus.RUNNING.value]),
+        )
+        .order_by(NodeAttempt.attempt_no.desc())
+        .limit(1)
+        .execution_options(populate_existing=True)
+    )
+    if for_update:
+        query = query.with_for_update(of=NodeRun)
+    row = (await db.execute(query)).one_or_none()
+    return None if row is None else (row[0], row[1])
+
+
+async def button_press_index(
+    db: AsyncSession, *, node_run_id: UUID, kind: str, attempt_no: int, card: str
+) -> int | None:
+    """Read the first signed reply to this attempt's card."""
+    return await db.scalar(
+        select(WorkflowEvent.payload["index"].as_integer())
+        .where(
+            WorkflowEvent.node_run_id == node_run_id,
+            WorkflowEvent.kind == kind,
+            WorkflowEvent.payload["attempt_no"].as_integer() == attempt_no,
+            WorkflowEvent.payload["card"].as_string() == card,
+        )
+        .order_by(WorkflowEvent.seq)
+        .limit(1)
+    )
 
 
 async def first_event_since(

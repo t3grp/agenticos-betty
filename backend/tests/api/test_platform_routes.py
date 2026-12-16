@@ -78,6 +78,11 @@ def all_but(permission: Perm) -> str:
     return f"test:all-but:{permission.value}"
 
 
+def exactly(permissions: tuple[Perm, ...]) -> str:
+    """Name of a role holding these permissions and nothing else."""
+    return "test:exactly:" + "+".join(permission.value for permission in permissions)
+
+
 @pytest.fixture
 def synthetic_roles(monkeypatch: pytest.MonkeyPatch) -> None:
     """Install the two isolating roles for every permission in the catalog.
@@ -94,6 +99,10 @@ def synthetic_roles(monkeypatch: pytest.MonkeyPatch) -> None:
             all_but(permission),
             {other: Scope.ALL for other in Perm if other is not permission},
         )
+    for call in CALLS:
+        if call.also:
+            held = (call.permission, *call.also)
+            monkeypatch.setitem(ROLE_PERMS, exactly(held), dict.fromkeys(held, Scope.ALL))
 
 
 class _Absent:
@@ -147,6 +156,7 @@ _SERVICE_DEPS = (
     deps.get_sharing_service,
     deps.get_mcp_connection_service,
     deps.get_network_connection_service,
+    deps.get_network_target_service,
     deps.get_secret_service,
     deps.get_openai_codex_service,
     # Authorizing a Dropbox app is a secret written another way: renewing one in
@@ -224,13 +234,18 @@ class Call:
     path: str
     permission: Perm
     body: dict[str, Any] | None = None
+    also: tuple[Perm, ...] = ()
+    """Further permissions the route demands together with `permission`."""
+
     query: str = ""
     """Appended verbatim, so it carries its own `?` - there is no route here that
     needs one twice and no reason for this to guess."""
 
-    also: Perm | None = None
+    either: Perm | None = None
     """A second permission that admits the caller on its own, for a gate that reads
-    "either". The refusal test then withholds both, and each must get through alone."""
+    "either" (the fork's media catalogs). Not `also`, which upstream uses for
+    further permissions demanded together. The refusal test then withholds
+    both, and each must get through alone."""
 
     read_only: bool = False
     """A POST that only computes an answer - no write - so a Viewer may call it."""
@@ -283,6 +298,19 @@ CALLS: tuple[Call, ...] = (
         Perm.NETWORKS_MANAGE,
         body={"name": "My devices", "scope": "user"},
     ),
+    Call("GET", "/network-connections/{connection_id}/targets", Perm.NETWORKS_VIEW),
+    Call(
+        "POST",
+        "/network-connections/{connection_id}/targets",
+        Perm.NETWORKS_MANAGE,
+        body={
+            "peer_id": "peer-1",
+            "service_type": "https",
+            "port": 443,
+            "label": "Intranet",
+        },
+    ),
+    Call("GET", "/network-targets", Perm.NETWORKS_USE),
     Call(
         "POST",
         "/solutions/plan",
@@ -414,6 +442,14 @@ CALLS: tuple[Call, ...] = (
     # exactly what lets them create the trigger there.
     Call("GET", "/runs", Perm.RUNS_VIEW),
     Call("GET", "/failure-learning/patterns", Perm.RUNS_VIEW),
+    Call("GET", "/runs/rag", Perm.RUNS_VIEW),
+    Call(
+        "GET",
+        "/runs/rag/export",
+        Perm.RUNS_VIEW,
+        query="?started_from=2020-01-01T00:00:00&started_to=2020-01-02T00:00:00",
+    ),
+    Call("GET", "/runs/rag/{call_id}", Perm.RUNS_VIEW),
     Call(
         "GET",
         "/runs/export",
@@ -423,9 +459,19 @@ CALLS: tuple[Call, ...] = (
     # `GET /runs/{run_id}` and `POST /runs/{run_id}/retry` carry no gate: `runs:view`
     # opens any run, and the person who started one opens and retries that one
     # without it - the link in an expired-approval notice. The runner service decides;
-    # `tests/test_own_run_open.py` proves the refusals.
+    # `tests/test_own_run_open.py` proves the refusals. (Upstream 1.122 gates the
+    # single-run read on `runs:view`; the fork's own-run opening stands.)
     Call("GET", "/runs/{run_id}/parked", Perm.APPROVALS_DECIDE),
     Call("POST", "/runs/{run_id}/resume", Perm.APPROVALS_DECIDE),
+    Call("GET", "/runs/{run_id}/outcomes", Perm.RUNS_VIEW),
+    Call(
+        "POST",
+        "/runs/{run_id}/outcomes",
+        Perm.RUNS_VIEW,
+        body={"label": "deal_won", "verdict": "good"},
+        # A report becomes evidence Improve acts on, so a read-only key may not file one.
+        also=(Perm.AGENTS_RUN,),
+    ),
     # No `GET /approvals` entry: upstream 1.97 removed its gate - the queue is
     # the organization's for `approvals:decide` and everybody else's own
     # platform calls, which the service decides per row (see the no-gate list).
@@ -485,6 +531,18 @@ CALLS: tuple[Call, ...] = (
         Perm.CONTEXT_EDIT,
         body={"name": "glossary", "description": "What the words mean"},
     ),
+    Call(
+        "POST",
+        "/memory/claims/shared",
+        Perm.CONTEXT_EDIT,
+        body={"statement": "Atlas is a client"},
+    ),
+    Call(
+        "POST",
+        "/memory/notes/shared",
+        Perm.CONTEXT_EDIT,
+        body={"name": "handoff.md", "content": "Atlas handoff"},
+    ),
     Call("GET", "/datasets", Perm.DATASETS_VIEW),
     Call("POST", "/datasets", Perm.DATASETS_EDIT, body={"name": "refund questions"}),
     # A knowledge gap is made of people's questions, so every route reads them
@@ -527,6 +585,9 @@ CALLS: tuple[Call, ...] = (
     ),
     Call("GET", "/tables", Perm.TABLES_VIEW),
     Call("POST", "/tables", Perm.TABLES_CREATE, body={"name": "orders"}),
+    Call("GET", "/tables/templates", Perm.TABLES_VIEW),
+    Call("GET", "/tables/pages", Perm.TABLES_VIEW, query="?search=plan"),
+    Call("POST", "/workflows/check-expression", Perm.WORKFLOWS_VIEW, body={"expression": "source"}),
     Call("GET", "/workflows/node-catalog", Perm.WORKFLOWS_VIEW),
     Call("GET", "/workflows/summary", Perm.WORKFLOWS_VIEW, query="?from=2020-01-01&to=2020-01-07"),
     Call("GET", "/workflows", Perm.WORKFLOWS_VIEW),
@@ -599,10 +660,10 @@ CALLS: tuple[Call, ...] = (
     Call("GET", "/agents/mcp-servers", Perm.AGENTS_VIEW),
     # The two media catalogs are also the workflow media nodes' pickers, so a
     # workflow viewer reads them too (`require_media_catalog_access`).
-    Call("GET", "/providers/image-models", Perm.AGENTS_VIEW, also=Perm.WORKFLOWS_VIEW),
+    Call("GET", "/providers/image-models", Perm.AGENTS_VIEW, either=Perm.WORKFLOWS_VIEW),
     Call("GET", "/providers/speech-to-text-models", Perm.AGENTS_VIEW),
     Call("GET", "/providers/text-to-speech-models", Perm.AGENTS_VIEW),
-    Call("GET", "/providers/video-models", Perm.AGENTS_VIEW, also=Perm.WORKFLOWS_VIEW),
+    Call("GET", "/providers/video-models", Perm.AGENTS_VIEW, either=Perm.WORKFLOWS_VIEW),
     Call("GET", "/providers/realtime-models", Perm.AGENTS_VIEW),
     # The organization's call minutes by agent, for the dashboard figure and the
     # Voice card: what the organization spent time on, read like its runs.
@@ -923,6 +984,8 @@ _READ_ONLY_POSTS = frozenset(
     {
         "/solutions/plan",
         "/triggers/readiness",
+        # Parsing editor input reads no workflow and writes nothing.
+        "/workflows/check-expression",
         # An embedding test sends a few stored chunks out and stores nothing.
         "/kb/embedding-probe",
         "/service-connections/{service_id}/probe",
@@ -952,9 +1015,9 @@ class TestEachRouteDemandsItsOwnPermission:
         self, call: Call, as_role: ClientFactory, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         role = all_but(call.permission)
-        withheld = {call.permission, call.also}
-        if call.also is not None:
-            role = f"{role}:{call.also.value}"
+        withheld = {call.permission, call.either}
+        if call.either is not None:
+            role = f"{role}:{call.either.value}"
             monkeypatch.setitem(
                 ROLE_PERMS, role, {other: Scope.ALL for other in Perm if other not in withheld}
             )
@@ -991,14 +1054,28 @@ class TestEachRouteDemandsItsOwnPermission:
             "no_proxy",
         ):
             monkeypatch.delenv(name, raising=False)
-        for permission in (call.permission, call.also):
-            if permission is None:
-                continue
-            async with as_role(only(permission)) as client:
+        held = (call.permission, *call.also)
+        roles = [exactly(held) if call.also else only(call.permission)]
+        if call.either is not None:
+            roles.append(only(call.either))
+        for role in roles:
+            async with as_role(role) as client:
                 response = await _send(client, call)
 
-            assert response.status_code not in (403, 422), (
-                f"{call} refused a caller holding {permission.value}"
+            assert response.status_code not in (403, 422), f"{call} refused a caller holding {role}"
+
+    @pytest.mark.security
+    @pytest.mark.parametrize("call", [call for call in CALLS if call.also], ids=str)
+    @pytest.mark.usefixtures("synthetic_roles")
+    async def test_a_caller_missing_a_further_permission_is_refused(
+        self, call: Call, as_role: ClientFactory
+    ) -> None:
+        for permission in call.also:
+            async with as_role(all_but(permission)) as client:
+                response = await _send(client, call)
+
+            assert response.status_code == 403, (
+                f"{call} admitted a caller holding every permission except {permission.value}"
             )
 
 
@@ -1222,6 +1299,7 @@ _PLATFORM_PREFIXES = (
     # the distinction this file is here to keep honest.
     "/mcp-connections",
     "/network-connections",
+    "/network-targets",
     "/secrets",
     # Knowledge bases moved into the platform layer when their access rules
     # did: the service resolves scope and grants per row, so this sweep is
@@ -1335,6 +1413,7 @@ def _required_permissions(route: RouteContext) -> frozenset[Perm]:
 # acting on a single resource.
 RESOURCE_AWARE_SERVICES = (
     deps.get_network_connection_service,
+    deps.get_network_target_service,
     # Room routing rechecks the signed-in member's room, project-edit policy
     # authority and requester-only decisions before touching canonical Tasks.
     deps.get_room_routing_service,
@@ -1560,6 +1639,11 @@ class _SomeoneElsesResource:
     visibility: str = Visibility.PRIVATE.value
     # What an MCP server's loader checks first: an organization's, not a member's own.
     scope: str = "org"
+    # What a network target's loader follows to its parent connection.
+    connection_id: UUID = field(default_factory=uuid4)
+    # The session serves this row for every model, including the organization
+    # assistant row the Architect gate reads; it is some other agent.
+    agent_id: UUID = field(default_factory=uuid4)
 
 
 class _NoRows:
@@ -1642,11 +1726,13 @@ class TestSharingRoutesRefuseWithoutAGrant:
     @pytest.mark.parametrize(
         ("method", "path", "body"),
         # An MCP server is seen and managed by one permission, so nobody can view
-        # one they may not edit.
+        # one they may not edit. A member's network scope is their own rows, so
+        # an org-visible connection or target is not viewable to them either -
+        # it reads as missing, which the test above already pins.
         [
             call
             for call in _sharing_calls()
-            if call[0] != "GET" and not call[1].startswith("/mcp-connections/")
+            if call[0] != "GET" and not call[1].startswith(("/mcp-connections/", "/network-"))
         ],
         ids=lambda value: value if isinstance(value, str) else "",
     )
