@@ -110,3 +110,21 @@ learning-loop review joins the RP review meeting or runs separately.
 cycles, forecast-vs-actual scoring, attribution, typed proposals with
 owner approval, and next-cycle verification. Run:
 `python3 phase3-learning-loop.py`
+
+## Implementation status (synthetic module)
+
+Implemented `backend/app/betty_phase3/phase3_learning_loop.py` as deterministic pure-Python
+(stdlib only): MAPE scoring with placeholder exclusion + counts, deterministic attribution, typed/deduped mapping+rule+extract proposals, owner decide with rationale/effective cycle, versioned apply, verify effective/not-effective, spec metrics with counts. Synthetic data only; agents draft, named owners
+(role titles in public code) sign off; no autonomous commits.
+
+Verification: `python3 phase3_learning_loop.py` run locally in scratch — exit 0, self-checks
+in `__main__` passed. No CI run. Workshop/open decisions above remain open;
+real-extract/MVP-gate evidence is not claimed.
+
+### Checklist
+- [x] Two synthetic cycles: outcomes scored vs forecasts, planted misses attributed
+- [x] Mapping and rule proposals generated, approved/rejected with rationale, versioned with effective cycle
+- [x] Verification reports effect and non-effect in following cycle
+- [x] No state change without a decision-log entry
+- [ ] Workshop decisions in §9 confirmed
+- [ ] Real pilot extracts / MVP gate evidence (29 Jan 2027)
