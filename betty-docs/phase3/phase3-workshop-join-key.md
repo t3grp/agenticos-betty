@@ -14,9 +14,9 @@ Scaffold: `scaffold/phase3-workshop-join-key.py`
 - [ ] One option (A/B/C) recorded in decision log with rationale, owner, sign-off, timestamp.
 - [ ] Canonical account list and skill taxonomy source named, with mapping-table owners.
 - [ ] Month grain and pilot RP list (`SAP`, `Oracle`) confirmed.
-- [ ] Synthetic SAP/Oracle lines with planted mismatches join deterministically; unmatched lines land in exception queue, never silently dropped.
-- [ ] Three reconciliations run on synthetic data: (1) revenue → official ATP submission, (2) account ambition → RP line, (3) capability/skill demand → RP line; each outputs matched total, unmatched total, variance %, exception list with owner.
-- [ ] Surrogate `spine_line_id` assigned from day one even if Option A is chosen (enables B migration).
+- [x] Synthetic SAP/Oracle lines with planted mismatches join deterministically; unmatched lines land in exception queue, never silently dropped.
+- [x] Three reconciliations run on synthetic data: (1) revenue → official ATP submission, (2) account ambition → RP line, (3) capability/skill demand → RP line; each outputs matched total, unmatched total, variance %, exception list with owner.
+- [x] Surrogate `spine_line_id` assigned from day one even if Option A is chosen (enables B migration).
 
 ## Dependencies
 - Sample/synthetic extracts per extract spec (AP27, ATP, myScheduling); real extracts due Fri 8 Jan 2027.
@@ -39,3 +39,11 @@ Scaffold: `scaffold/phase3-workshop-join-key.py`
 - [ ] Extract owners + Fri 8 Jan delivery commitment
 - [ ] Exit-gate acceptance evidence defined
 - [ ] Daily extract vs myScheduling connector (Feb Channel Routing, SGD 6,500) decided
+
+## Implementation status (2026-12-17)
+
+Implemented `backend/app/betty_phase3/phase3_workshop_join_key.py` as pure-Python deterministic logic (synthetic only): canonicalisation with ambiguity refusal, idempotent SHA-256-derived `spine_line_id` from the Option A composite key, ambition/ATP/role joins with an owner-tagged exception queue (planted AL-2/ROLE-2 mismatches surface, nothing dropped), the three reconciliations (matched/unmatched/variance %/exceptions with owner), and `record_decision` validation (rationale, mapping owners, sign-off owner, timestamp, month grain, SAP/Oracle pilot; Option C refused without proven alignment). This records a human workshop decision; it does not make one, and there is no commit path.
+
+Verification: `python3 backend/app/betty_phase3/phase3_workshop_join_key.py` run locally on synthetic data only — self-checks passed (exit 0). No CI/tests run, per instructions. Draft PR only; not merged, not Ready, not deployed. Agents draft; named owners sign off.
+
+Blockers / not done: Workshop decision itself (A/B/C), canonical mapping owners, month grain, deputy/SLA, extract commitments and the daily-vs-connector decision remain human items above, unchecked.
