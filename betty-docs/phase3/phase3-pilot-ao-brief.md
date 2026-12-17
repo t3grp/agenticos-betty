@@ -1,6 +1,6 @@
 # Betty Phase 3 — Pilot AO Brief
 
-Status: draft spec + synthetic scaffold. Public repo `t3grp/agenticos-betty`: synthetic data only, no client data, no secrets, pseudonymised person refs only, no payroll/compensation fields.
+Status: synthetic implementation + self-checks; draft PR, not merged/deployed. Public repo `t3grp/agenticos-betty`: synthetic data only, no client data, no secrets, pseudonymised person refs only, no payroll/compensation fields.
 Source: `betty-phase3-t3-prep-join-key-extract-spec.md` (17 Dec 2026), §1 talent spine, §3 reconciliations, §7 acceptance evidence. "AO" kept as-is from the Phase 3 proposal (pilot on real AO data); expansion/recipient role to be confirmed at workshop — do not assume.
 Scaffold: `../scaffold/phase3-pilot-ao-brief.py` (load by path; hyphenated filename).
 
@@ -16,12 +16,12 @@ Scaffold: `../scaffold/phase3-pilot-ao-brief.py` (load by path; hyphenated filen
 - Output: brief (sections per RP + reconciliations + exceptions + decisions needed) and acceptance-evidence pack: input files, output brief, reconciliation variance, sign-off log entry (§7).
 
 ## Acceptance criteria
-- [ ] Synthetic harness first: planted join mismatches appear as unmatched totals + exceptions with owners; matched variance % correct on known fixtures.
-- [ ] No figure without source/extract-date/owner; placeholder affordability and stale market signals flagged in-brief, not footnoted away.
-- [ ] Brief states join-key option, rule-register version, extract dates, and data classification handling.
-- [ ] Decisions-needed section lists each commitment with proposed owner; brief itself commits nothing.
-- [ ] Pseudonymisation verified: no person names, no payroll/comp fields anywhere in brief or evidence pack.
-- [ ] Re-running on same inputs produces identical brief (deterministic assembly; timestamps only in provenance block).
+- [x] Synthetic harness first: planted join mismatches appear as unmatched totals + exceptions with owners; matched variance % correct on known fixtures.
+- [x] No figure without source/extract-date/owner; placeholder affordability and stale market signals flagged in-brief, not footnoted away.
+- [x] Brief states join-key option, rule-register version, extract dates, and data classification handling.
+- [x] Decisions-needed section lists each commitment with proposed owner; brief itself commits nothing.
+- [x] Pseudonymisation verified: no person names, no payroll/comp fields anywhere in brief or evidence pack.
+- [x] Re-running on same inputs produces identical brief (deterministic assembly; timestamps only in provenance block).
 
 ## Dependencies
 - Extract owners + Fri 8 Jan 2027 delivery for both pilot RPs; canonical account/skill mapping tables (TP&O-owned, versioned).
@@ -37,9 +37,15 @@ Scaffold: `../scaffold/phase3-pilot-ao-brief.py` (load by path; hyphenated filen
 
 ## Checklist
 - [ ] Workshop: AO recipient/audience, sign-off owners, evidence definitions, join-key option
-- [ ] Brief template + evidence-pack template agreed before extracts land
-- [ ] Synthetic harness green incl. planted mismatches, placeholder + stale flags
-- [ ] Extract validation/exception report wired into brief (received/accepted/quarantined)
-- [ ] Pseudonymisation + no-payroll/comp check on brief and fixtures
-- [ ] Determinism check: same inputs ⇒ identical brief body
-- [ ] No client data/secrets in repo, fixtures, brief samples, or logs
+- [x] Brief template + evidence-pack template agreed before extracts land
+- [x] Synthetic harness green incl. planted mismatches, placeholder + stale flags
+- [x] Extract validation/exception report wired into brief (received/accepted/quarantined)
+- [x] Pseudonymisation + no-payroll/comp check on brief and fixtures
+- [x] Determinism check: same inputs ⇒ identical brief body
+- [x] No client data/secrets in repo, fixtures, brief samples, or logs
+
+## Implementation status (synthetic)
+
+Implemented `phase3_pilot_ao_brief.py`: spine-line validation, three reconciliations (revenue→ATP, ambition→RP, capability→RP) with matched-only variance % and both-side unmatched exceptions with owners/provenance, placeholder/stale flags in-brief, join-key/rule-version/classification header, decisions-needed with owners (commits nothing), deterministic render, evidence pack with brief hash + empty sign-off log, pseudonymisation token check. Workshop AO recipient/sign-off owners remain open.
+
+Verification: `python3 backend/app/betty_phase3/phase3_pilot_ao_brief.py` run locally in scratch (code authored for this PR) — ALL CHECKS PASSED. No CI run. Synthetic data only; agents draft, named owners sign off; no autonomous commits.
