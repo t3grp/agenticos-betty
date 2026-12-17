@@ -114,3 +114,21 @@ monthly cycle.
 `../scaffold/phase3-agent-tuning.py` — stdlib-only synthetic demo: bundle
 versions, scenario suite with deterministic scoring, gate check, promotion
 and rollback with decision log. Run: `python3 phase3-agent-tuning.py`
+
+## Implementation status (synthetic module)
+
+Implemented `backend/app/betty_phase3/phase3_agent_tuning.py` as deterministic pure-Python
+(stdlib only): versioned bundles for 4 agents, 8-scenario synthetic suite, per-scenario numeric/provenance/guardrail/recall scoring, gate + no-regression vs production, hiding-threshold failure, cycle pinning, promote/rollback/waiver decision log, self-edit refusal. Synthetic data only; agents draft, named owners
+(role titles in public code) sign off; no autonomous commits.
+
+Verification: `python3 phase3_agent_tuning.py` run locally in scratch — exit 0, self-checks
+in `__main__` passed. No CI run. Workshop/open decisions above remain open;
+real-extract/MVP-gate evidence is not claimed.
+
+### Checklist
+- [x] Synthetic suite runs for all four agents with per-scenario scores
+- [x] Degraded bundle fails gate; corrected bundle passes
+- [x] Promotion and rollback both produce decision-log entries
+- [x] Pilot cycle pins/records bundle versions that made the brief
+- [ ] Workshop decisions in §9 confirmed
+- [ ] Real pilot extracts / MVP gate evidence (29 Jan 2027)
