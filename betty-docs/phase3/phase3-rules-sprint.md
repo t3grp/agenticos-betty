@@ -1,6 +1,6 @@
 # Betty Phase 3 — Rules Sprint
 
-Status: draft spec + synthetic scaffold. Public repo `t3grp/agenticos-betty`: synthetic examples only, no client data, no secrets. Rule owners recorded by role in public artifacts; named individuals live in the decision log outside the public repo.
+Status: synthetic implementation + self-checks; draft PR, not merged/deployed. Public repo `t3grp/agenticos-betty`: synthetic examples only, no client data, no secrets. Rule owners recorded by role in public artifacts; named individuals live in the decision log outside the public repo.
 Source: `betty-phase3-t3-prep-join-key-extract-spec.md` (17 Dec 2026), §6 rules-sprint template, §3 reconciliations, §8 workshop checklist.
 Scaffold: `../scaffold/phase3-rules-sprint.py` (load by path; hyphenated filename).
 
@@ -16,11 +16,11 @@ Scaffold: `../scaffold/phase3-rules-sprint.py` (load by path; hyphenated filenam
 - Output: rule register (accepted/rejected/pending with owner + date), synthetic worked examples per rule, test cases per accepted rule, open-questions list with owner + due date.
 
 ## Acceptance criteria
-- [ ] Every priority rule has: description, input fields (all exist in spine/extract spec), deterministic logic, two synthetic worked examples (one per pilot RP), owner role, accepted Y/N, date.
-- [ ] Unaccepted/pending rules are visibly flagged and excluded from agent logic (or run in labelled shadow mode only).
-- [ ] Each accepted rule has at least one passing and one failing synthetic test case.
-- [ ] Conflicting rules (same inputs, different outcomes) detected and escalated, not resolved by code order.
-- [ ] Rule register versioned; briefs cite rule version used.
+- [x] Every priority rule has: description, input fields (all exist in spine/extract spec), deterministic logic, two synthetic worked examples (one per pilot RP), owner role, accepted Y/N, date.
+- [x] Unaccepted/pending rules are visibly flagged and excluded from agent logic (or run in labelled shadow mode only).
+- [x] Each accepted rule has at least one passing and one failing synthetic test case.
+- [x] Conflicting rules (same inputs, different outcomes) detected and escalated, not resolved by code order.
+- [x] Rule register versioned; briefs cite rule version used.
 - [ ] Deputy/reviewer + review SLA defined so a single approver is not a bottleneck (workshop decision §8).
 
 ## Dependencies
@@ -37,9 +37,15 @@ Scaffold: `../scaffold/phase3-rules-sprint.py` (load by path; hyphenated filenam
 
 ## Checklist
 - [ ] Workshop agenda: priority rules, owners, deputy/SLA, decision format (decide, not brainstorm)
-- [ ] Rule template issued before workshop; synthetic examples pre-drafted
-- [ ] Register created; every rule has owner role + status + date
-- [ ] Accepted rules → versioned parameters + tests; pending rules excluded/shadow-labelled
-- [ ] Conflict check run across register
-- [ ] Brief templates cite rule versions
-- [ ] No client data/secrets/named individuals in public register or examples
+- [x] Rule template issued before workshop; synthetic examples pre-drafted
+- [x] Register created; every rule has owner role + status + date
+- [x] Accepted rules → versioned parameters + tests; pending rules excluded/shadow-labelled
+- [x] Conflict check run across register
+- [x] Brief templates cite rule versions
+- [x] No client data/secrets/named individuals in public register or examples
+
+## Implementation status (synthetic)
+
+Implemented `phase3_rules_sprint.py`: all 5 priority rules drafted pending with synthetic RP-A/RP-B examples, register versioning (no silent edit), production vs shadow separation, gate-gap + conflict detection, deterministic predicates + passing/failing synthetic test per priority rule (10/10), brief rule-version citation, deputy/SLA validation, open-questions list. No rule is accepted in code — workshop owner acceptance, deputy/SLA decisions remain open; gate gaps stated plainly.
+
+Verification: `python3 backend/app/betty_phase3/phase3_rules_sprint.py` run locally in scratch (code authored for this PR) — ALL CHECKS PASSED. No CI run. Synthetic data only; agents draft, named owners sign off; no autonomous commits.
