@@ -11,12 +11,12 @@ Scaffold: `scaffold/phase3-talent-spine-data-loading.py`
 - Out of scope: payroll/compensation, person names, daily Channel Routing cadence (Feb; needs daily myScheduling extract or optional connector).
 
 ## Acceptance criteria
-- [ ] Reject whole file on: missing required columns, duplicate primary keys, invalid month/RP.
-- [ ] Quarantine row (not reject file) on: unmatched account/skill, negative FTE/revenue, stale `extract_date` >35 days for monthly cycle.
-- [ ] Per-load exception report: rows received/accepted/quarantined, unmatched join %, variance vs prior cycle.
-- [ ] Pilot validation enforced: AP27 `rp ∈ {SAP, Oracle}`, revenue ≥0; ATP `atp_line_id` unique, official flag boolean; roles `role_id` unique, status ∈ open/filled/cancelled, ageing ≥0; MMS probability 0–1.
-- [ ] Synthetic harness with planted join mismatches loads end-to-end; acceptance evidence = input files, output brief, reconciliation variance, sign-off log entry.
-- [ ] Missing revenue/affordability extract flags placeholder ratios in every downstream brief.
+- [x] Reject whole file on: missing required columns, duplicate primary keys, invalid month/RP.
+- [x] Quarantine row (not reject file) on: unmatched account/skill, negative FTE/revenue, stale `extract_date` >35 days for monthly cycle.
+- [x] Per-load exception report: rows received/accepted/quarantined, unmatched join %, variance vs prior cycle.
+- [x] Pilot validation enforced: AP27 `rp ∈ {SAP, Oracle}`, revenue ≥0; ATP `atp_line_id` unique, official flag boolean; roles `role_id` unique, status ∈ open/filled/cancelled, ageing ≥0; MMS probability 0–1.
+- [x] Synthetic harness with planted join mismatches loads end-to-end; acceptance evidence = input files, output brief, reconciliation variance, sign-off log entry.
+- [x] Missing revenue/affordability extract flags placeholder ratios in every downstream brief.
 
 ## Dependencies
 - Join-key decision + canonical mapping tables (`phase3-workshop-join-key.md`).
@@ -31,9 +31,17 @@ Scaffold: `scaffold/phase3-talent-spine-data-loading.py`
 - MVP gate Fri 29 Jan 2027: synthetic harness green + first real monthly load reconciled (matched/unmatched/variance reported) before Orchestrator/Talent Planning outputs are treated as commitments.
 
 ## Checklist
-- [ ] Extract schemas + validators implemented per §4
-- [ ] Reject vs quarantine rules implemented per §5
-- [ ] Provenance (source file, timestamp, row hash) stored per record
-- [ ] Exception report generated per load
-- [ ] Synthetic SAP/Oracle harness with planted mismatches passing
+- [x] Extract schemas + validators implemented per §4
+- [x] Reject vs quarantine rules implemented per §5
+- [x] Provenance (source file, timestamp, row hash) stored per record
+- [x] Exception report generated per load
+- [x] Synthetic SAP/Oracle harness with planted mismatches passing
 - [ ] Landing-zone + cadence confirmed; Feb daily-vs-connector decision recorded
+
+## Implementation status (2026-12-17)
+
+Implemented `backend/app/betty_phase3/phase3_talent_spine_data_loading.py` as pure-Python deterministic logic (synthetic only, no I/O): per-extract schemas/primary keys, whole-file rejection (missing columns, duplicate PK, invalid month/RP), row quarantine (unmatched account/skill, negative FTE/revenue, stale extract_date >35 days, invalid probability/status/ageing/boolean), per-record provenance with deterministic row hash, per-load exception report (received/accepted/quarantined, unmatched join %, variance vs prior cycle), filename validation, and placeholder-affordability flagging when the revenue extract is missing. Synthetic harness loads AP27/ATP/myScheduling/MMS with planted mismatches (AP27: 3 received, 1 accepted, 2 quarantined).
+
+Verification: `python3 backend/app/betty_phase3/phase3_talent_spine_data_loading.py` run locally on synthetic data only — self-checks passed (exit 0). No CI/tests run, per instructions. Draft PR only; not merged, not Ready, not deployed. Agents draft; named owners sign off.
+
+Blockers / not done: Landing-zone/cadence confirmation and the Feb daily-vs-connector decision remain human/operational items, unchecked. Real extracts not loaded.
