@@ -76,3 +76,23 @@ February routing, canonical account/skill mapping owners, month grain
 `../scaffold/phase3-deployment-aws.py` — synthetic landing-zone layout,
 file-name/column validation, reject-vs-quarantine decisions, release-gate
 checklist evaluation. No cloud calls; plug real clients behind the TODOs.
+
+## Implementation status (2026-12-17)
+
+Implemented `backend/app/betty_phase3/phase3_deployment_aws.py` as real pure-Python
+(standard library only, synthetic data only, no cloud/network calls):
+Landing-zone/output key validation, reject-vs-quarantine extract validation (denylisted/payroll columns, duplicate PK, missing columns, empty/bad filename, invalid month/status/probability, negative/non-numeric, stale >35d), provenance spine records (Option A composite + Option B surrogate + row hash), secret-pattern scan, IAM checklist gaps, digest-pinned release gates (unverified backup / digest mismatch block promotion), append-only decision log.
+
+Agents draft; named owners sign off. No autonomous headcount/budget/hire
+commitments. No client/private data, secrets, or personal names.
+
+Verification: `python3 backend/app/betty_phase3/phase3_deployment_aws.py` run locally in
+scratch (not in a repo clone) — exit 0, self-check assertions pass,
+prints `OK`. No CI/tests run (per instructions); no deploy.
+
+### Checklist
+- [x] Synthetic load report with received/accepted/quarantined + owners (pure-Python)
+- [x] Release-gate evaluation incl. backup + same-digest blockers
+- [x] No-secrets scan + IAM checklist evaluation functions
+- [ ] Staging deploy of real digest + user-view check + rollback drill on AWS (needs cloud account/owner)
+- [ ] IAM policy review signed by owner
