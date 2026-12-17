@@ -1,6 +1,6 @@
 # Betty Phase 3 — Scheduled Refresh (Analytical Store)
 
-Status: draft spec + scaffold. Public-repo safe: synthetic data only.
+Status: implemented synthetic module + draft spec; workshop decisions below remain open. Public-repo safe: synthetic data only.
 Source: prep extract spec (monthly MVP; daily channel-routing cadence in Feb).
 
 ## Purpose
@@ -75,3 +75,20 @@ extract Y, N rows quarantined" instead of implying freshness.
 - [ ] Reconciliation variance threshold and override owners
 - [ ] Partition retention / rollback window
 - [ ] Alert channel and SLA for failed/stale loads
+
+## Implementation status
+
+Module: `backend/app/betty_phase3/phase3_scheduled_refresh_analytical.py` (pure Python, stdlib only, synthetic
+data only; no client/private data, secrets, or personal names). Agents draft;
+named owners sign off -- no autonomous commits. Channel/threshold/taxonomy
+values remain configuration pending the workshop decisions above, which are
+intentionally left unticked.
+
+- [x] Idempotent loads (SKIPPED_UNCHANGED), whole-file rejects (missing cols/duplicate PK/invalid month/RP), row quarantine with reason codes
+- [x] Reconciliation variance gate blocks promotion; named-owner override with rationale promotes and is ledgered; agent override refused
+- [x] Versioned partitions, atomic current-pointer flip only on success, backfill labelled in own partition, per-row provenance (source_file/extract_date/load_run_id/row_hash)
+- [x] plan() dependency order with BLOCKED/STALE flags; freshness() reports STALE over max_staleness_days
+- [x] Verification: `python3 backend/app/betty_phase3/phase3_scheduled_refresh_analytical.py` run locally,
+  synthetic self-checks in `__main__` pass (`OK`). No CI run.
+- [ ] Workshop decisions above (owners/thresholds/taxonomy) -- still open.
+- [ ] Real-extract / signed-in-view verification -- not done; synthetic only.
