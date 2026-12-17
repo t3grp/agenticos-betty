@@ -68,6 +68,11 @@ jobs:
         run: |
           set -euo pipefail
           sha=$(git rev-parse --verify "$REF^{commit}")
+          # Boat is authorized only for this exact one-off production commit.
+          if [ "$sha" != "23ea81f72bf676307ddca91fe6fa5f2afc2cd24e" ]; then
+            echo "::error::The temporary Boat deploy permits only the approved Betty .2 commit." >&2
+            exit 1
+          fi
           # `main` rather than the default branch by name from the API: this
           # workflow only ever deploys what merged, and a repository that renamed
           # its branch would rather fail here than deploy something else.
