@@ -123,3 +123,22 @@ acceptance process; daily extract vs connector for February Channel Routing.
 harness: generates extracts with planted defects, validates, reconciles,
 evaluates sample rules, and asserts against the defect manifest. Run:
 `python3 phase3-reconciliation-testing-rules.py`
+
+## Implementation status (synthetic module)
+
+Implemented `backend/app/betty_phase3/phase3_reconciliation_testing_rules.py` as deterministic pure-Python
+(stdlib only): reject-vs-quarantine validation (schema/PK/month/RP/forbidden comp columns; unmatched account/skill, negative, probability, ageing, stale), row hash + spine_line_id provenance, three reconciliations per RP (never netted) with gate exceptions, 5 priority rules with pass/fail cases per RP, deterministic re-run. Synthetic data only; agents draft, named owners
+(role titles in public code) sign off; no autonomous commits.
+
+Verification: `python3 phase3_reconciliation_testing_rules.py` run locally in scratch — exit 0, self-checks
+in `__main__` passed. No CI run. Workshop/open decisions above remain open;
+real-extract/MVP-gate evidence is not claimed.
+
+### Checklist
+- [x] Synthetic harness detects 100% of planted reject/quarantine defects
+- [x] Three reconciliations reproduce matched/unmatched/variance
+- [x] Gate failure produces blocking exceptions with owners
+- [x] Each priority rule has synthetic pass/fail cases for SAP and Oracle
+- [x] Re-running prior cycle inputs is bit-identical in totals
+- [ ] Workshop decisions in §9 confirmed
+- [ ] Real pilot extracts / MVP gate evidence (29 Jan 2027)
