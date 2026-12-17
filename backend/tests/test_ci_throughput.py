@@ -164,6 +164,7 @@ def test_informational_reports_do_not_run_after_a_refusal() -> None:
     steps = workflow["jobs"]["test"]["steps"]
     selected = [step for step in steps if step.get("name") in reports]
     assert len(selected) == len(reports)
+    assert all("if" not in step for step in selected)
 
 
 def test_shards_wait_for_the_cheap_checks_and_stay_red_when_those_fail() -> None:
@@ -197,4 +198,3 @@ def test_the_heavy_jobs_run_on_boat_behind_a_switch_and_the_rest_stay_on_ovh() -
         expected = heavy.get(name, ["self-hosted", "linux", "x64", "docker", "ovh-trial"])
         assert job["runs-on"] == expected, name
     assert jobs["e2e-shards"]["strategy"]["max-parallel"] == 1
-    assert all("if" not in step for step in selected)
