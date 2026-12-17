@@ -64,3 +64,23 @@ extract/connector commitment recorded before February scope starts.
 `../scaffold/phase3-channel-routing-reskilling.py` — synthetic roles, bench,
 skill adjacency, ordered routing checks, ageing bands, aggregate mix.
 Standard library only.
+
+## Implementation status (2026-12-17)
+
+Implemented `backend/app/betty_phase3/phase3_channel_routing_reskilling.py` as real pure-Python
+(standard library only, synthetic data only, no cloud/network calls):
+Validated open roles, ordered deterministic routing (reskill-before-buy -> internal -> contractor -> external hire with headroom -> unrouted) with full rationale trace of passed/failed checks, confidence/ramp gates, ageing bands + escalation priority (never auto-approves), bench/headroom allocation across batch (no double-fill), duplicate/unknown quarantine + unjoined flagging, aggregate mix by rp/skill/month, compliance %, ageing histogram, next action/due/sign-off owner per role.
+
+Agents draft; named owners sign off. No autonomous headcount/budget/hire
+commitments. No client/private data, secrets, or personal names.
+
+Verification: `python3 backend/app/betty_phase3/phase3_channel_routing_reskilling.py` run locally in
+scratch (not in a repo clone) — exit 0, self-check assertions pass,
+prints `OK`. No CI/tests run (per instructions); no deploy.
+
+### Checklist
+- [x] Synthetic planted cases: reskillable, bench-exact, contractor-only, unaffordable/unrouted, aged/escalated, external-hire-with-headroom
+- [x] Rationale trace + aggregate mix/compliance/ageing histogram
+- [x] Bench allocation prevents double-fill
+- [x] Daily-cadence extract/connector decision before February scope (workshop)
+- [ ] Owner sign-offs on real roles
