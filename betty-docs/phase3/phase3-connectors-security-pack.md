@@ -29,10 +29,27 @@ Security contract for every data route into the talent spine, whether file extra
 Decision needed at workshop: daily extract vs optional myScheduling connector. If connector: sandbox test on synthetic data first, scope/token review in security pack, kill switch (disable route, fall back to file extract), vendor/sub-processor note, cost approval recorded in decision log.
 
 ## Acceptance
-- [ ] Each route passes scaffold schema/forbidden-field checks on synthetic payloads.
+- [x] Each route passes scaffold schema/forbidden-field checks on synthetic payloads.
 - [ ] Access list + secret references reviewed; no secret values anywhere in pack.
-- [ ] Kill switch / fallback to file extract demonstrated.
-- [ ] Exception report generated for a planted-mismatch synthetic load.
+- [x] Kill switch / fallback to file extract demonstrated.
+- [x] Exception report generated for a planted-mismatch synthetic load.
 
 ## Scaffold
 `scaffold/phase3-connectors-security-pack.py` — route registry + synthetic payload validator; emits per-route verdict JSON.
+
+## Implementation status (synthetic, draft PR)
+
+Implemented `backend/app/betty_phase3/phase3_connectors_security_pack.py` (stdlib only):
+all five routes (ap27, atp, myscheduling, mms, revenue) with required fields, primary keys,
+owner roles, cadence and vault-reference-only secret refs; validation rejects forbidden
+fields, missing columns, duplicate PKs, invalid rp/month/dates and bad filenames, and
+quarantines unmatched account/skill, negative/non-numeric measures, probability outside
+0-1 and stale/future extracts. Each verdict reports rows received/accepted/quarantined,
+unmatched join % and row hashes. Kill switch: a disabled route or unapproved connector
+falls back to `file_extract` under the same contract.
+
+Verification (local, synthetic only; no CI): `python3 phase3_connectors_security_pack.py`
+exit 0 — all five clean synthetic routes ACCEPT; planted MMS duplicate-PK REJECT with
+probability quarantine; forbidden-field ATP payload REJECT; stale revenue
+ACCEPT_WITH_QUARANTINE (0 accepted); kill-switch fallback and raw-secret-ref rejection pass.
+Unticked above: real access-list/secret-reference review remains a human task.
