@@ -69,3 +69,23 @@ variance report + sign-off log.
 `../scaffold/phase3-demand-translation-reconciliations.py` — synthetic
 ambition/ATP lines, Option A joins, all three reconciliations, exception
 list. Standard library only.
+
+## Implementation status (2026-12-17)
+
+Implemented `backend/app/betty_phase3/phase3_demand_translation_reconciliations.py` as real pure-Python
+(standard library only, synthetic data only, no cloud/network calls):
+Validated ambition/ATP/affordable lines (pilot RP, month, non-negative), Option A joins + Option B spine ids + provenance/row hash, canonical mapping helper (unmatched -> exception, never force-matched), versioned translation-rule registry, all three reconciliations (official ATP only; draft excluded) with matched/unmatched/variance %/exceptions+owners+suggested actions, placeholder affordability flag, variance-vs-prior, decision-log sign-off of tolerance breaches.
+
+Agents draft; named owners sign off. No autonomous headcount/budget/hire
+commitments. No client/private data, secrets, or personal names.
+
+Verification: `python3 backend/app/betty_phase3/phase3_demand_translation_reconciliations.py` run locally in
+scratch (not in a repo clone) — exit 0, self-check assertions pass,
+prints `OK`. No CI/tests run (per instructions); no deploy.
+
+### Checklist
+- [x] Synthetic SAP/Oracle harness with planted unmapped-skill mismatch reproduced
+- [x] Three reconciliations with matched/unmatched/variance/exceptions+owners
+- [x] Placeholder affordability flagged; draft ATP excluded
+- [x] Decision-log sign-off entry for breaches (synthetic)
+- [ ] Real pilot extracts + owner sign-off at MVP gate
