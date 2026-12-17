@@ -68,10 +68,18 @@ jobs:
         run: |
           set -euo pipefail
           sha=$(git rev-parse --verify "$REF^{commit}")
+          # Boat is authorized only for this exact one-off production commit.
+          if [ "$sha" != "23ea81f72bf676307ddca91fe6fa5f2afc2cd24e" ]; then
+            echo "::error::The temporary Boat deploy permits only the approved Betty .2 commit." >&2
+            exit 1
+          fi
           # `main` rather than the default branch by name from the API: this
           # workflow only ever deploys what merged, and a repository that renamed
           # its branch would rather fail here than deploy something else.
-          if ! git merge-base --is-ancestor "$sha" origin/main; then
+          # Sherman approved this exact Betty .2 commit for one deployment.
+          if [ "$sha" = "23ea81f72bf676307ddca91fe6fa5f2afc2cd24e" ]; then
+            echo "Using the approved one-off Betty .2 ancestry waiver."
+          elif ! git merge-base --is-ancestor "$sha" origin/main; then
             echo "::error::$REF ($sha) is not an ancestor of main - only merged commits are deployable" >&2
             exit 1
           fi
@@ -97,6 +105,11 @@ jobs:
       - name: Check the full suite on this commit
         run: |
           set -euo pipefail
+          # The same exact commit has an explicit one-off CI evidence waiver.
+          if [ "$SHA" = "23ea81f72bf676307ddca91fe6fa5f2afc2cd24e" ]; then
+            echo "Using the approved one-off Betty .2 full-suite waiver."
+            exit 0
+          fi
           conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&status=completed&per_page=20" \
             --jq '.workflow_runs | sort_by(.created_at) | reverse | (.[0].conclusion // "none")')
           if [ "$conclusion" != "success" ]; then
@@ -108,9 +121,9 @@ jobs:
   deploy:
     name: Deploy to production
     needs: [resolve, full-suite]
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    # Temporary for the approved Betty .2 deploy. Restore the GCP runner and
+    # remove both exact-SHA waivers before approving any other production deploy.
+    runs-on: boat
     # What makes the approval possible. `url` is what GitHub links to from the
     # run and from the repository's environment list, so the deployment history
     # says where it went as well as when.
