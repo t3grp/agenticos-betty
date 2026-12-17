@@ -96,10 +96,7 @@ def enabled() -> bool:
 def _require_enabled() -> None:
     if not enabled():
         raise ConfigurationError(
-            message=(
-                "Betty Phase 3 synthetic API is disabled; set "
-                f"{ENABLED_ENV}=1 to enable it"
-            )
+            message=(f"Betty Phase 3 synthetic API is disabled; set {ENABLED_ENV}=1 to enable it")
         )
 
 
@@ -108,9 +105,7 @@ def _load(slug: str) -> ModuleType:
     try:
         return importlib.import_module(module_name)
     except ModuleNotFoundError as exc:
-        if exc.name and (
-            exc.name == module_name or module_name.startswith(f"{exc.name}.")
-        ):
+        if exc.name and (exc.name == module_name or module_name.startswith(f"{exc.name}.")):
             raise ConfigurationError(
                 message=(
                     f"Betty Phase 3 module {slug} is not merged yet "
@@ -187,12 +182,10 @@ def status() -> Phase3Envelope:
     for slug, (module_name, pr_number) in MODULES.items():
         try:
             available = importlib.util.find_spec(module_name) is not None
-        except (ImportError, ValueError):
+        except ImportError, ValueError:
             available = False
         modules[slug] = {"available": available, "draft_pr": pr_number}
-    return _envelope(
-        {"enabled": enabled(), "enable_env": ENABLED_ENV, "modules": modules}
-    )
+    return _envelope({"enabled": enabled(), "enable_env": ENABLED_ENV, "modules": modules})
 
 
 # --- Orchestrator (#390) ---------------------------------------------------
@@ -257,9 +250,7 @@ def _load_report_summary(report: Any) -> dict[str, Any]:
         "rejection_reason": report.rejection_reason,
         "accepted_total": report.accepted_total,
         "affordability_placeholder": report.affordability_placeholder,
-        "accepted_row_hashes": [
-            record.provenance.row_hash for record in report.accepted_records
-        ],
+        "accepted_row_hashes": [record.provenance.row_hash for record in report.accepted_records],
     }
 
 
@@ -272,10 +263,7 @@ def spine_synthetic() -> Phase3Envelope:
     joined = _call(join_key.join_lines, ambition, atp, roles)
     return _envelope(
         {
-            "loads": {
-                kind: _load_report_summary(report)
-                for kind, report in reports.items()
-            },
+            "loads": {kind: _load_report_summary(report) for kind, report in reports.items()},
             "join": {
                 "matched": [
                     {
@@ -346,9 +334,7 @@ def reconciliations_synthetic() -> Phase3Envelope:
     # one unofficial ATP draft line that must not count.
     ambition = [
         module.AmbitionLine("acct_alpha", "rp_sap", "skill_sap_abap", "2027-02", 12),
-        module.AmbitionLine(
-            "acct_beta", "rp_oracle", "skill_oracle_fusion", "2027-02", 8
-        ),
+        module.AmbitionLine("acct_beta", "rp_oracle", "skill_oracle_fusion", "2027-02", 8),
         module.AmbitionLine("acct_gamma", "rp_sap", "skill_unmapped", "2027-02", 2),
     ]
     atp = [
@@ -417,8 +403,7 @@ def reconciliations(request: ReconciliationsRequest) -> Phase3Envelope:
         for item in request.affordable
     ]
     skill_demand = {
-        (item.rp, item.skill_id, item.month): item.demand_fte
-        for item in request.skill_demand
+        (item.rp, item.skill_id, item.month): item.demand_fte for item in request.skill_demand
     }
     recs = _call(
         module.run_all,
@@ -437,9 +422,7 @@ def reconciliations(request: ReconciliationsRequest) -> Phase3Envelope:
 # --- Affordability (#392) ---------------------------------------------------
 
 
-def _affordability_answer(
-    module: ModuleType, request: AffordabilityRequest
-) -> dict[str, Any]:
+def _affordability_answer(module: ModuleType, request: AffordabilityRequest) -> dict[str, Any]:
     _refuse_forbidden_columns(request.rows)
     ingest = _call(
         module.ingest_extract,
@@ -448,11 +431,7 @@ def _affordability_answer(
         known_rps=set(request.known_rps) or None,
     )
     accepted = next(
-        (
-            line
-            for line in ingest.accepted
-            if (line.rp, line.month) == (request.rp, request.month)
-        ),
+        (line for line in ingest.accepted if (line.rp, line.month) == (request.rp, request.month)),
         None,
     )
     # No accepted revenue line for this rp/month is the placeholder path,
@@ -524,9 +503,7 @@ def affordability(request: AffordabilityRequest) -> Phase3Envelope:
 # --- Channel routing (#398) -------------------------------------------------
 
 
-def _channel_routing_answer(
-    module: ModuleType, request: ChannelRoutingRequest
-) -> dict[str, Any]:
+def _channel_routing_answer(module: ModuleType, request: ChannelRoutingRequest) -> dict[str, Any]:
     roles = [
         module.OpenRole(
             role_id=item.role_id,
@@ -547,9 +524,7 @@ def _channel_routing_answer(
     bench: Counter[tuple[str, str]] = Counter()
     for entry in request.bench:
         bench[(entry.skill_id, entry.location)] += entry.count
-    headroom = {
-        (entry.rp, entry.month): entry.headroom_fte for entry in request.headroom
-    }
+    headroom = {(entry.rp, entry.month): entry.headroom_fte for entry in request.headroom}
     decisions = _call(
         module.route_batch,
         roles,
@@ -561,8 +536,7 @@ def _channel_routing_answer(
     # Aggregate keys are (rp, skill_id, month) tuples; make them strings
     # for JSON instead of letting the encoder guess.
     aggregate["mix_by_rp_skill_month"] = {
-        "/".join(key): value
-        for key, value in aggregate["mix_by_rp_skill_month"].items()
+        "/".join(key): value for key, value in aggregate["mix_by_rp_skill_month"].items()
     }
     return {"decisions": decisions, "aggregate": aggregate}
 
@@ -577,28 +551,49 @@ def channel_routing_synthetic() -> Phase3Envelope:
         data_classification="synthetic",
         roles=[
             OpenRoleInput(
-                role_id="role_1", account_id="acct_alpha", rp="rp_sap",
-                skill_id="skill_sap_abap", level="L7", location="loc_sg",
+                role_id="role_1",
+                account_id="acct_alpha",
+                rp="rp_sap",
+                skill_id="skill_sap_abap",
+                level="L7",
+                location="loc_sg",
                 ageing_days=45,
             ),
             OpenRoleInput(
-                role_id="role_2", account_id="acct_beta", rp="rp_oracle",
-                skill_id="skill_oracle_fusion", level="L8", location="loc_sg",
+                role_id="role_2",
+                account_id="acct_beta",
+                rp="rp_oracle",
+                skill_id="skill_oracle_fusion",
+                level="L8",
+                location="loc_sg",
                 ageing_days=10,
             ),
             OpenRoleInput(
-                role_id="role_3", account_id="acct_alpha", rp="rp_sap",
-                skill_id="skill_sap_basis", level="L7", location="loc_sg",
-                ageing_days=95, duration_months=3,
+                role_id="role_3",
+                account_id="acct_alpha",
+                rp="rp_sap",
+                skill_id="skill_sap_basis",
+                level="L7",
+                location="loc_sg",
+                ageing_days=95,
+                duration_months=3,
             ),
             OpenRoleInput(
-                role_id="role_4", account_id="acct_gamma", rp="rp_sap",
-                skill_id="skill_niche", level="L9", location="loc_sg",
+                role_id="role_4",
+                account_id="acct_gamma",
+                rp="rp_sap",
+                skill_id="skill_niche",
+                level="L9",
+                location="loc_sg",
                 ageing_days=120,
             ),
             OpenRoleInput(
-                role_id="role_5", account_id="acct_beta", rp="rp_oracle",
-                skill_id="skill_oracle_hcm", level="L8", location="loc_sg",
+                role_id="role_5",
+                account_id="acct_beta",
+                rp="rp_oracle",
+                skill_id="skill_oracle_hcm",
+                level="L8",
+                location="loc_sg",
                 ageing_days=20,
             ),
         ],
@@ -611,17 +606,13 @@ def channel_routing_synthetic() -> Phase3Envelope:
             HeadroomEntry(rp="rp_oracle", month="2027-02", headroom_fte=1),
         ],
     )
-    return _envelope(
-        _channel_routing_answer(module, request), "channel_routing_reskilling"
-    )
+    return _envelope(_channel_routing_answer(module, request), "channel_routing_reskilling")
 
 
 def channel_routing(request: ChannelRoutingRequest) -> Phase3Envelope:
     _require_enabled()
     module = _load("channel_routing_reskilling")
-    return _envelope(
-        _channel_routing_answer(module, request), "channel_routing_reskilling"
-    )
+    return _envelope(_channel_routing_answer(module, request), "channel_routing_reskilling")
 
 
 # --- Briefs (#399 all audiences, #395 pilot AO) ------------------------------
@@ -747,10 +738,7 @@ def sign_off_queue() -> Phase3Envelope:
             }
             for entry in brief.decisions
         ],
-        *[
-            {"kind": "brief_sign_off", **pending}
-            for pending in facts.pending_sign_offs
-        ],
+        *[{"kind": "brief_sign_off", **pending} for pending in facts.pending_sign_offs],
     ]
     return _envelope(
         {"queue": queue, "decision_log": submission.log},
@@ -760,9 +748,7 @@ def sign_off_queue() -> Phase3Envelope:
     )
 
 
-def sign_off_preview(
-    request: SignOffPreviewRequest, ctx: AuthContext
-) -> Phase3Envelope:
+def sign_off_preview(request: SignOffPreviewRequest, ctx: AuthContext) -> Phase3Envelope:
     """Validate one owner decision; persist nothing, commit nothing.
 
     The actor is the session user. An API key, an agent run or a
@@ -774,9 +760,7 @@ def sign_off_preview(
     """
     _require_enabled()
     if ctx.user_id is None or ctx.api_key_id is not None or ctx.acts_as_agent:
-        raise AuthorizationError(
-            message="Only a signed-in person may preview an owner sign-off"
-        )
+        raise AuthorizationError(message="Only a signed-in person may preview an owner sign-off")
     module = _load("atp_signoff")
     registry, submission = _synthetic_submission(module)
     state = _call(

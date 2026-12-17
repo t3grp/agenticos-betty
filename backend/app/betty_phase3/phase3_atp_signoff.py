@@ -7,14 +7,16 @@ Signatures bind to (submission_id, revision, snapshot_hash), never to a
 mutable draft. Identity/authn is the platform's job (SSO); actors here are
 opaque refs like "user:ref" / "agent:ref", roles are role titles only.
 """
-from __future__ import annotations
 
 import copy
 import hashlib
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+
+logger = logging.getLogger(__name__)
 
 REQUIRED_ROLES = ("rp_lead", "engine_lead", "tsc_finance")  # + cg_lead if variance high
 _CYCLE_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -24,24 +26,23 @@ DECISIONS = ("approve", "request_changes", "reject")
 
 def snapshot_hash(lines: list) -> str:
     """SHA-256 of the canonical serialisation, sorted by atp_line_id."""
-    canon = json.dumps(sorted(lines, key=lambda l: l["atp_line_id"]),
-                       sort_keys=True)
+    canon = json.dumps(sorted(lines, key=lambda line: line["atp_line_id"]), sort_keys=True)
     return hashlib.sha256(canon.encode()).hexdigest()
 
 
 def _validate_lines(lines, rp, cycle):
     if not lines:
         raise ValueError("submission needs at least one ATP line")
-    ids = [l.get("atp_line_id") for l in lines]
+    ids = [line.get("atp_line_id") for line in lines]
     if len(set(ids)) != len(ids) or any(not i for i in ids):
         raise ValueError("duplicate or missing atp_line_id")
-    for l in lines:
-        if l.get("rp") != rp or l.get("month") != cycle:
-            raise ValueError(f"line {l.get('atp_line_id')} is not {rp} x {cycle}")
-        if not l.get("skill_id"):
-            raise ValueError(f"line {l['atp_line_id']} missing skill_id")
-        if not isinstance(l.get("atp_fte"), (int, float)) or l["atp_fte"] < 0:
-            raise ValueError(f"line {l['atp_line_id']} has invalid atp_fte")
+    for line in lines:
+        if line.get("rp") != rp or line.get("month") != cycle:
+            raise ValueError(f"line {line.get('atp_line_id')} is not {rp} x {cycle}")
+        if not line.get("skill_id"):
+            raise ValueError(f"line {line['atp_line_id']} missing skill_id")
+        if not isinstance(line.get("atp_fte"), (int, float)) or line["atp_fte"] < 0:
+            raise ValueError(f"line {line['atp_line_id']} has invalid atp_fte")
 
 
 def _is_agent(actor: str) -> bool:
@@ -58,14 +59,14 @@ class Submission:
     revision: int = 1
     state: str = "DRAFT"
     signatures: dict = field(default_factory=dict)  # role -> decision record
-    log: list = field(default_factory=list)         # decision log, append-only
+    log: list = field(default_factory=list)  # decision log, append-only
     required_roles: tuple = REQUIRED_ROLES
-    deputies: dict = field(default_factory=dict)    # role -> pre-registered actor
+    deputies: dict = field(default_factory=dict)  # role -> pre-registered actor
     review_sla_business_days: int = 5
-    review_started: str = ""   # ISO date, set on submit_for_review
+    review_started: str = ""  # ISO date, set on submit_for_review
     signed_at: str = ""
     affordability: str = "present"  # present | placeholder (flagged, prep rule)
-    recon_exceptions: tuple = ()    # ids; each needs a waiver to enter review
+    recon_exceptions: tuple = ()  # ids; each needs a waiver to enter review
     waivers: dict = field(default_factory=dict)  # exception id -> owner actor
     prior_revisions: list = field(default_factory=list)  # retained snapshots
 
@@ -83,7 +84,7 @@ class Submission:
 
     @property
     def total_atp_fte(self) -> float:
-        return round(sum(l["atp_fte"] for l in self.lines), 3)
+        return round(sum(line["atp_fte"] for line in self.lines), 3)
 
     @property
     def official_flag(self) -> bool:
@@ -91,11 +92,20 @@ class Submission:
         return self.state == "SIGNED_OFF"
 
     def _log(self, actor, action, rationale="", timestamp=""):
-        self.log.append(dict(
-            decision_id=f"{self.submission_id}-d{len(self.log) + 1:03d}",
-            spine_ref=self.submission_id, actor=actor, owner=actor,
-            action=action, sign_off=action, revision=self.revision,
-            hash=self.hash[:12], timestamp=timestamp, rationale=rationale))
+        self.log.append(
+            {
+                "decision_id": f"{self.submission_id}-d{len(self.log) + 1:03d}",
+                "spine_ref": self.submission_id,
+                "actor": actor,
+                "owner": actor,
+                "action": action,
+                "sign_off": action,
+                "revision": self.revision,
+                "hash": self.hash[:12],
+                "timestamp": timestamp,
+                "rationale": rationale,
+            }
+        )
 
     def waive(self, actor: str, exception_id: str, rationale: str):
         if _is_agent(actor):
@@ -118,8 +128,9 @@ class Submission:
         self._log(actor, "submit_for_review", timestamp=today)
         return self.state
 
-    def sign(self, actor: str, role: str, decision: str, rationale: str = "",
-             timestamp: str = "") -> str:
+    def sign(
+        self, actor: str, role: str, decision: str, rationale: str = "", timestamp: str = ""
+    ) -> str:
         if _is_agent(actor):
             raise PermissionError("agents cannot sign off commitments")
         if actor == self.submitter:
@@ -135,19 +146,29 @@ class Submission:
         if role in self.signatures:
             raise ValueError(f"role {role} has already signed this revision")
         is_deputy = self.deputies.get(role) == actor
-        self.signatures[role] = dict(
-            actor=actor, owner=actor, role=role, decision=decision,
-            sign_off=decision, hash=self.hash, revision=self.revision,
-            deputy=is_deputy, timestamp=timestamp, rationale=rationale)
+        self.signatures[role] = {
+            "actor": actor,
+            "owner": actor,
+            "role": role,
+            "decision": decision,
+            "sign_off": decision,
+            "hash": self.hash,
+            "revision": self.revision,
+            "deputy": is_deputy,
+            "timestamp": timestamp,
+            "rationale": rationale,
+        }
         self._log(actor, f"sign:{role}:{decision}", rationale, timestamp)
         if decision == "reject":
             self.state = "REJECTED"
         elif decision == "request_changes":
             self.state = "CHANGES_REQUESTED"
-        elif all(self.signatures.get(r, {}).get("decision") == "approve"
-                 and self.signatures[r]["hash"] == self.hash
-                 and self.signatures[r]["revision"] == self.revision
-                 for r in self.required_roles):
+        elif all(
+            self.signatures.get(r, {}).get("decision") == "approve"
+            and self.signatures[r]["hash"] == self.hash
+            and self.signatures[r]["revision"] == self.revision
+            for r in self.required_roles
+        ):
             self.state = "SIGNED_OFF"
             self.signed_at = timestamp
         return self.state
@@ -156,12 +177,18 @@ class Submission:
         """New revision voids prior signatures (they bind to the old hash);
         the prior revision snapshot is retained, readable."""
         if self.state not in ("DRAFT", "CHANGES_REQUESTED"):
-            raise ValueError(f"cannot revise in state {self.state}; "
-                             "signed-off snapshots are immutable")
+            raise ValueError(
+                f"cannot revise in state {self.state}; signed-off snapshots are immutable"
+            )
         _validate_lines(lines, self.rp, self.cycle)
-        self.prior_revisions.append(dict(
-            revision=self.revision, hash=self.hash,
-            lines=copy.deepcopy(self.lines), state=self.state))
+        self.prior_revisions.append(
+            {
+                "revision": self.revision,
+                "hash": self.hash,
+                "lines": copy.deepcopy(self.lines),
+                "state": self.state,
+            }
+        )
         self.lines = copy.deepcopy(lines)
         self.revision += 1
         self.signatures = {}
@@ -200,64 +227,81 @@ class Submission:
         return self.state
 
     def status(self) -> dict:
-        return dict(id=self.submission_id, rp=self.rp, cycle=self.cycle,
-                    state=self.state, revision=self.revision,
-                    hash=self.hash[:12], line_count=len(self.lines),
-                    total_atp_fte=self.total_atp_fte,
-                    official_flag=self.official_flag,
-                    affordability=self.affordability,
-                    signed_at=self.signed_at,
-                    missing=[r for r in self.required_roles
-                             if self.signatures.get(r, {}).get("decision")
-                             != "approve"])
+        return {
+            "id": self.submission_id,
+            "rp": self.rp,
+            "cycle": self.cycle,
+            "state": self.state,
+            "revision": self.revision,
+            "hash": self.hash[:12],
+            "line_count": len(self.lines),
+            "total_atp_fte": self.total_atp_fte,
+            "official_flag": self.official_flag,
+            "affordability": self.affordability,
+            "signed_at": self.signed_at,
+            "missing": [
+                r
+                for r in self.required_roles
+                if self.signatures.get(r, {}).get("decision") != "approve"
+            ],
+        }
 
 
 @dataclass
 class Registry:
     """All submissions; owns supersede + official-flag + unsigned reporting."""
+
     submissions: dict = field(default_factory=dict)
     cg_variance_threshold_pct: float = 10.0
 
-    def create(self, submission_id, rp, cycle, lines, submitter,
-               ambition_variance_pct: float = 0.0, **kw) -> Submission:
+    def create(
+        self, submission_id, rp, cycle, lines, submitter, ambition_variance_pct: float = 0.0, **kw
+    ) -> Submission:
         if submission_id in self.submissions:
             raise ValueError(f"duplicate submission_id {submission_id!r}")
         roles = list(REQUIRED_ROLES)
         if abs(ambition_variance_pct) > self.cg_variance_threshold_pct:
             roles.append("cg_lead")  # variance trigger (workshop threshold)
-        sub = Submission(submission_id, rp, cycle, lines, submitter,
-                         required_roles=tuple(roles), **kw)
+        sub = Submission(
+            submission_id, rp, cycle, lines, submitter, required_roles=tuple(roles), **kw
+        )
         self.submissions[submission_id] = sub
         return sub
 
     def _current_signed(self, rp, cycle):
-        signed = [s for s in self.submissions.values()
-                  if s.rp == rp and s.cycle == cycle and s.state == "SIGNED_OFF"]
+        signed = [
+            s
+            for s in self.submissions.values()
+            if s.rp == rp and s.cycle == cycle and s.state == "SIGNED_OFF"
+        ]
         return signed[-1] if signed else None
 
-    def sign(self, submission_id, actor, role, decision, rationale="",
-              timestamp="") -> str:
+    def sign(self, submission_id, actor, role, decision, rationale="", timestamp="") -> str:
         sub = self.submissions[submission_id]
         state = sub.sign(actor, role, decision, rationale, timestamp)
         if state == "SIGNED_OFF":
             # Supersede only by a new signed-off submission, same rp x cycle;
             # prior snapshot stays readable, marked SUPERSEDED.
             for other in self.submissions.values():
-                if (other is not sub and other.rp == sub.rp
-                        and other.cycle == sub.cycle
-                        and other.state == "SIGNED_OFF"):
+                if (
+                    other is not sub
+                    and other.rp == sub.rp
+                    and other.cycle == sub.cycle
+                    and other.state == "SIGNED_OFF"
+                ):
                     other.state = "SUPERSEDED"
-                    other._log(actor, "superseded", f"by {sub.submission_id}",
-                               timestamp)
+                    other._log(actor, "superseded", f"by {sub.submission_id}", timestamp)
         return state
 
     def status(self, rp: str, cycle: str) -> dict:
-        subs = [s for s in self.submissions.values()
-                if s.rp == rp and s.cycle == cycle]
+        subs = [s for s in self.submissions.values() if s.rp == rp and s.cycle == cycle]
         current = self._current_signed(rp, cycle)
         latest = subs[-1] if subs else None
-        base = (current or latest).status() if (current or latest) else dict(
-            rp=rp, cycle=cycle, state="UNSIGNED", missing=list(REQUIRED_ROLES))
+        base = (
+            (current or latest).status()
+            if (current or latest)
+            else {"rp": rp, "cycle": cycle, "state": "UNSIGNED", "missing": list(REQUIRED_ROLES)}
+        )
         # Withdrawn/superseded never falls back silently: unsigned is explicit.
         base["official_flag"] = current is not None
         base["unsigned"] = current is None
@@ -265,32 +309,52 @@ class Registry:
 
     def unsigned_cycles(self, expected) -> list:
         """expected: iterable of (rp, cycle) a brief needs signed off."""
-        return [dict(rp=rp, cycle=cycle, state=self.status(rp, cycle)["state"])
-                for rp, cycle in sorted(expected)
-                if self._current_signed(rp, cycle) is None]
+        return [
+            {"rp": rp, "cycle": cycle, "state": self.status(rp, cycle)["state"]}
+            for rp, cycle in sorted(expected)
+            if self._current_signed(rp, cycle) is None
+        ]
 
     def decision_log(self, cycle: str | None = None) -> list:
-        entries = [e for s in self.submissions.values()
-                   if cycle is None or s.cycle == cycle for e in s.log]
-        return entries  # append-only insertion order
+        # Append-only insertion order.
+        return [
+            e for s in self.submissions.values() if cycle is None or s.cycle == cycle for e in s.log
+        ]
 
 
 def synthetic_lines(fte=12.0):
-    return [dict(atp_line_id="ATP-1", rp="RP-A", skill_id="SK-1",
-                 month="2027-01", atp_fte=fte)]
+    return [
+        {
+            "atp_line_id": "ATP-1",
+            "rp": "RP-A",
+            "skill_id": "SK-1",
+            "month": "2027-01",
+            "atp_fte": fte,
+        }
+    ]
 
 
 def _sign_all(reg, sid):
-    for actor, role in (("user:a", "rp_lead"), ("user:b", "engine_lead"),
-                        ("user:c", "tsc_finance")):
+    for actor, role in (
+        ("user:a", "rp_lead"),
+        ("user:b", "engine_lead"),
+        ("user:c", "tsc_finance"),
+    ):
         reg.sign(sid, actor, role, "approve", timestamp="2027-01-06")
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     reg = Registry()
-    s = reg.create("SUB-1", "RP-A", "2027-01", synthetic_lines(),
-                   submitter="user:drafter", affordability="placeholder",
-                   recon_exceptions=("EXC-1",))
+    s = reg.create(
+        "SUB-1",
+        "RP-A",
+        "2027-01",
+        synthetic_lines(),
+        submitter="user:drafter",
+        affordability="placeholder",
+        recon_exceptions=("EXC-1",),
+    )
     try:
         s.submit_for_review("agent:planner", today="2027-01-04")
         raise AssertionError("unwaived exception must block review")
@@ -313,8 +377,10 @@ if __name__ == "__main__":
     assert s.status()["missing"] == ["engine_lead", "tsc_finance"]
     assert reg.status("RP-A", "2027-01")["unsigned"] is True
     reg.sign("SUB-1", "user:b", "engine_lead", "approve")
-    assert reg.sign("SUB-1", "user:c", "tsc_finance", "approve",
-                    timestamp="2027-01-06") == "SIGNED_OFF"
+    assert (
+        reg.sign("SUB-1", "user:c", "tsc_finance", "approve", timestamp="2027-01-06")
+        == "SIGNED_OFF"
+    )
     assert s.official_flag and reg.status("RP-A", "2027-01")["official_flag"]
     assert snapshot_hash(synthetic_lines()) != snapshot_hash(synthetic_lines(13.0))
     assert snapshot_hash(synthetic_lines()) == s.hash  # hash stable
@@ -324,8 +390,7 @@ if __name__ == "__main__":
         raise AssertionError("signed-off revise must be refused")
     except ValueError:
         pass
-    s2 = reg.create("SUB-2", "RP-A", "2027-01", synthetic_lines(13.0),
-                    submitter="user:drafter")
+    s2 = reg.create("SUB-2", "RP-A", "2027-01", synthetic_lines(13.0), submitter="user:drafter")
     s2.submit_for_review("user:drafter", today="2027-01-07")
     _sign_all(reg, "SUB-2")
     assert s.state == "SUPERSEDED" and s.lines[0]["atp_fte"] == 12.0
@@ -335,14 +400,23 @@ if __name__ == "__main__":
     assert reg.status("RP-A", "2027-01")["unsigned"] is True
     assert reg.unsigned_cycles([("RP-A", "2027-01"), ("RP-B", "2027-01")])
     # Mutating lines = new revision; prior signatures void, snapshot kept.
-    feb = [dict(atp_line_id="ATP-9", rp="RP-A", skill_id="SK-1",
-                month="2027-02", atp_fte=9.0)]
-    s3 = reg.create("SUB-3", "RP-A", "2027-02", feb, submitter="user:drafter",
-                    ambition_variance_pct=25.0)
+    feb = [
+        {
+            "atp_line_id": "ATP-9",
+            "rp": "RP-A",
+            "skill_id": "SK-1",
+            "month": "2027-02",
+            "atp_fte": 9.0,
+        }
+    ]
+    s3 = reg.create(
+        "SUB-3", "RP-A", "2027-02", feb, submitter="user:drafter", ambition_variance_pct=25.0
+    )
     assert "cg_lead" in s3.required_roles  # variance over threshold
     s3.submit_for_review("user:drafter", today="2027-02-01")  # Monday
-    reg.sign("SUB-3", "user:a", "rp_lead", "request_changes",
-             rationale="synthetic: recheck skill mix")
+    reg.sign(
+        "SUB-3", "user:a", "rp_lead", "request_changes", rationale="synthetic: recheck skill mix"
+    )
     assert s3.state == "CHANGES_REQUESTED"
     s3.revise([dict(feb[0], atp_fte=10.0)], "user:drafter")
     assert s3.revision == 2 and s3.signatures == {} and s3.state == "DRAFT"
@@ -355,6 +429,6 @@ if __name__ == "__main__":
     assert s3.state == "DRAFT" and s3.signatures == {}
     assert any(e["action"] == "review_expired" for e in s3.log)
     assert reg.decision_log("2027-01")  # exportable per cycle
-    print(s.status())
-    print("log:", reg.decision_log("2027-01")[-2:])
-    print("OK")
+    logger.info("%s", s.status())
+    logger.info("log: %s", reg.decision_log("2027-01")[-2:])
+    logger.info("OK")

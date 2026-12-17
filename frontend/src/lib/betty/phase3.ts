@@ -37,10 +37,7 @@ export type Phase3SpineLine = Phase3Provenance & {
   joinState: "matched" | "unmatched" | "quarantined";
 };
 
-export type Phase3ReconciliationId =
-  | "revenueToAtp"
-  | "ambitionToRp"
-  | "capabilityToRp";
+export type Phase3ReconciliationId = "revenueToAtp" | "ambitionToRp" | "capabilityToRp";
 
 export type Phase3Reconciliation = Phase3Provenance & {
   id: Phase3ReconciliationId;
@@ -63,12 +60,7 @@ export type Phase3AffordabilityLine = Phase3Provenance & {
   placeholder: boolean;
 };
 
-export type Phase3Channel =
-  | "reskill"
-  | "internal"
-  | "contractor"
-  | "externalHire"
-  | "unrouted";
+export type Phase3Channel = "reskill" | "internal" | "contractor" | "externalHire" | "unrouted";
 
 export type Phase3RoutingRole = Phase3Provenance & {
   roleId: string;
@@ -174,97 +166,286 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
   loadReport: { received: 128, accepted: 119, quarantined: 9, unmatchedJoinPct: 4.7 },
   spine: [
     {
-      ...PROVENANCE, source: "spine", spineLineId: "spine-001",
+      ...PROVENANCE,
+      source: "spine",
+      spineLineId: "spine-001",
       // i18n-exempt: synthetic fixture account/skill names
-      account: "Account A (synthetic)", rp: "SAP", skill: "Skill A (synthetic)",
-      month: "2027-02", ambitionFte: 42, atpFte: 40, openRoles: 6, bookedFte: 31,
+      account: "Account A (synthetic)",
+      rp: "SAP",
+      skill: "Skill A (synthetic)",
+      month: "2027-02",
+      ambitionFte: 42,
+      atpFte: 40,
+      openRoles: 6,
+      bookedFte: 31,
       joinState: "matched",
     },
     {
-      ...PROVENANCE, source: "spine", spineLineId: "spine-002",
+      ...PROVENANCE,
+      source: "spine",
+      spineLineId: "spine-002",
       // i18n-exempt: synthetic fixture account/skill names
-      account: "Account B (synthetic)", rp: "SAP", skill: "Skill B (synthetic)",
-      month: "2027-02", ambitionFte: 18, atpFte: 12, openRoles: 4, bookedFte: 7,
+      account: "Account B (synthetic)",
+      rp: "SAP",
+      skill: "Skill B (synthetic)",
+      month: "2027-02",
+      ambitionFte: 18,
+      atpFte: 12,
+      openRoles: 4,
+      bookedFte: 7,
       joinState: "unmatched",
     },
     {
-      ...PROVENANCE, source: "spine", spineLineId: "spine-003",
+      ...PROVENANCE,
+      source: "spine",
+      spineLineId: "spine-003",
       // i18n-exempt: synthetic fixture account/skill names
-      account: "Account C (synthetic)", rp: "Oracle", skill: "Skill C (synthetic)",
-      month: "2027-02", ambitionFte: 25, atpFte: 25, openRoles: 3, bookedFte: 19,
+      account: "Account C (synthetic)",
+      rp: "Oracle",
+      skill: "Skill C (synthetic)",
+      month: "2027-02",
+      ambitionFte: 25,
+      atpFte: 25,
+      openRoles: 3,
+      bookedFte: 19,
       joinState: "matched",
     },
     {
-      ...PROVENANCE, source: "spine", spineLineId: "spine-004",
+      ...PROVENANCE,
+      source: "spine",
+      spineLineId: "spine-004",
       // i18n-exempt: synthetic fixture account/skill names
-      account: "Account D (synthetic)", rp: "Oracle", skill: "Skill D (synthetic)",
-      month: "2027-03", ambitionFte: 9, atpFte: 0, openRoles: 0, bookedFte: 0,
+      account: "Account D (synthetic)",
+      rp: "Oracle",
+      skill: "Skill D (synthetic)",
+      month: "2027-03",
+      ambitionFte: 9,
+      atpFte: 0,
+      openRoles: 0,
+      bookedFte: 0,
       joinState: "quarantined",
     },
   ],
   reconciliations: [
-    { ...PROVENANCE, source: "revenue", id: "revenueToAtp", rp: "SAP", month: "2027-02", leftFte: 38, rightFte: 52, unmatchedFte: 6, exceptions: 3 },
-    { ...PROVENANCE, source: "ap27", id: "ambitionToRp", rp: "SAP", month: "2027-02", leftFte: 60, rightFte: 52, unmatchedFte: 6, exceptions: 2 },
-    { ...PROVENANCE, source: "scheduling", id: "capabilityToRp", rp: "Oracle", month: "2027-02", leftFte: 25.4, rightFte: 25, unmatchedFte: 0, exceptions: 0 },
+    {
+      ...PROVENANCE,
+      source: "revenue",
+      id: "revenueToAtp",
+      rp: "SAP",
+      month: "2027-02",
+      leftFte: 38,
+      rightFte: 52,
+      unmatchedFte: 6,
+      exceptions: 3,
+    },
+    {
+      ...PROVENANCE,
+      source: "ap27",
+      id: "ambitionToRp",
+      rp: "SAP",
+      month: "2027-02",
+      leftFte: 60,
+      rightFte: 52,
+      unmatchedFte: 6,
+      exceptions: 2,
+    },
+    {
+      ...PROVENANCE,
+      source: "scheduling",
+      id: "capabilityToRp",
+      rp: "Oracle",
+      month: "2027-02",
+      // Within the 1% tolerance: the one reconciliation that needs no sign-off.
+      leftFte: 25.2,
+      rightFte: 25,
+      unmatchedFte: 0,
+      exceptions: 0,
+    },
   ],
   affordability: [
-    { ...PROVENANCE, source: "revenue", rp: "SAP", month: "2027-02", revenueGrowthPct: 9, affordableFte: 38, ambitionFte: 60, atpFte: 52, placeholder: true },
-    { ...PROVENANCE, source: "revenue", rp: "Oracle", month: "2027-02", revenueGrowthPct: 6, affordableFte: 27, ambitionFte: 25, atpFte: 25, placeholder: true },
+    {
+      ...PROVENANCE,
+      source: "revenue",
+      rp: "SAP",
+      month: "2027-02",
+      revenueGrowthPct: 9,
+      affordableFte: 38,
+      ambitionFte: 60,
+      atpFte: 52,
+      placeholder: true,
+    },
+    {
+      ...PROVENANCE,
+      source: "revenue",
+      rp: "Oracle",
+      month: "2027-02",
+      revenueGrowthPct: 6,
+      affordableFte: 27,
+      ambitionFte: 25,
+      atpFte: 25,
+      placeholder: true,
+    },
   ],
   routing: [
     {
-      ...PROVENANCE, source: "scheduling", roleId: "role-synth-001",
+      ...PROVENANCE,
+      source: "scheduling",
+      roleId: "role-synth-001",
       // i18n-exempt: synthetic fixture account/skill names
-      account: "Account A (synthetic)", rp: "SAP", skill: "Skill A (synthetic)",
-      channel: "reskill", ageingDays: 12, rationale: "adjacentBench",
+      account: "Account A (synthetic)",
+      rp: "SAP",
+      skill: "Skill A (synthetic)",
+      channel: "reskill",
+      ageingDays: 12,
+      rationale: "adjacentBench",
     },
     {
-      ...PROVENANCE, source: "scheduling", roleId: "role-synth-002",
+      ...PROVENANCE,
+      source: "scheduling",
+      roleId: "role-synth-002",
       // i18n-exempt: synthetic fixture account/skill names
-      account: "Account C (synthetic)", rp: "Oracle", skill: "Skill C (synthetic)",
-      channel: "internal", ageingDays: 5, rationale: "exactBench",
+      account: "Account C (synthetic)",
+      rp: "Oracle",
+      skill: "Skill C (synthetic)",
+      channel: "internal",
+      ageingDays: 5,
+      rationale: "exactBench",
     },
     {
-      ...PROVENANCE, source: "scheduling", roleId: "role-synth-003",
+      ...PROVENANCE,
+      source: "scheduling",
+      roleId: "role-synth-003",
       // i18n-exempt: synthetic fixture account/skill names
-      account: "Account B (synthetic)", rp: "SAP", skill: "Skill B (synthetic)",
-      channel: "contractor", ageingDays: 34, rationale: "spike",
+      account: "Account B (synthetic)",
+      rp: "SAP",
+      skill: "Skill B (synthetic)",
+      channel: "contractor",
+      ageingDays: 34,
+      rationale: "spike",
     },
     {
-      ...PROVENANCE, source: "scheduling", roleId: "role-synth-004",
+      ...PROVENANCE,
+      source: "scheduling",
+      roleId: "role-synth-004",
       // i18n-exempt: synthetic fixture account/skill names
-      account: "Account B (synthetic)", rp: "SAP", skill: "Skill B (synthetic)",
-      channel: "unrouted", ageingDays: 67, rationale: "blocked",
+      account: "Account B (synthetic)",
+      rp: "SAP",
+      skill: "Skill B (synthetic)",
+      channel: "unrouted",
+      ageingDays: 67,
+      rationale: "blocked",
     },
   ],
   briefs: [
-    { audience: "rpLeads", state: "draft", placeholderAffordability: true, pendingSignOffs: 2, ruleSetVersion: "rules-synthetic-v1" },
-    { audience: "engineLeads", state: "draft", placeholderAffordability: true, pendingSignOffs: 1, ruleSetVersion: "rules-synthetic-v1" },
-    { audience: "tscFinance", state: "draft", placeholderAffordability: true, pendingSignOffs: 1, ruleSetVersion: "rules-synthetic-v1" },
-    { audience: "cgLeads", state: "draft", placeholderAffordability: true, pendingSignOffs: 0, ruleSetVersion: "rules-synthetic-v1" },
-    { audience: "scouts", state: "draft", placeholderAffordability: true, pendingSignOffs: 0, ruleSetVersion: "rules-synthetic-v1" },
-    { audience: "planningLead", state: "draft", placeholderAffordability: true, pendingSignOffs: 3, ruleSetVersion: "rules-synthetic-v1" },
+    {
+      audience: "rpLeads",
+      state: "draft",
+      placeholderAffordability: true,
+      pendingSignOffs: 2,
+      ruleSetVersion: "rules-synthetic-v1",
+    },
+    {
+      audience: "engineLeads",
+      state: "draft",
+      placeholderAffordability: true,
+      pendingSignOffs: 1,
+      ruleSetVersion: "rules-synthetic-v1",
+    },
+    {
+      audience: "tscFinance",
+      state: "draft",
+      placeholderAffordability: true,
+      pendingSignOffs: 1,
+      ruleSetVersion: "rules-synthetic-v1",
+    },
+    {
+      audience: "cgLeads",
+      state: "draft",
+      placeholderAffordability: true,
+      pendingSignOffs: 0,
+      ruleSetVersion: "rules-synthetic-v1",
+    },
+    {
+      audience: "scouts",
+      state: "draft",
+      placeholderAffordability: true,
+      pendingSignOffs: 0,
+      ruleSetVersion: "rules-synthetic-v1",
+    },
+    {
+      audience: "planningLead",
+      state: "draft",
+      placeholderAffordability: true,
+      pendingSignOffs: 3,
+      ruleSetVersion: "rules-synthetic-v1",
+    },
   ],
   signOffQueue: [
     {
-      submissionId: "atp-synth-sap-2027-02", rp: "SAP", cycle: "2027-02", revision: 2,
-      state: "inReview", totalAtpFte: 52, missingRoles: ["tscFinance", "cgLead"],
+      submissionId: "atp-synth-sap-2027-02",
+      rp: "SAP",
+      cycle: "2027-02",
+      revision: 2,
+      state: "inReview",
+      totalAtpFte: 52,
+      missingRoles: ["tscFinance", "cgLead"],
       snapshotHash: "synthetic-hash-001",
     },
     {
-      submissionId: "atp-synth-oracle-2027-02", rp: "Oracle", cycle: "2027-02", revision: 1,
-      state: "draft", totalAtpFte: 25, missingRoles: ["rpLead", "engineLead", "tscFinance"],
+      submissionId: "atp-synth-oracle-2027-02",
+      rp: "Oracle",
+      cycle: "2027-02",
+      revision: 1,
+      state: "draft",
+      totalAtpFte: 25,
+      missingRoles: ["rpLead", "engineLead", "tscFinance"],
       snapshotHash: "synthetic-hash-002",
     },
   ],
   agents: [
     // i18n-exempt: synthetic fixture owner roles, replaced by the live payload
-    { agent: "orchestrator", state: "exceptions", lastRun: "2026-12-17T00:00:00+08:00", exceptions: 5, ownerRole: "Planning lead (synthetic)" },
-    { agent: "talentPlanning", state: "ok", lastRun: "2026-12-17T00:00:00+08:00", exceptions: 0, ownerRole: "RP lead (synthetic)" },
-    { agent: "affordability", state: "placeholder", lastRun: "2026-12-17T00:00:00+08:00", exceptions: 1, ownerRole: "TSC / Finance (synthetic)" },
-    { agent: "channelRouting", state: "exceptions", lastRun: "2026-12-17T00:00:00+08:00", exceptions: 1, ownerRole: "Engine lead (synthetic)" },
-    { agent: "briefs", state: "ok", lastRun: "2026-12-17T00:00:00+08:00", exceptions: 0, ownerRole: "Planning lead (synthetic)" },
-    { agent: "reconciliation", state: "exceptions", lastRun: "2026-12-17T00:00:00+08:00", exceptions: 5, ownerRole: "Planning lead (synthetic)" },
+    {
+      agent: "orchestrator",
+      state: "exceptions",
+      lastRun: "2026-12-17T00:00:00+08:00",
+      exceptions: 5,
+      ownerRole: "Planning lead (synthetic)",
+    },
+    {
+      agent: "talentPlanning",
+      state: "ok",
+      lastRun: "2026-12-17T00:00:00+08:00",
+      exceptions: 0,
+      ownerRole: "RP lead (synthetic)",
+    },
+    {
+      agent: "affordability",
+      state: "placeholder",
+      lastRun: "2026-12-17T00:00:00+08:00",
+      exceptions: 1,
+      ownerRole: "TSC / Finance (synthetic)",
+    },
+    {
+      agent: "channelRouting",
+      state: "exceptions",
+      lastRun: "2026-12-17T00:00:00+08:00",
+      exceptions: 1,
+      ownerRole: "Engine lead (synthetic)",
+    },
+    {
+      agent: "briefs",
+      state: "ok",
+      lastRun: "2026-12-17T00:00:00+08:00",
+      exceptions: 0,
+      ownerRole: "Planning lead (synthetic)",
+    },
+    {
+      agent: "reconciliation",
+      state: "exceptions",
+      lastRun: "2026-12-17T00:00:00+08:00",
+      exceptions: 5,
+      ownerRole: "Planning lead (synthetic)",
+    },
   ],
 };
 

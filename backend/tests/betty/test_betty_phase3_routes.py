@@ -37,9 +37,7 @@ def _client_for(role: str, **context_kwargs: object) -> Iterator[OpenClient]:
 
     @asynccontextmanager
     async def open_client() -> AsyncIterator[AsyncClient]:
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
-        ) as opened:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as opened:
             yield opened
 
     yield open_client
@@ -102,9 +100,7 @@ async def test_orchestrator_synthetic_is_a_labelled_draft(
     assert body["data"]["brief"]["affordability_placeholder"] is True
 
 
-@pytest.mark.skipif(
-    not _merged("talent_spine_data_loading"), reason="PR #389 not merged yet"
-)
+@pytest.mark.skipif(not _merged("talent_spine_data_loading"), reason="PR #389 not merged yet")
 async def test_spine_load_never_echoes_rows(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv(ENABLED_ENV, "1")
     marker = "synthetic-row-marker"
@@ -140,9 +136,7 @@ async def test_unlabelled_input_is_refused(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv(ENABLED_ENV, "1")
     for open_client in _client_for(OrgRoleName.OWNER):
         async with open_client() as http:
-            response = await http.post(
-                _url("/spine/load"), json={"kind": "ap27", "rows": []}
-            )
+            response = await http.post(_url("/spine/load"), json={"kind": "ap27", "rows": []})
     assert response.status_code == 422
 
 

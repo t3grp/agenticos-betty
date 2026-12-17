@@ -5,13 +5,15 @@ Pseudonymised refs only, no person names, no payroll/comp fields.
 Brief drafts decisions; named owners sign off; brief commits nothing.
 "AO" kept as-is; recipient role to be confirmed at workshop.
 """
-from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import re
 from dataclasses import dataclass, field
 from datetime import date
+
+logger = logging.getLogger(__name__)
 
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 FORBIDDEN_TOKENS = ("payroll", "compensation", "salary", "bonus")
@@ -20,6 +22,7 @@ FORBIDDEN_TOKENS = ("payroll", "compensation", "salary", "bonus")
 @dataclass(frozen=True)
 class SpineLine:
     """Option A composite key + Option B surrogate id stored from day one."""
+
     spine_line_id: str
     account_id: str
     rp: str
@@ -37,17 +40,19 @@ class SpineLine:
 
     @property
     def row_hash(self) -> str:
-        raw = "|".join(str(x) for x in (*self.key, self.demand_fte, self.source,
-                                        self.extract_date.isoformat()))
+        raw = "|".join(
+            str(x) for x in (*self.key, self.demand_fte, self.source, self.extract_date.isoformat())
+        )
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
     def provenance(self) -> str:
-        return (f"source={self.source} extract={self.extract_date.isoformat()} "
-                f"owner={self.owner_role} row_hash={self.row_hash}")
+        return (
+            f"source={self.source} extract={self.extract_date.isoformat()} "
+            f"owner={self.owner_role} row_hash={self.row_hash}"
+        )
 
 
-def validate_lines(lines: list[SpineLine], *, known_rps: set[str] | None = None
-                   ) -> list[str]:
+def validate_lines(lines: list[SpineLine], *, known_rps: set[str] | None = None) -> list[str]:
     problems, seen = [], set()
     for line in lines:
         if not _MONTH.match(line.month or ""):
@@ -73,31 +78,34 @@ class Reconciliation:
     exceptions: tuple[str, ...] = ()
 
 
-def reconcile(name: str, left: list[SpineLine], right: list[SpineLine]
-              ) -> Reconciliation:
+def reconcile(name: str, left: list[SpineLine], right: list[SpineLine]) -> Reconciliation:
     """Join on rp+skill_id+month+account_id; both sides' unmatched surfaced."""
     right_by_key = {line.key: line for line in right}
     matched = unmatched = variance = 0.0
     exceptions: list[str] = []
     matched_keys = set()
-    for line in sorted(left, key=lambda l: l.key):  # deterministic order
+    for line in sorted(left, key=lambda line: line.key):  # deterministic order
         other = right_by_key.get(line.key)
         if other is None:
             unmatched += line.demand_fte
-            exceptions.append(f"unmatched-left {line.key} fte={line.demand_fte:.1f} "
-                              f"owner={line.owner_role} {line.provenance()}")
+            exceptions.append(
+                f"unmatched-left {line.key} fte={line.demand_fte:.1f} "
+                f"owner={line.owner_role} {line.provenance()}"
+            )
         else:
             matched_keys.add(line.key)
             matched += line.demand_fte
             variance += line.demand_fte - other.demand_fte
-    for line in sorted(right, key=lambda l: l.key):
+    for line in sorted(right, key=lambda line: line.key):
         if line.key not in matched_keys:
             unmatched += line.demand_fte
-            exceptions.append(f"unmatched-right {line.key} fte={line.demand_fte:.1f} "
-                              f"owner={line.owner_role} {line.provenance()}")
-    return Reconciliation(name, matched, unmatched,
-                          variance / matched * 100.0 if matched else None,
-                          tuple(exceptions))
+            exceptions.append(
+                f"unmatched-right {line.key} fte={line.demand_fte:.1f} "
+                f"owner={line.owner_role} {line.provenance()}"
+            )
+    return Reconciliation(
+        name, matched, unmatched, variance / matched * 100.0 if matched else None, tuple(exceptions)
+    )
 
 
 @dataclass
@@ -112,41 +120,55 @@ class Brief:
     data_classification: str = "synthetic only — no client data"
 
     def render(self) -> str:
-        out = [f"Pilot AO brief — RPs: {', '.join(self.pilot_rps)}",
-               f"Join key: {self.join_key_option}; rules: {self.rule_register_version}",
-               f"Data: {self.data_classification}",
-               "Agents draft; named owners sign off — this brief commits nothing."]
+        out = [
+            f"Pilot AO brief — RPs: {', '.join(self.pilot_rps)}",
+            f"Join key: {self.join_key_option}; rules: {self.rule_register_version}",
+            f"Data: {self.data_classification}",
+            "Agents draft; named owners sign off — this brief commits nothing.",
+        ]
         # Placeholder/stale flags in-brief, derived from lines + explicit flags.
-        derived = [f"{l.rp} {l.skill_id} {l.month} {l.quality.upper()} "
-                   f"({l.provenance()})" for l in sorted(self.lines, key=lambda x: x.key)
-                   if l.quality != "real"]
+        derived = [
+            f"{line.rp} {line.skill_id} {line.month} {line.quality.upper()} ({line.provenance()})"
+            for line in sorted(self.lines, key=lambda x: x.key)
+            if line.quality != "real"
+        ]
         out += [f"FLAG: {f}" for f in sorted(set(self.flags + derived))]
         for line in sorted(self.lines, key=lambda x: x.key):
-            out.append(f"{line.rp} {line.skill_id} {line.month} "
-                       f"account={line.account_id} demand={line.demand_fte:.1f} "
-                       f"[{line.quality}] {line.provenance()}")
+            out.append(
+                f"{line.rp} {line.skill_id} {line.month} "
+                f"account={line.account_id} demand={line.demand_fte:.1f} "
+                f"[{line.quality}] {line.provenance()}"
+            )
         for rec in self.reconciliations:
             var = "n/a" if rec.variance_pct is None else f"{rec.variance_pct:+.1f}%"
-            out.append(f"{rec.name}: matched={rec.matched_total:.1f} "
-                       f"unmatched={rec.unmatched_total:.1f} variance={var}")
+            out.append(
+                f"{rec.name}: matched={rec.matched_total:.1f} "
+                f"unmatched={rec.unmatched_total:.1f} variance={var}"
+            )
             out += [f"  exception: {e}" for e in rec.exceptions]
-        out += [f"DECISION NEEDED (owner sign-off required): {d}"
-                for d in self.decisions_needed]
+        out += [f"DECISION NEEDED (owner sign-off required): {d}" for d in self.decisions_needed]
         return "\n".join(out)
 
     def evidence_pack(self, input_files: list[str]) -> dict:
         body = self.render()
-        return {"input_files": sorted(input_files),
-                "brief_sha256": hashlib.sha256(body.encode()).hexdigest(),
-                "rule_register_version": self.rule_register_version,
-                "join_key_option": self.join_key_option,
-                "reconciliations": [{"name": r.name, "matched": r.matched_total,
-                                      "unmatched": r.unmatched_total,
-                                      "variance_pct": r.variance_pct,
-                                      "exceptions": list(r.exceptions)}
-                                     for r in self.reconciliations],
-                "sign_off_log": [],  # owners append; empty = nothing signed off
-                "data_classification": self.data_classification}
+        return {
+            "input_files": sorted(input_files),
+            "brief_sha256": hashlib.sha256(body.encode()).hexdigest(),
+            "rule_register_version": self.rule_register_version,
+            "join_key_option": self.join_key_option,
+            "reconciliations": [
+                {
+                    "name": r.name,
+                    "matched": r.matched_total,
+                    "unmatched": r.unmatched_total,
+                    "variance_pct": r.variance_pct,
+                    "exceptions": list(r.exceptions),
+                }
+                for r in self.reconciliations
+            ],
+            "sign_off_log": [],  # owners append; empty = nothing signed off
+            "data_classification": self.data_classification,
+        }
 
 
 def assert_pseudonymised(text: str) -> None:
@@ -157,20 +179,51 @@ def assert_pseudonymised(text: str) -> None:
 
 
 def synthetic_brief() -> Brief:
-    ambition = [SpineLine("sp-1", "acct-syn-1", "RP-A", "skill-x", "2027-02", 50.0,
-                          owner_role="CG Lead"),
-                SpineLine("sp-2", "acct-syn-2", "RP-B", "skill-y", "2027-02", 30.0,
-                          owner_role="CG Lead", quality="placeholder")]
-    atp = [SpineLine("sp-3", "acct-syn-1", "RP-A", "skill-x", "2027-02", 45.0),
-           SpineLine("sp-4", "acct-syn-9", "RP-A", "skill-z", "2027-02", 10.0)]
-    revenue = [SpineLine("sp-5", "acct-syn-1", "RP-A", "skill-x", "2027-02", 309.0,
-                         owner_role="TSC Lead + Finance")]
-    capability = [SpineLine("sp-6", "acct-syn-1", "RP-A", "skill-x", "2027-02", 48.0,
-                            owner_role="Engine lead", quality="stale")]
+    ambition = [
+        SpineLine("sp-1", "acct-syn-1", "RP-A", "skill-x", "2027-02", 50.0, owner_role="CG Lead"),
+        SpineLine(
+            "sp-2",
+            "acct-syn-2",
+            "RP-B",
+            "skill-y",
+            "2027-02",
+            30.0,
+            owner_role="CG Lead",
+            quality="placeholder",
+        ),
+    ]
+    atp = [
+        SpineLine("sp-3", "acct-syn-1", "RP-A", "skill-x", "2027-02", 45.0),
+        SpineLine("sp-4", "acct-syn-9", "RP-A", "skill-z", "2027-02", 10.0),
+    ]
+    revenue = [
+        SpineLine(
+            "sp-5",
+            "acct-syn-1",
+            "RP-A",
+            "skill-x",
+            "2027-02",
+            309.0,
+            owner_role="TSC Lead + Finance",
+        )
+    ]
+    capability = [
+        SpineLine(
+            "sp-6",
+            "acct-syn-1",
+            "RP-A",
+            "skill-x",
+            "2027-02",
+            48.0,
+            owner_role="Engine lead",
+            quality="stale",
+        )
+    ]
     assert validate_lines(ambition, known_rps={"RP-A", "RP-B"}) == []
     assert validate_lines(atp, known_rps={"RP-A", "RP-B"}) == []
     return Brief(
-        pilot_rps=("RP-A", "RP-B"), rule_register_version="synthetic-v0",
+        pilot_rps=("RP-A", "RP-B"),
+        rule_register_version="synthetic-v0",
         lines=ambition,
         reconciliations=[
             reconcile("revenue -> official ATP submission", revenue, atp),
@@ -179,24 +232,28 @@ def synthetic_brief() -> Brief:
         ],
         decisions_needed=[
             "RP-A skill-x 2027-02 ambition vs ATP gap — owner: RP owner",
-            "RP-B placeholder affordability — owner: TSC Lead + Finance"],
+            "RP-B placeholder affordability — owner: TSC Lead + Finance",
+        ],
     )
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     brief = synthetic_brief()
     body = brief.render()
     assert body == synthetic_brief().render()  # deterministic re-run
     assert "PLACEHOLDER" in body and "commits nothing" in body
     assert "source=synthetic-extract" in body and "extract=2027-01-08" in body
     rec = brief.reconciliations[1]
-    assert abs(rec.matched_total-50.0)<1e-9 and abs(rec.unmatched_total-40.0)<1e-9  # 30 left + 10 right
+    assert (
+        abs(rec.matched_total - 50.0) < 1e-9 and abs(rec.unmatched_total - 40.0) < 1e-9
+    )  # 30 left + 10 right
     assert abs(rec.variance_pct - 10.0) < 1e-9  # (50-45)/50 on matched only
     assert len(brief.reconciliations) == 3
     assert all(r.exceptions for r in brief.reconciliations)
     assert_pseudonymised(body)
     pack = brief.evidence_pack(["betty_ambition_synthetic.csv"])
     assert pack["sign_off_log"] == [] and len(pack["brief_sha256"]) == 64
-    print(body)
-    print("evidence brief_sha256:", pack["brief_sha256"][:16])
-    print("ALL CHECKS PASSED")
+    logger.info("%s", body)
+    logger.info("evidence brief_sha256: %s", pack["brief_sha256"][:16])
+    logger.info("ALL CHECKS PASSED")

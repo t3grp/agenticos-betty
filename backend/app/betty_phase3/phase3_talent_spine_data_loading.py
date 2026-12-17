@@ -14,14 +14,16 @@ load timestamp, owner, and a deterministic row hash.
 Missing revenue extract => placeholder affordability ratios must be flagged
 in every downstream brief (see ``placeholder_ratios_required``).
 """
-from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
+
+logger = logging.getLogger(__name__)
 
 PILOT_RPS = frozenset({"SAP", "Oracle"})
 STALE_DAYS_MONTHLY = 35
@@ -39,20 +41,59 @@ class ExtractKind(Enum):
 
 
 REQUIRED_COLUMNS: dict[ExtractKind, tuple[str, ...]] = {
-    ExtractKind.AP27: ("account_id", "account_name", "rp", "cg_lead", "month",
-                       "ap27_revenue", "ambition_headcount",
-                       "strategic_initiative_flag", "extract_date"),
-    ExtractKind.ATP: ("atp_line_id", "rp", "skill_id", "skill_name", "month",
-                      "atp_fte", "official_submission_flag", "submission_date",
-                      "extract_date"),
-    ExtractKind.MY_SCHEDULING: ("role_id", "account_id", "rp", "skill_id", "level",
-                                "location", "channel", "open_date", "ageing_days",
-                                "status", "extract_date"),
-    ExtractKind.MMS: ("opportunity_id", "account_id", "rp", "stage",
-                      "expected_revenue", "expected_start_month", "probability",
-                      "extract_date"),
-    ExtractKind.REVENUE: ("rp", "month", "revenue", "revenue_growth_rate",
-                          "headcount_baseline", "extract_date"),
+    ExtractKind.AP27: (
+        "account_id",
+        "account_name",
+        "rp",
+        "cg_lead",
+        "month",
+        "ap27_revenue",
+        "ambition_headcount",
+        "strategic_initiative_flag",
+        "extract_date",
+    ),
+    ExtractKind.ATP: (
+        "atp_line_id",
+        "rp",
+        "skill_id",
+        "skill_name",
+        "month",
+        "atp_fte",
+        "official_submission_flag",
+        "submission_date",
+        "extract_date",
+    ),
+    ExtractKind.MY_SCHEDULING: (
+        "role_id",
+        "account_id",
+        "rp",
+        "skill_id",
+        "level",
+        "location",
+        "channel",
+        "open_date",
+        "ageing_days",
+        "status",
+        "extract_date",
+    ),
+    ExtractKind.MMS: (
+        "opportunity_id",
+        "account_id",
+        "rp",
+        "stage",
+        "expected_revenue",
+        "expected_start_month",
+        "probability",
+        "extract_date",
+    ),
+    ExtractKind.REVENUE: (
+        "rp",
+        "month",
+        "revenue",
+        "revenue_growth_rate",
+        "headcount_baseline",
+        "extract_date",
+    ),
 }
 
 # Primary key per extract; duplicates reject the whole file.
@@ -63,12 +104,19 @@ PRIMARY_KEYS: dict[ExtractKind, tuple[str, ...]] = {
     ExtractKind.MMS: ("opportunity_id",),
     ExtractKind.REVENUE: ("rp", "month"),
 }
-_MONTH_FIELDS = {ExtractKind.AP27: "month", ExtractKind.ATP: "month",
-                 ExtractKind.MMS: "expected_start_month",
-                 ExtractKind.REVENUE: "month"}
+_MONTH_FIELDS = {
+    ExtractKind.AP27: "month",
+    ExtractKind.ATP: "month",
+    ExtractKind.MMS: "expected_start_month",
+    ExtractKind.REVENUE: "month",
+}
 # Numeric total used for variance vs prior cycle, per extract.
-_TOTAL_FIELD = {ExtractKind.AP27: "ambition_headcount", ExtractKind.ATP: "atp_fte",
-                ExtractKind.MMS: "expected_revenue", ExtractKind.REVENUE: "revenue"}
+_TOTAL_FIELD = {
+    ExtractKind.AP27: "ambition_headcount",
+    ExtractKind.ATP: "atp_fte",
+    ExtractKind.MMS: "expected_revenue",
+    ExtractKind.REVENUE: "revenue",
+}
 
 
 @dataclass(frozen=True)
@@ -128,7 +176,7 @@ def placeholder_ratios_required(present_kinds: set[ExtractKind]) -> bool:
 def _num(row: dict[str, str], field_name: str) -> float | None:
     try:
         return float(row.get(field_name, ""))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
 
@@ -139,9 +187,14 @@ def _parse_date(value: str) -> date | None:
         return None
 
 
-def row_quarantine_reason(kind: ExtractKind, row: dict[str, str],
-                          known_accounts: set[str], known_skills: set[str],
-                          *, reference_date: date | None = None) -> str | None:
+def row_quarantine_reason(
+    kind: ExtractKind,
+    row: dict[str, str],
+    known_accounts: set[str],
+    known_skills: set[str],
+    *,
+    reference_date: date | None = None,
+) -> str | None:
     """Return a quarantine reason, or None if the row may load.
 
     File-level faults (missing columns, duplicate PK, invalid month/RP) are
@@ -150,11 +203,9 @@ def row_quarantine_reason(kind: ExtractKind, row: dict[str, str],
     extract = _parse_date(row.get("extract_date", ""))
     if extract is None:
         return "invalid extract_date"
-    if reference_date is not None and \
-            (reference_date - extract).days > STALE_DAYS_MONTHLY:
+    if reference_date is not None and (reference_date - extract).days > STALE_DAYS_MONTHLY:
         return f"stale extract_date {extract} >{STALE_DAYS_MONTHLY}d before {reference_date}"
-    if known_accounts and row.get("account_id") and \
-            row["account_id"] not in known_accounts:
+    if known_accounts and row.get("account_id") and row["account_id"] not in known_accounts:
         return f"unmatched account_id {row['account_id']}"
     if known_skills and row.get("skill_id") and row["skill_id"] not in known_skills:
         return f"unmatched skill_id {row['skill_id']}"
@@ -171,8 +222,10 @@ def row_quarantine_reason(kind: ExtractKind, row: dict[str, str],
             return f"invalid numeric {name}={row.get(name)!r}"
         if value < 0:
             return f"negative {name}={value}"
-    if kind is ExtractKind.ATP and \
-            row.get("official_submission_flag", "").lower() not in ("true", "false"):
+    if kind is ExtractKind.ATP and row.get("official_submission_flag", "").lower() not in (
+        "true",
+        "false",
+    ):
         return "official_submission_flag must be boolean"
     if kind is ExtractKind.MY_SCHEDULING:
         if row.get("status") not in ROLE_STATUSES:
@@ -189,23 +242,37 @@ def row_quarantine_reason(kind: ExtractKind, row: dict[str, str],
     return None
 
 
-def load_extract(kind: ExtractKind, rows: list[dict[str, str]],
-                 provenance: Provenance, *,
-                 known_accounts: set[str] | None = None,
-                 known_skills: set[str] | None = None,
-                 prior_total: float | None = None,
-                 reference_date: date | None = None,
-                 present_kinds: set[ExtractKind] | None = None) -> LoadReport:
+def load_extract(
+    kind: ExtractKind,
+    rows: list[dict[str, str]],
+    provenance: Provenance,
+    *,
+    known_accounts: set[str] | None = None,
+    known_skills: set[str] | None = None,
+    prior_total: float | None = None,
+    reference_date: date | None = None,
+    present_kinds: set[ExtractKind] | None = None,
+) -> LoadReport:
     """Validate + load rows into spine records (in-memory; no I/O)."""
     known_accounts = known_accounts or set()
     known_skills = known_skills or set()
     placeholder = placeholder_ratios_required(
-        present_kinds if present_kinds is not None else {kind})
+        present_kinds if present_kinds is not None else {kind}
+    )
 
     def rejected(reason: str) -> LoadReport:
-        return LoadReport(kind, len(rows), 0, 0, 0.0, None, [],
-                          file_rejected=True, rejection_reason=reason,
-                          affordability_placeholder=placeholder)
+        return LoadReport(
+            kind,
+            len(rows),
+            0,
+            0,
+            0.0,
+            None,
+            [],
+            file_rejected=True,
+            rejection_reason=reason,
+            affordability_placeholder=placeholder,
+        )
 
     if rows:
         missing = validate_header(kind, list(rows[0]))
@@ -231,81 +298,171 @@ def load_extract(kind: ExtractKind, rows: list[dict[str, str]],
     reasons: list[str] = []
     unmatched = 0
     for row in rows:
-        reason = row_quarantine_reason(kind, row, known_accounts, known_skills,
-                                       reference_date=ref)
+        reason = row_quarantine_reason(kind, row, known_accounts, known_skills, reference_date=ref)
         if reason:
             pk = "/".join(row.get(c, "?") for c in PRIMARY_KEYS[kind])
             reasons.append(f"{pk}: {reason}")
             unmatched += reason.startswith("unmatched")
         else:
-            accepted.append(LoadedRecord(dict(row), Provenance(
-                provenance.source_system, provenance.source_file,
-                row.get("extract_date", provenance.extract_date),
-                provenance.load_timestamp, row_hash(row), provenance.owner)))
+            accepted.append(
+                LoadedRecord(
+                    dict(row),
+                    Provenance(
+                        provenance.source_system,
+                        provenance.source_file,
+                        row.get("extract_date", provenance.extract_date),
+                        provenance.load_timestamp,
+                        row_hash(row),
+                        provenance.owner,
+                    ),
+                )
+            )
     total_field = _TOTAL_FIELD.get(kind)
-    accepted_total = round(sum(_num(r.row, total_field) or 0.0
-                               for r in accepted), 2) if total_field else 0.0
+    accepted_total = (
+        round(sum(_num(r.row, total_field) or 0.0 for r in accepted), 2) if total_field else 0.0
+    )
     variance = None
     if prior_total:
         variance = round(abs(accepted_total - prior_total) / prior_total * 100, 2)
     return LoadReport(
-        kind, len(rows), len(accepted), len(reasons),
+        kind,
+        len(rows),
+        len(accepted),
+        len(reasons),
         round(unmatched / len(rows) * 100, 2) if rows else 0.0,
-        variance, reasons, accepted_records=accepted,
-        accepted_total=accepted_total, affordability_placeholder=placeholder)
+        variance,
+        reasons,
+        accepted_records=accepted,
+        accepted_total=accepted_total,
+        affordability_placeholder=placeholder,
+    )
 
 
 def synthetic_example() -> list[dict[str, str]]:
     return [
-        {"account_id": "ACCT-SYN-1", "account_name": "Synthetic One", "rp": "SAP",
-         "cg_lead": "owner-syn", "month": "2027-02", "ap27_revenue": "1000000",
-         "ambition_headcount": "10", "strategic_initiative_flag": "true",
-         "extract_date": "2027-01-08"},
-        {"account_id": "ACCT-UNKNOWN", "account_name": "Planted Mismatch", "rp": "Oracle",
-         "cg_lead": "owner-syn", "month": "2027-02", "ap27_revenue": "-5",
-         "ambition_headcount": "3", "strategic_initiative_flag": "false",
-         "extract_date": "2027-01-08"},
-        {"account_id": "ACCT-SYN-2", "account_name": "Synthetic Two", "rp": "Oracle",
-         "cg_lead": "owner-syn", "month": "2027-02", "ap27_revenue": "500000",
-         "ambition_headcount": "4", "strategic_initiative_flag": "false",
-         "extract_date": "2026-11-01"},  # planted stale row
+        {
+            "account_id": "ACCT-SYN-1",
+            "account_name": "Synthetic One",
+            "rp": "SAP",
+            "cg_lead": "owner-syn",
+            "month": "2027-02",
+            "ap27_revenue": "1000000",
+            "ambition_headcount": "10",
+            "strategic_initiative_flag": "true",
+            "extract_date": "2027-01-08",
+        },
+        {
+            "account_id": "ACCT-UNKNOWN",
+            "account_name": "Planted Mismatch",
+            "rp": "Oracle",
+            "cg_lead": "owner-syn",
+            "month": "2027-02",
+            "ap27_revenue": "-5",
+            "ambition_headcount": "3",
+            "strategic_initiative_flag": "false",
+            "extract_date": "2027-01-08",
+        },
+        {
+            "account_id": "ACCT-SYN-2",
+            "account_name": "Synthetic Two",
+            "rp": "Oracle",
+            "cg_lead": "owner-syn",
+            "month": "2027-02",
+            "ap27_revenue": "500000",
+            "ambition_headcount": "4",
+            "strategic_initiative_flag": "false",
+            "extract_date": "2026-11-01",
+        },  # planted stale row
     ]
 
 
 def synthetic_harness() -> dict[str, LoadReport]:
     """End-to-end synthetic load of every extract kind, planted mismatches."""
     prov = lambda kind: Provenance(  # noqa: E731 - synthetic shorthand
-        kind.value, f"betty_{kind.value}_20270108.csv", "2027-01-08",
-        "2027-01-10T00:00:00Z", "", "TP&O load owner")
+        kind.value,
+        f"betty_{kind.value}_20270108.csv",
+        "2027-01-08",
+        "2027-01-10T00:00:00Z",
+        "",
+        "TP&O load owner",
+    )
     accounts, skills = {"ACCT-SYN-1", "ACCT-SYN-2"}, {"SK-SYN-1", "SK-SYN-2"}
     present = set(ExtractKind) - {ExtractKind.REVENUE}  # revenue missing on purpose
-    common = dict(known_accounts=accounts, known_skills=skills,
-                  present_kinds=present)
+    common = {"known_accounts": accounts, "known_skills": skills, "present_kinds": present}
     return {
-        "ap27": load_extract(ExtractKind.AP27, synthetic_example(),
-                             prov(ExtractKind.AP27), prior_total=12.0, **common),
-        "atp": load_extract(ExtractKind.ATP, [
-            {"atp_line_id": "ATP-1", "rp": "SAP", "skill_id": "SK-SYN-1",
-             "skill_name": "Synthetic skill", "month": "2027-02", "atp_fte": "9",
-             "official_submission_flag": "true", "submission_date": "2027-01-08",
-             "extract_date": "2027-01-08"},
-            {"atp_line_id": "ATP-2", "rp": "Oracle", "skill_id": "SK-UNKNOWN",
-             "skill_name": "Planted mismatch", "month": "2027-02", "atp_fte": "2",
-             "official_submission_flag": "maybe", "submission_date": "2027-01-08",
-             "extract_date": "2027-01-08"}],
-            prov(ExtractKind.ATP), **common),
-        "myscheduling": load_extract(ExtractKind.MY_SCHEDULING, [
-            {"role_id": "ROLE-1", "account_id": "ACCT-SYN-1", "rp": "SAP",
-             "skill_id": "SK-SYN-1", "level": "L3", "location": "SG",
-             "channel": "buy", "open_date": "2026-12-09", "ageing_days": "30",
-             "status": "open", "extract_date": "2027-01-08"}],
-            prov(ExtractKind.MY_SCHEDULING), **common),
-        "mms": load_extract(ExtractKind.MMS, [
-            {"opportunity_id": "OPP-1", "account_id": "ACCT-SYN-1", "rp": "SAP",
-             "stage": "qualify", "expected_revenue": "100000",
-             "expected_start_month": "2027-03", "probability": "1.5",
-             "extract_date": "2027-01-08"}],
-            prov(ExtractKind.MMS), **common),
+        "ap27": load_extract(
+            ExtractKind.AP27,
+            synthetic_example(),
+            prov(ExtractKind.AP27),
+            prior_total=12.0,
+            **common,
+        ),
+        "atp": load_extract(
+            ExtractKind.ATP,
+            [
+                {
+                    "atp_line_id": "ATP-1",
+                    "rp": "SAP",
+                    "skill_id": "SK-SYN-1",
+                    "skill_name": "Synthetic skill",
+                    "month": "2027-02",
+                    "atp_fte": "9",
+                    "official_submission_flag": "true",
+                    "submission_date": "2027-01-08",
+                    "extract_date": "2027-01-08",
+                },
+                {
+                    "atp_line_id": "ATP-2",
+                    "rp": "Oracle",
+                    "skill_id": "SK-UNKNOWN",
+                    "skill_name": "Planted mismatch",
+                    "month": "2027-02",
+                    "atp_fte": "2",
+                    "official_submission_flag": "maybe",
+                    "submission_date": "2027-01-08",
+                    "extract_date": "2027-01-08",
+                },
+            ],
+            prov(ExtractKind.ATP),
+            **common,
+        ),
+        "myscheduling": load_extract(
+            ExtractKind.MY_SCHEDULING,
+            [
+                {
+                    "role_id": "ROLE-1",
+                    "account_id": "ACCT-SYN-1",
+                    "rp": "SAP",
+                    "skill_id": "SK-SYN-1",
+                    "level": "L3",
+                    "location": "SG",
+                    "channel": "buy",
+                    "open_date": "2026-12-09",
+                    "ageing_days": "30",
+                    "status": "open",
+                    "extract_date": "2027-01-08",
+                }
+            ],
+            prov(ExtractKind.MY_SCHEDULING),
+            **common,
+        ),
+        "mms": load_extract(
+            ExtractKind.MMS,
+            [
+                {
+                    "opportunity_id": "OPP-1",
+                    "account_id": "ACCT-SYN-1",
+                    "rp": "SAP",
+                    "stage": "qualify",
+                    "expected_revenue": "100000",
+                    "expected_start_month": "2027-03",
+                    "probability": "1.5",
+                    "extract_date": "2027-01-08",
+                }
+            ],
+            prov(ExtractKind.MMS),
+            **common,
+        ),
     }
 
 
@@ -317,15 +474,20 @@ def _self_check() -> None:
     assert (ap27.rows_received, ap27.rows_accepted, ap27.rows_quarantined) == (3, 1, 2)
     assert ap27.unmatched_join_pct == 33.33 and ap27.variance_vs_prior_pct == 16.67
     assert ap27.affordability_placeholder is True  # revenue extract missing
-    assert ap27.accepted_records[0].provenance.row_hash == \
-        row_hash(ap27.accepted_records[0].row)
+    assert ap27.accepted_records[0].provenance.row_hash == row_hash(ap27.accepted_records[0].row)
     assert reports["atp"].rows_accepted == 1 and reports["atp"].rows_quarantined == 1
     assert reports["myscheduling"].rows_accepted == 1
     assert reports["mms"].rows_quarantined == 1  # probability > 1
-    prov = Provenance("ap27", "betty_ap27_20270108.csv", "2027-01-08",
-                      "2027-01-10T00:00:00Z", "", "TP&O load owner")
+    prov = Provenance(
+        "ap27",
+        "betty_ap27_20270108.csv",
+        "2027-01-08",
+        "2027-01-10T00:00:00Z",
+        "",
+        "TP&O load owner",
+    )
     rows = synthetic_example()
-    assert load_extract(ExtractKind.AP27, rows + [rows[0]], prov).file_rejected
+    assert load_extract(ExtractKind.AP27, [*rows, rows[0]], prov).file_rejected
     bad_rp = [dict(rows[0], rp="Other")]
     assert load_extract(ExtractKind.AP27, bad_rp, prov).file_rejected
     bad_month = [dict(rows[0], month="2027-13")]
@@ -333,12 +495,19 @@ def _self_check() -> None:
     missing = [{k: v for k, v in rows[0].items() if k != "rp"}]
     assert load_extract(ExtractKind.AP27, missing, prov).file_rejected
     assert placeholder_ratios_required({ExtractKind.REVENUE}) is False
-    print("spine-loading self-check OK")
+    logger.info("spine-loading self-check OK")
     for name, report in reports.items():
-        print(name, report.rows_received, report.rows_accepted,
-              report.rows_quarantined, report.quarantine_reasons,
-              "placeholder=", report.affordability_placeholder)
+        logger.info(
+            "%s %s %s %s %s placeholder= %s",
+            name,
+            report.rows_received,
+            report.rows_accepted,
+            report.rows_quarantined,
+            report.quarantine_reasons,
+            report.affordability_placeholder,
+        )
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     _self_check()

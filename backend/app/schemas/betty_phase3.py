@@ -74,8 +74,8 @@ class SpineLoadRequest(_SyntheticInput):
     rows: list[dict[str, str]] = Field(default_factory=list, max_length=MAX_ROWS)
     known_accounts: list[str] = Field(default_factory=list, max_length=MAX_LINES)
     known_skills: list[str] = Field(default_factory=list, max_length=MAX_LINES)
-    present_kinds: list[Literal["ap27", "atp", "myscheduling", "mms", "revenue"]] = (
-        Field(default_factory=list)
+    present_kinds: list[Literal["ap27", "atp", "myscheduling", "mms", "revenue"]] = Field(
+        default_factory=list
     )
     prior_total: float | None = Field(default=None, ge=0)
     # Provenance is caller-declared and synthetic; defaults name it so.
@@ -125,12 +125,8 @@ class SkillDemandInput(_LineInput):
 class ReconciliationsRequest(_SyntheticInput):
     ambition: list[AmbitionLineInput] = Field(default_factory=list, max_length=MAX_LINES)
     atp: list[AtpLineInput] = Field(default_factory=list, max_length=MAX_LINES)
-    affordable: list[AffordableLineInput] = Field(
-        default_factory=list, max_length=MAX_LINES
-    )
-    skill_demand: list[SkillDemandInput] = Field(
-        default_factory=list, max_length=MAX_LINES
-    )
+    affordable: list[AffordableLineInput] = Field(default_factory=list, max_length=MAX_LINES)
+    skill_demand: list[SkillDemandInput] = Field(default_factory=list, max_length=MAX_LINES)
     tolerance_pct: float = Field(default=1.0, ge=0, le=100)
 
 

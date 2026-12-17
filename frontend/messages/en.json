@@ -40180,6 +40180,5 @@
     "model": "Subscription model",
     "savedModels": "Your Claude subscription models",
     "disconnected": "Disconnected"
-  },
-  "_mergeInstructions": "Merge into frontend/messages/en.json: betty.modules.phase3, betty.shell.nav.phase3, and betty.phase3 below. Do not ship this fragment file itself. No repository paths in copy (betty-visible-copy.test.ts)."
+  }
 }

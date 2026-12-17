@@ -164,18 +164,33 @@ export function BettyPhase3() {
           <Table
             caption={t("spine.title")}
             head={[
-              t("columns.account"), t("columns.rp"), t("columns.skill"), t("columns.month"),
-              t("columns.ambitionFte"), t("columns.atpFte"), t("columns.openRoles"),
-              t("columns.bookedFte"), t("columns.joinState"), t("columns.provenance"),
+              t("columns.account"),
+              t("columns.rp"),
+              t("columns.skill"),
+              t("columns.month"),
+              t("columns.ambitionFte"),
+              t("columns.atpFte"),
+              t("columns.openRoles"),
+              t("columns.bookedFte"),
+              t("columns.joinState"),
+              t("columns.provenance"),
             ]}
           >
             {data.spine.map((row) => (
               <Row
                 key={row.spineLineId}
                 cells={[
-                  row.account, row.rp, row.skill, row.month, row.ambitionFte, row.atpFte,
-                  row.openRoles, row.bookedFte,
-                  <span key="join" className={CHIP}>{t(`spine.joinState.${row.joinState}`)}</span>,
+                  row.account,
+                  row.rp,
+                  row.skill,
+                  row.month,
+                  row.ambitionFte,
+                  row.atpFte,
+                  row.openRoles,
+                  row.bookedFte,
+                  <span key="join" className={CHIP}>
+                    {t(`spine.joinState.${row.joinState}`)}
+                  </span>,
                   t("provenance", {
                     source: t(`sources.${row.source}`),
                     extractDate: row.extractDate,
@@ -199,7 +214,9 @@ export function BettyPhase3() {
                 <p className={MUTED}>{t(`reconciliations.${row.id}.body`)}</p>
                 <dl className="mt-4 space-y-1 text-sm">
                   <div>{t("reconciliations.scope", { rp: row.rp, month: row.month })}</div>
-                  <div>{t("reconciliations.leftRight", { left: row.leftFte, right: row.rightFte })}</div>
+                  <div>
+                    {t("reconciliations.leftRight", { left: row.leftFte, right: row.rightFte })}
+                  </div>
                   <div>{t("reconciliations.unmatched", { unmatched: row.unmatchedFte })}</div>
                   <div>{t("reconciliations.exceptions", { count: row.exceptions })}</div>
                 </dl>
@@ -231,17 +248,27 @@ export function BettyPhase3() {
           <Table
             caption={t("affordability.title")}
             head={[
-              t("columns.rp"), t("columns.month"), t("columns.revenueGrowth"),
-              t("columns.affordableFte"), t("columns.ambitionFte"), t("columns.atpFte"),
-              t("columns.headroom"), t("columns.provenance"),
+              t("columns.rp"),
+              t("columns.month"),
+              t("columns.revenueGrowth"),
+              t("columns.affordableFte"),
+              t("columns.ambitionFte"),
+              t("columns.atpFte"),
+              t("columns.headroom"),
+              t("columns.provenance"),
             ]}
           >
             {data.affordability.map((row) => (
               <Row
                 key={`${row.rp}-${row.month}`}
                 cells={[
-                  row.rp, row.month, `${row.revenueGrowthPct}%`, row.affordableFte,
-                  row.ambitionFte, row.atpFte, phase3HeadroomFte(row),
+                  row.rp,
+                  row.month,
+                  `${row.revenueGrowthPct}%`,
+                  row.affordableFte,
+                  row.ambitionFte,
+                  row.atpFte,
+                  phase3HeadroomFte(row),
                   <>
                     {row.placeholder && (
                       <span className={CHIP}>{t("affordability.placeholder")}</span>
@@ -270,8 +297,13 @@ export function BettyPhase3() {
           <Table
             caption={t("routing.title")}
             head={[
-              t("columns.role"), t("columns.account"), t("columns.rp"), t("columns.skill"),
-              t("columns.channel"), t("columns.ageing"), t("columns.rationale"),
+              t("columns.role"),
+              t("columns.account"),
+              t("columns.rp"),
+              t("columns.skill"),
+              t("columns.channel"),
+              t("columns.ageing"),
+              t("columns.rationale"),
               t("columns.provenance"),
             ]}
           >
@@ -279,8 +311,13 @@ export function BettyPhase3() {
               <Row
                 key={row.roleId}
                 cells={[
-                  row.roleId, row.account, row.rp, row.skill,
-                  <span key="channel" className={CHIP}>{t(`routing.channel.${row.channel}`)}</span>,
+                  row.roleId,
+                  row.account,
+                  row.rp,
+                  row.skill,
+                  <span key="channel" className={CHIP}>
+                    {t(`routing.channel.${row.channel}`)}
+                  </span>,
                   t("routing.ageingDays", { days: row.ageingDays }),
                   t(`routing.rationale.${row.rationale}`),
                   t("provenance", {
@@ -325,17 +362,28 @@ export function BettyPhase3() {
           <Table
             caption={t("signOff.title")}
             head={[
-              t("columns.submission"), t("columns.rp"), t("columns.cycle"),
-              t("columns.revision"), t("columns.atpFte"), t("columns.state"),
-              t("columns.missingRoles"), t("columns.action"),
+              t("columns.submission"),
+              t("columns.rp"),
+              t("columns.cycle"),
+              t("columns.revision"),
+              t("columns.atpFte"),
+              t("columns.state"),
+              t("columns.missingRoles"),
+              t("columns.action"),
             ]}
           >
             {data.signOffQueue.map((item) => (
               <Row
                 key={item.submissionId}
                 cells={[
-                  item.submissionId, item.rp, item.cycle, item.revision, item.totalAtpFte,
-                  <span key="state" className={CHIP}>{t(`signOff.state.${item.state}`)}</span>,
+                  item.submissionId,
+                  item.rp,
+                  item.cycle,
+                  item.revision,
+                  item.totalAtpFte,
+                  <span key="state" className={CHIP}>
+                    {t(`signOff.state.${item.state}`)}
+                  </span>,
                   item.missingRoles.length
                     ? item.missingRoles.map((role) => t(`signOff.roles.${role}`)).join(", ")
                     : t("signOff.noneMissing"),
@@ -365,8 +413,11 @@ export function BettyPhase3() {
           <Table
             caption={t("agents.title")}
             head={[
-              t("columns.agent"), t("columns.state"), t("columns.lastRun"),
-              t("columns.exceptions"), t("columns.owner"),
+              t("columns.agent"),
+              t("columns.state"),
+              t("columns.lastRun"),
+              t("columns.exceptions"),
+              t("columns.owner"),
             ]}
           >
             {data.agents.map((agent) => (
@@ -374,7 +425,9 @@ export function BettyPhase3() {
                 key={agent.agent}
                 cells={[
                   t(`agents.name.${agent.agent}`),
-                  <span key="state" className={CHIP}>{t(`agents.state.${agent.state}`)}</span>,
+                  <span key="state" className={CHIP}>
+                    {t(`agents.state.${agent.state}`)}
+                  </span>,
                   agent.lastRun ? formatBettyTimestamp(locale, agent.lastRun) : t("agents.never"),
                   agent.exceptions,
                   agent.ownerRole,

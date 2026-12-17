@@ -34,12 +34,7 @@ import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import { BettyScopeFilters } from "./betty-scope-filters";
 
 type HeaderData =
-  | BettyBootstrapResponse
-  | LandscapeData
-  | ReadinessData
-  | MarketData
-  | ActionData
-  | Phase3Data;
+  BettyBootstrapResponse | LandscapeData | ReadinessData | MarketData | ActionData | Phase3Data;
 type HeaderStatus = "syncing" | "unavailable" | "pending" | "empty" | "snapshot";
 
 function containsEvidence(data: HeaderData): boolean {
@@ -211,10 +206,10 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
           moduleId !== "automation" &&
           moduleId !== "jobs-research" &&
           moduleId !== "phase3" && (
-          <Suspense fallback={null}>
-            <BettyScopeFilters />
-          </Suspense>
-        )}
+            <Suspense fallback={null}>
+              <BettyScopeFilters />
+            </Suspense>
+          )}
       </div>
       <div className="betty-toolbar-trailing">
         {moduleId !== "automation" && moduleId !== "jobs-research" && (

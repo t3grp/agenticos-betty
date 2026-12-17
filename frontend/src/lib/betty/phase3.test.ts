@@ -29,13 +29,21 @@ describe("betty phase3 synthetic data", () => {
   it("computes variance as (left - right) / |right| with a 1% tolerance", () => {
     expect(phase3VariancePct(101, 100)).toBeCloseTo(1);
     expect(phase3VariancePct(90, 100)).toBeCloseTo(-10);
-    const [breach, , within] = PHASE3_SYNTHETIC_FIXTURE.reconciliations;
+    const breach = PHASE3_SYNTHETIC_FIXTURE.reconciliations.find(
+      (row) => row.id === "revenueToAtp",
+    );
+    const within = PHASE3_SYNTHETIC_FIXTURE.reconciliations.find(
+      (row) => row.id === "capabilityToRp",
+    );
+    if (!breach || !within) throw new Error("fixture reconciliations missing");
     expect(phase3WithinTolerance(breach)).toBe(false);
     expect(phase3WithinTolerance(within)).toBe(true);
   });
 
   it("shows affordability shortfall as negative headroom", () => {
-    expect(phase3HeadroomFte(PHASE3_SYNTHETIC_FIXTURE.affordability[0])).toBe(-22);
+    const sap = PHASE3_SYNTHETIC_FIXTURE.affordability.find((row) => row.rp === "SAP");
+    if (!sap) throw new Error("fixture affordability line missing");
+    expect(phase3HeadroomFte(sap)).toBe(-22);
   });
 
   it("counts reskill/internal before buy, excluding unrouted roles", () => {

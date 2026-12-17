@@ -4,18 +4,26 @@ Deterministic pure-Python implementation. No client data, secrets, or
 payroll/compensation fields. Agents draft; named owners sign off.
 Missing revenue extract => explicit placeholder flag on every brief line.
 """
-from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from enum import Enum
 
+logger = logging.getLogger(__name__)
+
 FORBIDDEN_COLUMNS = frozenset({"payroll", "compensation", "salary", "bonus", "pay", "comp"})
-REQUIRED_COLUMNS = ("rp", "month", "revenue", "revenue_growth_rate",
-                    "headcount_baseline", "extract_date")
+REQUIRED_COLUMNS = (
+    "rp",
+    "month",
+    "revenue",
+    "revenue_growth_rate",
+    "headcount_baseline",
+    "extract_date",
+)
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
@@ -28,6 +36,7 @@ class DataQuality(Enum):
 @dataclass(frozen=True)
 class AffordabilityParams:
     """Versioned rule parameters; rules sprint owns/confirms the values."""
+
     cap_ratio: float = 1.0 / 3.0  # ~1/3 of revenue growth; confirm in sprint
     version: str = "synthetic-v0"
     stale_after_days: int = 35
@@ -52,9 +61,18 @@ class RevenueLine:
 
     @property
     def row_hash(self) -> str:
-        raw = "|".join(str(x) for x in (self.rp, self.month, self.revenue,
-                       self.revenue_growth_rate, self.headcount_baseline,
-                       self.extract_date.isoformat(), self.source))
+        raw = "|".join(
+            str(x)
+            for x in (
+                self.rp,
+                self.month,
+                self.revenue,
+                self.revenue_growth_rate,
+                self.headcount_baseline,
+                self.extract_date.isoformat(),
+                self.source,
+            )
+        )
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
@@ -78,12 +96,15 @@ class IngestResult:
 
     @property
     def exception_report(self) -> dict:
-        return {"received": self.received, "accepted": len(self.accepted),
-                "quarantined": len(self.quarantined),
-                "unmatched_pct": round(100 * len(self.quarantined) / self.received, 2)
-                if self.received else 0.0,
-                "exceptions": [(r.get("rp"), r.get("month"), why)
-                                for r, why in self.quarantined]}
+        return {
+            "received": self.received,
+            "accepted": len(self.accepted),
+            "quarantined": len(self.quarantined),
+            "unmatched_pct": round(100 * len(self.quarantined) / self.received, 2)
+            if self.received
+            else 0.0,
+            "exceptions": [(r.get("rp"), r.get("month"), why) for r, why in self.quarantined],
+        }
 
 
 def reject_forbidden_columns(columns: list[str]) -> None:
@@ -102,9 +123,14 @@ def _validate_key(rp: str, month: str, known_rps: set[str] | None) -> str | None
     return None
 
 
-def ingest_extract(rows: list[dict], *, today: date, known_rps: set[str] | None = None,
-                   params: AffordabilityParams = AffordabilityParams(),
-                   source_file: str = "betty_revenue_synthetic.csv") -> IngestResult:
+def ingest_extract(
+    rows: list[dict],
+    *,
+    today: date,
+    known_rps: set[str] | None = None,
+    params: AffordabilityParams = AffordabilityParams(),
+    source_file: str = "betty_revenue_synthetic.csv",
+) -> IngestResult:
     """Validate an extract. Forbidden/missing columns reject the whole file;
     bad rows are quarantined with reasons, never silently coerced."""
     result = IngestResult(received=len(rows))
@@ -122,12 +148,14 @@ def ingest_extract(rows: list[dict], *, today: date, known_rps: set[str] | None 
             problem = "duplicate rp/month key"
         seen.add((rp, month))
         try:
-            revenue = float(row["revenue"]); growth = float(row["revenue_growth_rate"])
+            revenue = float(row["revenue"])
+            growth = float(row["revenue_growth_rate"])
             baseline = float(row["headcount_baseline"])
             extract = date.fromisoformat(str(row["extract_date"]))
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             problem = problem or "unparseable numeric/date field"
-            result.quarantined.append((row, problem)); continue
+            result.quarantined.append((row, problem))
+            continue
         if not all(math.isfinite(v) for v in (revenue, growth, baseline)):
             problem = problem or "non-finite value"
         elif revenue < 0 or baseline < 0:
@@ -137,66 +165,111 @@ def ingest_extract(rows: list[dict], *, today: date, known_rps: set[str] | None 
         elif extract > today:
             problem = problem or "extract_date in future"
         if problem:
-            result.quarantined.append((row, problem)); continue
-        result.accepted.append(RevenueLine(rp, month, revenue, growth, baseline,
-                                           extract, source=source_file))
+            result.quarantined.append((row, problem))
+            continue
+        result.accepted.append(
+            RevenueLine(rp, month, revenue, growth, baseline, extract, source=source_file)
+        )
     return result
 
 
-def affordable_line(line: RevenueLine | None, *, rp: str, month: str, today: date,
-                    params: AffordabilityParams = AffordabilityParams(),
-                    placeholder_growth_rate: float = 0.0,
-                    placeholder_baseline: float = 0.0) -> AffordableLine:
+def affordable_line(
+    line: RevenueLine | None,
+    *,
+    rp: str,
+    month: str,
+    today: date,
+    params: AffordabilityParams = AffordabilityParams(),
+    placeholder_growth_rate: float = 0.0,
+    placeholder_baseline: float = 0.0,
+) -> AffordableLine:
     """Affordable FTE = baseline * (1 + cap_ratio * growth), floored at 0.
     Negative growth therefore reduces the cap (rules-sprint to confirm)."""
-    if (problem := _validate_key(rp, month, None)):
+    if problem := _validate_key(rp, month, None):
         raise ValueError(problem)
     if line is None:
-        cap = max(0.0, placeholder_baseline *
-                  (1.0 + params.cap_ratio * placeholder_growth_rate))
-        return AffordableLine(rp, month, cap, cap, DataQuality.PLACEHOLDER,
-                              params.version,
-                              "PLACEHOLDER: revenue extract missing — not a real ratio",
-                              provenance="placeholder (no extract)")
+        cap = max(0.0, placeholder_baseline * (1.0 + params.cap_ratio * placeholder_growth_rate))
+        return AffordableLine(
+            rp,
+            month,
+            cap,
+            cap,
+            DataQuality.PLACEHOLDER,
+            params.version,
+            "PLACEHOLDER: revenue extract missing — not a real ratio",
+            provenance="placeholder (no extract)",
+        )
     if (line.rp, line.month) != (rp, month):
-        return AffordableLine(rp, month, 0.0, 0.0, DataQuality.QUARANTINED,
-                              params.version, "unmatched rp/month quarantined",
-                              provenance=f"{line.source}#{line.row_hash}")
+        return AffordableLine(
+            rp,
+            month,
+            0.0,
+            0.0,
+            DataQuality.QUARANTINED,
+            params.version,
+            "unmatched rp/month quarantined",
+            provenance=f"{line.source}#{line.row_hash}",
+        )
     if line.revenue < 0 or line.headcount_baseline < 0:
-        return AffordableLine(rp, month, 0.0, 0.0, DataQuality.QUARANTINED,
-                              params.version, "negative revenue/baseline quarantined",
-                              provenance=f"{line.source}#{line.row_hash}")
+        return AffordableLine(
+            rp,
+            month,
+            0.0,
+            0.0,
+            DataQuality.QUARANTINED,
+            params.version,
+            "negative revenue/baseline quarantined",
+            provenance=f"{line.source}#{line.row_hash}",
+        )
     if (today - line.extract_date).days > params.stale_after_days:
-        return AffordableLine(rp, month, 0.0, 0.0, DataQuality.QUARANTINED,
-                              params.version, "stale extract quarantined",
-                              provenance=f"{line.source}#{line.row_hash}")
-    cap = max(0.0, line.headcount_baseline *
-              (1.0 + params.cap_ratio * line.revenue_growth_rate))
-    return AffordableLine(rp, month, cap, cap, DataQuality.REAL, params.version,
-                          provenance=f"{line.source} extract={line.extract_date} "
-                                     f"row_hash={line.row_hash} owner={line.owner_role}")
+        return AffordableLine(
+            rp,
+            month,
+            0.0,
+            0.0,
+            DataQuality.QUARANTINED,
+            params.version,
+            "stale extract quarantined",
+            provenance=f"{line.source}#{line.row_hash}",
+        )
+    cap = max(0.0, line.headcount_baseline * (1.0 + params.cap_ratio * line.revenue_growth_rate))
+    return AffordableLine(
+        rp,
+        month,
+        cap,
+        cap,
+        DataQuality.REAL,
+        params.version,
+        provenance=f"{line.source} extract={line.extract_date} "
+        f"row_hash={line.row_hash} owner={line.owner_role}",
+    )
 
 
 def headroom(affordable: AffordableLine, demand_fte: float) -> float:
     return affordable.affordable_fte - demand_fte
 
 
-def brief_line(affordable: AffordableLine, demand_fte: float | None = None, *,
-               ambition_fte: float | None = None, atp_fte: float | None = None) -> str:
+def brief_line(
+    affordable: AffordableLine,
+    demand_fte: float | None = None,
+    *,
+    ambition_fte: float | None = None,
+    atp_fte: float | None = None,
+) -> str:
     """Ambition and official-ATP headroom shown separately when supplied."""
-    flag = {"placeholder": " [PLACEHOLDER]", "quarantined": " [QUARANTINED]",
-            "real": ""}[affordable.quality.value]
-    parts = [f"{affordable.rp} {affordable.month}: "
-             f"affordable={affordable.affordable_fte:.1f}"]
+    flag = {"placeholder": " [PLACEHOLDER]", "quarantined": " [QUARANTINED]", "real": ""}[
+        affordable.quality.value
+    ]
+    parts = [f"{affordable.rp} {affordable.month}: affordable={affordable.affordable_fte:.1f}"]
     if ambition_fte is not None:
-        parts.append(f"ambition={ambition_fte:.1f} "
-                     f"headroom_vs_ambition={headroom(affordable, ambition_fte):+.1f}")
+        parts.append(
+            f"ambition={ambition_fte:.1f} "
+            f"headroom_vs_ambition={headroom(affordable, ambition_fte):+.1f}"
+        )
     if atp_fte is not None:
-        parts.append(f"atp={atp_fte:.1f} "
-                     f"headroom_vs_atp={headroom(affordable, atp_fte):+.1f}")
+        parts.append(f"atp={atp_fte:.1f} headroom_vs_atp={headroom(affordable, atp_fte):+.1f}")
     if ambition_fte is None and atp_fte is None and demand_fte is not None:
-        parts.append(f"demand={demand_fte:.1f} "
-                     f"headroom={headroom(affordable, demand_fte):+.1f}")
+        parts.append(f"demand={demand_fte:.1f} headroom={headroom(affordable, demand_fte):+.1f}")
     return " ".join(parts) + f"{flag} rules={affordable.params_version} {affordable.provenance}"
 
 
@@ -208,9 +281,11 @@ class Reconciliation:
     exceptions: tuple[str, ...] = ()
 
 
-def reconcile_to_atp(lines: list[AffordableLine],
-                     atp: dict[tuple[str, str], float],
-                     owner_role: str = "TSC Lead + Finance") -> Reconciliation:
+def reconcile_to_atp(
+    lines: list[AffordableLine],
+    atp: dict[tuple[str, str], float],
+    owner_role: str = "TSC Lead + Finance",
+) -> Reconciliation:
     matched = unmatched = variance = 0.0
     exceptions: list[str] = []
     for line in lines:
@@ -221,36 +296,68 @@ def reconcile_to_atp(lines: list[AffordableLine],
         else:
             matched += line.affordable_fte
             variance += line.affordable_fte - atp[key]
-    return Reconciliation(matched, unmatched,
-                          variance / matched * 100.0 if matched else None,
-                          tuple(exceptions))
+    return Reconciliation(
+        matched, unmatched, variance / matched * 100.0 if matched else None, tuple(exceptions)
+    )
 
 
-def decision_log_entry(line: AffordableLine, *, decision_id: str, owner_role: str,
-                       rationale: str, signed_off: bool = False) -> dict:
+def decision_log_entry(
+    line: AffordableLine,
+    *,
+    decision_id: str,
+    owner_role: str,
+    rationale: str,
+    signed_off: bool = False,
+) -> dict:
     """Draft entry only; commitment requires explicit owner sign-off."""
-    return {"decision_id": decision_id, "spine_ref": f"{line.rp}/{line.month}",
-            "owner": owner_role, "sign_off": signed_off,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "rationale": rationale, "quality": line.quality.value,
-            "commits_nothing_until_signed": not signed_off}
+    return {
+        "decision_id": decision_id,
+        "spine_ref": f"{line.rp}/{line.month}",
+        "owner": owner_role,
+        "sign_off": signed_off,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "rationale": rationale,
+        "quality": line.quality.value,
+        "commits_nothing_until_signed": not signed_off,
+    }
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     today = date(2027, 1, 15)
     rows = [
-        {"rp": "RP-A", "month": "2027-02", "revenue": 100.0,
-         "revenue_growth_rate": 0.09, "headcount_baseline": 300.0,
-         "extract_date": "2027-01-08"},
-        {"rp": "RP-A", "month": "2027-02", "revenue": 100.0,  # duplicate
-         "revenue_growth_rate": 0.09, "headcount_baseline": 300.0,
-         "extract_date": "2027-01-08"},
-        {"rp": "RP-Z", "month": "2027-13", "revenue": -1.0,  # unmatched+bad month
-         "revenue_growth_rate": 0.0, "headcount_baseline": 10.0,
-         "extract_date": "2026-11-01"},  # also stale
-        {"rp": "RP-B", "month": "2027-02", "revenue": 50.0,  # stale
-         "revenue_growth_rate": 0.06, "headcount_baseline": 200.0,
-         "extract_date": "2026-11-01"},
+        {
+            "rp": "RP-A",
+            "month": "2027-02",
+            "revenue": 100.0,
+            "revenue_growth_rate": 0.09,
+            "headcount_baseline": 300.0,
+            "extract_date": "2027-01-08",
+        },
+        {
+            "rp": "RP-A",
+            "month": "2027-02",
+            "revenue": 100.0,  # duplicate
+            "revenue_growth_rate": 0.09,
+            "headcount_baseline": 300.0,
+            "extract_date": "2027-01-08",
+        },
+        {
+            "rp": "RP-Z",
+            "month": "2027-13",
+            "revenue": -1.0,  # unmatched+bad month
+            "revenue_growth_rate": 0.0,
+            "headcount_baseline": 10.0,
+            "extract_date": "2026-11-01",
+        },  # also stale
+        {
+            "rp": "RP-B",
+            "month": "2027-02",
+            "revenue": 50.0,  # stale
+            "revenue_growth_rate": 0.06,
+            "headcount_baseline": 200.0,
+            "extract_date": "2026-11-01",
+        },
     ]
     ing = ingest_extract(rows, today=today, known_rps={"RP-A", "RP-B"})
     assert len(ing.accepted) == 1 and len(ing.quarantined) == 3, ing.exception_report
@@ -258,22 +365,25 @@ if __name__ == "__main__":
     assert real.quality is DataQuality.REAL and abs(real.affordable_fte - 309.0) < 1e-9
     # Determinism: same inputs + ratio => same result.
     assert real == affordable_line(ing.accepted[0], rp="RP-A", month="2027-02", today=today)
-    missing = affordable_line(None, rp="RP-B", month="2027-02", today=today,
-                              placeholder_baseline=200.0)
+    missing = affordable_line(
+        None, rp="RP-B", month="2027-02", today=today, placeholder_baseline=200.0
+    )
     assert missing.quality is DataQuality.PLACEHOLDER
     assert "[PLACEHOLDER]" in brief_line(missing, ambition_fte=210.0, atp_fte=205.0)
     try:
-        reject_forbidden_columns(["rp", "salary"]); raise AssertionError("not rejected")
+        reject_forbidden_columns(["rp", "salary"])
+        raise AssertionError("not rejected")
     except ValueError:
         pass
     rec = reconcile_to_atp([real, missing], {("RP-A", "2027-02"): 300.0})
-    assert abs(rec.matched_total - 309.0) < 1e-9 and abs(rec.variance_pct - 900.0/309.0) < 1e-6
+    assert abs(rec.matched_total - 309.0) < 1e-9 and abs(rec.variance_pct - 900.0 / 309.0) < 1e-6
     assert rec.unmatched_total == 200.0 and rec.exceptions
-    entry = decision_log_entry(real, decision_id="syn-1", owner_role="TSC Lead + Finance",
-                               rationale="synthetic check")
+    entry = decision_log_entry(
+        real, decision_id="syn-1", owner_role="TSC Lead + Finance", rationale="synthetic check"
+    )
     assert entry["commits_nothing_until_signed"] is True
-    print(brief_line(real, ambition_fte=320.0, atp_fte=300.0))
-    print(brief_line(missing, ambition_fte=210.0, atp_fte=205.0))
-    print("exceptions:", ing.exception_report)
-    print("reconciliation:", rec)
-    print("ALL CHECKS PASSED")
+    logger.info("%s", brief_line(real, ambition_fte=320.0, atp_fte=300.0))
+    logger.info("%s", brief_line(missing, ambition_fte=210.0, atp_fte=205.0))
+    logger.info("exceptions: %s", ing.exception_report)
+    logger.info("reconciliation: %s", rec)
+    logger.info("ALL CHECKS PASSED")
