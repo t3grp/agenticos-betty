@@ -33,8 +33,8 @@ Out: payroll/compensation systems, source-system internal security, penetration 
 5. Gate: no critical/high open at MVP gate; mediums need accepted-risk sign-off in decision log.
 
 ## Acceptance
-- [ ] Scaffold checks pass on clean synthetic set, fail loudly on planted violations.
-- [ ] Findings register empty of critical/high, or gate = HOLD.
+- [x] Scaffold checks pass on clean synthetic set, fail loudly on planted violations.
+- [x] Findings register empty of critical/high, or gate = HOLD.
 - [ ] Sign-off owners confirmed by role: RPs (buy), Engine leads (build), TSC/Finance (affordability), CG Leads, Scouts/Connectors.
 - [ ] Retention, deletion, and incident contacts documented (roles, not personal data).
 
@@ -43,3 +43,19 @@ Canonical account list + skill taxonomy source; month grain (calendar vs fiscal)
 
 ## Scaffold
 `scaffold/phase3-security-review.py` — stdlib-only checker over synthetic records; emits findings JSON.
+
+## Implementation status (synthetic, draft PR)
+
+Implemented `backend/app/betty_phase3/phase3_security_review.py` (stdlib only):
+SEC-01..SEC-10 checks with reject/quarantine/block/warn dispositions, forbidden-field and
+email-like-value rejection, pseudonymised `person_ref` validation, provenance, draft-only
+sign-off enforcement, landing-zone filename, missing-column/duplicate-composite-key/invalid
+rp/month rejection, unmatched/negative/stale quarantine, mapping version/owner, secret-value
+scan (vault references pass), row-hash tamper evidence, affordability placeholder, and a gate
+that HOLDs on critical/high or unaccepted medium findings. Sign-off owners are roles only.
+
+Verification (local, synthetic only; no CI): `python3 phase3_security_review.py` exit 0 —
+clean set gate PASS with zero findings; planted set gate HOLD firing SEC-01/04/05/06/09/10;
+medium-only gate requires explicit accepted-risk; secret scan and hash-tamper checks pass.
+Unticked above: real sign-off owner confirmation and retention/incident documentation remain
+human decisions; no real extracts were reviewed.
