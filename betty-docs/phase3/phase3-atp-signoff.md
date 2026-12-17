@@ -1,6 +1,6 @@
 # Betty Phase 3 — ATP Sign-off
 
-Status: draft spec + scaffold. Public-repo safe: synthetic data only.
+Status: implemented synthetic module + draft spec; workshop decisions below remain open. Public-repo safe: synthetic data only.
 Source: prep decision log + sign-off owners; "agents draft, named owners sign
 off commitments; no autonomous headcount/budget/hire commits."
 
@@ -71,3 +71,20 @@ to silently change what was signed.
 - [ ] Deputy registration + review SLA (business days)
 - [ ] Waiver authority for reconciliation exceptions
 - [ ] Legal weight of in-system sign-off vs external approval
+
+## Implementation status
+
+Module: `backend/app/betty_phase3/phase3_atp_signoff.py` (pure Python, stdlib only, synthetic
+data only; no client/private data, secrets, or personal names). Agents draft;
+named owners sign off -- no autonomous commits. Channel/threshold/taxonomy
+values remain configuration pending the workshop decisions above, which are
+intentionally left unticked.
+
+- [x] Lifecycle DRAFT->IN_REVIEW->SIGNED_OFF/CHANGES_REQUESTED/REJECTED, SUPERSEDED/WITHDRAWN terminal handling in Registry
+- [x] Snapshot SHA-256 bound signatures; revise voids signatures and retains prior revision; signed-off snapshot immutable
+- [x] Submitter/agent signing and agent waivers/withdrawals refused; CG lead required over variance threshold; deputies recorded
+- [x] Review-SLA expiry (business days) returns to DRAFT with log entry; status/unsigned_cycles/decision-log export
+- [x] Verification: `python3 backend/app/betty_phase3/phase3_atp_signoff.py` run locally,
+  synthetic self-checks in `__main__` pass (`OK`). No CI run.
+- [ ] Workshop decisions above (owners/thresholds/taxonomy) -- still open.
+- [ ] Real-extract / signed-in-view verification -- not done; synthetic only.
