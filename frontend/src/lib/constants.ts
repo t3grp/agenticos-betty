@@ -16,6 +16,7 @@ export const ROUTES = {
   BETTY_APP: "/apps/betty",
   CHAT_BOARD: "/chat/board",
   TODAY: "/today",
+  EXPLORE: "/explore",
   INBOX: "/inbox",
   AGENT_MESSAGES: "/agent-messages",
   PROFILE: "/profile",

@@ -1,4 +1,5 @@
 "use client";
+import { SidebarPins } from "@/components/explore/catalog";
 
 /**
  * The primary navigation: a column on the left, present at all times.
@@ -280,6 +281,9 @@ export function SidebarNav({
               </div>
             );
           })}
+          {!collapsed && section.items.some((item) => item.labelKey === "explore") && (
+            <SidebarPins onNavigate={onNavigate} />
+          )}
         </div>
       ))}
       <NavMore

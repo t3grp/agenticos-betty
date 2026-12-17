@@ -278,10 +278,11 @@ class Organization(Base, TimestampMixin):
     # ceiling: the effective gate is both. Off again refuses new enrollment
     # and use at once; existing connections stay readable and can still be
     # paused or revoked, and logout cleanup still settles.
-    # Whether the deployment-managed Bifrost model (#509) is available here.
-    # On by default so every organization gets it; an Owner/Admin may opt
-    # out, which hides the managed profile and refuses runs on it. The key
-    # and endpoint are deployment-scoped and never org-editable.
+    # Whether the managed Bifrost model (#509) is available here. On by
+    # default so every organization gets it; an Owner/Admin may opt out,
+    # which hides the managed profile and refuses runs on it. The endpoint
+    # is deployment-scoped; the key is the organization's own vault secret
+    # when set (#550), else the deployment fallback.
     bifrost_model_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
@@ -331,6 +332,10 @@ class Organization(Base, TimestampMixin):
     )
 
     member_setup: Mapped[dict[str, JsonValue] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
+    mcp_field_templates: Mapped[dict[str, JsonValue] | None] = mapped_column(
         JSONB(none_as_null=True), nullable=True
     )
 

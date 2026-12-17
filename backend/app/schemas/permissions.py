@@ -15,6 +15,7 @@ NAVIGATION_ITEM_IDS = (
     "allApps",
     "marketplace",
     "betty",
+    "explore",
     "agents",
     "workflows",
     "routines",

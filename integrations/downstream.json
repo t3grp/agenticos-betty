@@ -3,21 +3,21 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "3f7acaeb6ae53493f9b4941e0da32a674fa1ab75"
+    "commit": "4d99910bfb7e783226c234c300d1e019a778c381"
   },
-  "upstream_release": "v1.125.0",
-  "upstream_commit": "dd2992550d1624911f52e439667143f93fab12de",
+  "upstream_release": "v1.126.0",
+  "upstream_commit": "63f860023a4caa41add94c609ea65a26df5d9e21",
   "fork": {
     "repository": "https://github.com/t3grp/agenticos-betty",
     "mirror_branch": "t3",
     "integration_branch": "betty"
   },
-  "selected_on": "2026-12-17",
+  "selected_on": "2026-12-18",
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
-    "reason": "Pinned to t3grp/agenticos t3 head 3f7acaeb6 (v1.125.0-t3.1), which includes upstream v1.121-v1.125 and the T3 overlay (Today inbox, Document Extraction 1.2.0, memory overhaul, chat redesign). Backend and frontend packages declare 1.125.0. This is a source sync; Betty compatibility, migration rehearsal and live acceptance remain untested.",
+    "reason": "Pinned to t3grp/agenticos t3 head 4d99910bf (v1.126.0-t3.1), which includes upstream v1.126.0 and the T3 overlay (routine check gate, Document Extraction 1.3.0/1.5.0, marketplace seed-label installs, app provenance). Backend and frontend packages declare 1.126.0. This is a source sync; Betty compatibility, migration rehearsal and live acceptance remain untested.",
     "evidence": []
   },
-  "source_declared_version": "1.125.0"
+  "source_declared_version": "1.126.0"
 }

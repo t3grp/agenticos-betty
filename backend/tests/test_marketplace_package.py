@@ -46,9 +46,19 @@ def _manifest(**overrides: object) -> PackageManifest:
 def test_curated_catalog_loads_and_exports_without_source_identity() -> None:
     packages = catalog_packages()
     assert [package.package.id for package in packages] == ["group.t3.document-extraction"]
-    assert packages[0].package.version == "1.2.0"
+    assert packages[0].package.version == "1.5.1"
     app = next(r for r in packages[0].resources if r.kind == "app")
-    for marker in ("dx-split", "dx-progress", "nextToCheck", "Copy JSON", "Accept all"):
+    for marker in (
+        "dx-split",
+        "dx-progress",
+        "nextToCheck",
+        "Copy JSON",
+        "Accept all",
+        "dx-preview",
+        "dx-view-text",
+        "dx-box",
+        "previewUrl",
+    ):
         assert marker in app.body
     manifest = packages[0]
     assert scrub_findings(manifest) == []
@@ -71,6 +81,20 @@ def test_curated_workflows_rewire_to_valid_graphs() -> None:
     for resource in workflows:
         graph = service._graph(resource, ids, {}, {"extraction_model": uuid4()}, [])
         WorkflowGraph.model_validate(graph)
+    # PDF route: render before agent.run, image passthrough on
+    # UNSUPPORTED_FORMAT, policy survives install rewiring.
+    extract = next(r for r in workflows if r.key == "workflow/extract-document")
+    graph = service._graph(extract, ids, {}, {"extraction_model": uuid4()}, [])
+    by_def = {}
+    for node in graph["nodes"]:
+        by_def.setdefault(node["definition_id"], []).append(node)
+    assert by_def["convert.pdf_to_png"][0]["policy"] == {"on_error": "route"}
+    assert by_def["error.handle"][0]["config"]["branches"] == [
+        {"name": "image", "code": "UNSUPPORTED_FORMAT"}
+    ]
+    assert len(by_def["agent.run"]) == 2
+    ports = {(e["source_port"], e["target_port"]) for e in graph["edges"]}
+    assert ("error", "in") in ports
 
 
 def test_adversarial_scrub_refuses_marked_client_strings() -> None:
@@ -116,6 +140,7 @@ def test_curated_package_installs_end_to_end(monkeypatch) -> None:
 
     from app.core.permissions import AuthContext, OrgRoleName
     from app.schemas.marketplace import InstallRequest, TableContent
+    from app.schemas.virtual_table import ColumnDef, OptionDef
     from app.services.marketplace import install as install_module
     from app.workflows.graph import validate as validate_module
     from app.workflows.graph.validate import validate_graph
@@ -137,6 +162,8 @@ def test_curated_package_installs_end_to_end(monkeypatch) -> None:
     tables = {r.name: r for r in manifest.resources if isinstance(r, TableContent)}
     published: dict[str, object] = {}
 
+    seeded: dict[str, object] = {}
+
     class FakeTables:
         def __init__(self, db: object) -> None: ...
 
@@ -145,10 +172,21 @@ def test_curated_package_installs_end_to_end(monkeypatch) -> None:
             return SimpleNamespace(
                 id=uuid4(),
                 name=request.name,  # type: ignore[attr-defined]
-                columns=[SimpleNamespace(id=uuid4(), label=c.label) for c in resource.columns],
+                columns=[
+                    ColumnDef(
+                        id=uuid4(),
+                        label=c.label,
+                        type=c.type,  # type: ignore[arg-type]
+                        options=[OptionDef(id=uuid4(), label=o) for o in c.options],
+                    )
+                    for c in resource.columns
+                ],
             )
 
-        async def create_records(self, *args: object) -> SimpleNamespace:
+        async def create_records(
+            self, ctx: object, table_id: object, batch: object
+        ) -> SimpleNamespace:
+            seeded["batch"] = batch
             return SimpleNamespace(failed=[])
 
     class FakeSkills:
@@ -226,3 +264,88 @@ def test_curated_package_installs_end_to_end(monkeypatch) -> None:
     assert receipt.app_id is not None  # type: ignore[attr-defined]
     assert len(published["actions"]) == 2  # type: ignore[arg-type]
     assert set(published["bindings"]) == {"documents", "definitions", "records"}  # type: ignore[arg-type]
+    # Seed rows name select choices by label in the manifest; record creation
+    # validates by option id, so the installer must resolve labels to the
+    # created options' ids or every sample row is refused (#545).
+    batch = seeded["batch"]
+    assert len(batch.records) == 7  # type: ignore[attr-defined]
+    document_types = {
+        value
+        for record in batch.records  # type: ignore[attr-defined]
+        for value in record.values.values()
+        if isinstance(value, str)
+    }
+    assert not document_types & {"invoice", "receipt", "contract"}
+
+
+def test_seed_cell_value_resolves_select_labels_to_option_ids() -> None:
+    from app.schemas.virtual_table import ColumnDef, OptionDef
+    from app.services.marketplace.install import _seed_cell_value
+
+    invoice, receipt = uuid4(), uuid4()
+    single = ColumnDef(
+        id=uuid4(),
+        label="Document type",
+        type="single_select",
+        options=[OptionDef(id=invoice, label="invoice"), OptionDef(id=receipt, label="receipt")],
+    )
+    assert _seed_cell_value(single, "invoice") == str(invoice)
+    assert _seed_cell_value(single, str(receipt)) == str(receipt)
+    # Unknown labels pass through for the cell validator to refuse by name.
+    assert _seed_cell_value(single, "passport") == "passport"
+    assert _seed_cell_value(single, None) is None
+
+    multi = ColumnDef(
+        id=uuid4(),
+        label="Tags",
+        type="multi_select",
+        options=[OptionDef(id=invoice, label="invoice"), OptionDef(id=receipt, label="receipt")],
+    )
+    assert _seed_cell_value(multi, ["invoice", "other"]) == [str(invoice), "other"]
+
+    ambiguous = ColumnDef(
+        id=uuid4(),
+        label="Kind",
+        type="single_select",
+        options=[OptionDef(id=uuid4(), label="US"), OptionDef(id=uuid4(), label="us")],
+    )
+    assert _seed_cell_value(ambiguous, "Us") == "Us"
+
+    text = ColumnDef(id=uuid4(), label="Title", type="text")
+    assert _seed_cell_value(text, "invoice") == "invoice"
+
+
+def test_provenance_maps_receipt_resources_to_their_app(monkeypatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.core.permissions import AuthContext, OrgRoleName
+    from app.services.marketplace import install as install_module
+    from app.services.marketplace.install import receipt_key
+
+    manifest = catalog_packages()[0]
+    ids = {resource.key: uuid4() for resource in manifest.resources}
+    row = SimpleNamespace(
+        installation_key=receipt_key(manifest.package.id),
+        resources={
+            resource.key: {"kind": resource.kind, "id": str(ids[resource.key])}
+            for resource in manifest.resources
+        },
+    )
+    monkeypatch.setattr(
+        install_module,
+        "catalog_entries",
+        AsyncMock(return_value=[(manifest, "listed", None)]),
+    )
+    monkeypatch.setattr(
+        install_module.receipts,
+        "list_for_organization",
+        AsyncMock(return_value=[row, row]),
+    )
+    ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role=OrgRoleName.OWNER.value)
+    apps = asyncio.run(MarketplaceService(AsyncMock()).provenance(ctx))
+    assert len(apps) == 1
+    assert apps[0].package_name == manifest.package.name
+    kinds = {resource.kind for resource in apps[0].resources}
+    assert {"app", "table", "workflow", "agent", "skill"} <= kinds

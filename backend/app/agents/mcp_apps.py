@@ -220,18 +220,49 @@ async def _bound_app_response(response: httpx2.Response) -> None:
         response.stream = _BoundedAppBody(stream)
 
 
+def personal_headers(headers: Mapping[str, str] | None) -> bool:
+    return any(
+        key.lower().startswith(
+            ("x-service-", "x-tenant-", "x-account-", "x-api-", "x-client-", "x-user-")
+        )
+        for key in headers or ()
+    )
+
+
+def pin_endpoint(client: httpx2.AsyncClient, url: str) -> None:
+    """The MCP SDK can follow same-origin redirects. A field grant covers one exact path."""
+
+    async def check(request: httpx2.Request) -> None:
+        if request.url != httpx2.URL(url):
+            raise httpx2.RequestError("MCP credentials cannot follow a redirect")
+
+    client.event_hooks["request"].append(check)
+
+
 def _app_http_client(
     headers: dict[str, str] | None = None,
     timeout: httpx2.Timeout | None = None,
     auth: httpx2.Auth | None = None,
     follow_redirects: bool = True,
     *,
-    url: str,
-    credential_origin: str | None,
+    url: str | None = None,
+    credential_origin: str | None = None,
+    endpoint: str | None = None,
 ) -> PinnedAsyncClient:
     selected_timeout = timeout if timeout is not None else httpx2.Timeout(30.0, read=300.0)
     request_headers = httpx2.Headers(headers)
     request_headers["Accept-Encoding"] = "identity"
+    if url is None:
+        client = httpx2.AsyncClient(
+            headers=request_headers,
+            timeout=selected_timeout,
+            auth=auth,
+            follow_redirects=follow_redirects,
+        )
+        client.event_hooks["response"].append(_bound_app_response)
+        if endpoint:
+            pin_endpoint(client, endpoint)
+        return client  # type: ignore[return-value]
     client = McpHttpClientFactory(
         url=url,
         connect_timeout=(
@@ -246,6 +277,8 @@ def _app_http_client(
         follow_redirects=follow_redirects,
     )
     client.event_hooks["response"].append(_bound_app_response)
+    if endpoint:
+        pin_endpoint(client, endpoint)
     return client
 
 
@@ -256,6 +289,7 @@ def app_client(
     init_timeout: float,
     credential_origin: str | None = None,
     require_credential_origin: bool = False,
+    pages: bool = True,
 ) -> Client[Any]:
     """A client for a server with pages on: it says it shows them, and reads a whole page.
 
@@ -272,8 +306,11 @@ def app_client(
             _app_http_client,
             url=url,
             credential_origin=credential_origin,
+            endpoint=url if personal_headers(headers) else None,
         ),
     )
+    if not pages:
+        return Client(transport, init_timeout=init_timeout)
     return Client(
         transport,
         extensions=[advertise(UI_EXTENSION, {"mimeTypes": [APP_MIME_TYPE]})],
