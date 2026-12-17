@@ -57,3 +57,22 @@ placeholder-affordability flag present, draft→issued transition logged.
 `../scaffold/phase3-briefs-all-audiences.py` — synthetic spine facts, shared
 totals, per-audience Markdown rendering, cross-brief consistency check.
 Standard library only.
+
+## Implementation status (2026-12-17)
+
+Implemented `backend/app/betty_phase3/phase3_briefs_all_audiences.py` as real pure-Python
+(standard library only, synthetic data only, no cloud/network calls):
+Validated shared SpineFacts snapshot, six audience Markdown briefs from one snapshot, per-figure provenance (source/extract date/owner), placeholder-affordability + stale (>35d) + unmatched-join warning banners in every brief, variance/exceptions (top by |delta|, with owners), pending sign-offs + decision-log section, booked-by-channel aggregates only, denylisted-content guard, cross-brief consistency check (tamper/missing detection), draft->issued transition blocked until sign-offs recorded and logged.
+
+Agents draft; named owners sign off. No autonomous headcount/budget/hire
+commitments. No client/private data, secrets, or personal names.
+
+Verification: `python3 backend/app/betty_phase3/phase3_briefs_all_audiences.py` run locally in
+scratch (not in a repo clone) — exit 0, self-check assertions pass,
+prints `OK`. No CI/tests run (per instructions); no deploy.
+
+### Checklist
+- [x] Synthetic cycle: all six briefs from one snapshot, shared totals match
+- [x] Planted variance/exception with owner + placeholder flag in every brief
+- [x] Draft->issued transition gated on sign-offs and logged
+- [ ] Real cycle briefs + owner sign-offs at MVP gate
