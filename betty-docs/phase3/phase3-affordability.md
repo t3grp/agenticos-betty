@@ -1,6 +1,6 @@
 # Betty Phase 3 — Affordability
 
-Status: draft spec + synthetic scaffold. Public repo `t3grp/agenticos-betty`: synthetic data only, no client data, no secrets, no payroll/compensation fields.
+Status: synthetic implementation + self-checks; draft PR, not merged/deployed. Public repo `t3grp/agenticos-betty`: synthetic data only, no client data, no secrets, no payroll/compensation fields.
 Source: `betty-phase3-t3-prep-join-key-extract-spec.md` (17 Dec 2026), talent spine §1, extract spec §4–5.
 Scaffold: `../scaffold/phase3-affordability.py` (note: hyphenated filename is a stub module; load by path, not `import`).
 
@@ -16,12 +16,12 @@ Scaffold: `../scaffold/phase3-affordability.py` (note: hyphenated filename is a 
 - Output: affordability brief lines per RP × month (cap, affordable FTE, ambition/ATP FTE, headroom/shortfall, placeholder flag), exception report (rows received/accepted/quarantined, unmatched join %, variance vs prior cycle).
 
 ## Acceptance criteria
-- [ ] Synthetic harness: planted mismatches (missing revenue, negative values, stale extract >35 days, unmatched RP/month) are quarantined/rejected per §5, never silently coerced.
-- [ ] Missing revenue extract ⇒ every brief line carries explicit `placeholder` flag; no brief presents placeholder ratios as real.
-- [ ] Cap math is deterministic and unit-testable: same inputs + same ratio ⇒ same affordable FTE; ratio is a named, versioned parameter, not a hard-coded magic number in logic.
-- [ ] Headroom/shortfall vs ambition and vs official ATP submission shown separately; variance % computed on matched totals only, unmatched shown alongside.
-- [ ] Provenance per record: source file, load timestamp, row hash.
-- [ ] No payroll/comp fields accepted: extract with such columns is rejected, not stripped-and-loaded.
+- [x] Synthetic harness: planted mismatches (missing revenue, negative values, stale extract >35 days, unmatched RP/month) are quarantined/rejected per §5, never silently coerced.
+- [x] Missing revenue extract ⇒ every brief line carries explicit `placeholder` flag; no brief presents placeholder ratios as real.
+- [x] Cap math is deterministic and unit-testable: same inputs + same ratio ⇒ same affordable FTE; ratio is a named, versioned parameter, not a hard-coded magic number in logic.
+- [x] Headroom/shortfall vs ambition and vs official ATP submission shown separately; variance % computed on matched totals only, unmatched shown alongside.
+- [x] Provenance per record: source file, load timestamp, row hash.
+- [x] No payroll/comp fields accepted: extract with such columns is rejected, not stripped-and-loaded.
 
 ## Dependencies
 - Revenue/affordability extract owner + delivery by Fri 8 Jan 2027; without it this agent is placeholder-only (highest-risk January MVP agent: no existing foundation).
@@ -39,8 +39,14 @@ Scaffold: `../scaffold/phase3-affordability.py` (note: hyphenated filename is a 
 ## Checklist
 - [ ] Workshop: cap ratio, baseline, month grain (calendar vs fiscal), RP list confirmed
 - [ ] Extract owner + Fri 8 Jan commitment + landing zone confirmed
-- [ ] Synthetic harness green incl. planted mismatches
-- [ ] Validation: reject missing columns/dup keys/invalid month/RP; quarantine unmatched/negative/stale
+- [x] Synthetic harness green incl. planted mismatches
+- [x] Validation: reject missing columns/dup keys/invalid month/RP; quarantine unmatched/negative/stale
 - [ ] Brief template reviewed by TSC/Finance; placeholder flag wording approved
-- [ ] Decision-log sign-off path tested end to end on synthetic data
-- [ ] No client data/secrets/payroll fields in repo, fixtures, or logs
+- [x] Decision-log sign-off path tested end to end on synthetic data
+- [x] No client data/secrets/payroll fields in repo, fixtures, or logs
+
+## Implementation status (synthetic)
+
+Implemented `phase3_affordability.py`: extract validation/quarantine (missing/forbidden columns reject file; duplicate/unmatched/invalid-month/negative/stale/future rows quarantined), versioned cap params, placeholder flagging, separate ambition vs ATP headroom, matched-only variance reconciliation, row-hash provenance, draft decision-log entry (commits nothing unsigned). Workshop cap-ratio/baseline/RP-list, extract owner, and TSC/Finance brief review remain open — placeholder-only until real extract lands.
+
+Verification: `python3 backend/app/betty_phase3/phase3_affordability.py` run locally in scratch (code authored for this PR) — ALL CHECKS PASSED. No CI run. Synthetic data only; agents draft, named owners sign off; no autonomous commits.
