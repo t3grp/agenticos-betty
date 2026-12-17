@@ -119,3 +119,22 @@ owners and 8 Jan delivery commitment; exit-gate evidence definitions.
 builds a two-RP cycle with planted unmatched rows, drafts briefs, enforces
 the sign-off gate, and prints the decision log. Run:
 `python3 phase3-pilot-support-rp-review.py`
+
+## Implementation status (synthetic module)
+
+Implemented `backend/app/betty_phase3/phase3_pilot_support_rp_review.py` as deterministic pure-Python
+(stdlib only): validate/quarantine, provenance figures, matched-vs-unmatched variance, ageing roles, placeholder flag, state machine (draft/in_review/signed_off/returned), blocking-exception waiver gate, append-only decision log. Synthetic data only; agents draft, named owners
+(role titles in public code) sign off; no autonomous commits.
+
+Verification: `python3 phase3_pilot_support_rp_review.py` run locally in scratch — exit 0, self-checks
+in `__main__` passed. No CI run. Workshop/open decisions above remain open;
+real-extract/MVP-gate evidence is not claimed.
+
+### Checklist
+- [x] Synthetic SAP + Oracle cycle end to end with planted mismatch as exception
+- [x] Provenance (source, extract date, owner) on every brief figure
+- [x] Blocking exception cannot reach SIGNED_OFF without owner waiver
+- [x] Decision-log entry for the signed brief commitment
+- [x] Placeholder-affordability flag when extract absent
+- [ ] Workshop decisions in §9 confirmed
+- [ ] Real pilot extracts / MVP gate evidence (29 Jan 2027)
