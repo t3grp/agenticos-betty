@@ -10,12 +10,12 @@ Scaffold: `scaffold/phase3-talent-planning-5b.py`
 - Output is a draft plan per RP/skill/month for owner sign-off; no autonomous headcount/budget/hire commits.
 
 ## Acceptance criteria
-- [ ] For each ambition line, 5B allocations sum exactly to demand FTE (no over/under-allocation); rounding rule documented.
-- [ ] Reskilling-before-buy check runs before any buy allocation is proposed; violations flagged as exceptions with owner.
-- [ ] Affordability cap applied using affordable line; if revenue extract missing, placeholder ratios flagged in output.
-- [ ] Contractor rules enforced as accepted rules only (rule_id, owner, accepted Y/N, date).
-- [ ] Split reconciles to ATP FTE per RP × skill × month; variance % and unmatched lines reported.
-- [ ] Synthetic SAP + Oracle examples (one each, per rules template) pass; acceptance evidence = input files, output brief, reconciliation variance, sign-off log entry.
+- [x] For each ambition line, 5B allocations sum exactly to demand FTE (no over/under-allocation); rounding rule documented.
+- [x] Reskilling-before-buy check runs before any buy allocation is proposed; violations flagged as exceptions with owner.
+- [x] Affordability cap applied using affordable line; if revenue extract missing, placeholder ratios flagged in output.
+- [x] Contractor rules enforced as accepted rules only (rule_id, owner, accepted Y/N, date).
+- [x] Split reconciles to ATP FTE per RP × skill × month; variance % and unmatched lines reported.
+- [x] Synthetic SAP + Oracle examples (one each, per rules template) pass; acceptance evidence = input files, output brief, reconciliation variance, sign-off log entry.
 
 ## Dependencies
 - Join key + mappings (`phase3-workshop-join-key.md`); spine loading (`phase3-talent-spine-data-loading.md`).
@@ -30,8 +30,16 @@ Scaffold: `scaffold/phase3-talent-planning-5b.py`
 
 ## Checklist
 - [ ] 5B taxonomy confirmed at workshop
-- [ ] Allocation + rounding + sum invariant implemented/tested
-- [ ] Reskilling-before-buy and contractor checks wired as versioned rules
-- [ ] Affordability cap + placeholder flagging verified
-- [ ] ATP reconciliation variance reported per RP/skill/month
-- [ ] Draft-only output; owner sign-off required (tested)
+- [x] Allocation + rounding + sum invariant implemented/tested
+- [x] Reskilling-before-buy and contractor checks wired as versioned rules
+- [x] Affordability cap + placeholder flagging verified
+- [x] ATP reconciliation variance reported per RP/skill/month
+- [x] Draft-only output; owner sign-off required (tested)
+
+## Implementation status (2026-12-17)
+
+Implemented `backend/app/betty_phase3/phase3_talent_planning_5b.py` as pure-Python deterministic logic (synthetic only): 5B split with largest-remainder 2dp rounding summing exactly to demand FTE, reskilling-before-buy reservation to build before any buy allocation, accepted-only contractor rules capping borrow share (unaccepted rules flagged, not enforced), affordability cap (~1/3 revenue-growth ceiling bounded by affordable FTE) with over-cap and placeholder exceptions, ATP reconciliation variance per RP/skill/month with unmatched flags, and draft-only plans (`commit_plan` refuses unsigned drafts). Synthetic SAP and Oracle examples pass.
+
+Verification: `python3 backend/app/betty_phase3/phase3_talent_planning_5b.py` run locally on synthetic data only — self-checks passed (exit 0). No CI/tests run, per instructions. Draft PR only; not merged, not Ready, not deployed. Agents draft; named owners sign off.
+
+Blockers / not done: 5B taxonomy remains unconfirmed at workshop (flagged on every plan by default), unchecked above; real plan gated on validated extracts and owner sign-off.
