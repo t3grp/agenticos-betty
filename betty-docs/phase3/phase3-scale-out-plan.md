@@ -1,6 +1,6 @@
 # Betty Phase 3 — Scale-out Plan (Beyond Pilot RPs)
 
-Status: draft spec + scaffold. Public-repo safe: synthetic data only.
+Status: implemented synthetic module + draft spec; workshop decisions below remain open. Public-repo safe: synthetic data only.
 Source: prep (pilot = two RPs; join-key Option A now, surrogate IDs from day
 one, Option C only if canonical alignment is proven).
 
@@ -73,3 +73,20 @@ touches already-signed-off cycles.
 - [ ] Gate thresholds (mapping coverage, quarantine %, unmatched %)
 - [ ] Mapping-table owners per RP + release cadence
 - [ ] Capacity guardrails and who can pause a wave
+
+## Implementation status
+
+Module: `backend/app/betty_phase3/phase3_scale_out_plan.py` (pure Python, stdlib only, synthetic
+data only; no client/private data, secrets, or personal names). Agents draft;
+named owners sign off -- no autonomous commits. Channel/threshold/taxonomy
+values remain configuration pending the workshop decisions above, which are
+intentionally left unticked.
+
+- [x] Six onboarding gates with evidence values; any failing gate blocks LIVE (asserted per gate in __main__)
+- [x] Wave planning by readiness (blocked RP does not lock others), capacity guardrails pause new wave starts only
+- [x] Suspend/re-entry (gates 2-5), no retroactive official flag, signed-off cycles readable while suspended
+- [x] Versioned mapping releases with frozen per-cycle gate reports; daily cadence state separate from monthly; cross-RP aggregate-only default
+- [x] Verification: `python3 backend/app/betty_phase3/phase3_scale_out_plan.py` run locally,
+  synthetic self-checks in `__main__` pass (`OK`). No CI run.
+- [ ] Workshop decisions above (owners/thresholds/taxonomy) -- still open.
+- [ ] Real-extract / signed-in-view verification -- not done; synthetic only.
