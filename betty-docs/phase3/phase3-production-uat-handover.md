@@ -43,3 +43,19 @@ Variance thresholds; acceptance evidence definitions per agent; daily myScheduli
 
 ## Scaffold
 `scaffold/phase3-production-uat-handover.py` — synthetic UAT registry + reconciliation/gate evaluator; emits gate JSON.
+
+## Implementation status (synthetic, draft PR)
+
+Implemented `backend/app/betty_phase3/phase3_production_uat_handover.py` (stdlib only):
+UAT-01..UAT-09 registry requiring evidence for a pass or signer role for accepted risk,
+entry-criteria and handover-pack completeness checks, deterministic key-by-key computation of
+the three reconciliations (matched/unmatched totals, variance %, exception list, owner role),
+exact rollback-total comparison, and an exit gate that PASSes only with all cases satisfied,
+security gate PASS, reconciliations within threshold or explained, and (when supplied)
+complete handover/entry status — otherwise HOLD with named blockers.
+
+Verification (local, synthetic only; no CI): `python3 phase3_production_uat_handover.py`
+exit 0 — synthetic all-evidence scenario gate PASS (variances 2.0%/8.0% explained, 0.0%);
+unrun-cases + security HOLD scenario gate HOLD listing UAT-01..09, security-review and
+ambition_to_rp_line drift; pass-without-evidence rejected; rollback exactness checked.
+Entry-criteria boxes above remain unticked: they need real extracts, owners and decisions.
