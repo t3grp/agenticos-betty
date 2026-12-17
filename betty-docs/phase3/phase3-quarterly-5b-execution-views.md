@@ -1,6 +1,6 @@
 # Betty Phase 3 — Quarterly 5B Execution Views
 
-Status: draft spec + scaffold. Public-repo safe: synthetic data only, no client,
+Status: implemented synthetic module + draft spec; workshop decisions below remain open. Public-repo safe: synthetic data only, no client,
 account, or person data. Source spine: `betty-phase3-t3-prep-join-key-extract-spec.md`.
 
 ## Purpose
@@ -74,3 +74,20 @@ Unknown channel values are quarantined, never silently bucketed.
 - [ ] Calendar vs fiscal quarter grain
 - [ ] Booked definition (booked record vs filled status)
 - [ ] Variance/ageing thresholds and exception owners
+
+## Implementation status
+
+Module: `backend/app/betty_phase3/phase3_quarterly_5b_execution_views.py` (pure Python, stdlib only, synthetic
+data only; no client/private data, secrets, or personal names). Agents draft;
+named owners sign off -- no autonomous commits. Channel/threshold/taxonomy
+values remain configuration pending the workshop decisions above, which are
+intentionally left unticked.
+
+- [x] Quarterly rollup per quarter x RP x skill x channel with planned/official-ATP/draft-ATP/open/booked/variance/median-ageing/unmatched FTE, variance bands, small-cell suppression, provenance fields
+- [x] Bad delivery_mix and unknown channels quarantined to exceptions with owner_role + reason codes; stale roles flagged
+- [x] Funnel demand->official ATP->open->booked with >100% steps flagged, not clamped
+- [x] Deterministic JSON/CSV export with provenance header; quarter == sum of monthly slices; byte-identical re-run asserted in __main__
+- [x] Verification: `python3 backend/app/betty_phase3/phase3_quarterly_5b_execution_views.py` run locally,
+  synthetic self-checks in `__main__` pass (`OK`). No CI run.
+- [ ] Workshop decisions above (owners/thresholds/taxonomy) -- still open.
+- [ ] Real-extract / signed-in-view verification -- not done; synthetic only.
