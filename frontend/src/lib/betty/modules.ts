@@ -33,6 +33,7 @@ export const BETTY_MODULE_IDS = [
   "jobs-research",
   "chat",
   "settings",
+  "phase3",
 ] as const;
 
 export type BettyModuleId = (typeof BETTY_MODULE_IDS)[number];
@@ -59,6 +60,7 @@ export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModu
   "architecture",
   "data-flow",
   "jobs-research",
+  "phase3",
 ]);
 
 export function isBettyModuleId(value: string): value is BettyModuleId {

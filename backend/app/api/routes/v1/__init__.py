@@ -481,3 +481,12 @@ v1_router.include_router(solutions.router, prefix="/solutions", tags=["solutions
 from app.api.routes.v1 import marketplace
 
 v1_router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])
+
+from app.api.routes.v1 import betty_phase3
+
+# Betty Phase 3 synthetic API (issue #387): console-only, betty:view-gated,
+# default-off behind BETTY_PHASE3_SYNTHETIC_ENABLED=1. No PUBLIC/ASSISTANT
+# marker, so organization API keys are refused before lookup.
+v1_router.include_router(
+    betty_phase3.router, prefix="/betty/phase3", tags=["betty:phase3"]
+)

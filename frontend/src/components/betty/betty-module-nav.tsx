@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import {
   BarChart3,
   Building2,
+  ClipboardCheck,
   ClipboardList,
   FlaskConical,
   Globe,
@@ -85,6 +86,7 @@ const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
       { key: "planning", icon: ClipboardList, module: "automation" },
       { key: "scenario", icon: Workflow, module: "scenario" },
       { key: "action", icon: ListChecks, module: "action" },
+      { key: "phase3", icon: ClipboardCheck, module: "phase3" },
     ],
   },
   {

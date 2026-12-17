@@ -36659,6 +36659,10 @@
       "jobs-research": {
         "title": "Jobs Research",
         "description": "Verified employment and skills findings that passed privacy review."
+      },
+      "phase3": {
+        "description": "Talent spine, reconciliations, affordability, channel routing, briefs, sign-off queue and agent status. Synthetic data until a live spine source is connected.",
+        "title": "Phase 3 Talent Spine"
       }
     },
     "sourceCopy": {
@@ -37346,7 +37350,8 @@
         "action": "Action Planning",
         "synthesis": "Executive Synthesis",
         "internal": "Source Controls",
-        "jobsResearch": "Jobs Research"
+        "jobsResearch": "Jobs Research",
+        "phase3": "Phase 3 Spine"
       },
       "header": {
         "viewControls": "View controls",
@@ -39981,6 +39986,179 @@
       },
       "openEvidence": "Open source",
       "noEvidence": "No source link"
+    },
+    "phase3": {
+      "affordability": {
+        "body": "Affordable FTE from revenue growth, shown against ambition and against the official ATP submission separately.",
+        "placeholder": "Placeholder ratio",
+        "title": "Affordability"
+      },
+      "agents": {
+        "body": "Drafting agents over the spine snapshot. Exceptions route to the named owner role; no agent commits headcount, budget or hires.",
+        "name": {
+          "affordability": "Affordability",
+          "briefs": "Briefs",
+          "channelRouting": "Channel Routing",
+          "orchestrator": "Orchestrator",
+          "reconciliation": "Reconciliation",
+          "talentPlanning": "Talent Planning"
+        },
+        "never": "Not run yet",
+        "state": {
+          "exceptions": "Exceptions open",
+          "notRun": "Not run",
+          "ok": "OK",
+          "placeholder": "Placeholder inputs"
+        },
+        "title": "Agent status"
+      },
+      "briefs": {
+        "audience": {
+          "cgLeads": "CG leads",
+          "engineLeads": "Engine leads",
+          "planningLead": "Planning lead",
+          "rpLeads": "RP leads",
+          "scouts": "Scouts / Connectors",
+          "tscFinance": "TSC / Finance"
+        },
+        "meta": "{pending} pending sign-offs · rule set {ruleSetVersion}",
+        "scope": {
+          "cgLeads": "Ambition against fulfilled per account, strategic flags and exceptions.",
+          "engineLeads": "Reskill pipeline, ramp capacity, bench against demand and compliance.",
+          "planningLead": "Join match rate, quarantine, mapping changes and rule-set version.",
+          "rpLeads": "Demand against ATP by skill and month, channel mix, unrouted roles and ageing.",
+          "scouts": "Open roles by skill and location, ageing bands and next actions.",
+          "tscFinance": "Revenue, growth, affordability cap, headroom and breaches."
+        },
+        "state": {
+          "draft": "Draft",
+          "issued": "Issued"
+        }
+      },
+      "columns": {
+        "account": "Account",
+        "action": "Action",
+        "affordableFte": "Affordable FTE",
+        "ageing": "Ageing",
+        "agent": "Agent",
+        "ambitionFte": "Ambition FTE",
+        "atpFte": "ATP FTE",
+        "bookedFte": "Booked FTE",
+        "channel": "Channel",
+        "cycle": "Cycle",
+        "exceptions": "Exceptions",
+        "headroom": "Headroom vs ambition",
+        "joinState": "Join",
+        "lastRun": "Last run",
+        "missingRoles": "Still to sign",
+        "month": "Month",
+        "openRoles": "Open roles",
+        "owner": "Owner",
+        "provenance": "Provenance",
+        "rationale": "Rationale",
+        "revenueGrowth": "Revenue growth",
+        "revision": "Revision",
+        "role": "Role",
+        "rp": "RP",
+        "skill": "Skill",
+        "state": "State",
+        "submission": "Submission"
+      },
+      "intro": "One spine snapshot behind ambition, ATP, affordability and fulfilment — with every variance and pending sign-off named.",
+      "loadError": "Phase 3 could not be loaded.",
+      "loading": "Loading Phase 3…",
+      "provenance": "{source} · extract {extractDate} · owner {ownerRole}",
+      "reconciliations": {
+        "ambitionToRp": {
+          "body": "Summed ambition demand against ATP FTE, per RP, skill and month.",
+          "title": "Account ambition to RP line"
+        },
+        "breach": "Variance breach: {variance}% (limit {tolerance}%) — owner sign-off required",
+        "capabilityToRp": {
+          "body": "Skill demand including open roles against the ATP line, per RP, skill and month.",
+          "title": "Capability demand to RP line"
+        },
+        "exceptions": "Exceptions: {count}",
+        "leftRight": "{left} FTE against {right} FTE",
+        "revenueToAtp": {
+          "body": "Affordable FTE against submitted ATP FTE, per RP and month.",
+          "title": "Revenue to official ATP"
+        },
+        "scope": "{rp} · {month}",
+        "unmatched": "Unmatched: {unmatched} FTE",
+        "within": "Within tolerance: {variance}% (limit {tolerance}%)"
+      },
+      "routing": {
+        "ageingDays": "{days} days",
+        "channel": {
+          "contractor": "Contractor",
+          "externalHire": "External hire",
+          "internal": "Internal move",
+          "reskill": "Reskill",
+          "unrouted": "Unrouted"
+        },
+        "compliance": "Reskill-before-buy compliance: {pct}% of routed roles took a build or internal channel first.",
+        "noCompliance": "No roles have been routed yet.",
+        "rationale": {
+          "adjacentBench": "Adjacent-skill bench fits the start window",
+          "blocked": "Blocked — see exception owner",
+          "exactBench": "Exact-skill bench available",
+          "headroom": "Affordability headroom with owner sign-off",
+          "spike": "Short spike demand within contractor rules"
+        },
+        "title": "Channel routing board"
+      },
+      "signOff": {
+        "action": "Sign off",
+        "actionUnavailable": "Sign-off is recorded in the decision log by the named owner.",
+        "body": "Agents draft; named owners sign off commitments. Signing happens in the decision log, not on this page, so no action here can commit a submission.",
+        "noneMissing": "None",
+        "roles": {
+          "cgLead": "CG lead",
+          "engineLead": "Engine lead",
+          "rpLead": "RP lead",
+          "tscFinance": "TSC / Finance"
+        },
+        "state": {
+          "changesRequested": "Changes requested",
+          "draft": "Draft",
+          "inReview": "In review",
+          "signedOff": "Signed off"
+        },
+        "title": "ATP sign-off queue"
+      },
+      "sources": {
+        "ap27": "Account plans",
+        "atp": "ATP submission",
+        "mms": "Pipeline",
+        "revenue": "Revenue and affordability",
+        "scheduling": "Open roles",
+        "spine": "Talent spine"
+      },
+      "spine": {
+        "joinState": {
+          "matched": "Matched",
+          "quarantined": "Quarantined",
+          "unmatched": "Unmatched"
+        },
+        "loadReport": "Latest load: {received} received, {accepted} accepted, {quarantined} quarantined, {unmatchedJoinPct}% unmatched joins. Unmatched and quarantined lines stay visible; they are never dropped or force-matched.",
+        "title": "Talent spine"
+      },
+      "synthetic": {
+        "body": "Every figure on this page is invented fixture data ({loadId}, generated {generatedAt}). No live extract is connected, and nothing here commits headcount, budget or hires.",
+        "title": "Synthetic data — not a commitment"
+      },
+      "tabs": {
+        "affordability": "Affordability",
+        "agents": "Agent status",
+        "briefs": "Briefs",
+        "reconciliations": "Reconciliations",
+        "routing": "Channel routing",
+        "signOff": "Sign-off queue",
+        "spine": "Talent spine"
+      },
+      "tabsLabel": "Phase 3 views",
+      "title": "Phase 3 Talent Spine"
     }
   },
   "claudeSubscription": {
@@ -40002,5 +40180,6 @@
     "model": "Subscription model",
     "savedModels": "Your Claude subscription models",
     "disconnected": "Disconnected"
-  }
+  },
+  "_mergeInstructions": "Merge into frontend/messages/en.json: betty.modules.phase3, betty.shell.nav.phase3, and betty.phase3 below. Do not ship this fragment file itself. No repository paths in copy (betty-visible-copy.test.ts)."
 }
