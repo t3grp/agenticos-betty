@@ -31,8 +31,8 @@ Hooks notify and block; they never auto-commit headcount/budget/hires and never 
 Cycle on-time %, quarantine %, unmatched join %, reconciliation variance %, sign-off SLA adherence, stale-brief incidents (target zero), hook false-positive rate.
 
 ## Acceptance
-- [ ] Scaffold hooks fire correctly on synthetic stale/drift/placeholder scenarios and stay quiet on clean cycle.
-- [ ] Alert routes tested to owner roles (no personal data in alerts).
+- [x] Scaffold hooks fire correctly on synthetic stale/drift/placeholder scenarios and stay quiet on clean cycle.
+- [x] Alert routes tested to owner roles (no personal data in alerts).
 - [ ] Runbook + escalation by role in handover pack; deputy cover confirmed.
 
 ## Open decisions
@@ -40,3 +40,18 @@ Thresholds (quarantine %, variance %, SLA hours); alert channel; care staffing/r
 
 ## Scaffold
 `scaffold/phase3-care-maintenance-hooks.py` — hook registry + synthetic cycle evaluator; emits alerts JSON.
+
+## Implementation status (synthetic, draft PR)
+
+Implemented `backend/app/betty_phase3/phase3_care_maintenance_hooks.py` (stdlib only):
+CARE-01..CARE-10 evaluation (freshness monthly/daily, load integrity, join health,
+reconciliation drift, provenance, sign-off ageing with deputy routing, affordability
+placeholder, access/secret hygiene, taxonomy variants, output sanity), snapshot/threshold
+validation, alert routing by owner role, a cycle decision that blocks publish/close on any
+block alert with `auto_commit`/`auto_fix` always False, care metrics, and a quarterly-due
+helper. Alert-route tick above is synthetic routing only, not live delivery.
+
+Verification (local, synthetic only; no CI): `python3 phase3_care_maintenance_hooks.py`
+exit 0 — clean cycle zero alerts and publish allowed; stale/drift/placeholder scenario fires
+all CARE-01..CARE-10 and blocks publish; daily (2d) and monthly (35d) freshness boundaries
+and invalid-snapshot rejection pass. Unticked above: runbook/deputy confirmation is human.
