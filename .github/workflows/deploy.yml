@@ -50,9 +50,7 @@ jobs:
   resolve:
     name: Resolve the commit
     if: github.event_name != 'release' || (!github.event.release.prerelease && !github.event.release.draft)
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: boat
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
@@ -87,9 +85,7 @@ jobs:
   full-suite:
     name: Require a green full suite
     needs: resolve
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: boat
     timeout-minutes: 5
     permissions:
       actions: read
