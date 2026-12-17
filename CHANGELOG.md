@@ -21,6 +21,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Upgrading
 
+- Sync upstream to v1.126.0 (t3 `4d99910bf`) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0493_merge_betty_v11260`. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
 - Sync upstream to v1.125.0 (t3 `3f7acaeb6`) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0469_merge_t3_v11250`. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
 - Sync upstream to v1.111.0 while preserving the T3 overlay and the Betty fork changes; migration histories join at `0415_merge_t3_v11110`. CI and downstream compatibility remain unverified.
 - Sync upstream to v1.108.0 while preserving the T3 overlay and the Betty fork changes; migration histories join at `0411_merge_t3_v11080`. CI and downstream compatibility remain unverified.
@@ -207,6 +208,162 @@ Two things are versioned separately from this file and worth knowing about:
 - The Failure learning tab on an agent page opens from its tab or a `?tab=failure-learning` link.
 
 ### Upstream 1.112–1.120 sync
+## [1.126.0-t3.1] - 2026-12-18
+
+Upstream 1.126.0 (below), plus the fork changes that landed after
+v1.125.0-t3.1: the routine check gate (#552), the Teresa email sender
+default (#562), Document Extraction 1.3.0 (#548), and marketplace
+seed-label installs (#545).
+
+### Added
+
+- App provenance: automations show "Supports: <App>", tables show
+  "Used by <App>", agents and skills show "Part of <App>", and the app
+  page lists its linked automations, tables, agents and skills. Read
+  from install receipts, so existing installs show it with no reinstall
+  (#555).
+- Document Extraction 1.5.0 redesigns the review workspace: original PDF
+  preview on a paper canvas, source-linked fields and JSON, confidence
+  pills, and empty, loading and error states (#568).
+
+- Scheduled routines can carry a deterministic check command that runs in
+  the agent's sandbox workspace before each fire, with no vault secrets
+  injected: exit 0 runs the agent with the check output in its prompt,
+  non-zero skips that occurrence, and a timeout or error skips it too and
+  counts toward auto-stop. The routines list shows the last check (#552).
+
+### Changed
+
+- The record page is now inline blocks instead of a boxed Markdown editor:
+  rendered until focused, hover + and drag handle per block, slash menu,
+  floating selection toolbar, autosave with a subtle Saved indicator, and
+  paste or drag for images and MP4/WebM video. Storage is unchanged
+  Markdown (#566).
+- The bundled agent framework moves to Pydantic AI 2.82 and harness 0.82.
+  Sequential tools inside `run_code` are now `async def` like the rest, so
+  scripts await them. A paused code execution's saved tool content keeps the
+  capability each piece came from, so it reaches the model with that
+  capability's authority after an approval resume. Finish paused code
+  executions before upgrading: saved checkpoints are rejected after a runtime
+  change rather than replaying completed effects (#570).
+- CI runs the real required checks on pull requests again, scoped by the
+  `changes` job to the suites a diff can affect; the merge queue still runs
+  the full gate unscoped. Shard matrices fail fast and the aggregating checks
+  refuse a failed shard before installing anything (#572).
+- Per-organization Bifrost keys: an Owner or Admin can set, rotate or
+  remove their organization's own key for the managed Bifrost model in
+  organization settings, sealed in the vault and shown back only as a
+  hint. Without one, runs fall back to the deployment `BIFROST_API_KEY`;
+  provisioning now needs only `BIFROST_MODEL`, so an organization can
+  bring its own key on a deployment that carries none (#550).
+
+### Fixed
+
+- Document Extraction 1.5.1: choosing a file with no App task open creates
+  one automatically instead of refusing, a finished extraction re-reads the
+  bound tables (bounded polling) and the app selects the new record itself
+  (#568).
+- Document Extraction 1.4.0: PDF uploads render through
+  `convert.pdf_to_png` before the extraction agent; image uploads pass
+  through via `error.handle` (#564). Deploy backup chunk uploads are
+  idempotent per chunk, so a scheduled-task refire cannot corrupt the
+  backup gate.
+
+- Email sender display name defaults to Teresa instead of agenticos (#562).
+  Deployments overriding `EMAIL_FROM_NAME` must update that variable.
+
+- The theme no longer flips when moving between tabs and app pages: the
+  pre-paint bootstrap sets the saved light/dark class, viewer app pages adopt
+  the account appearance, artifact frames follow the console theme until
+  pinned, and `dark:` utilities follow the explicit theme instead of the OS
+  (#554).
+
+- Document Extraction 1.3.0: JSON lines and whole field cards now link to
+  their highlighted source span with a connector (both directions), and
+  repeated source quotes match successive occurrences (#548).
+
+- Marketplace installs with sample rows no longer fail when a seed row names
+  a select choice by label: the installer resolves labels to the created
+  options' ids, so Document Extraction's field definitions install (#545).
+
+## [1.126.0] - 2026-12-16
+
+### Added
+
+- MCP managers can publish personal servers for their organization. Servers
+  can ask each person for several credentials. The connection
+  form shows the destination and header names. Replacing the destination or
+  mapping requires fresh authorization.
+- Find agents and apps in Explore, filter by department and pin shortcuts to
+  the sidebar. Search agents by name or description in chat (#4152).
+- App owners can let visitors run one approved workflow through a public link
+  or embed. Set limits for starts, uploads and retention, and choose whether
+  visitors can preview and download their own results. Existing links remain
+  view-only by default.
+- Configure a Project destination for an internal App workflow. Adding a file can now start a task, group files by a workflow result and retry delivery without running the workflow again.
+- Copy standalone table schemas in resource bundles and optionally include
+  their live records in a ZIP. Imported tables are private. Choose published
+  agent specifications and workflow graphs when exporting a bundle (#4160).
+
+- Include App source and declared dependencies in project bundles. Copies open
+  privately with inactive queries and actions until an editor restores the reviewed version.
+
+- Copy a project with its instructions, selected files and linked agent and workflow drafts. Review resource mappings before creating a private copy.
+- Hide a tool's calls from people who may not configure its agent. In the
+  Builder, set **Shown in chat** on a tool, or `ui_visibility` in the spec's
+  `tool_overrides`, to show its calls in full, without their result, or not at
+  all. The model still reads every result, and the agent's configurers still
+  see every call, marked with a badge. The setting applies in chat, stored
+  transcripts, the API, the website widget, channels, voice calls and the
+  personal data export. (#3570)
+
+### Changed
+
+- Traces identify agents by name and, with full content enabled, record the initiating member's UUID as `user.id`. Anonymous and agent-only runs omit it. The API ignores incoming trace context and omits outgoing HTTP baggage.
+- The `compaction_started` and `compaction_finished` frames carry a `reason`:
+  `threshold` when the history reached the trigger, `context_overflow` when the
+  provider refused a request as too long. The console does not show it yet.
+- **Ask about everything** on an agent that hides some of its tool calls is
+  now only for people who may view the agent's configuration, because every
+  approval card would name a hidden call to everyone reading the
+  conversation. For anybody else the choice is unavailable with the reason
+  beside it, and a request for it is refused with
+  `ASK_ALL_NEEDS_CONFIGURATION` instead of running. A parked run continues on
+  the access of the person who turned it on, whoever approves its card, and
+  stays parked, saying why in its chat, if they have lost it. (#4167)
+
+### Fixed
+
+- Update Vite to 8.2.6 in the frontend test toolchain to address GHSA-p4f5-76q4-ffq7.
+- A correction sent to a running agent now reaches the model through Pydantic
+  AI's message queue, as a request of its own. On a run that continued a stored
+  history, the correction was written into a message that history already held,
+  so it was missing from what the run recorded as its new messages. (#3569)
+- An asynchronous API run (`Prefer: respond-async`) of an agent with an
+  `output_schema` returns its answer as `structured`, as the synchronous call
+  does. Previously the field was always null.
+- Chat checks each attachment as soon as its upload finishes. Adding another file no longer interrupts a pending read, and a tab that comes back online checks again immediately.
+- HTML previews show images from the same folder and its subfolders. An unavailable image leaves the rest of the page readable.
+- A run links to the Logfire project selected when the agent was built. Environment tokens without known project names and agent tokens with missing slugs no longer produce misleading links.
+- API, channel, schedule and workflow runs that compact their history partway
+  through keep every tool call they made. Before, the calls made before the
+  compaction were missing from the run's transcript and from what it handed to
+  a workflow step or a channel. An approval left open across a compaction is
+  still settled once. A provider that reuses a tool call id across the
+  compaction no longer has a later call recorded with an earlier call's result.
+- A hidden tool call waiting for an approval now shows as redacted in the
+  live chat and in a channel's progress once its approval card names it, and
+  stays redacted when it runs after the decision, as the stored transcript
+  already showed it. Before, the call was missing live while its approval card
+  named it. A call that runs without a card stays hidden. (#4165)
+
+### Upgrading
+
+- Apply the database migration to store each new trace's project URL. Earlier runs with an environment keep their trace ID but lose the link because their original destination cannot be verified.
+- Apply `0470_app_project_filing.py` to store optional App filing rules and the destination each task confirms. Existing tasks keep their layout.
+- Migration `0491_tool_call_ui_visibility` adds a nullable
+  `tool_calls.ui_visibility` column. Existing calls stay visible to everyone.
+
 ## [1.125.0-t3.1] - 2026-12-17
 
 Upstream 1.124.0 and 1.125.0 (below), plus the fork changes that landed
@@ -219,6 +376,7 @@ Tailscale broker Go toolchain update (#529).
 - Today page: one feed of approvals waiting, tasks due or waiting on you,
   fresh failed runs, unread agent-message threads and suggestions, with
   review, complete and discuss-in-chat actions (#530).
+
 
 ## [1.125.0] - 2026-12-16
 
@@ -25644,6 +25802,8 @@ installed hook did nothing.
   helps.
 
 [Unreleased]: https://github.com/t3grp/agenticos/compare/v1.125.0-betty.2...HEAD
+[1.126.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.125.0-t3.1...v1.126.0-t3.1
+[1.126.0]: https://github.com/vstorm-co/agenticos/compare/v1.125.0...v1.126.0
 [1.125.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.123.2-t3.1...v1.125.0-t3.1
 [1.125.0]: https://github.com/vstorm-co/agenticos/compare/v1.124.0...v1.125.0
 [1.124.0]: https://github.com/vstorm-co/agenticos/compare/v1.123.2...v1.124.0

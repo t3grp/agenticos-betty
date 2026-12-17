@@ -124,7 +124,7 @@ def test_shards_preserve_required_contexts_and_isolation() -> None:
     jobs = workflow["jobs"]
     for name in ("frontend-shards", "e2e-shards"):
         assert jobs[name]["strategy"]["matrix"]["shard"] == [1, 2, 3, 4]
-        assert jobs[name]["strategy"]["fail-fast"] is False
+        assert jobs[name]["strategy"]["fail-fast"] is True
     for name, dependency in (("test-frontend", "frontend-shards"), ("e2e", "e2e-shards")):
         assert dependency in jobs[name]["needs"]
         assert "!cancelled()" in jobs[name]["if"]
@@ -152,7 +152,9 @@ def test_shards_preserve_required_contexts_and_isolation() -> None:
         assert "volumes" not in postgres  # The image's anonymous volume is job-local.
 
 
-def test_cancelled_runs_do_not_recollect_tests_for_informational_reports() -> None:
+def test_informational_reports_do_not_run_after_a_refusal() -> None:
+    """No `!cancelled()` guard: a refused shard ends the aggregator at once,
+    so informational reports never recollect tests after a failure (#572)."""
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     reports = {
         "Report coverage of template-inherited code",
@@ -162,7 +164,6 @@ def test_cancelled_runs_do_not_recollect_tests_for_informational_reports() -> No
     steps = workflow["jobs"]["test"]["steps"]
     selected = [step for step in steps if step.get("name") in reports]
     assert len(selected) == len(reports)
-    assert all(step["if"] == "${{ !cancelled() }}" for step in selected)
 
 
 def test_shards_wait_for_the_cheap_checks_and_stay_red_when_those_fail() -> None:
@@ -196,3 +197,4 @@ def test_the_heavy_jobs_run_on_boat_behind_a_switch_and_the_rest_stay_on_ovh() -
         expected = heavy.get(name, ["self-hosted", "linux", "x64", "docker", "ovh-trial"])
         assert job["runs-on"] == expected, name
     assert jobs["e2e-shards"]["strategy"]["max-parallel"] == 1
+    assert all("if" not in step for step in selected)

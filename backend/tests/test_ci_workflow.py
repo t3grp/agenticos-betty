@@ -98,6 +98,47 @@ class TestPullRequestsRunOnlyTheQuickCheck:
         )
         assert not offenders, f"these jobs can start on a pull request: {offenders}"
 
+    def test_matrix_shards_fail_fast(self, workflow: dict[str, Any]) -> None:
+        """A failed shard cancels its siblings instead of holding the queue (#572)."""
+        matrices = {
+            name: job["strategy"]
+            for name, job in workflow["jobs"].items()
+            if "matrix" in job.get("strategy", {})
+        }
+        assert set(matrices) == {"test-shard", "frontend-shards", "e2e-shards"}
+        for name, strategy in matrices.items():
+            assert strategy.get("fail-fast") is True, name
+
+    def test_aggregators_refuse_failed_shards_before_installing(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        """A failed shard is refused before install time can mask it (#572).
+
+        Refusal must also end the aggregator: a later step carrying
+        `!cancelled()` would still install and run diagnostics after the
+        refusal. Betty CI stays manual-only; this only orders the steps
+        inside a dispatched run.
+        """
+        for job_name in ("test", "test-frontend"):
+            steps = workflow["jobs"][job_name]["steps"]
+            names = [step.get("name", "") for step in steps]
+            refuse = min(i for i, name in enumerate(names) if name.startswith("Require every"))
+            install = min(
+                i
+                for i, name in enumerate(names)
+                if name.startswith(("Install", "Setup Bun", "Set up"))
+            )
+            assert refuse < install, f"{job_name} installs before refusing a failed shard"
+            guarded = [
+                step.get("name", "")
+                for step in steps[refuse:]
+                if "!cancelled()" in step.get("if", "")
+            ]
+            assert not guarded, f"{job_name} keeps running after refusal: {guarded}"
+        e2e_steps = workflow["jobs"]["e2e"]["steps"]
+        assert len(e2e_steps) == 1
+        assert e2e_steps[0]["name"].startswith("Require every")
+
     def test_no_trigger_is_filtered_by_path(self, triggers: dict[str, Any]) -> None:
         """A manual run is a full run; a path filter would let it skip suites silently."""
         filtered = sorted(

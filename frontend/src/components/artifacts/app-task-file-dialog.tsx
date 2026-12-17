@@ -52,7 +52,7 @@ export function AppTaskFileDialog({ request, onDone }: Props) {
     <Dialog open={request !== null} onOpenChange={(open) => !open && onDone(null)}>
       {request !== null && (
         <FileDialogContent
-          key={`${request.task.id}-${request.field}`}
+          key={`${request.task ? request.task.id : request.requestId}-${request.field}`}
           request={request}
           onDone={onDone}
         />
@@ -72,12 +72,13 @@ function FileDialogContent({
   const tErrors = useTranslations("errors");
   const tui = useTranslations("ui");
   const { upload, choose } = useAppTaskActions();
-  const projectId = request.task.project_id;
+  const projectId = request.task ? request.task.project_id : request.destination.project_id;
   const [tab, setTab] = useState<"computer" | "project">("computer");
   const [local, setLocal] = useState<File[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const limit = request.multiple ? MAX_FILES : 1;
 
@@ -100,15 +101,15 @@ function FileDialogContent({
     setBusy(true);
     const added: AppTaskFile[] = [];
     try {
+      const task = request.task ?? (await request.start());
+      if (task === null) return; // The frame reloaded while creating the task.
       if (tab === "computer") {
         for (const file of local) {
-          added.push(await upload.mutateAsync({ task: request.task, field: request.field, file }));
+          added.push(await upload.mutateAsync({ task, field: request.field, file }));
         }
       } else if (projectId !== null) {
         for (const path of picked) {
-          added.push(
-            await choose.mutateAsync({ task: request.task, field: request.field, projectId, path }),
-          );
+          added.push(await choose.mutateAsync({ task, field: request.field, projectId, path }));
         }
       }
       onDone(added);
@@ -125,7 +126,27 @@ function FileDialogContent({
     <DialogContent className={`${DIALOG_FORM} ${DIALOG_COLUMN}`}>
       <DialogHeader>
         <DialogTitle>{request.multiple ? t("chooseFiles") : t("chooseFile")}</DialogTitle>
-        <DialogDescription>{t("chooseWhy", { task: request.task.title })}</DialogDescription>
+        <DialogDescription>
+          {request.task ? t("chooseWhy", { task: request.task.title }) : t("automaticWhy")}
+        </DialogDescription>
+        {!request.task && (
+          <div className="bg-muted/40 space-y-1 rounded-xl border px-3 py-2.5 text-left text-sm">
+            <div className="flex items-center gap-2 font-medium">
+              <FolderOpen className="size-4 shrink-0" aria-hidden />
+              {request.projectName}
+            </div>
+            <div className="font-mono text-xs break-all">
+              {request.destination.root}
+              {request.destination.group_by && (
+                <span className="text-muted-foreground">{`/{${request.destination.group_by}}`}</span>
+              )}
+            </div>
+            <div className="text-muted-foreground text-xs">
+              {request.destination.layout === "flat" ? t("flatFiles") : t("separateFiles")} ·{" "}
+              {request.destination.collision === "timestamp" ? t("timestamp") : t("stopCollision")}
+            </div>
+          </div>
+        )}
       </DialogHeader>
       <Tabs
         value={tab}
@@ -156,16 +177,46 @@ function FileDialogContent({
             onChange={(event) => {
               const files = Array.from(event.target.files ?? []);
               setLocal((before) =>
-                (request.multiple ? [...before, ...files] : files).slice(0, limit),
+                request.multiple ? [...before, ...files].slice(0, limit) : files.slice(-1),
               );
               event.target.value = "";
             }}
           />
-          <Button variant="outline" onClick={() => input.current?.click()} disabled={busy}>
-            <Paperclip className="h-4 w-4" aria-hidden />
-            {request.multiple ? t("browseFiles") : t("browseFile")}
-          </Button>
-          <p className="text-muted-foreground text-xs">{t("acceptedTypes")}</p>
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={request.multiple ? t("browseFiles") : t("browseFile")}
+            onClick={() => !busy && input.current?.click()}
+            onKeyDown={(event) => {
+              if ((event.key === "Enter" || event.key === " ") && !busy) {
+                event.preventDefault();
+                input.current?.click();
+              }
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              if (busy) return;
+              const files = Array.from(event.dataTransfer.files);
+              setLocal((before) =>
+                request.multiple ? [...before, ...files].slice(0, limit) : files.slice(-1),
+              );
+            }}
+            className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-8 text-center transition-colors ${
+              dragging ? "border-primary bg-accent" : "border-border hover:bg-accent/50"
+            }`}
+          >
+            <Paperclip className="text-muted-foreground h-5 w-5" aria-hidden />
+            <span className="text-sm font-medium">
+              {request.multiple ? t("browseFiles") : t("browseFile")}
+            </span>
+            <span className="text-muted-foreground text-xs">{t("acceptedTypes")}</span>
+          </div>
           <ul className="space-y-1.5">
             {local.map((file, index) => (
               <li

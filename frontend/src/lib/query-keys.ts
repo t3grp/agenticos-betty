@@ -31,7 +31,7 @@ export const qk = {
     exportPreview: (
       org: string | null,
       user: string | null,
-      kind: "agent" | "workflow",
+      kind: "agent" | "workflow" | "project",
       id: string,
     ) => ["portability", org, user, kind, id, "export-preview"] as const,
     destinations: (
@@ -365,6 +365,7 @@ export const qk = {
     roleNavigation: (orgId: string) => ["organizations", orgId, "role-navigation"] as const,
     audit: (orgId: string) => ["organizations", orgId, "audit"] as const,
     retention: (orgId: string) => ["organizations", orgId, "retention"] as const,
+    bifrostKey: (orgId: string) => ["organizations", orgId, "bifrost-key"] as const,
     // One group's members sit beneath the list, so invalidating the list after a
     // change also refetches every member list - a member count moves with them.
     groups: (orgId: string) => ["organizations", orgId, "groups"] as const,
@@ -906,6 +907,7 @@ export const qk = {
     recent: (limit: number) => ["visuals", "recent", limit] as const,
   },
   artifacts: {
+    explore: (scope: string | null) => ["artifacts", "explore", scope] as const,
     all: () => ["artifacts"] as const,
     list: (query: {
       search: string;
