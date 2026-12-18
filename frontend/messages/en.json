@@ -40327,7 +40327,8 @@
         "rules": "Rules & testing",
         "scaleOut": "Scale-out",
         "securityReview": "Security review",
-        "uat": "UAT & handover"
+        "uat": "UAT & handover",
+        "kbIngestion": "KB ingestion"
       },
       "tabsLabel": "Phase 3 views",
       "title": "Phase 3 Talent Spine",
@@ -40399,6 +40400,43 @@
           "forbidden": "Your session does not hold the Betty view permission this synthetic API requires.",
           "notWired": "This feature's synthetic endpoint is not wired yet, so this panel shows no figures rather than fixture data.",
           "title": "Synthetic backend unavailable"
+        }
+      },
+      "kbIngestion": {
+        "title": "Knowledge-base ingestion",
+        "body": "Upload synthetic documents and the workflow makes sense of them against the talent spine: extract, classify, map to spine tables, quarantine what does not join, and draft the artifacts. Nothing is persisted or committed.",
+        "uploadLabel": "Documents to ingest (csv, xlsx, pdf, docx, txt, json; up to {max} files)",
+        "uploadHint": "Synthetic data only. Payroll and compensation columns refuse their document. Files are read in memory and discarded after the answer.",
+        "ingest": "Ingest documents",
+        "syntheticSample": "Run synthetic sample",
+        "working": "Ingesting…",
+        "error": "Ingestion failed. Check the files and try again.",
+        "totals": "{documents} document(s): {accepted} spine rows accepted, {quarantined} quarantined, {refused} refused.",
+        "placeholder": "Affordability ratios are placeholder: no revenue extract in this batch.",
+        "documents": {
+          "title": "Ingested documents",
+          "file": "File",
+          "classifiedAs": "Classified as",
+          "rows": "Rows",
+          "state": "State",
+          "rowCounts": "{received} received · {accepted} accepted · {quarantined} quarantined",
+          "ingested": "Ingested"
+        },
+        "reconciliations": {
+          "revenue_to_atp": "Revenue to official ATP",
+          "ambition_to_rp": "Account ambition to RP line",
+          "capability_to_rp": "Capability demand to RP line",
+          "summary": "{leftLabel} {left} vs {rightLabel} {right} (variance {variance}%, owner {ownerRole}).",
+          "placeholder": "Placeholder affordability"
+        },
+        "exceptions": {
+          "title": "Exceptions",
+          "item": "{filename}: {reason} (owner {ownerRole})"
+        },
+        "artifacts": {
+          "title": "Draft artifacts",
+          "draft": "Draft — owner sign-off required",
+          "owner": "Owner: {ownerRole}"
         }
       }
     }
