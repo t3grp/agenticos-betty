@@ -129,6 +129,8 @@ MODULES: dict[str, tuple[str, int]] = {
     ),
     "security_review": ("app.betty_phase3.phase3_security_review", 410),
     "learning_loop": ("app.betty_phase3.phase3_learning_loop", 411),
+    # Knowledge-base ingestion workflow (refs #387).
+    "kb_ingestion": ("app.betty_phase3.phase3_kb_ingestion", 387),
 }
 
 FORBIDDEN_COLUMNS = frozenset(
@@ -1863,3 +1865,70 @@ def learning_loop_preview(request: LearningLoopRequest) -> Phase3Envelope:
     _require_enabled()
     module = _load("learning_loop")
     return _envelope(_learning_answer(module, request), "learning_loop")
+
+
+# Knowledge-base ingestion (refs #387): any uploaded document -> classify
+# -> spine mapping -> quarantine -> draft artifacts. Stateless like the
+# rest of this surface: uploads are read in memory, answered, discarded.
+KB_INGESTION_MAX_FILES = 10
+KB_INGESTION_MAX_BYTES = 5 * 1024 * 1024
+_KB_TEXT_FORMATS = {"pdf": "pdf", "docx": "docx"}
+
+
+def kb_ingestion_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("kb_ingestion")
+    return _envelope(_call(module.synthetic_example), "kb_ingestion")
+
+
+async def kb_ingestion_ingest(
+    uploads: list[tuple[str, bytes]],
+    *,
+    known_accounts: list[str] | None = None,
+    known_skills: list[str] | None = None,
+    reference_date: date | None = None,
+) -> Phase3Envelope:
+    """Ingest one batch of uploaded synthetic documents.
+
+    pdf/docx text comes from the existing ``DocumentText`` reader (the
+    same parser chat attachments and the knowledge base use); csv/xlsx/
+    txt/json are parsed by the ingestion module. Payroll/compensation
+    columns refuse that document inside the module - field names only in
+    the answer, values never echoed or logged. The result is draft
+    artifacts for owner sign-off; nothing is persisted or committed.
+    """
+    _require_enabled()
+    module = _load("kb_ingestion")
+    if not uploads:
+        raise ValidationError(message="Upload at least one document to ingest")
+    if len(uploads) > KB_INGESTION_MAX_FILES:
+        raise ValidationError(
+            message=f"At most {KB_INGESTION_MAX_FILES} documents per ingestion batch"
+        )
+    documents = []
+    for filename, data in uploads:
+        if len(data) > KB_INGESTION_MAX_BYTES:
+            raise ValidationError(
+                message="Document exceeds the synthetic ingestion size cap",
+                details={"filename": filename, "max_bytes": KB_INGESTION_MAX_BYTES},
+            )
+        suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+        extracted_text = None
+        if suffix in _KB_TEXT_FORMATS:
+            # Lazy: the upload stack is heavy and only pdf/docx need it.
+            from app.services.file_upload import DocumentText
+
+            extracted_text = await DocumentText().parse_content(
+                data, _KB_TEXT_FORMATS[suffix], filename=filename
+            )
+            if extracted_text is None:
+                extracted_text = ""
+        documents.append(module.extract_document(filename, data, extracted_text))
+    result = _call(
+        module.ingest_batch,
+        documents,
+        known_accounts=set(known_accounts) if known_accounts else None,
+        known_skills=set(known_skills) if known_skills else None,
+        reference_date=reference_date,
+    )
+    return _envelope(result, "kb_ingestion")
