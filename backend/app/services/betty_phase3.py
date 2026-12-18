@@ -28,6 +28,7 @@ hashes only, and payroll/compensation columns are refused up front.
 import importlib
 import importlib.util
 import os
+import re
 from collections import Counter
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
@@ -43,11 +44,35 @@ from app.core.exceptions import (
 from app.core.permissions import AuthContext
 from app.schemas.betty_phase3 import (
     AffordabilityRequest,
+    AgentTuningRequest,
     BriefsRequest,
+    CareHooksRequest,
     ChannelRoutingRequest,
+    ConnectorsSecurityRequest,
+    DeploymentAwsRequest,
+    LearningLoopRequest,
+    LearningOutcomeInput,
     OrchestratorDraftRequest,
     Phase3Envelope,
+    PilotAmbitionInput,
+    PilotAtpInput,
+    PilotRoleInput,
+    PilotSupportRequest,
+    ProductionUatRequest,
+    Quarterly5bRequest,
+    QuarterlyAmbitionInput,
+    QuarterlyAtpInput,
+    QuarterlyRoleInput,
     ReconciliationsRequest,
+    ReconciliationTestingRequest,
+    ReconLineInput,
+    ReleaseGatesInput,
+    RuleInputsInput,
+    ScaleOutRequest,
+    ScaleOutRpInput,
+    ScheduledRefreshJobInput,
+    ScheduledRefreshRequest,
+    SecurityReviewRequest,
     SignOffPreviewRequest,
     SpineLoadRequest,
 )
@@ -82,6 +107,28 @@ MODULES: dict[str, tuple[str, int]] = {
     ),
     "briefs_all_audiences": ("app.betty_phase3.phase3_briefs_all_audiences", 399),
     "atp_signoff": ("app.betty_phase3.phase3_atp_signoff", 408),
+    # Integration-2: the remaining twelve modules.
+    "deployment_aws": ("app.betty_phase3.phase3_deployment_aws", 396),
+    "pilot_support_rp_review": ("app.betty_phase3.phase3_pilot_support_rp_review", 400),
+    "scheduled_refresh_analytical": (
+        "app.betty_phase3.phase3_scheduled_refresh_analytical",
+        401,
+    ),
+    "reconciliation_testing_rules": (
+        "app.betty_phase3.phase3_reconciliation_testing_rules",
+        402,
+    ),
+    "scale_out_plan": ("app.betty_phase3.phase3_scale_out_plan", 403),
+    "care_maintenance_hooks": ("app.betty_phase3.phase3_care_maintenance_hooks", 404),
+    "agent_tuning": ("app.betty_phase3.phase3_agent_tuning", 405),
+    "production_uat_handover": ("app.betty_phase3.phase3_production_uat_handover", 406),
+    "connectors_security_pack": ("app.betty_phase3.phase3_connectors_security_pack", 407),
+    "quarterly_5b_execution_views": (
+        "app.betty_phase3.phase3_quarterly_5b_execution_views",
+        409,
+    ),
+    "security_review": ("app.betty_phase3.phase3_security_review", 410),
+    "learning_loop": ("app.betty_phase3.phase3_learning_loop", 411),
 }
 
 FORBIDDEN_COLUMNS = frozenset(
@@ -767,3 +814,1052 @@ def sign_off_preview(request: SignOffPreviewRequest, ctx: AuthContext) -> Phase3
         },
         "atp_signoff",
     )
+
+
+# --- Integration-2 modules (#396, #400-#407, #409-#411) --------------------
+# Same rules as the foundation routes above: default-off, lazy import per
+# call (503 naming the unmerged PR), synthetic envelope, caller rows never
+# echoed, nothing persisted. Stateful module operations (sign-off,
+# promotion, proposal decisions, go-live transitions, partition flips)
+# are either not exposed or run on a fresh in-memory object that is
+# discarded with the request and labelled preview. Agents draft; named
+# owner roles sign off outside this API.
+
+
+def _sanitised_reason(reason: Any) -> str:
+    """A module refusal reason with caller values stripped out.
+
+    Several modules quote the offending value (filename, month, primary
+    key) in their reason strings. The category is the useful part; the
+    value is caller input and is never echoed back.
+    """
+    text = str(reason)
+    text = re.sub(r"'[^']*'", "'<value>'", text)
+    text = re.sub(r"\((?:'[^']*'(?:, )?)+\)", "(<value>)", text)
+    text = re.sub(r"(bad filename(?: date)?):.*$", r"\1", text)
+    text = re.sub(r"(filename) \S+ not ", r"\1 <value> not ", text)
+    text = re.sub(r"(duplicate (?:composite|primary) key) .*$", r"\1", text)
+    return re.sub(r"(duplicate primary key) \(.*\)$", r"\1", text)
+
+
+def _sanitised_reasons(reasons: Any) -> list[str]:
+    return [_sanitised_reason(reason) for reason in reasons or []]
+
+
+def _refuse_agent_owner(owner: str, what: str) -> None:
+    if owner.strip().lower().startswith("agent:"):
+        raise AuthorizationError(message=f"Agents cannot {what}; a named owner role must")
+
+
+# Deployment on AWS (#396)
+def _deployment_answer(module: ModuleType, request: DeploymentAwsRequest) -> dict[str, Any]:
+    _refuse_forbidden_columns(request.rows)
+    unknown_iam = sorted(set(request.iam_attested) - set(module.IAM_CHECKLIST))
+    if unknown_iam:
+        raise ValidationError(
+            message="Unknown IAM checklist items",
+            details={"fields": unknown_iam, "allowed": list(module.IAM_CHECKLIST)},
+        )
+    yyyymmdd = request.filename.rsplit("_", 1)[-1].removesuffix(".csv")
+    report = _call(
+        module.validate_extract,
+        request.extract,
+        request.filename,
+        request.rows,
+        as_of=request.as_of,
+        owner=request.owner_role,
+    )
+    summary = report.summary()
+    if summary.get("rejected_reason"):
+        summary["rejected_reason"] = _sanitised_reason(summary["rejected_reason"])
+    gates = module.ReleaseGates(**request.release_gates.model_dump())
+    return {
+        "preview": True,
+        "landing_key": _call(module.landing_key, request.extract, yyyymmdd),
+        "output_keys": {
+            kind: _call(module.output_key, kind, yyyymmdd)
+            for kind in ("briefs", "spine_snapshot", "exceptions")
+        },
+        "load": summary,
+        "quarantine_reasons": _sanitised_reasons([entry["reason"] for entry in report.quarantined]),
+        "quarantine_row_hashes": [entry["row_hash"] for entry in report.quarantined],
+        "iam_checklist_gaps": module.iam_checklist_gaps(request.iam_attested),
+        "release_blockers": gates.blockers(),
+        # Gate arithmetic only. Promotion still needs the named release
+        # owner's sign-off; this API promotes nothing.
+        "may_promote": gates.may_promote,
+        "owner_sign_off_required": True,
+    }
+
+
+def deployment_aws_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("deployment_aws")
+    digest = "sha256:" + "a" * 64
+    request = DeploymentAwsRequest(
+        data_classification="synthetic",
+        rows=[
+            {
+                "atp_line_id": "atp_1",
+                "rp": "rp_sap",
+                "skill_id": "skill_sap_abap",
+                "skill_name": "ABAP",
+                "month": "2027-02",
+                "atp_fte": 10,
+                "official_submission_flag": True,
+                "extract_date": "2027-01-08",
+            },
+            {
+                "atp_line_id": "atp_2",
+                "rp": "rp_unknown",
+                "skill_id": "skill_x",
+                "skill_name": "X",
+                "month": "2027-02",
+                "atp_fte": 3,
+                "official_submission_flag": False,
+                "extract_date": "2027-01-08",
+            },
+        ],
+        iam_attested=dict.fromkeys(module.IAM_CHECKLIST, True),
+        release_gates=ReleaseGatesInput(
+            staging_verified=True,
+            same_digest=True,
+            backup_verified=False,
+            rollback_rehearsed=True,
+            approver_named=True,
+            staging_digest=digest,
+            production_digest=digest,
+        ),
+    )
+    return _envelope(_deployment_answer(module, request), "deployment_aws")
+
+
+def deployment_aws_preview(request: DeploymentAwsRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("deployment_aws")
+    return _envelope(_deployment_answer(module, request), "deployment_aws")
+
+
+# Pilot support & RP review (#400)
+def _pilot_answer(module: ModuleType, request: PilotSupportRequest) -> dict[str, Any]:
+    cycle = _call(
+        module.ReviewCycle,
+        f"CYCLE-{request.rp}-{request.month}",
+        request.rp,
+        request.month,
+        affordability_present=request.affordability_present,
+    )
+    ambition = [
+        module.AmbitionLine(
+            item.account_id,
+            request.rp,
+            item.skill_id,
+            item.month,
+            item.demand_fte,
+            extract_age_days=item.extract_age_days,
+        )
+        for item in request.ambition
+    ]
+    atp = [
+        module.AtpLine(
+            item.atp_line_id,
+            request.rp,
+            item.skill_id,
+            item.month,
+            item.atp_fte,
+            official_submission_flag=item.official_submission_flag,
+            extract_age_days=item.extract_age_days,
+        )
+        for item in request.atp
+    ]
+    roles = [
+        module.OpenRole(
+            item.role_id,
+            item.account_id,
+            request.rp,
+            item.skill_id,
+            item.ageing_days,
+            status=item.status,
+        )
+        for item in request.roles
+    ]
+    # Draft only. sign_off / return_for_rework are deliberately not
+    # exposed: the cycle is discarded in_review, commitment stays None,
+    # and the named owner role decides outside this API.
+    brief = _call(module.draft_brief, cycle, ambition, atp, roles)
+    return {
+        "brief": brief,
+        "cycle_state": cycle.state,
+        "exceptions": cycle.exceptions,
+        "blocking_exceptions": sum(1 for e in cycle.exceptions if e.blocking),
+        "owner_sign_off_required": True,
+    }
+
+
+def pilot_support_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("pilot_support_rp_review")
+    answers = {}
+    for rp in module.PILOT_RPS:
+        ambition, atp, roles = module.synthetic_extracts(rp)
+        request = PilotSupportRequest(
+            data_classification="synthetic",
+            rp=rp,
+            affordability_present=(rp == "SAP"),
+            ambition=[
+                PilotAmbitionInput(
+                    account_id=a.account_id,
+                    skill_id=a.skill_id,
+                    month=a.month,
+                    demand_fte=a.demand_fte,
+                    extract_age_days=a.extract_age_days,
+                )
+                for a in ambition
+            ],
+            atp=[
+                PilotAtpInput(
+                    atp_line_id=t.atp_line_id,
+                    skill_id=t.skill_id,
+                    month=t.month,
+                    atp_fte=t.atp_fte,
+                    official_submission_flag=t.official_submission_flag,
+                    extract_age_days=t.extract_age_days,
+                )
+                for t in atp
+            ],
+            roles=[
+                PilotRoleInput(
+                    role_id=r.role_id,
+                    account_id=r.account_id,
+                    skill_id=r.skill_id,
+                    ageing_days=r.ageing_days,
+                    status=r.status,
+                )
+                for r in roles
+            ],
+        )
+        answers[rp] = _pilot_answer(module, request)
+    return _envelope({"reviews": answers}, "pilot_support_rp_review")
+
+
+def pilot_support_draft(request: PilotSupportRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("pilot_support_rp_review")
+    return _envelope(_pilot_answer(module, request), "pilot_support_rp_review")
+
+
+# Scheduled refresh, analytical store (#401)
+def _refresh_job(module: ModuleType, item: ScheduledRefreshJobInput) -> Any:
+    return _call(
+        module.Job,
+        item.job_id,
+        item.extract,
+        item.cadence,
+        max_staleness_days=item.max_staleness_days,
+        depends_on=tuple(item.depends_on),
+        owner_role=item.owner_role,
+        known_rps=tuple(item.known_rps),
+        known_skills=tuple(item.known_skills),
+        known_accounts=tuple(item.known_accounts),
+    )
+
+
+def _scheduled_refresh_answer(
+    module: ModuleType, request: ScheduledRefreshRequest
+) -> dict[str, Any]:
+    _refuse_forbidden_columns(request.rows)
+    override = None
+    if request.override is not None:
+        _refuse_agent_owner(request.override.owner, "record promotion overrides")
+        override = {"owner": request.override.owner, "rationale": request.override.rationale}
+    # Fresh ledger per request, discarded with it: no schedule is
+    # created, no partition survives, no current pointer moves anywhere
+    # durable. Row bodies in the run record are stripped before return.
+    ledger = module.Ledger()
+    job = _refresh_job(module, request.job)
+    run = _call(
+        ledger.run,
+        job,
+        request.cycle,
+        request.rows,
+        extract_age_days=request.extract_age_days,
+        variance_pct=request.variance_pct,
+        variance_threshold=request.variance_threshold,
+        override=override,
+        source_file=request.source_file,
+        extract_date=request.extract_date,
+        backfill=request.backfill,
+    )
+    answer: dict[str, Any] = {
+        "preview": True,
+        "run": {
+            key: run.get(key)
+            for key in (
+                "run_id",
+                "job",
+                "extract",
+                "cycle",
+                "status",
+                "received",
+                "accepted",
+                "quarantined",
+                "hash",
+                "backfill",
+                "variance_pct",
+                "reject_reasons",
+                "promoted",
+                "partition",
+            )
+        },
+        "exceptions": ledger.exception_report(run["run_id"]),
+        "freshness": ledger.freshness(jobs=[job]),
+        "owner_sign_off_required_for_override": True,
+    }
+    if request.plan_jobs:
+        plan_jobs = [_refresh_job(module, item) for item in request.plan_jobs]
+        answer["plan"] = _call(
+            ledger.plan,
+            request.cycle,
+            plan_jobs,
+            succeeded=tuple(request.plan_succeeded),
+            ages=dict(request.plan_ages),
+        )
+    return answer
+
+
+def scheduled_refresh_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("scheduled_refresh_analytical")
+    request = ScheduledRefreshRequest(
+        data_classification="synthetic",
+        job=ScheduledRefreshJobInput(known_rps=["RP-A", "RP-B"]),
+        rows=module.synthetic_rows(),
+        source_file="betty_atp_20270105.csv",
+        extract_date="2027-01-05",
+        plan_jobs=[
+            ScheduledRefreshJobInput(known_rps=["RP-A", "RP-B"]),
+            ScheduledRefreshJobInput(
+                job_id="views-monthly", extract="views", depends_on=["atp-monthly"]
+            ),
+        ],
+        plan_ages={"atp": 40},
+    )
+    return _envelope(_scheduled_refresh_answer(module, request), "scheduled_refresh_analytical")
+
+
+def scheduled_refresh_preview(request: ScheduledRefreshRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("scheduled_refresh_analytical")
+    return _envelope(_scheduled_refresh_answer(module, request), "scheduled_refresh_analytical")
+
+
+# Reconciliation, testing & rules (#402)
+def _recon_map(lines: list[ReconLineInput]) -> dict[tuple[str, str, str], float]:
+    out: dict[tuple[str, str, str], float] = {}
+    for line in lines:
+        key = (line.rp, line.skill_id, line.month)
+        out[key] = out.get(key, 0.0) + line.fte
+    return out
+
+
+def _reconciliation_testing_answer(
+    module: ModuleType, request: ReconciliationTestingRequest
+) -> dict[str, Any]:
+    recons = _call(
+        module.three_reconciliations,
+        affordable=_recon_map(request.affordable),
+        demand=_recon_map(request.demand),
+        skill_demand=_recon_map(request.skill_demand),
+        atp_official=_recon_map(request.atp_official),
+        open_role_fte=_recon_map(request.open_role_fte) or None,
+    )
+    rules = request.rules
+    rule_results = {
+        "RULE-AFFORD-CAP": _call(
+            module.rule_affordability_cap, rules.revenue_growth, rules.headcount_growth
+        ),
+        "RULE-RESKILL-FIRST": _call(
+            module.rule_reskill_before_buy, rules.reskillable_fte, rules.buy_fte
+        ),
+        "RULE-CONVERGE": _call(module.rule_convergence, rules.ambition_fte, rules.atp_fte),
+        "RULE-5B-SPLIT": _call(module.rule_5b_split, dict(rules.mix)),
+        "RULE-CONTRACTOR": _call(
+            module.rule_contractor, rules.contractor_fte, rules.total_fte, rules.ageing_days
+        ),
+    }
+    return {
+        "reconciliations": recons,
+        "rules_registered": module.RULES,
+        "rule_results": rule_results,
+        # Evaluating a rule accepts nothing; rule acceptance/versioning
+        # is the named rule owner's decision outside this API.
+        "owner_sign_off_required": True,
+    }
+
+
+def reconciliation_testing_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("reconciliation_testing_rules")
+    demand = [
+        ReconLineInput(rp="SAP", skill_id="SKILL-SYN-CORE", month="2027-02", fte=40.0),
+        ReconLineInput(rp="Oracle", skill_id="SKILL-SYN-CORE", month="2027-02", fte=30.0),
+    ]
+    request = ReconciliationTestingRequest(
+        data_classification="synthetic",
+        affordable=[line.model_copy(update={"fte": line.fte * 0.9}) for line in demand],
+        demand=demand,
+        skill_demand=demand,
+        atp_official=[
+            ReconLineInput(rp="SAP", skill_id="SKILL-SYN-CORE", month="2027-02", fte=38.0),
+            ReconLineInput(rp="Oracle", skill_id="SKILL-SYN-CORE", month="2027-02", fte=30.0),
+        ],
+        rules=RuleInputsInput(
+            reskillable_fte=0.0,
+            buy_fte=5.0,
+            ambition_fte=40.0,
+            atp_fte=38.0,
+            mix={"build": 0.4, "buy": 0.3, "borrow": 0.1, "bot": 0.1, "boost": 0.1},
+            contractor_fte=2.0,
+            total_fte=40.0,
+            ageing_days=30,
+        ),
+    )
+    answer = _reconciliation_testing_answer(module, request)
+    answer["rule_cases"] = {
+        rp: {key: list(value) for key, value in module.rule_cases(rp).items()}
+        for rp in sorted(module.PILOT_RPS)
+    }
+    return _envelope(answer, "reconciliation_testing_rules")
+
+
+def reconciliation_testing_preview(request: ReconciliationTestingRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("reconciliation_testing_rules")
+    return _envelope(
+        _reconciliation_testing_answer(module, request), "reconciliation_testing_rules"
+    )
+
+
+# Scale-out plan (#403)
+_SCALE_OUT_METRICS = frozenset(
+    {
+        "mapping_coverage_pct",
+        "mapping_owner",
+        "trial_cycles",
+        "quarantine_pct",
+        "unmatched_join_pct",
+        "exception_owner",
+        "parallel_reconciled",
+        "signatories_registered",
+        "mock_signoff_done",
+        "owner_accepted",
+        "provenance_complete",
+    }
+)
+
+
+def _scale_out_answer(module: ModuleType, request: ScaleOutRequest) -> dict[str, Any]:
+    rps = []
+    for item in request.rps:
+        unknown = sorted(set(item.metrics) - _SCALE_OUT_METRICS)
+        if unknown:
+            raise ValidationError(
+                message="Unknown scale-out gate metrics",
+                details={"fields": unknown, "allowed": sorted(_SCALE_OUT_METRICS)},
+            )
+        for owner_key in ("mapping_owner", "exception_owner"):
+            owner = item.metrics.get(owner_key)
+            if isinstance(owner, str):
+                _refuse_agent_owner(owner, "own scale-out gates")
+        rps.append(
+            _call(
+                module.RpOnboarding,
+                item.rp,
+                item.state,
+                mapping_version=item.mapping_version,
+                metrics=dict(item.metrics),
+                signed_off_cycles=list(item.signed_off_cycles),
+                owner_role=item.owner_role,
+                daily_state=item.daily_state,
+            )
+        )
+    # Readiness only. advance()/release_mapping() are not exposed:
+    # go-live acceptance and mapping releases are named-owner acts.
+    return {
+        "readiness": _call(module.readiness, rps),
+        "gate_reports": [rp.gate_report() for rp in rps],
+        "waves": _call(
+            module.wave_plan,
+            rps,
+            batch_size=request.batch_size,
+            capacity=dict(request.capacity) or None,
+            guardrails=dict(request.guardrails) or None,
+        ),
+        "owner_sign_off_required_for_go_live": True,
+    }
+
+
+def scale_out_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("scale_out_plan")
+    rps = module.synthetic()
+    request = ScaleOutRequest(
+        data_classification="synthetic",
+        rps=[
+            ScaleOutRpInput(
+                rp=rp.rp,
+                state=rp.state,
+                daily_state=rp.daily_state,
+                mapping_version=rp.mapping_version,
+                metrics=dict(rp.metrics),
+                signed_off_cycles=list(rp.signed_off_cycles),
+                owner_role=rp.owner_role,
+            )
+            for rp in rps
+        ],
+        capacity={"rows_per_cycle": 10},
+        guardrails={"rows_per_cycle": 5},
+    )
+    return _envelope(_scale_out_answer(module, request), "scale_out_plan")
+
+
+def scale_out_readiness(request: ScaleOutRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("scale_out_plan")
+    return _envelope(_scale_out_answer(module, request), "scale_out_plan")
+
+
+# Care & maintenance hooks (#404)
+def _care_hooks_answer(module: ModuleType, request: CareHooksRequest) -> dict[str, Any]:
+    snapshot = module.CycleSnapshot(
+        **request.model_dump(
+            exclude={
+                "data_classification",
+                "quarantine_threshold",
+                "variance_threshold",
+                "join_rise_threshold_pp",
+            }
+        )
+    )
+    alerts = _call(
+        module.evaluate,
+        snapshot,
+        quarantine_threshold=request.quarantine_threshold,
+        variance_threshold=request.variance_threshold,
+        join_rise_threshold_pp=request.join_rise_threshold_pp,
+    )
+    return {
+        "alerts": alerts,
+        "cycle_decision": module.cycle_decision(alerts),
+        "metrics": _call(module.care_metrics, snapshot),
+        "hook_owners": dict(module.HOOK_OWNERS),
+    }
+
+
+def care_hooks_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("care_maintenance_hooks")
+    return _envelope(
+        _care_hooks_answer(
+            module,
+            CareHooksRequest(
+                data_classification="synthetic",
+                extract_age_days=40,
+                quarantine_pct=9.0,
+                rejected_files=1,
+                unmatched_join_pct=6.0,
+                prior_unmatched_join_pct=2.0,
+                max_reconciliation_variance_pct=8.0,
+                provenance_complete_pct=98.0,
+                unsigned_commitments_over_sla=2,
+                revenue_extract_loaded=False,
+                invalid_output_rows=3,
+                access_review_due=True,
+                secret_rotation_due=True,
+                new_unmatched_variants=["SK-NEW"],
+            ),
+        ),
+        "care_maintenance_hooks",
+    )
+
+
+def care_hooks_evaluate(request: CareHooksRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("care_maintenance_hooks")
+    return _envelope(_care_hooks_answer(module, request), "care_maintenance_hooks")
+
+
+# Agent tuning (#405)
+_AGENT_TUNING_THRESHOLDS = frozenset(
+    {
+        "placeholder_flag",
+        "stale_flag",
+        "variance_flag_pct",
+        "round_totals",
+        "hide_minor_exceptions",
+        "drop_provenance",
+    }
+)
+
+
+def _agent_tuning_answer(module: ModuleType, request: AgentTuningRequest) -> dict[str, Any]:
+    unknown = sorted(set(request.thresholds) - _AGENT_TUNING_THRESHOLDS)
+    if unknown:
+        raise ValidationError(
+            message="Unknown agent-tuning thresholds",
+            details={"fields": unknown, "allowed": sorted(_AGENT_TUNING_THRESHOLDS)},
+        )
+    candidate = _call(module.bundle, request.agent, request.version, **request.thresholds)
+    scores = _call(module.score, candidate)
+    production_scores = _call(module.score, module.bundle(request.agent, 1))
+    regressed = module.regressions(scores, production_scores)
+    return {
+        "agent": request.agent,
+        "candidate_version": request.version,
+        "candidate_state": candidate.state,
+        "gate": dict(module.GATE),
+        "scores": scores,
+        "regressions_vs_synthetic_v1": regressed,
+        # Evaluation only. Promotion/rollback/cycle pins are owner acts
+        # in a durable registry this stateless API does not pretend to be.
+        "promotion_preview": {
+            "would_pass_gate": bool(scores["gate_pass"] and not regressed),
+            "promoted": False,
+            "owner_sign_off_required": True,
+        },
+    }
+
+
+def agent_tuning_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("agent_tuning")
+    answers = {
+        agent: _agent_tuning_answer(
+            module, AgentTuningRequest(data_classification="synthetic", agent=agent, version=1)
+        )
+        for agent in module.AGENTS
+    }
+    degraded = _agent_tuning_answer(
+        module,
+        AgentTuningRequest(
+            data_classification="synthetic",
+            agent="Affordability",
+            version=2,
+            thresholds={
+                "round_totals": True,
+                "hide_minor_exceptions": True,
+                "placeholder_flag": False,
+            },
+        ),
+    )
+    return _envelope({"agents": answers, "degraded_example": degraded}, "agent_tuning")
+
+
+def agent_tuning_evaluate(request: AgentTuningRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("agent_tuning")
+    return _envelope(_agent_tuning_answer(module, request), "agent_tuning")
+
+
+# Production UAT & handover (#406)
+def _production_uat_answer(module: ModuleType, request: ProductionUatRequest) -> dict[str, Any]:
+    titles = {case.case_id: case.title for case in module.UAT_CASES}
+    unknown_cases = sorted({item.case_id for item in request.cases} - set(titles))
+    if unknown_cases:
+        raise ValidationError(
+            message="Unknown UAT cases",
+            details={"fields": unknown_cases, "allowed": sorted(titles)},
+        )
+    for item in request.cases:
+        if item.accepted_risk_signer_role:
+            _refuse_agent_owner(item.accepted_risk_signer_role, "sign accepted UAT risk")
+    cases = [
+        module.UatCase(
+            item.case_id,
+            titles[item.case_id],
+            passed=item.passed,
+            accepted_risk_signed=item.accepted_risk_signed,
+            evidence=item.evidence,
+            owner_role=item.owner_role,
+            accepted_risk_signer_role=item.accepted_risk_signer_role,
+        )
+        for item in request.cases
+    ]
+    recs = []
+    for item in request.reconciliations:
+        rec = _call(module.reconcile, item.name, dict(item.left), dict(item.right), item.owner_role)
+        rec.explained = item.explained
+        recs.append(rec)
+    handover = _call(
+        module.handover_status,
+        dict(request.handover_pack),
+        request.handover_accepted_by_owner_roles,
+    )
+    entry = _call(module.entry_status, dict(request.entry_criteria))
+    gate = _call(
+        module.exit_gate,
+        cases,
+        request.security_gate,
+        recs,
+        variance_threshold_pct=request.variance_threshold_pct,
+        handover=handover,
+        entry=entry,
+    )
+    return {
+        "preview": True,
+        "exit_gate": gate,
+        "rollback_reproduces": module.rollback_reproduces(
+            dict(request.rollback_prior_totals), dict(request.rollback_restored_totals)
+        ),
+        # A synthetic PASS is not a go-live or a handover acceptance.
+        "owner_sign_off_required": True,
+    }
+
+
+def production_uat_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("production_uat_handover")
+    return _envelope(
+        {
+            "preview": True,
+            "synthetic_pass": _call(module.synthetic_pass),
+            "self_check": _call(module.self_check),
+            "owner_sign_off_required": True,
+        },
+        "production_uat_handover",
+    )
+
+
+def production_uat_preview(request: ProductionUatRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("production_uat_handover")
+    return _envelope(_production_uat_answer(module, request), "production_uat_handover")
+
+
+# Connectors security pack (#407)
+def _connectors_answer(module: ModuleType, request: ConnectorsSecurityRequest) -> dict[str, Any]:
+    _refuse_forbidden_columns(request.rows)
+    result = _call(
+        module.validate,
+        request.route,
+        request.rows,
+        today=request.today,
+        filename=request.filename,
+        known_account_ids=set(request.known_account_ids) or None,
+        known_skill_ids=set(request.known_skill_ids) or None,
+        stale_days=request.stale_days,
+    )
+    result["reject"] = _sanitised_reasons(result.get("reject"))
+    result["quarantine"] = _sanitised_reasons(result.get("quarantine"))
+    route = module.ROUTES[request.route]
+    return {
+        "validation": result,
+        "route": {
+            "name": route.name,
+            "owner_role": route.owner_role,
+            "cadence": route.cadence,
+            "required_fields": list(route.required_fields),
+            "primary_key": list(route.primary_key),
+            # Vault reference name only, never a secret value.
+            "secret_ref": route.secret_ref,
+            "enabled": route.enabled,
+        },
+        "effective_transport": module.effective_transport(
+            route, connector_approved=request.connector_approved
+        ),
+        "connector_enabled_by_this_call": False,
+    }
+
+
+def connectors_security_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("connectors_security_pack")
+    payloads = module.synthetic_payloads()
+    answers = {
+        name: _connectors_answer(
+            module,
+            ConnectorsSecurityRequest(
+                data_classification="synthetic",
+                route=name,
+                rows=rows,
+                filename=f"betty_{name}_20270108.csv",
+                known_account_ids=["ACC-001"],
+                known_skill_ids=["SK-01"],
+            ),
+        )
+        for name, rows in payloads.items()
+    }
+    return _envelope(
+        {"routes": answers, "self_check": _call(module.self_check)},
+        "connectors_security_pack",
+    )
+
+
+def connectors_security_validate(request: ConnectorsSecurityRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("connectors_security_pack")
+    return _envelope(_connectors_answer(module, request), "connectors_security_pack")
+
+
+# Quarterly 5B execution views (#409)
+def _quarterly_answer(module: ModuleType, request: Quarterly5bRequest) -> dict[str, Any]:
+    ambition = [
+        module.AmbitionLine(
+            item.account_id,
+            item.rp,
+            item.skill_id,
+            item.month,
+            item.demand_fte,
+            dict(item.delivery_mix),
+        )
+        for item in request.ambition
+    ]
+    atp = [
+        module.AtpLine(item.rp, item.skill_id, item.month, item.atp_fte, item.official)
+        for item in request.atp
+    ]
+    roles = [
+        module.Role(
+            item.role_id,
+            item.account_id,
+            item.rp,
+            item.skill_id,
+            item.month,
+            item.channel,
+            item.ageing_days,
+            item.status,
+        )
+        for item in request.roles
+    ]
+    booked = [
+        module.BookedRecord(item.role_id, item.source_channel, item.start_month)
+        for item in request.booked
+    ]
+    # snapshot_label stays "draft": this API holds no owner sign-off, so
+    # it must not label a view signed-off.
+    view = module.View(as_of=request.as_of, source_extract_date=request.source_extract_date)
+    rows = _call(view.build, ambition, atp, roles, request.quarter, booked=booked, rp=request.rp)
+    answer: dict[str, Any] = {
+        "quarter": request.quarter,
+        "snapshot_label": "draft",
+        "channels": list(module.CHANNELS),
+        "rows": rows,
+        "exceptions": view.exceptions,
+        "owner_sign_off_required": True,
+    }
+    if request.rp:
+        answer["funnel"] = _call(
+            view.funnel, ambition, atp, roles, request.quarter, request.rp, booked=booked
+        )
+    return answer
+
+
+def quarterly_5b_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("quarterly_5b_execution_views")
+    ambition, atp, roles = module.synthetic()
+    request = Quarterly5bRequest(
+        data_classification="synthetic",
+        rp="RP-A",
+        ambition=[
+            QuarterlyAmbitionInput(
+                account_id=a.account_id,
+                rp=a.rp,
+                skill_id=a.skill_id,
+                month=a.month,
+                demand_fte=a.demand_fte,
+                delivery_mix=dict(a.delivery_mix),
+            )
+            for a in ambition
+        ],
+        atp=[
+            QuarterlyAtpInput(
+                rp=t.rp, skill_id=t.skill_id, month=t.month, atp_fte=t.atp_fte, official=t.official
+            )
+            for t in atp
+        ],
+        roles=[
+            QuarterlyRoleInput(
+                role_id=r.role_id,
+                account_id=r.account_id,
+                rp=r.rp,
+                skill_id=r.skill_id,
+                month=r.month,
+                channel=r.channel,
+                ageing_days=r.ageing_days,
+                status=r.status,
+            )
+            for r in roles
+        ],
+    )
+    return _envelope(_quarterly_answer(module, request), "quarterly_5b_execution_views")
+
+
+def quarterly_5b_view(request: Quarterly5bRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("quarterly_5b_execution_views")
+    return _envelope(_quarterly_answer(module, request), "quarterly_5b_execution_views")
+
+
+# Security review (#410)
+def _security_answer(module: ModuleType, request: SecurityReviewRequest) -> dict[str, Any]:
+    records = [
+        module.Record(
+            item.entity,
+            dict(item.fields),
+            source_system=item.source_system,
+            extract_date=item.extract_date,
+            owner_role=item.owner_role,
+            signed_off=item.signed_off,
+            committed=item.committed,
+            load_timestamp=item.load_timestamp,
+            stored_row_hash=item.stored_row_hash,
+            filename=item.filename,
+            mapping_version=item.mapping_version,
+            mapping_owner_role=item.mapping_owner_role,
+            reverse_lookup_present=item.reverse_lookup_present,
+        )
+        for item in request.records
+    ]
+    findings = _call(
+        module.review,
+        records,
+        request.today,
+        request.affordability_loaded,
+        known_account_ids=set(request.known_account_ids) or None,
+        known_skill_ids=set(request.known_skill_ids) or None,
+        stale_days=request.stale_days,
+    )
+    # Findings only, with caller values stripped from detail strings;
+    # record fields themselves are never returned.
+    plain_findings = [
+        {
+            "control": finding.control,
+            "severity": finding.severity,
+            "detail": _sanitised_reason(finding.detail),
+            "disposition": finding.disposition,
+            "owner_role": finding.owner_role,
+        }
+        for finding in findings
+    ]
+    return {
+        "preview": True,
+        "gate": module.gate(findings),
+        "gate_with_accepted_risk_preview": module.gate(
+            findings, accepted_risk_controls=set(request.accepted_risk_controls) or None
+        ),
+        "findings": plain_findings,
+        "sign_off_owners": dict(module.SIGN_OFF_OWNERS),
+        "owner_sign_off_required": True,
+    }
+
+
+def security_review_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("security_review")
+    return _envelope(
+        {"preview": True, "self_check": _call(module.self_check), "owner_sign_off_required": True},
+        "security_review",
+    )
+
+
+def security_review_review(request: SecurityReviewRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("security_review")
+    return _envelope(_security_answer(module, request), "security_review")
+
+
+# Learning loop (#411)
+def _learning_answer(module: ModuleType, request: LearningLoopRequest) -> dict[str, Any]:
+    if request.cycle and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", request.cycle):
+        raise ValidationError(message="cycle must be YYYY-MM", details={"fields": ["cycle"]})
+    outcomes = [
+        _call(
+            module.Outcome,
+            item.spine_ref,
+            item.cycle,
+            item.forecast_fte,
+            item.actual_fte,
+            attribution=item.attribution,
+            placeholder_affordability=item.placeholder_affordability,
+            owner_role=item.owner_role,
+        )
+        for item in request.outcomes
+    ]
+    # Fresh loop, discarded: proposals are drafted in `proposed` state
+    # only. decide()/verify() are not exposed, so nothing is accepted,
+    # applied or version-bumped here.
+    loop = module.LearningLoop()
+    metrics = _call(loop.score, outcomes, rp=request.rp, cycle=request.cycle)
+    proposals = _call(
+        loop.propose_from,
+        outcomes,
+        unmatched_aliases=tuple(request.unmatched_aliases),
+        stale_extracts=tuple(request.stale_extracts),
+    )
+    return {
+        "metrics": metrics,
+        "outcomes": [
+            {
+                "spine_ref": outcome.spine_ref,
+                "cycle": outcome.cycle,
+                "signed_error": outcome.signed_error,
+                "abs_pct_error": outcome.abs_pct_error,
+                "material": outcome.material,
+                "attribution": outcome.attribution,
+                "placeholder_affordability": outcome.placeholder_affordability,
+                "owner_role": outcome.owner_role,
+            }
+            for outcome in outcomes
+        ],
+        "proposals": proposals,
+        "proposal_owners": dict(module.KIND_OWNERS),
+        "owner_sign_off_required": True,
+    }
+
+
+def learning_loop_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("learning_loop")
+    request = LearningLoopRequest(
+        data_classification="synthetic",
+        outcomes=[
+            LearningOutcomeInput(
+                spine_ref="SAP/SKILL-SYN-CORE/2027-02",
+                cycle="2027-02",
+                forecast_fte=38.0,
+                actual_fte=36.0,
+                attribution="supply_shortfall",
+            ),
+            LearningOutcomeInput(
+                spine_ref="SAP/SKILL-SYN-DATA/2027-02",
+                cycle="2027-02",
+                forecast_fte=24.0,
+                actual_fte=19.0,
+                attribution="rule_misfire",
+            ),
+            LearningOutcomeInput(
+                spine_ref="Oracle/SKILL-SYN-CORE/2027-02",
+                cycle="2027-02",
+                forecast_fte=30.0,
+                actual_fte=30.0,
+                attribution="demand_change",
+            ),
+            LearningOutcomeInput(
+                spine_ref="Oracle/AFFORDABILITY/2027-02",
+                cycle="2027-02",
+                forecast_fte=10.0,
+                actual_fte=4.0,
+                attribution="external",
+                placeholder_affordability=True,
+            ),
+        ],
+        unmatched_aliases=["SKILL-SYN-UNKNOWN"],
+    )
+    return _envelope(_learning_answer(module, request), "learning_loop")
+
+
+def learning_loop_preview(request: LearningLoopRequest) -> Phase3Envelope:
+    _require_enabled()
+    module = _load("learning_loop")
+    return _envelope(_learning_answer(module, request), "learning_loop")

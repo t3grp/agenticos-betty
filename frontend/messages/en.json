@@ -1591,11 +1591,6 @@
         }
       },
       "savedAutomatically": "Changes are saved automatically",
-      "toolsTab": "Tools & files",
-      "waiverOrg": "Your organization has disabled this mode. It can be enabled under Budget and approvals.",
-      "waiverPermission": "You need permission to decide approvals to use this mode. Ask an organization administrator.",
-      "waiverSettings": "Open approval settings",
-      "waiverUnknown": "Organization approval settings are not available yet. Try again when the organization has loaded.",
       "whichModelRunsHere": "Which model this conversation runs on. Everything else about the agent stays as it is.",
       "workOn": {
         "accessHint": "Local tools are available here without enabling Sandbox in the Builder. The folder mode controls files and commands; browser and MCP permissions are approved separately.",
@@ -6138,12 +6133,6 @@
     "oauthRedirectUrlHint": "Enter it at the provider exactly as shown.",
     "oauthRefusedWithReason": "Sign-in failed, and no connection was saved - {reason}",
     "oauthRequiredClient": "Google Cloud OAuth client",
-    "onboarding": {
-      "browseAll": "Browse all services",
-      "showFeatured": "Back to suggested services",
-      "customServer": "Connect a custom MCP",
-      "manage": "Manage"
-    },
     "organization": "the organization",
     "pasteHere": "Paste it here",
     "prefixPlaceholder": "wiki",
@@ -6367,7 +6356,6 @@
     "helpReportVersion": "Reports include console version {version}",
     "subscriptions": "Subscriptions",
     "eventSources": "Event sources",
-    "accountActivity": "Account activity",
     "reports": "Reports",
     "marketplace": "Marketplace",
     "today": "Today",
@@ -40327,10 +40315,92 @@
         "reconciliations": "Reconciliations",
         "routing": "Channel routing",
         "signOff": "Sign-off queue",
-        "spine": "Talent spine"
+        "spine": "Talent spine",
+        "agentTuning": "Agent tuning",
+        "care": "Care hooks",
+        "connectors": "Connectors",
+        "deployment": "Deployment",
+        "learningLoop": "Learning loop",
+        "pilotReview": "Pilot review",
+        "quarterly5b": "Quarterly 5B",
+        "refresh": "Scheduled refresh",
+        "rules": "Rules & testing",
+        "scaleOut": "Scale-out",
+        "securityReview": "Security review",
+        "uat": "UAT & handover"
       },
       "tabsLabel": "Phase 3 views",
-      "title": "Phase 3 Talent Spine"
+      "title": "Phase 3 Talent Spine",
+      "extensions": {
+        "draftBadge": "Draft — commits nothing",
+        "empty": "The backend returned no summary figures for this feature yet.",
+        "features": {
+          "agentTuning": {
+            "body": "Bundle versions, scenario scores and regression flags per agent. Promotion stays owner-approved outside this page.",
+            "title": "Agent tuning"
+          },
+          "careHooks": {
+            "body": "Hook list CARE-01 to CARE-10, alert severities and owner/deputy routing. Hooks alert or block only; they never auto-fix.",
+            "title": "Care & maintenance hooks"
+          },
+          "connectorsSecurity": {
+            "body": "Route registry and transport per extract: file extract until a connector is approved, with validation summaries and secret refusal.",
+            "title": "Connectors & security pack"
+          },
+          "deploymentAws": {
+            "body": "Landing and output key scheme, stale-extract and IAM checklist gaps, and release-gate state. No cloud calls are made from this layer.",
+            "title": "Deployment (AWS)"
+          },
+          "learningLoop": {
+            "body": "Forecast-versus-actual scoring, attributions and the typed proposal queue by owner role. Proposals are approval previews only.",
+            "title": "Learning loop"
+          },
+          "pilotSupport": {
+            "body": "SAP and Oracle pilot review cycles: cycle state, exception queue and the draft brief with provenance per figure.",
+            "title": "Pilot support & RP review"
+          },
+          "productionUat": {
+            "body": "Entry criteria, UAT cases UAT-01 to UAT-09, the handover pack and exit-gate state. Passing needs evidence or a signed accepted risk.",
+            "title": "Production UAT & handover"
+          },
+          "quarterly5b": {
+            "body": "Channel mix by quarter against plan, read-only. The fifth-channel label is a workshop decision and stays labelled configuration.",
+            "title": "Quarterly 5B execution views"
+          },
+          "reconciliationTesting": {
+            "body": "Rule results over synthetic lines. Thresholds are workshop-pending configuration, labelled as such until owners accept them.",
+            "title": "Reconciliation, testing & rules"
+          },
+          "scaleOut": {
+            "body": "Onboarding waves, per-RP state and threshold gaps. Cross-RP views stay role-gated; thresholds are workshop-pending configuration.",
+            "title": "Scale-out plan"
+          },
+          "scheduledRefresh": {
+            "body": "Latest synthetic refresh run, partition versions and ledger tail. Preview only: no scheduler runs and nothing is written.",
+            "title": "Scheduled refresh & analytical store"
+          },
+          "securityReview": {
+            "body": "Control checks SEC-01 to SEC-10 over synthetic records, severity counts and the gate verdict. Finding details never echo secret-like values.",
+            "title": "Security review"
+          }
+        },
+        "provenance": "Backend synthetic summary from {sourceModules} via {endpoint}. Figures are invented until workshop, extract and security gates pass.",
+        "signOffPreview": {
+          "action": "Owner sign-off (preview)",
+          "body": "Preview only: agents draft, named owners sign off outside this page. Nothing here persists or commits.",
+          "unavailable": "Sign-off is recorded in the decision log by the named owner."
+        },
+        "syntheticBadge": "Synthetic",
+        "truncated": "Showing the first entries only; the full synthetic summary stays in the backend response.",
+        "unavailable": {
+          "disabled": "The Phase 3 synthetic API is switched off (default-off), so this panel shows no figures rather than fixture data. Enable it in a synthetic environment to preview this feature.",
+          "enableEnv": "Backend flag:",
+          "error": "The Phase 3 synthetic API could not be reached, so this panel shows no figures rather than fixture data.",
+          "forbidden": "Your session does not hold the Betty view permission this synthetic API requires.",
+          "notWired": "This feature's synthetic endpoint is not wired yet, so this panel shows no figures rather than fixture data.",
+          "title": "Synthetic backend unavailable"
+        }
+      }
     }
   },
   "claudeSubscription": {

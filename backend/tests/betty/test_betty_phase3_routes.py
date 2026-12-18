@@ -175,3 +175,216 @@ async def test_api_key_cannot_preview_sign_off(monkeypatch: pytest.MonkeyPatch):
                 },
             )
     assert response.status_code == 403
+
+
+# --- Integration-2 modules (#396, #400-#407, #409-#411) --------------------
+
+INTEGRATION2_SYNTHETIC = [
+    ("deployment_aws", "/deployment-aws/synthetic"),
+    ("pilot_support_rp_review", "/pilot-support/synthetic"),
+    ("scheduled_refresh_analytical", "/scheduled-refresh/synthetic"),
+    ("reconciliation_testing_rules", "/reconciliation-testing/synthetic"),
+    ("scale_out_plan", "/scale-out/synthetic"),
+    ("care_maintenance_hooks", "/care-hooks/synthetic"),
+    ("agent_tuning", "/agent-tuning/synthetic"),
+    ("production_uat_handover", "/production-uat/synthetic"),
+    ("connectors_security_pack", "/connectors-security/synthetic"),
+    ("quarterly_5b_execution_views", "/quarterly-5b/synthetic"),
+    ("security_review", "/security-review/synthetic"),
+    ("learning_loop", "/learning-loop/synthetic"),
+]
+
+
+async def test_status_lists_integration2_modules(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv(ENABLED_ENV, raising=False)
+    for open_client in _client_for(OrgRoleName.OWNER):
+        async with open_client() as http:
+            response = await http.get(_url("/status"))
+    modules = response.json()["data"]["modules"]
+    for slug, _tail in INTEGRATION2_SYNTHETIC:
+        assert slug in modules, slug
+    assert modules["deployment_aws"]["draft_pr"] == 396
+    assert modules["learning_loop"]["draft_pr"] == 411
+
+
+@pytest.mark.parametrize(("slug", "tail"), INTEGRATION2_SYNTHETIC)
+async def test_integration2_synthetic_is_labelled_draft(
+    slug: str, tail: str, monkeypatch: pytest.MonkeyPatch
+):
+    if not _merged(slug):
+        pytest.skip(f"module {slug} not merged yet")
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    for open_client in _client_for(OrgRoleName.OWNER):
+        async with open_client() as http:
+            response = await http.get(_url(tail))
+    assert response.status_code == 200, tail
+    body = response.json()
+    assert body["synthetic"] is True
+    assert body["state"] == "draft"
+    assert body["persisted"] is False
+    assert body["commits_nothing"] is True
+    assert body["source_modules"] == [slug]
+
+
+async def test_integration2_routes_refuse_until_enabled(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv(ENABLED_ENV, raising=False)
+    for open_client in _client_for(OrgRoleName.ADMIN):
+        async with open_client() as http:
+            response = await http.get(_url("/care-hooks/synthetic"))
+    assert response.status_code == 503
+    assert ENABLED_ENV in response.text
+
+
+@pytest.mark.skipif(not _merged("care_maintenance_hooks"), reason="PR #404 not merged yet")
+async def test_care_hooks_block_without_auto_commit(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    for open_client in _client_for(OrgRoleName.OWNER):
+        async with open_client() as http:
+            response = await http.post(
+                _url("/care-hooks/evaluate"),
+                json={
+                    "data_classification": "synthetic",
+                    "extract_age_days": 40,
+                    "provenance_complete_pct": 98.0,
+                },
+            )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["cycle_decision"]["publish_brief"] is False
+    assert data["cycle_decision"]["auto_commit"] is False
+    assert data["cycle_decision"]["auto_fix"] is False
+    assert all(alert["owner_role"] for alert in data["alerts"])
+
+
+@pytest.mark.skipif(not _merged("pilot_support_rp_review"), reason="PR #400 not merged yet")
+async def test_pilot_draft_brief_commits_nothing(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    for open_client in _client_for(OrgRoleName.OWNER):
+        async with open_client() as http:
+            response = await http.post(
+                _url("/pilot-support/draft-brief"),
+                json={
+                    "data_classification": "synthetic",
+                    "rp": "SAP",
+                    "ambition": [
+                        {
+                            "account_id": "ACCT-SYN-001",
+                            "skill_id": "SKILL-SYN-CORE",
+                            "month": "2027-02",
+                            "demand_fte": 40.0,
+                        }
+                    ],
+                    "atp": [
+                        {
+                            "atp_line_id": "ATP-SYN-1",
+                            "skill_id": "SKILL-SYN-CORE",
+                            "month": "2027-02",
+                            "atp_fte": 38.0,
+                        }
+                    ],
+                },
+            )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["brief"]["state"] == "DRAFT"
+    assert data["brief"]["commitment"] is None
+    assert data["cycle_state"] == "in_review"
+    assert data["owner_sign_off_required"] is True
+
+
+@pytest.mark.skipif(not _merged("scheduled_refresh_analytical"), reason="PR #401 not merged yet")
+async def test_agent_cannot_claim_refresh_override(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    for open_client in _client_for(OrgRoleName.OWNER):
+        async with open_client() as http:
+            response = await http.post(
+                _url("/scheduled-refresh/preview"),
+                json={
+                    "data_classification": "synthetic",
+                    "rows": [{"id": "L1", "rp": "RP-A", "month": "2027-01", "fte": 1.0}],
+                    "variance_pct": 9.0,
+                    "override": {"owner": "agent:planner", "rationale": "synthetic"},
+                },
+            )
+    assert response.status_code == 403
+
+
+@pytest.mark.skipif(not _merged("security_review"), reason="PR #410 not merged yet")
+async def test_security_review_never_echoes_record_fields(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    marker = "synthetic-record-marker"
+    for open_client in _client_for(OrgRoleName.OWNER):
+        async with open_client() as http:
+            response = await http.post(
+                _url("/security-review/review"),
+                json={
+                    "data_classification": "synthetic",
+                    "records": [
+                        {
+                            "entity": "open_role",
+                            "fields": {
+                                "role_id": marker,
+                                "rp": "SAP",
+                                "skill_id": "SK-01",
+                                "salary": 1,
+                            },
+                            "source_system": "synthetic",
+                            "extract_date": "2027-01-08",
+                            "owner_role": "TP&O",
+                        }
+                    ],
+                },
+            )
+    assert response.status_code == 200
+    assert marker not in response.text
+    data = response.json()["data"]
+    assert data["gate"] == "HOLD"
+    assert any(f["control"] == "SEC-01" for f in data["findings"])
+
+
+@pytest.mark.skipif(not _merged("learning_loop"), reason="PR #411 not merged yet")
+async def test_learning_proposals_stay_proposed(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    for open_client in _client_for(OrgRoleName.OWNER):
+        async with open_client() as http:
+            response = await http.post(
+                _url("/learning-loop/preview"),
+                json={
+                    "data_classification": "synthetic",
+                    "outcomes": [
+                        {
+                            "spine_ref": "SAP/SKILL-SYN-DATA/2027-02",
+                            "cycle": "2027-02",
+                            "forecast_fte": 24.0,
+                            "actual_fte": 19.0,
+                            "attribution": "rule_misfire",
+                        }
+                    ],
+                },
+            )
+    assert response.status_code == 200
+    proposals = response.json()["data"]["proposals"]
+    assert proposals
+    assert all(p["state"] == "proposed" for p in proposals)
+    assert all(p["applied_version"] is None for p in proposals)
+
+
+@pytest.mark.skipif(not _merged("agent_tuning"), reason="PR #405 not merged yet")
+async def test_agent_tuning_evaluate_promotes_nothing(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    for open_client in _client_for(OrgRoleName.OWNER):
+        async with open_client() as http:
+            response = await http.post(
+                _url("/agent-tuning/evaluate"),
+                json={
+                    "data_classification": "synthetic",
+                    "agent": "Affordability",
+                    "version": 2,
+                    "thresholds": {"round_totals": True},
+                },
+            )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["scores"]["gate_pass"] is False
+    assert data["promotion_preview"]["promoted"] is False
+    assert data["promotion_preview"]["owner_sign_off_required"] is True

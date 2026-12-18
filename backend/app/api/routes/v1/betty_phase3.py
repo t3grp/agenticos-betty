@@ -22,11 +22,23 @@ from app.api.deps import Auth, require
 from app.core.permissions import Perm
 from app.schemas.betty_phase3 import (
     AffordabilityRequest,
+    AgentTuningRequest,
     BriefsRequest,
+    CareHooksRequest,
     ChannelRoutingRequest,
+    ConnectorsSecurityRequest,
+    DeploymentAwsRequest,
+    LearningLoopRequest,
     OrchestratorDraftRequest,
     Phase3Envelope,
+    PilotSupportRequest,
+    ProductionUatRequest,
+    Quarterly5bRequest,
     ReconciliationsRequest,
+    ReconciliationTestingRequest,
+    ScaleOutRequest,
+    ScheduledRefreshRequest,
+    SecurityReviewRequest,
     SignOffPreviewRequest,
     SpineLoadRequest,
 )
@@ -143,3 +155,177 @@ async def sign_off_preview(data: SignOffPreviewRequest, ctx: Auth) -> Any:
     the signed-in session user; agent and API-key credentials refuse.
     """
     return service.sign_off_preview(data, ctx)
+
+
+# --- Integration-2 modules (#396, #400-#407, #409-#411) --------------------
+# Same router, same `betty:view` gate, same default-off synthetic
+# envelope. Every POST is a draft/preview: agents draft, named owner
+# roles sign off outside this API, and nothing persists or commits.
+
+
+@router.get("/deployment-aws/synthetic", response_model=Phase3Envelope)
+async def deployment_aws_synthetic(ctx: Auth) -> Any:
+    """Synthetic AWS deployment preview: landing keys, extract
+    validation, IAM checklist gaps and release-gate blockers."""
+    return service.deployment_aws_synthetic()
+
+
+@router.post("/deployment-aws/preview", response_model=Phase3Envelope)
+async def deployment_aws_preview(data: DeploymentAwsRequest, ctx: Auth) -> Any:
+    """Preview one synthetic extract load and the release gates.
+    No landing-zone write and no promotion; owner sign-off required."""
+    return service.deployment_aws_preview(data)
+
+
+@router.get("/pilot-support/synthetic", response_model=Phase3Envelope)
+async def pilot_support_synthetic(ctx: Auth) -> Any:
+    """Draft pilot RP review briefs for both synthetic RPs, with
+    exception queues. Draft only; commitment stays empty."""
+    return service.pilot_support_synthetic()
+
+
+@router.post("/pilot-support/draft-brief", response_model=Phase3Envelope)
+async def pilot_support_draft(data: PilotSupportRequest, ctx: Auth) -> Any:
+    """Draft one pilot RP review brief from synthetic lines.
+    There is no sign-off route here; owners decide elsewhere."""
+    return service.pilot_support_draft(data)
+
+
+@router.get("/scheduled-refresh/synthetic", response_model=Phase3Envelope)
+async def scheduled_refresh_synthetic(ctx: Auth) -> Any:
+    """Synthetic scheduled-refresh preview on a discarded in-memory
+    ledger: run status, exceptions, freshness and the due-job plan."""
+    return service.scheduled_refresh_synthetic()
+
+
+@router.post("/scheduled-refresh/preview", response_model=Phase3Envelope)
+async def scheduled_refresh_preview(data: ScheduledRefreshRequest, ctx: Auth) -> Any:
+    """Preview one refresh run. Nothing is scheduled or promoted
+    durably; an override claim needs a named owner, never an agent."""
+    return service.scheduled_refresh_preview(data)
+
+
+@router.get("/reconciliation-testing/synthetic", response_model=Phase3Envelope)
+async def reconciliation_testing_synthetic(ctx: Auth) -> Any:
+    """The three reconciliations and registered-rule cases over the
+    module's synthetic lines, variance never netted across RPs."""
+    return service.reconciliation_testing_synthetic()
+
+
+@router.post("/reconciliation-testing/preview", response_model=Phase3Envelope)
+async def reconciliation_testing_preview(data: ReconciliationTestingRequest, ctx: Auth) -> Any:
+    """Reconciliations and rule checks over caller synthetic lines.
+    Evaluating a rule accepts nothing; owners accept rules elsewhere."""
+    return service.reconciliation_testing_preview(data)
+
+
+@router.get("/scale-out/synthetic", response_model=Phase3Envelope)
+async def scale_out_synthetic(ctx: Auth) -> Any:
+    """Synthetic scale-out readiness: gate reports, blockers, wave
+    plan. Read-only; no RP changes state here."""
+    return service.scale_out_synthetic()
+
+
+@router.post("/scale-out/readiness", response_model=Phase3Envelope)
+async def scale_out_readiness(data: ScaleOutRequest, ctx: Auth) -> Any:
+    """Readiness and wave plan for synthetic RP gate evidence.
+    Go-live acceptance belongs to the named RP owner."""
+    return service.scale_out_readiness(data)
+
+
+@router.get("/care-hooks/synthetic", response_model=Phase3Envelope)
+async def care_hooks_synthetic(ctx: Auth) -> Any:
+    """CARE-01..CARE-10 over a planted stale synthetic cycle:
+    alerts with owner roles, cycle decision and care metrics."""
+    return service.care_hooks_synthetic()
+
+
+@router.post("/care-hooks/evaluate", response_model=Phase3Envelope)
+async def care_hooks_evaluate(data: CareHooksRequest, ctx: Auth) -> Any:
+    """Evaluate the care hooks over one synthetic cycle snapshot.
+    Hooks alert and block only; they never auto-commit or auto-fix."""
+    return service.care_hooks_evaluate(data)
+
+
+@router.get("/agent-tuning/synthetic", response_model=Phase3Envelope)
+async def agent_tuning_synthetic(ctx: Auth) -> Any:
+    """Synthetic eval scores for all four agents plus a degraded
+    bundle that fails the gate. Evaluation only, no promotion."""
+    return service.agent_tuning_synthetic()
+
+
+@router.post("/agent-tuning/evaluate", response_model=Phase3Envelope)
+async def agent_tuning_evaluate(data: AgentTuningRequest, ctx: Auth) -> Any:
+    """Score one candidate bundle and preview the promotion gate.
+    Nothing is promoted, rolled back or pinned here."""
+    return service.agent_tuning_evaluate(data)
+
+
+@router.get("/production-uat/synthetic", response_model=Phase3Envelope)
+async def production_uat_synthetic(ctx: Auth) -> Any:
+    """Synthetic UAT exit-gate pass and hold examples. A synthetic
+    PASS is gate arithmetic, not a go-live or handover."""
+    return service.production_uat_synthetic()
+
+
+@router.post("/production-uat/exit-gate-preview", response_model=Phase3Envelope)
+async def production_uat_preview(data: ProductionUatRequest, ctx: Auth) -> Any:
+    """Preview the MVP exit gate over synthetic evidence, with named
+    blockers. Owners sign off outside this API."""
+    return service.production_uat_preview(data)
+
+
+@router.get("/connectors-security/synthetic", response_model=Phase3Envelope)
+async def connectors_security_synthetic(ctx: Auth) -> Any:
+    """All five connector/file routes validating their synthetic
+    payloads, with kill-switch fallback to file extract."""
+    return service.connectors_security_synthetic()
+
+
+@router.post("/connectors-security/validate", response_model=Phase3Envelope)
+async def connectors_security_validate(data: ConnectorsSecurityRequest, ctx: Auth) -> Any:
+    """Validate synthetic rows against one route. Secrets are vault
+    references by name only; no connector is enabled by this call."""
+    return service.connectors_security_validate(data)
+
+
+@router.get("/quarterly-5b/synthetic", response_model=Phase3Envelope)
+async def quarterly_5b_synthetic(ctx: Auth) -> Any:
+    """Quarterly 5B execution view over the synthetic snapshot:
+    planned vs official ATP vs booked, exceptions, draft label."""
+    return service.quarterly_5b_synthetic()
+
+
+@router.post("/quarterly-5b/view", response_model=Phase3Envelope)
+async def quarterly_5b_view(data: Quarterly5bRequest, ctx: Auth) -> Any:
+    """Read-only quarterly 5B view over caller synthetic lines.
+    Always draft; commitments are signed off elsewhere."""
+    return service.quarterly_5b_view(data)
+
+
+@router.get("/security-review/synthetic", response_model=Phase3Envelope)
+async def security_review_synthetic(ctx: Auth) -> Any:
+    """SEC-01..SEC-10 over clean and planted synthetic records:
+    findings with owner roles and the HOLD/PASS gate."""
+    return service.security_review_synthetic()
+
+
+@router.post("/security-review/review", response_model=Phase3Envelope)
+async def security_review_review(data: SecurityReviewRequest, ctx: Auth) -> Any:
+    """Review synthetic records and preview the security gate.
+    Findings only; record fields are never echoed back."""
+    return service.security_review_review(data)
+
+
+@router.get("/learning-loop/synthetic", response_model=Phase3Envelope)
+async def learning_loop_synthetic(ctx: Auth) -> Any:
+    """Forecast-vs-actual scoring and drafted improvement proposals
+    over synthetic outcomes. Proposals stay proposed."""
+    return service.learning_loop_synthetic()
+
+
+@router.post("/learning-loop/preview", response_model=Phase3Envelope)
+async def learning_loop_preview(data: LearningLoopRequest, ctx: Auth) -> Any:
+    """Score synthetic outcomes and draft proposals. Deciding or
+    applying a proposal is an owner action outside this API."""
+    return service.learning_loop_preview(data)

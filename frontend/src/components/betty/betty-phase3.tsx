@@ -4,8 +4,14 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
+import { BettyPhase3Extension } from "@/components/betty/betty-phase3-extensions";
 import { useBettyPhase3 } from "@/hooks/use-betty-phase3";
 import { formatBettyTimestamp } from "@/lib/betty/format";
+import {
+  PHASE3_EXTENSION_TABS,
+  phase3ExtensionByTab,
+  type Phase3ExtensionTab,
+} from "@/lib/betty/phase3-extensions";
 import {
   PHASE3_TOLERANCE_PCT,
   phase3HeadroomFte,
@@ -16,17 +22,22 @@ import {
 } from "@/lib/betty/phase3";
 
 /**
- * Betty Phase 3 — one module, seven views over the same spine snapshot:
- * talent spine, the three reconciliations, affordability, the channel
- * routing board, audience briefs, the ATP sign-off queue and agent status.
- * Tabs live in `?tab=` so a link reproduces the view (same pattern as
- * BettyPlanning). Data is a labelled synthetic fixture until a spine
- * source is wired in lib/betty/phase3.ts; nothing here can commit
- * headcount, budget or hires — sign-off actions stay disabled because
- * agents draft and named owners sign off outside this page.
+ * Betty Phase 3 — one module over the same spine snapshot: talent spine,
+ * the three reconciliations, affordability, the channel routing board,
+ * audience briefs, the ATP sign-off queue and agent status, plus the
+ * twelve remaining features (connectors, security, deployment, rules,
+ * refresh, pilot review, quarterly 5B, care, agent tuning, learning,
+ * scale-out, UAT) as extension tabs. Tabs live in `?tab=` so a link
+ * reproduces the view (same pattern as BettyPlanning). The first seven
+ * views read a labelled synthetic fixture (lib/betty/phase3.ts); the
+ * extension tabs read the backend synthetic envelope with no fixture
+ * fallback (lib/betty/phase3-extensions.ts) and show an unavailable
+ * state while it is default-off. Nothing here can commit headcount,
+ * budget or hires — sign-off actions stay disabled because agents draft
+ * and named owners sign off outside this page.
  */
 
-const TABS = [
+const CORE_TABS = [
   "spine",
   "reconciliations",
   "affordability",
@@ -35,7 +46,9 @@ const TABS = [
   "signOff",
   "agents",
 ] as const;
-type Phase3Tab = (typeof TABS)[number];
+type Phase3CoreTab = (typeof CORE_TABS)[number];
+const TABS = [...CORE_TABS, ...PHASE3_EXTENSION_TABS] as const;
+type Phase3Tab = Phase3CoreTab | Phase3ExtensionTab;
 
 const CARD =
   "min-w-0 rounded-2xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-6";
@@ -110,6 +123,7 @@ export function BettyPhase3() {
     (item) => item.state === "inReview" || item.state === "draft",
   ).length;
   const compliance = phase3ReskillBeforeBuyPct(data.routing);
+  const extensionFeature = phase3ExtensionByTab(active);
 
   return (
     <section className="min-w-0 space-y-6">
@@ -437,6 +451,8 @@ export function BettyPhase3() {
           </Table>
         </div>
       )}
+
+      {extensionFeature && <BettyPhase3Extension featureId={extensionFeature.id} />}
     </section>
   );
 }
