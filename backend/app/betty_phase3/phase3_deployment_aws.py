@@ -8,40 +8,95 @@ staging->production release gates. Real object storage / secret manager /
 IAM clients plug in behind these functions; credentials never live here.
 Agents draft; named owners sign off. No autonomous commits.
 """
-from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
 
+logger = logging.getLogger(__name__)
+
 EXTRACT_SCHEMAS: dict[str, list[str]] = {
-    "ap27": ["account_id", "account_name", "rp", "cg_lead", "month",
-             "ap27_revenue", "ambition_headcount", "extract_date"],
-    "atp": ["atp_line_id", "rp", "skill_id", "skill_name", "month",
-            "atp_fte", "official_submission_flag", "extract_date"],
-    "open_roles": ["role_id", "account_id", "rp", "skill_id", "level",
-                   "location", "channel", "open_date", "ageing_days",
-                   "status", "extract_date"],
-    "mms": ["opportunity_id", "account_id", "rp", "stage",
-            "expected_revenue", "expected_start_month", "probability",
-            "extract_date"],
-    "revenue": ["rp", "month", "revenue", "revenue_growth_rate",
-                "headcount_baseline", "extract_date"],
+    "ap27": [
+        "account_id",
+        "account_name",
+        "rp",
+        "cg_lead",
+        "month",
+        "ap27_revenue",
+        "ambition_headcount",
+        "extract_date",
+    ],
+    "atp": [
+        "atp_line_id",
+        "rp",
+        "skill_id",
+        "skill_name",
+        "month",
+        "atp_fte",
+        "official_submission_flag",
+        "extract_date",
+    ],
+    "open_roles": [
+        "role_id",
+        "account_id",
+        "rp",
+        "skill_id",
+        "level",
+        "location",
+        "channel",
+        "open_date",
+        "ageing_days",
+        "status",
+        "extract_date",
+    ],
+    "mms": [
+        "opportunity_id",
+        "account_id",
+        "rp",
+        "stage",
+        "expected_revenue",
+        "expected_start_month",
+        "probability",
+        "extract_date",
+    ],
+    "revenue": [
+        "rp",
+        "month",
+        "revenue",
+        "revenue_growth_rate",
+        "headcount_baseline",
+        "extract_date",
+    ],
 }
 PRIMARY_KEYS = {"atp": "atp_line_id", "open_roles": "role_id", "mms": "opportunity_id"}
 PILOT_RPS = {"rp_sap", "rp_oracle"}
-DENYLISTED_COLUMNS = {"salary", "compensation", "payroll", "person_name",
-                      "base_pay", "bonus", "national_id"}
+DENYLISTED_COLUMNS = {
+    "salary",
+    "compensation",
+    "payroll",
+    "person_name",
+    "base_pay",
+    "bonus",
+    "national_id",
+}
 FILENAME_RE = re.compile(r"^betty_(?P<extract>[a-z_]+)_(?P<date>\d{8})\.csv$")
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 STATUSES = {"open", "filled", "cancelled"}
-NON_NEGATIVE = ("atp_fte", "ap27_revenue", "ageing_days", "expected_revenue",
-                "revenue", "ambition_headcount", "headcount_baseline")
+NON_NEGATIVE = (
+    "atp_fte",
+    "ap27_revenue",
+    "ageing_days",
+    "expected_revenue",
+    "revenue",
+    "ambition_headcount",
+    "headcount_baseline",
+)
 STALE_DAYS_MONTHLY = 35
 # Patterns that must never appear in repo/config text (values, not key names).
 SECRET_PATTERNS = [
-    re.compile(r"AKIA[0-9A-Z]{16}"),                      # AWS access key id
+    re.compile(r"AKIA[0-9A-Z]{16}"),  # AWS access key id
     re.compile(r"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----"),
     re.compile(r"(?i)(?:password|secret|api[_-]?key)\s*[:=]\s*['\"][^'\"]{8,}['\"]"),
 ]
@@ -84,10 +139,15 @@ class LoadReport:
         return 100.0 * len(self.quarantined) / self.received if self.received else 0.0
 
     def summary(self) -> dict:
-        return {"extract": self.extract, "received": self.received,
-                "accepted": self.accepted, "quarantined": len(self.quarantined),
-                "unmatched_pct": round(self.unmatched_pct, 2),
-                "rejected_reason": self.rejected_reason, "owner": self.owner}
+        return {
+            "extract": self.extract,
+            "received": self.received,
+            "accepted": self.accepted,
+            "quarantined": len(self.quarantined),
+            "unmatched_pct": round(self.unmatched_pct, 2),
+            "rejected_reason": self.rejected_reason,
+            "owner": self.owner,
+        }
 
 
 def row_hash(row: dict) -> str:
@@ -121,9 +181,13 @@ def _row_problem(row: dict, as_of: date | None) -> str | None:
     return None
 
 
-def validate_extract(extract: str, filename: str, rows: list[dict],
-                     as_of: date | None = None,
-                     owner: str = "planning_lead_role") -> LoadReport:
+def validate_extract(
+    extract: str,
+    filename: str,
+    rows: list[dict],
+    as_of: date | None = None,
+    owner: str = "planning_lead_role",
+) -> LoadReport:
     """Reject whole file vs quarantine row. Never silently coerce values."""
     if extract not in EXTRACT_SCHEMAS:
         raise ValueError(f"unknown extract: {extract}")
@@ -158,24 +222,33 @@ def validate_extract(extract: str, filename: str, rows: list[dict],
     for row in rows:
         reason = _row_problem(row, as_of)
         if reason:
-            report.quarantined.append({"row": row, "reason": reason,
-                                        "row_hash": row_hash(row), "owner": owner})
+            report.quarantined.append(
+                {"row": row, "reason": reason, "row_hash": row_hash(row), "owner": owner}
+            )
         else:
             report.accepted += 1
     return report
 
 
-def spine_record(row: dict, *, source_system: str, source_file: str,
-                 load_timestamp: str, owner: str) -> dict:
+def spine_record(
+    row: dict, *, source_system: str, source_file: str, load_timestamp: str, owner: str
+) -> dict:
     """Attach provenance + Option A composite key + Option B surrogate id."""
-    composite = "+".join(str(row.get(k, "")) for k in
-                         ("rp", "skill_id", "month", "account_id") if row.get(k))
-    surrogate = "spine_" + hashlib.sha256(
-        f"{composite}|{row_hash(row)}".encode()).hexdigest()[:12]
-    return {**row, "source_system": source_system, "source_file": source_file,
-            "extract_date": row.get("extract_date"), "load_timestamp": load_timestamp,
-            "owner": owner, "row_hash": row_hash(row),
-            "composite_key": composite, "spine_line_id": surrogate}
+    composite = "+".join(
+        str(row.get(k, "")) for k in ("rp", "skill_id", "month", "account_id") if row.get(k)
+    )
+    surrogate = "spine_" + hashlib.sha256(f"{composite}|{row_hash(row)}".encode()).hexdigest()[:12]
+    return {
+        **row,
+        "source_system": source_system,
+        "source_file": source_file,
+        "extract_date": row.get("extract_date"),
+        "load_timestamp": load_timestamp,
+        "owner": owner,
+        "row_hash": row_hash(row),
+        "composite_key": composite,
+        "spine_line_id": surrogate,
+    }
 
 
 def scan_for_secrets(text: str) -> list[str]:
@@ -184,10 +257,15 @@ def scan_for_secrets(text: str) -> list[str]:
     return [n for n, p in zip(names, SECRET_PATTERNS) if p.search(text)]
 
 
-IAM_CHECKLIST = ("least_privilege_per_job", "landing_write_only_ingest",
-                 "separate_policies_landing_spine_briefs", "no_public_access",
-                 "encryption_at_rest_and_in_transit", "oidc_ci_no_static_keys",
-                 "secret_manager_rotation_documented")
+IAM_CHECKLIST = (
+    "least_privilege_per_job",
+    "landing_write_only_ingest",
+    "separate_policies_landing_spine_briefs",
+    "no_public_access",
+    "encryption_at_rest_and_in_transit",
+    "oidc_ci_no_static_keys",
+    "secret_manager_rotation_documented",
+)
 
 
 def iam_checklist_gaps(attested: dict[str, bool]) -> list[str]:
@@ -205,14 +283,26 @@ class ReleaseGates:
     production_digest: str = ""
 
     def blockers(self) -> list[str]:
-        out = [name for name in ("staging_verified", "same_digest", "backup_verified",
-                                 "rollback_rehearsed", "approver_named")
-               if not getattr(self, name)]
-        if self.staging_digest or self.production_digest:
-            if not (DIGEST_RE.match(self.staging_digest)
-                    and self.staging_digest == self.production_digest):
-                if "same_digest" not in out:
-                    out.append("same_digest")
+        out = [
+            name
+            for name in (
+                "staging_verified",
+                "same_digest",
+                "backup_verified",
+                "rollback_rehearsed",
+                "approver_named",
+            )
+            if not getattr(self, name)
+        ]
+        if (
+            (self.staging_digest or self.production_digest)
+            and not (
+                DIGEST_RE.match(self.staging_digest)
+                and self.staging_digest == self.production_digest
+            )
+            and "same_digest" not in out
+        ):
+            out.append("same_digest")
         return out
 
     @property
@@ -223,64 +313,116 @@ class ReleaseGates:
 @dataclass
 class DecisionLog:
     """Append-only sign-off log; agents draft, owners sign off."""
+
     entries: list[dict] = field(default_factory=list)
 
-    def append(self, *, owner_role: str, sign_off: bool, timestamp: str,
-               rationale: str, subject: str) -> dict:
+    def append(
+        self, *, owner_role: str, sign_off: bool, timestamp: str, rationale: str, subject: str
+    ) -> dict:
         if not owner_role or not rationale or not subject:
             raise ValueError("owner_role, rationale and subject are required")
-        entry = {"seq": len(self.entries) + 1, "owner_role": owner_role,
-                 "sign_off": bool(sign_off), "timestamp": timestamp,
-                 "rationale": rationale, "subject": subject}
+        entry = {
+            "seq": len(self.entries) + 1,
+            "owner_role": owner_role,
+            "sign_off": bool(sign_off),
+            "timestamp": timestamp,
+            "rationale": rationale,
+            "subject": subject,
+        }
         self.entries.append(entry)
         return entry
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     rows = [
-        {"atp_line_id": "atp_1", "rp": "rp_sap", "skill_id": "skill_sap_abap",
-         "skill_name": "ABAP", "month": "2027-02", "atp_fte": 10,
-         "official_submission_flag": True, "extract_date": "2027-01-08"},
-        {"atp_line_id": "atp_2", "rp": "rp_unknown", "skill_id": "skill_x",
-         "skill_name": "X", "month": "2027-02", "atp_fte": 3,
-         "official_submission_flag": False, "extract_date": "2027-01-08"},
-        {"atp_line_id": "atp_3", "rp": "rp_oracle", "skill_id": "skill_oracle_fusion",
-         "skill_name": "Fusion", "month": "2027-13", "atp_fte": -1,
-         "official_submission_flag": True, "extract_date": "2026-11-01"},
+        {
+            "atp_line_id": "atp_1",
+            "rp": "rp_sap",
+            "skill_id": "skill_sap_abap",
+            "skill_name": "ABAP",
+            "month": "2027-02",
+            "atp_fte": 10,
+            "official_submission_flag": True,
+            "extract_date": "2027-01-08",
+        },
+        {
+            "atp_line_id": "atp_2",
+            "rp": "rp_unknown",
+            "skill_id": "skill_x",
+            "skill_name": "X",
+            "month": "2027-02",
+            "atp_fte": 3,
+            "official_submission_flag": False,
+            "extract_date": "2027-01-08",
+        },
+        {
+            "atp_line_id": "atp_3",
+            "rp": "rp_oracle",
+            "skill_id": "skill_oracle_fusion",
+            "skill_name": "Fusion",
+            "month": "2027-13",
+            "atp_fte": -1,
+            "official_submission_flag": True,
+            "extract_date": "2026-11-01",
+        },
     ]
-    print("landing key:", landing_key("atp", "20270108"))
+    logger.info("landing key: %s", landing_key("atp", "20270108"))
     report = validate_extract("atp", "betty_atp_20270108.csv", rows, as_of=date(2027, 1, 10))
-    print(report.summary(), [q["reason"] for q in report.quarantined])
+    logger.info("%s %s", report.summary(), [q["reason"] for q in report.quarantined])
     assert report.accepted == 1 and len(report.quarantined) == 2
     assert all(q["owner"] and q["row_hash"] for q in report.quarantined)
     # Whole-file rejects: denylisted column, duplicate PK, bad/empty file.
     bad = [dict(rows[0], salary=1)]
-    assert "denylisted" in validate_extract("atp", "betty_atp_20270108.csv", bad).rejected_reason
-    assert "duplicate" in validate_extract(
-        "atp", "betty_atp_20270108.csv", [rows[0], rows[0]]).rejected_reason
+    assert "denylisted" in (
+        validate_extract("atp", "betty_atp_20270108.csv", bad).rejected_reason or ""
+    )
+    assert "duplicate" in (
+        validate_extract("atp", "betty_atp_20270108.csv", [rows[0], rows[0]]).rejected_reason or ""
+    )
     assert validate_extract("atp", "betty_atp_20270108.csv", []).rejected_reason == "empty extract"
     assert validate_extract("atp", "betty_atp_20271340.csv", rows).rejected_reason
     # MMS probability + open-role status domain checks quarantine, not coerce.
-    mms = [{"opportunity_id": "opp_1", "account_id": "acct_alpha", "rp": "rp_sap",
-            "stage": "qualify", "expected_revenue": 100, "expected_start_month": "2027-03",
-            "probability": 1.5, "extract_date": "2027-01-08"}]
+    mms = [
+        {
+            "opportunity_id": "opp_1",
+            "account_id": "acct_alpha",
+            "rp": "rp_sap",
+            "stage": "qualify",
+            "expected_revenue": 100,
+            "expected_start_month": "2027-03",
+            "probability": 1.5,
+            "extract_date": "2027-01-08",
+        }
+    ]
     assert validate_extract("mms", "betty_mms_20270108.csv", mms).quarantined
-    rec = spine_record(rows[0], source_system="synthetic", source_file="betty_atp_20270108.csv",
-                       load_timestamp="2027-01-08T00:00:00Z", owner="rp_lead_role")
+    rec = spine_record(
+        rows[0],
+        source_system="synthetic",
+        source_file="betty_atp_20270108.csv",
+        load_timestamp="2027-01-08T00:00:00Z",
+        owner="rp_lead_role",
+    )
     assert rec["composite_key"] == "rp_sap+skill_sap_abap+2027-02" and rec["spine_line_id"]
     assert scan_for_secrets("region = example\n") == []
-    assert iam_checklist_gaps({k: True for k in IAM_CHECKLIST}) == []
+    assert iam_checklist_gaps(dict.fromkeys(IAM_CHECKLIST, True)) == []
     assert iam_checklist_gaps({}) == list(IAM_CHECKLIST)
     digest = "sha256:" + "a" * 64
     gates = ReleaseGates(True, True, False, True, True, digest, digest)
-    print("release blockers:", gates.blockers())
+    logger.info("release blockers: %s", gates.blockers())
     assert gates.blockers() == ["backup_verified"] and not gates.may_promote
     assert ReleaseGates(True, True, True, True, True, digest, digest).may_promote
-    assert "same_digest" in ReleaseGates(True, True, True, True, True, digest,
-                                          "sha256:" + "b" * 64).blockers()
+    assert (
+        "same_digest"
+        in ReleaseGates(True, True, True, True, True, digest, "sha256:" + "b" * 64).blockers()
+    )
     log = DecisionLog()
-    log.append(owner_role="release_owner_role", sign_off=True,
-               timestamp="2027-01-08T00:00:00Z", rationale="synthetic drill",
-               subject="staging digest promotion")
+    log.append(
+        owner_role="release_owner_role",
+        sign_off=True,
+        timestamp="2027-01-08T00:00:00Z",
+        rationale="synthetic drill",
+        subject="staging digest promotion",
+    )
     assert log.entries[0]["seq"] == 1
-    print("OK")
+    logger.info("OK")
