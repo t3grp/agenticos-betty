@@ -9922,7 +9922,9 @@
       "uploadedDocsEmptyHint": "Files you upload to a knowledge base appear here.",
       "uploadedDocsLoadFailed": "Couldn't load your documents",
       "uploadedDocsNoOriginal": "Original not kept",
-      "uploadedDocsViewChunks": "Chunks"
+      "uploadedDocsViewChunks": "Chunks",
+      "showingOfTotal": "Showing {loaded} of {total}",
+      "loadMore": "Load more"
     },
     "mcp-servers": {
       "catalogCompiledIntoBackend": "The catalog is compiled into the backend, and nobody has added a server of their own. An empty list here means this deployment ships none.",
@@ -12002,6 +12004,7 @@
       "source": "Source",
       "stored": "stored",
       "whoPutItThere": "Who put it there",
+      "fileCount": "{count, plural, =1 {1 file} other {# files}}",
       "workspace": "Workspace"
     }
   },
