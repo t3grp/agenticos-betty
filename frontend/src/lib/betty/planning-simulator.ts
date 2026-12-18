@@ -60,7 +60,7 @@ function toNumber(value: unknown, fallback = 0) {
 
 const HORIZON_MONTHS: Record<string, number> = {
   "3 months": 3,
-  "6 months": 6,
+  "6 months": 6, // i18n-exempt: horizon key matched against source data, not UI copy
   "9 months": 9,
   "12 months": 12,
   "24 months": 24,

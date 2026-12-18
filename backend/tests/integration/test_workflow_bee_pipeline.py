@@ -376,9 +376,7 @@ async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
         versions = (
             (
                 await db.execute(
-                    sql_select(WorkflowVersion).where(
-                        WorkflowVersion.workflow_id == rows[0].id
-                    )
+                    sql_select(WorkflowVersion).where(WorkflowVersion.workflow_id == rows[0].id)
                 )
             )
             .scalars()

@@ -2,10 +2,7 @@ import { notFound } from "next/navigation";
 
 import { BettyJobsResearch } from "@/components/betty/betty-jobs-research";
 import { enforceBetty } from "@/lib/betty-enforce";
-import {
-  fetchBettyJobsResearchData,
-  type BettyJobsResearchData,
-} from "@/lib/betty/jobs-research";
+import { fetchBettyJobsResearchData, type BettyJobsResearchData } from "@/lib/betty/jobs-research";
 
 export default async function BettyJobsResearchPage() {
   const gate = await enforceBetty();

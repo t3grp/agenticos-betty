@@ -21,10 +21,18 @@ async function BettyJobsResearchFindings({
       <table className="min-w-full divide-y divide-[var(--betty-border)] text-left text-sm">
         <thead>
           <tr>
-            <th scope="col" className="px-4 py-3 font-semibold">{t("columns.finding")}</th>
-            <th scope="col" className="px-4 py-3 font-semibold">{t("columns.period")}</th>
-            <th scope="col" className="px-4 py-3 font-semibold">{t("columns.figure")}</th>
-            <th scope="col" className="px-4 py-3 font-semibold">{t("columns.evidence")}</th>
+            <th scope="col" className="px-4 py-3 font-semibold">
+              {t("columns.finding")}
+            </th>
+            <th scope="col" className="px-4 py-3 font-semibold">
+              {t("columns.period")}
+            </th>
+            <th scope="col" className="px-4 py-3 font-semibold">
+              {t("columns.figure")}
+            </th>
+            <th scope="col" className="px-4 py-3 font-semibold">
+              {t("columns.evidence")}
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--betty-border)]">
@@ -33,26 +41,22 @@ async function BettyJobsResearchFindings({
               <td className="max-w-xl px-4 py-3 align-top">
                 {finding.claim ?? t("withheldClaim")}
               </td>
-              <td className="whitespace-nowrap px-4 py-3 align-top">
+              <td className="px-4 py-3 align-top whitespace-nowrap">
                 {finding.period ?? t("notRecorded")}
               </td>
               <td className="px-4 py-3 align-top">
-                {finding.figure === null ? (
-                  finding.withheldReason === "small_count" ? (
-                    t("withheldReasons.small_count")
-                  ) : finding.withheldReason === "missing_count" ? (
-                    t("withheldReasons.missing_count")
-                  ) : (
-                    t("withheldReasons.other")
-                  )
-                ) : (
-                  t("figureValue", {
-                    figure: new Intl.NumberFormat("en-SG", {
-                      maximumFractionDigits: 2,
-                    }).format(finding.figure),
-                    unit: finding.unit ? t(`units.${finding.unit}`) : "",
-                  })
-                )}
+                {finding.figure === null
+                  ? finding.withheldReason === "small_count"
+                    ? t("withheldReasons.small_count")
+                    : finding.withheldReason === "missing_count"
+                      ? t("withheldReasons.missing_count")
+                      : t("withheldReasons.other")
+                  : t("figureValue", {
+                      figure: new Intl.NumberFormat("en-SG", {
+                        maximumFractionDigits: 2,
+                      }).format(finding.figure),
+                      unit: finding.unit ? t(`units.${finding.unit}`) : "",
+                    })}
               </td>
               <td className="px-4 py-3 align-top">
                 {finding.evidenceUrl ? (
@@ -76,11 +80,7 @@ async function BettyJobsResearchFindings({
   );
 }
 
-export async function BettyJobsResearch({
-  data,
-}: {
-  data: BettyJobsResearchData | null;
-}) {
+export async function BettyJobsResearch({ data }: { data: BettyJobsResearchData | null }) {
   const t = await getTranslations("betty.jobsResearch");
   if (!data) return <p role="alert">{t("loadError")}</p>;
 

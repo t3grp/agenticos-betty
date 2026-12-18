@@ -63,11 +63,7 @@ def test_graph_ids_are_deterministic_so_reinstall_is_a_noop() -> None:
 def test_intake_claims_latest_staged_payload_and_tick_clock() -> None:
     graph = bee_pipeline.build_graph(TABLES)
     intake = next(n for n in graph.nodes if n.definition_id == "bee.intake")
-    bound = {
-        b.target_field: b.source
-        for b in graph.bindings
-        if b.target_node_id == intake.id
-    }
+    bound = {b.target_field: b.source for b in graph.bindings if b.target_node_id == intake.id}
     assert bound["payload_ref"].value == bee_pipeline.LATEST_PAYLOAD_REF
     assert bound["checked_at"].field_path == ("fired_at",)
 

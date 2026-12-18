@@ -18,9 +18,9 @@ import {
 } from "./modules";
 
 describe("betty modules", () => {
-  it("lists all twenty-four module ids", () => {
-    expect(BETTY_MODULE_IDS).toHaveLength(24);
-    expect(new Set(BETTY_MODULE_IDS).size).toBe(24);
+  it("lists all twenty-five module ids", () => {
+    expect(BETTY_MODULE_IDS).toHaveLength(25);
+    expect(new Set(BETTY_MODULE_IDS).size).toBe(25);
   });
 
   it("serves the data-flow module at its static /apps/betty/data-flow page", () => {
@@ -75,7 +75,7 @@ describe("betty modules", () => {
     expect(BETTY_HIDDEN_MODULES.has("settings")).toBe(false);
   });
 
-  it("marks the twenty-one implemented modules as built", () => {
+  it("marks the twenty-two implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
       "exec",
       "landscape",
@@ -98,6 +98,7 @@ describe("betty modules", () => {
       "architecture",
       "data-flow",
       "jobs-research",
+      "phase3",
     ]);
   });
 

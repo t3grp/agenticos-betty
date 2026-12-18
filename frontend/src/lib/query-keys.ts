@@ -210,6 +210,7 @@ export const qk = {
     settingsDataSources: () => ["betty", "settings", "data-sources"] as const,
     settingsDataQuality: () => ["betty", "settings", "data-quality"] as const,
     accountVisionDemand: () => ["betty", "accountVisionDemand"] as const,
+    phase3: () => ["betty", "phase3"] as const,
   },
   roomParticipants: {
     all: (account: string | undefined, tenant: string | null, conversation: string | null) =>

@@ -38,13 +38,27 @@ function makeTable(id: string, name: string, labels: Record<string, string[]>): 
 }
 
 const findings = makeTable("findings", "Betty · research_findings", {
-  row_id: [], claim: [], period_start: [], period_end: [], figure: [], unit: ["count"],
-  figure_status: ["value", "withheld"], withheld_reason: ["small_count"], source_url: [],
-  status: ["draft", "verified", "disputed"], check_status: ["pending", "verified", "disputed"],
-  privacy_status: ["pass", "block"], raw_value: [], n: [], observation_ids: [],
+  row_id: [],
+  claim: [],
+  period_start: [],
+  period_end: [],
+  figure: [],
+  unit: ["count"],
+  figure_status: ["value", "withheld"],
+  withheld_reason: ["small_count"],
+  source_url: [],
+  status: ["draft", "verified", "disputed"],
+  check_status: ["pending", "verified", "disputed"],
+  privacy_status: ["pass", "block"],
+  raw_value: [],
+  n: [],
+  observation_ids: [],
 });
 const briefs = makeTable("briefs", "Betty · research_briefs", {
-  brief_date: [], summary: [], status: ["draft", "published"], privacy_status: ["pass", "block"],
+  brief_date: [],
+  summary: [],
+  status: ["draft", "published"],
+  privacy_status: ["pass", "block"],
 });
 
 function record(table: TableRead, values: Record<string, unknown>) {
@@ -63,44 +77,59 @@ describe("Betty jobs research server fetcher", () => {
     api.cookies.clear();
     api.cookies.set("agenticos_access_token", "synthetic-access");
     api.backendFetch.mockReset();
-    api.backendFetch.mockImplementation(async (endpoint: string, options?: { params?: { q?: string }; body?: string }) => {
-      if (endpoint === "/api/v1/tables") {
-        const table = options?.params?.q?.endsWith("findings") ? findings : briefs;
-        return { items: [{ id: table.id, name: table.name, archived_at: null }], total: 1 };
-      }
-      if (endpoint === "/api/v1/tables/findings") return findings;
-      if (endpoint === "/api/v1/tables/briefs") return briefs;
-      if (endpoint.endsWith("/records/query")) {
-        if (endpoint.includes("/findings/")) {
+    api.backendFetch.mockImplementation(
+      async (endpoint: string, options?: { params?: { q?: string }; body?: string }) => {
+        if (endpoint === "/api/v1/tables") {
+          const table = options?.params?.q?.endsWith("findings") ? findings : briefs;
+          return { items: [{ id: table.id, name: table.name, archived_at: null }], total: 1 };
+        }
+        if (endpoint === "/api/v1/tables/findings") return findings;
+        if (endpoint === "/api/v1/tables/briefs") return briefs;
+        if (endpoint.endsWith("/records/query")) {
+          if (endpoint.includes("/findings/")) {
+            return {
+              items: [
+                record(findings, {
+                  row_id: "finding-1",
+                  claim: "A synthetic claim says 4 applicants.",
+                  period_start: "2026-12-01",
+                  period_end: "2026-12-02",
+                  figure: 4,
+                  unit: "count-id",
+                  figure_status: "withheld-id",
+                  withheld_reason: "small_count-id",
+                  source_url: "https://example.test/evidence",
+                  status: "verified-id",
+                  check_status: "verified-id",
+                  privacy_status: "pass-id",
+                  raw_value: 4,
+                  n: 4,
+                }),
+                record(findings, {
+                  claim: "Another synthetic claim says 3 applicants.",
+                  period_start: "2026-12-03",
+                  period_end: "2026-12-03",
+                  figure: 3,
+                  unit: "count-id",
+                  figure_status: "value-id",
+                  status: "verified-id",
+                  check_status: "verified-id",
+                  privacy_status: "pass-id",
+                  n: 3,
+                }),
+              ],
+              skip: 0,
+              limit: 100,
+              has_more: false,
+            };
+          }
           return {
             items: [
-              record(findings, {
-                row_id: "finding-1",
-                claim: "A synthetic claim says 4 applicants.",
-                period_start: "2026-12-01",
-                period_end: "2026-12-02",
-                figure: 4,
-                unit: "count-id",
-                figure_status: "withheld-id",
-                withheld_reason: "small_count-id",
-                source_url: "https://example.test/evidence",
-                status: "verified-id",
-                check_status: "verified-id",
+              record(briefs, {
+                brief_date: "2026-12-11",
+                summary: "Verified synthetic brief.",
+                status: "published-id",
                 privacy_status: "pass-id",
-                raw_value: 4,
-                n: 4,
-              }),
-              record(findings, {
-                claim: "Another synthetic claim says 3 applicants.",
-                period_start: "2026-12-03",
-                period_end: "2026-12-03",
-                figure: 3,
-                unit: "count-id",
-                figure_status: "value-id",
-                status: "verified-id",
-                check_status: "verified-id",
-                privacy_status: "pass-id",
-                n: 3,
               }),
             ],
             skip: 0,
@@ -108,22 +137,9 @@ describe("Betty jobs research server fetcher", () => {
             has_more: false,
           };
         }
-        return {
-          items: [
-            record(briefs, {
-              brief_date: "2026-12-11",
-              summary: "Verified synthetic brief.",
-              status: "published-id",
-              privacy_status: "pass-id",
-            }),
-          ],
-          skip: 0,
-          limit: 100,
-          has_more: false,
-        };
-      }
-      throw new Error(`Unexpected backend request: ${endpoint}`);
-    });
+        throw new Error(`Unexpected backend request: ${endpoint}`);
+      },
+    );
   });
 
   it("filters in the backend query and never returns a withheld figure or its claim", async () => {
