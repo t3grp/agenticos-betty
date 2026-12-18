@@ -244,7 +244,6 @@ export function BettyPhase3Artifacts() {
 
   useEffect(() => {
     if (enabled) refreshSaved();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
 
   if (status.isPending) return <p role="status">{t("loading")}</p>;
