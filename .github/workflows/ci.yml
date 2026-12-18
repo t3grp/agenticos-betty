@@ -1,11 +1,15 @@
 name: CI
 
-# Tests and checks run only on an authorized manual dispatch.
+# Pull requests to `betty` auto-run the quick check on free GitHub-hosted runners
+# (public repository); the full suite stays on authorized manual dispatch.
 # A partial manual run says so in the run list; every other run keeps its usual title.
 run-name: "${{ (inputs.only_job && inputs.only_job != 'all') && format('CI (only: {0})', inputs.only_job) || (github.event_name == 'push' && github.event.head_commit.message) || github.workflow }}"
 
-# CI is manual-only in BettyOS. See docs/ci.md for the authorized workflow dispatch.
+# See docs/ci.md. PR quick-check is automatic; full suite is manual dispatch.
 on:
+  pull_request:
+    branches: [betty]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       only_job:
@@ -138,12 +142,13 @@ jobs:
           python3 scripts/ci_changed_scope.py \
             "$RUNNER_TEMP/changed.txt" >> "$GITHUB_OUTPUT"
 
-  # The one job a pull request runs, and only while the pull request carries the
-  # `quick-check` label. It is the lint and type-check half of the full suite, plus the
-  # tests that pin this workflow's own configuration. Its output is pasted into the
-  # pull request, so whoever merges reads it first. The rule is in docs/ci.md.
+  # The one job a pull request runs, automatically on same-repository PRs to
+  # `betty` (fork PRs get no auto-run: untrusted code, public-repo runner abuse).
+  # Lint/type-check half of the full suite plus workflow-pinning tests, on a
+  # free GitHub-hosted runner, contents:read, no secrets. Full suite stays
+  # manual dispatch. The rule is in docs/ci.md.
   quick-check:
-    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'quick-check')) }}
+    if: ${{ (inputs.only_job || 'all') == 'all' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
