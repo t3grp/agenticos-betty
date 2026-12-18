@@ -23,9 +23,16 @@ class DashboardScheduleTests(unittest.TestCase):
         self.assertNotIn("BETTYOS_TOKEN=", service)
 
     def test_wrapper_fails_closed_without_environment(self) -> None:
-        env = {k: v for k, v in os.environ.items() if k not in {
-            "SOURCE_DATABASE_URL", "BETTYOS_API_URL", "BETTYOS_TOKEN",
-        }}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k
+            not in {
+                "SOURCE_DATABASE_URL",
+                "BETTYOS_API_URL",
+                "BETTYOS_TOKEN",
+            }
+        }
         result = subprocess.run(
             [sys.executable, str(HERE / "run_dashboard_import.py")],
             capture_output=True,

@@ -397,10 +397,12 @@ def snapshot_scheduled_table(
                 encoded = (
                     json.dumps([ident, cells], separators=(",", ":"), ensure_ascii=False) + "\n"
                 ).encode()
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 raise SnapshotValidationError("source row cannot be snapshotted") from None
             if snapshot_bytes_used + written + len(encoded) > max_snapshot_bytes:
-                raise SnapshotValidationError("validated snapshot exceeds the configured byte limit")
+                raise SnapshotValidationError(
+                    "validated snapshot exceeds the configured byte limit"
+                )
             if snapshot.write(encoded) != len(encoded):
                 raise OSError("short write to scheduled snapshot")
             written += len(encoded)
@@ -468,7 +470,7 @@ def load_scheduled_snapshot(
         try:
             ident, indexed_cells = json.loads(line)
             cells = {ids[names[index]]: value for index, value in indexed_cells}
-        except (IndexError, KeyError, TypeError, ValueError):
+        except IndexError, KeyError, TypeError, ValueError:
             raise ValueError("validated scheduled snapshot is invalid") from None
         current.add(ident)
         if record_size(cells) > max_record_bytes:
@@ -689,10 +691,7 @@ def main() -> int:
             or not entry["name"].strip()
             or (
                 "query" in entry
-                and (
-                    not isinstance(entry["query"], str)
-                    or not entry["query"].strip()
-                )
+                and (not isinstance(entry["query"], str) or not entry["query"].strip())
             )
             for entry in entries
         ):
@@ -701,14 +700,11 @@ def main() -> int:
         if len(set(names)) != len(names):
             sys.exit("scheduled import refused: duplicate dashboard table names")
         unsupported_modes = [
-            entry["name"]
-            for entry in entries
-            if "mode" in entry and entry["mode"] != "replace"
+            entry["name"] for entry in entries if "mode" in entry and entry["mode"] != "replace"
         ]
         if unsupported_modes:
             sys.exit(
-                "scheduled import refused: unsupported mode for "
-                + ", ".join(unsupported_modes)
+                "scheduled import refused: unsupported mode for " + ", ".join(unsupported_modes)
             )
         excluded = [entry["name"] for entry in entries if entry.get("mode") == "replace"]
         entries = [entry for entry in entries if entry.get("mode") != "replace"]
@@ -768,7 +764,7 @@ def main() -> int:
                         table = describe(cur, name, entry["key"])
                     if table is not None:
                         classify(cur, table)
-            except (psycopg2.Error, ValueError):
+            except psycopg2.Error, ValueError:
                 conn.rollback()
                 preflight_error = f"{name}: scheduled source preflight failed"
                 break
@@ -799,9 +795,7 @@ def main() -> int:
                     conn,
                     table,
                     scheduled_snapshot_file,
-                    max_rows=(
-                        min(max_rows, args.max_agg_rows) if table.query else max_rows
-                    ),
+                    max_rows=(min(max_rows, args.max_agg_rows) if table.query else max_rows),
                     max_snapshot_bytes=budget,
                     snapshot_bytes_used=snapshot_bytes_used,
                 )
@@ -810,7 +804,7 @@ def main() -> int:
                 conn.rollback()
                 preflight_error = f"{name}: {exc}"
                 break
-            except (OSError, OverflowError, psycopg2.Error, TypeError, ValueError):
+            except OSError, OverflowError, psycopg2.Error, TypeError, ValueError:
                 conn.rollback()
                 preflight_error = f"{name}: scheduled source validation failed"
                 break
@@ -822,7 +816,7 @@ def main() -> int:
             try:
                 if scheduled_snapshot_file is not None:
                     scheduled_snapshot_file.flush()
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 preflight_error = "scheduled snapshot could not be finalized"
         if preflight_error:
             conn.close()

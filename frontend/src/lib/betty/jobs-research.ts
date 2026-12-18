@@ -95,9 +95,7 @@ async function queryRows(
       op: "eq",
       value: filterValue(table, label, value),
     })),
-    ...(sort
-      ? { sort: { by: column(table, sort).id, direction: "desc" as const } }
-      : {}),
+    ...(sort ? { sort: { by: column(table, sort).id, direction: "desc" as const } } : {}),
     skip: 0,
     limit: PAGE_SIZE,
   };
@@ -241,9 +239,7 @@ function singaporeDate(now: Date): string {
  * both server-side verification filters. The sample size is read only on the server
  * to reapply the privacy floor, then discarded with withheld figures and claims.
  */
-export async function fetchBettyJobsResearchData(
-  now = new Date(),
-): Promise<BettyJobsResearchData> {
+export async function fetchBettyJobsResearchData(now = new Date()): Promise<BettyJobsResearchData> {
   const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
   const organizationId = bettyOrgId();
   if (!accessToken || !organizationId) throw new Error("Betty research access is unavailable");

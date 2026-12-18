@@ -103,11 +103,11 @@ def build_graph(
     missing a research table, refuses.
     """
     if analyst_profile_id == checker_profile_id:
-        raise SameModelProfileError(
-            "The cross-checker must use a different model than the analyst"
-        )
+        raise SameModelProfileError("The cross-checker must use a different model than the analyst")
     if (tables is None) != (reviewer_user_id is None):
-        raise PublicationPinsError("Publication needs the research tables and the reviewer together")
+        raise PublicationPinsError(
+            "Publication needs the research tables and the reviewer together"
+        )
     if tables is not None and set(tables) != set(RESEARCH_TABLES):
         raise PublicationPinsError(f"Publication tables must be exactly {RESEARCH_TABLES}")
 
