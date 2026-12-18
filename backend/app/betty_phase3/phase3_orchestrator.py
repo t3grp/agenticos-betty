@@ -366,7 +366,9 @@ def _self_check() -> None:
     sign_off(entry, "rp-owner-syn", "2027-01-16T00:00:00Z", "synthetic rationale")
     assert commit(entry).state is CommitmentState.SIGNED_OFF
     evidence = brief.acceptance_evidence(["betty_ap27_20270108.csv"])
-    assert evidence["sign_off_log"][0]["state"] == "signed_off"
+    sign_off_log = evidence["sign_off_log"]
+    assert isinstance(sign_off_log, list)
+    assert sign_off_log[0]["state"] == "signed_off"
     logger.info("orchestrator self-check OK")
     logger.info("%s", brief)
     logger.info("%s", evidence)

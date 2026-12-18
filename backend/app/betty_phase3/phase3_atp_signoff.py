@@ -297,9 +297,10 @@ class Registry:
         subs = [s for s in self.submissions.values() if s.rp == rp and s.cycle == cycle]
         current = self._current_signed(rp, cycle)
         latest = subs[-1] if subs else None
+        chosen = current or latest
         base = (
-            (current or latest).status()
-            if (current or latest)
+            chosen.status()
+            if chosen is not None
             else {"rp": rp, "cycle": cycle, "state": "UNSIGNED", "missing": list(REQUIRED_ROLES)}
         )
         # Withdrawn/superseded never falls back silently: unsigned is explicit.
