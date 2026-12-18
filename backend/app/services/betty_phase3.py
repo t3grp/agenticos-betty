@@ -188,9 +188,7 @@ def status() -> Phase3Envelope:
     return _envelope({"enabled": enabled(), "enable_env": ENABLED_ENV, "modules": modules})
 
 
-# --- Orchestrator (#390) ---------------------------------------------------
-
-
+# Orchestrator (#390)
 def orchestrator_synthetic() -> Phase3Envelope:
     _require_enabled()
     module = _load("orchestrator")
@@ -233,9 +231,7 @@ def orchestrator_draft(request: OrchestratorDraftRequest) -> Phase3Envelope:
     return _envelope({"brief": brief}, "orchestrator")
 
 
-# --- Talent spine loading (#389) and join key (#388) -----------------------
-
-
+# Talent spine loading (#389) and join key (#388)
 def _load_report_summary(report: Any) -> dict[str, Any]:
     """Counts and provenance hashes only; accepted rows are not echoed."""
     return {
@@ -315,9 +311,7 @@ def spine_load(request: SpineLoadRequest) -> Phase3Envelope:
     return _envelope(_load_report_summary(report), "talent_spine_data_loading")
 
 
-# --- Reconciliations (#397, cross-checked by #388/#390 shapes) -------------
-
-
+# Reconciliations (#397, cross-checked by #388/#390 shapes)
 def _reconciliation_summaries(recs: list[Any]) -> list[dict[str, Any]]:
     summaries = []
     for rec in recs:
@@ -419,9 +413,7 @@ def reconciliations(request: ReconciliationsRequest) -> Phase3Envelope:
     )
 
 
-# --- Affordability (#392) ---------------------------------------------------
-
-
+# Affordability (#392)
 def _affordability_answer(module: ModuleType, request: AffordabilityRequest) -> dict[str, Any]:
     _refuse_forbidden_columns(request.rows)
     ingest = _call(
@@ -500,9 +492,7 @@ def affordability(request: AffordabilityRequest) -> Phase3Envelope:
     return _envelope(_affordability_answer(module, request), "affordability")
 
 
-# --- Channel routing (#398) -------------------------------------------------
-
-
+# Channel routing (#398)
 def _channel_routing_answer(module: ModuleType, request: ChannelRoutingRequest) -> dict[str, Any]:
     roles = [
         module.OpenRole(
@@ -615,9 +605,7 @@ def channel_routing(request: ChannelRoutingRequest) -> Phase3Envelope:
     return _envelope(_channel_routing_answer(module, request), "channel_routing_reskilling")
 
 
-# --- Briefs (#399 all audiences, #395 pilot AO) ------------------------------
-
-
+# Briefs (#399 all audiences, #395 pilot AO)
 def _synthetic_facts(module: ModuleType) -> Any:
     return module.SpineFacts(
         load_id="load_synthetic_001",
@@ -695,9 +683,7 @@ def briefs(request: BriefsRequest) -> Phase3Envelope:
     )
 
 
-# --- Sign-off queue (#408 ATP sign-off, #390 decisions, #399 pending) --------
-
-
+# Sign-off queue (#408 ATP sign-off, #390 decisions, #399 pending)
 def _synthetic_submission(module: ModuleType) -> Any:
     """One synthetic ATP submission in review, built fresh per call."""
     registry = module.Registry()

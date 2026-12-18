@@ -151,7 +151,7 @@ export function phase3ReskillBeforeBuyPct(roles: Phase3RoutingRole[]): number | 
 const PROVENANCE = {
   extractDate: "2026-12-01",
   // i18n-exempt: synthetic fixture owner role, replaced by the live payload
-  ownerRole: "Planning lead (synthetic)",
+  ownerRole: "Planning lead (synthetic)", // i18n-exempt: synthetic fixture label
 } as const;
 
 /**
@@ -172,7 +172,7 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       // i18n-exempt: synthetic fixture account/skill names
       account: "Account A (synthetic)",
       rp: "SAP",
-      skill: "Skill A (synthetic)",
+      skill: "Skill A (synthetic)", // i18n-exempt: synthetic fixture label
       month: "2027-02",
       ambitionFte: 42,
       atpFte: 40,
@@ -187,7 +187,7 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       // i18n-exempt: synthetic fixture account/skill names
       account: "Account B (synthetic)",
       rp: "SAP",
-      skill: "Skill B (synthetic)",
+      skill: "Skill B (synthetic)", // i18n-exempt: synthetic fixture label
       month: "2027-02",
       ambitionFte: 18,
       atpFte: 12,
@@ -202,7 +202,7 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       // i18n-exempt: synthetic fixture account/skill names
       account: "Account C (synthetic)",
       rp: "Oracle",
-      skill: "Skill C (synthetic)",
+      skill: "Skill C (synthetic)", // i18n-exempt: synthetic fixture label
       month: "2027-02",
       ambitionFte: 25,
       atpFte: 25,
@@ -217,7 +217,7 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       // i18n-exempt: synthetic fixture account/skill names
       account: "Account D (synthetic)",
       rp: "Oracle",
-      skill: "Skill D (synthetic)",
+      skill: "Skill D (synthetic)", // i18n-exempt: synthetic fixture label
       month: "2027-03",
       ambitionFte: 9,
       atpFte: 0,
@@ -294,7 +294,7 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       // i18n-exempt: synthetic fixture account/skill names
       account: "Account A (synthetic)",
       rp: "SAP",
-      skill: "Skill A (synthetic)",
+      skill: "Skill A (synthetic)", // i18n-exempt: synthetic fixture label
       channel: "reskill",
       ageingDays: 12,
       rationale: "adjacentBench",
@@ -306,7 +306,7 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       // i18n-exempt: synthetic fixture account/skill names
       account: "Account C (synthetic)",
       rp: "Oracle",
-      skill: "Skill C (synthetic)",
+      skill: "Skill C (synthetic)", // i18n-exempt: synthetic fixture label
       channel: "internal",
       ageingDays: 5,
       rationale: "exactBench",
@@ -318,7 +318,7 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       // i18n-exempt: synthetic fixture account/skill names
       account: "Account B (synthetic)",
       rp: "SAP",
-      skill: "Skill B (synthetic)",
+      skill: "Skill B (synthetic)", // i18n-exempt: synthetic fixture label
       channel: "contractor",
       ageingDays: 34,
       rationale: "spike",
@@ -330,7 +330,7 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       // i18n-exempt: synthetic fixture account/skill names
       account: "Account B (synthetic)",
       rp: "SAP",
-      skill: "Skill B (synthetic)",
+      skill: "Skill B (synthetic)", // i18n-exempt: synthetic fixture label
       channel: "unrouted",
       ageingDays: 67,
       rationale: "blocked",
@@ -409,14 +409,14 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       state: "exceptions",
       lastRun: "2026-12-17T00:00:00+08:00",
       exceptions: 5,
-      ownerRole: "Planning lead (synthetic)",
+      ownerRole: "Planning lead (synthetic)", // i18n-exempt: synthetic fixture label
     },
     {
       agent: "talentPlanning",
       state: "ok",
       lastRun: "2026-12-17T00:00:00+08:00",
       exceptions: 0,
-      ownerRole: "RP lead (synthetic)",
+      ownerRole: "RP lead (synthetic)", // i18n-exempt: synthetic fixture label
     },
     {
       agent: "affordability",
@@ -430,21 +430,21 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
       state: "exceptions",
       lastRun: "2026-12-17T00:00:00+08:00",
       exceptions: 1,
-      ownerRole: "Engine lead (synthetic)",
+      ownerRole: "Engine lead (synthetic)", // i18n-exempt: synthetic fixture label
     },
     {
       agent: "briefs",
       state: "ok",
       lastRun: "2026-12-17T00:00:00+08:00",
       exceptions: 0,
-      ownerRole: "Planning lead (synthetic)",
+      ownerRole: "Planning lead (synthetic)", // i18n-exempt: synthetic fixture label
     },
     {
       agent: "reconciliation",
       state: "exceptions",
       lastRun: "2026-12-17T00:00:00+08:00",
       exceptions: 5,
-      ownerRole: "Planning lead (synthetic)",
+      ownerRole: "Planning lead (synthetic)", // i18n-exempt: synthetic fixture label
     },
   ],
 };

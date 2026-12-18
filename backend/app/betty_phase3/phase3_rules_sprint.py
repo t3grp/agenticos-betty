@@ -148,7 +148,7 @@ def validate_rule(rule: Rule, spine_fields: set[str] | frozenset = SPINE_FIELDS)
     return problems
 
 
-# --- Deterministic predicates for priority rules (parameters, not magic) ---
+# Deterministic predicates for priority rules (parameters, not magic)
 @dataclass(frozen=True)
 class RuleParams:
     cap_ratio: float = 1.0 / 3.0

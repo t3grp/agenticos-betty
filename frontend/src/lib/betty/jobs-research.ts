@@ -14,7 +14,7 @@ import type {
   TableRead,
 } from "@/types/tables";
 
-const TABLE_PREFIX = "Betty · research_";
+const TABLE_PREFIX = "Betty · research_"; // i18n-exempt: server-only table prefix/error, not UI copy
 const PAGE_SIZE = 100;
 const MAX_ROWS = 1_000;
 const FINDING_COLUMNS = [
@@ -52,7 +52,7 @@ type ServerRecord = RecordList["items"][number];
 
 function column(table: TableRead, label: string): ColumnDef {
   const found = table.columns.find((item) => item.label === label && !item.archived);
-  if (!found) throw new Error("Research table schema is incomplete");
+  if (!found) throw new Error("Research table schema is incomplete"); // i18n-exempt: server-only table prefix/error, not UI copy
   return found;
 }
 
@@ -60,7 +60,7 @@ function filterValue(table: TableRead, label: string, value: string): string {
   const found = column(table, label);
   if (found.type !== "single_select") return value;
   const option = found.options.find((item) => item.label === value && !item.archived);
-  if (!option) throw new Error("Research table schema is incomplete");
+  if (!option) throw new Error("Research table schema is incomplete"); // i18n-exempt: server-only table prefix/error, not UI copy
   return option.id;
 }
 
@@ -73,7 +73,7 @@ async function resolveTable(name: string, headers: Record<string, string>): Prom
   const item = (listing?.items as ServerTableSummary[] | undefined)?.find(
     (candidate) => candidate.name === name && !candidate.archived_at,
   );
-  if (!item?.id) throw new Error("Research table is unavailable");
+  if (!item?.id) throw new Error("Research table is unavailable"); // i18n-exempt: server-only table prefix/error, not UI copy
   return backendFetch<TableRead>(`/api/v1/tables/${encodeURIComponent(item.id)}`, {
     headers,
     cache: "no-store",
@@ -119,7 +119,7 @@ async function queryRows(
     );
     if (!page?.has_more) return rows;
   }
-  throw new Error("Research table exceeds the read limit");
+  throw new Error("Research table exceeds the read limit"); // i18n-exempt: server-only table prefix/error, not UI copy
 }
 
 function optionLabel(table: TableRead, label: string, value: CellValue | undefined): string {
@@ -242,7 +242,7 @@ function singaporeDate(now: Date): string {
 export async function fetchBettyJobsResearchData(now = new Date()): Promise<BettyJobsResearchData> {
   const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
   const organizationId = bettyOrgId();
-  if (!accessToken || !organizationId) throw new Error("Betty research access is unavailable");
+  if (!accessToken || !organizationId) throw new Error("Betty research access is unavailable"); // i18n-exempt: server-only table prefix/error, not UI copy
   const headers = {
     Authorization: `Bearer ${accessToken}`,
     "X-Organization-Id": organizationId,
