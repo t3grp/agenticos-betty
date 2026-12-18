@@ -611,6 +611,52 @@ class LearningLoopRequest(_SyntheticInput):
     stale_extracts: list[str] = Field(default_factory=list, max_length=MAX_LINES)
 
 
+# --- Artifact persistence + sign-off audit (issue #387) --------------------
+# Saved artifacts wear a different envelope: persisted is true and state
+# moves with recorded decisions, but synthetic and commits-nothing never
+# change. A signed-off artifact records a review, not a commitment.
+class Phase3StoredEnvelope(BaseSchema):
+    """The label a persisted artifact answer wears."""
+
+    synthetic: Literal[True] = True
+    data_classification: Literal["synthetic only - no client data"] = (
+        "synthetic only - no client data"
+    )
+    state: Literal["draft", "pending_sign_off", "signed_off", "changes_requested", "rejected"] = (
+        "pending_sign_off"
+    )
+    persisted: Literal[True] = True
+    commits_nothing: Literal[True] = True
+    commitment_state: Literal["none"] = "none"
+    source_modules: list[str] = Field(default_factory=list)
+    data: Any = None
+
+
+class SaveArtifactRequest(_SyntheticInput):
+    """Save one named artifact view as a durable draft for sign-off.
+
+    The body is the artifact the view route produced; the service
+    re-derives title/kind/roles from the registry and re-checks the
+    content hash, so a caller cannot rename an artifact, widen its
+    sign-off roles or smuggle payroll columns into storage.
+    """
+
+    slug: str = Field(pattern=ROLE_PATTERN, max_length=80)
+    body: Any = None
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class SignOffDecisionRequest(_SyntheticInput):
+    """Record one owner role's decision on a saved artifact.
+
+    The actor is the signed-in session user, never a body field; agent
+    and API-key credentials refuse in the service. The claimed domain
+    role must be one of the artifact's required roles.
+    """
+
+    role: Literal["rp_lead", "engine_lead", "tsc_finance", "cg_lead", "planning_lead", "tpo_lead"]
+    decision: Literal["approve", "request_changes", "reject"]
+    rationale: str = Field(default="", max_length=2_000)
 class BedrockDraftRequest(_SyntheticInput):
     """One synthetic drafting task for a Phase 3 module, via Bedrock.
 

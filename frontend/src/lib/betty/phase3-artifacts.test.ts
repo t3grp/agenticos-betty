@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   normalizeArtifact,
   normalizeArtifactCatalog,
+  normalizeSavedArtifact,
+  parseStoredEnvelope,
 } from "@/lib/betty/phase3-artifacts";
 
 const ARTIFACT = {
@@ -50,10 +52,57 @@ describe("phase3 artifacts", () => {
     expect(artifact.sections[0]?.count).toBe(3);
   });
 
-  it("refuses an unlabelled artifact", () => {
+  it("normalises a saved artifact and its decisions", () => {
+    const saved = normalizeSavedArtifact({
+      artifact: {
+        id: "row-1",
+        artifact_id: "atp_signoff:abc123",
+        slug: "atp_signoff",
+        kind: "sign_off_queue",
+        title: "ATP sign-off queue",
+        owner_role: "rp_lead",
+        required_roles: ["rp_lead", "tsc_finance"],
+        state: "pending_sign_off",
+        synthetic: true,
+        commits_nothing: true,
+        commitment_state: "none",
+        content_hash: "abc123",
+        created_at: "2027-01-10T00:00:00Z",
+        sign_off: {
+          state: "pending_sign_off",
+          required_roles: ["rp_lead", "tsc_finance"],
+          missing_roles: ["tsc_finance"],
+          decisions: [
+            {
+              actor_user_id: "user-1",
+              actor_role: "rp_lead",
+              decision: "approve",
+              rationale: "reviewed",
+              decided_at: "2027-01-10T01:00:00Z",
+            },
+          ],
+        },
+      },
+    });
+    expect(saved.state).toBe("pending_sign_off");
+    expect(saved.sign_off.missing_roles).toEqual(["tsc_finance"]);
+    expect(saved.commitment_state).toBe("none");
+  });
+
+  it("refuses a stored envelope that commits something", () => {
     expect(() =>
-      normalizeArtifact({ artifact: { ...ARTIFACT, synthetic: false } }),
+      parseStoredEnvelope({
+        synthetic: true,
+        persisted: true,
+        commits_nothing: false,
+        commitment_state: "none",
+        data: {},
+      }),
     ).toThrow();
+  });
+
+  it("refuses an unlabelled artifact", () => {
+    expect(() => normalizeArtifact({ artifact: { ...ARTIFACT, synthetic: false } })).toThrow();
     expect(() =>
       normalizeArtifact({ artifact: { ...ARTIFACT, commits_nothing: false } }),
     ).toThrow();
