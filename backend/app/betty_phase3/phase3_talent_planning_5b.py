@@ -2,10 +2,10 @@
 
 Pure Python, no external calls, no client/private data, no secrets.
 Output is a draft plan for named-owner sign-off; no autonomous headcount,
-budget or hire commits (``commit_plan`` refuses unsigned drafts).
+budget or hire commits (`commit_plan` refuses unsigned drafts).
 
 5B taxonomy (build/buy/borrow/bot/balance) is NOT settled until the
-workshop accepts it: plans carry ``taxonomy_confirmed=False`` by default and
+workshop accepts it: plans carry `taxonomy_confirmed=False` by default and
 flag that as an exception. Rounding: allocations are rounded to 2dp by the
 largest-remainder method so they sum *exactly* to demand FTE.
 """
@@ -112,8 +112,8 @@ def affordability_cap(affordable: AffordableLine) -> float:
     """Affordable FTE ceiling.
 
     Rule (to be accepted in the rules sprint): headcount growth capped at
-    ~1/3 of revenue growth, i.e. ``headcount_cap * (1 + growth/3)`` is the
-    growth ceiling and the affordable line's own ``affordable_fte`` binds
+    ~1/3 of revenue growth, i.e. `headcount_cap * (1 + growth/3)` is the
+    growth ceiling and the affordable line's own `affordable_fte` binds
     below it. Placeholder lines still compute, but callers must flag them.
     """
     growth_ceiling = affordable.headcount_cap * (
@@ -130,7 +130,7 @@ def reskilling_before_buy(line: AmbitionLine, reskillable_fte: float) -> float:
 
 
 def _largest_remainder(raw: dict[Channel5B, float], total: float) -> dict[Channel5B, float]:
-    """Round to 2dp so allocations sum exactly to ``total`` (2dp)."""
+    """Round to 2dp so allocations sum exactly to `total` (2dp)."""
     cents = {c: int(v * 100) for c, v in raw.items()}  # floor for v >= 0
     remainder = round(total * 100) - sum(cents.values())
     order = sorted(raw, key=lambda c: raw[c] * 100 - cents[c], reverse=True)

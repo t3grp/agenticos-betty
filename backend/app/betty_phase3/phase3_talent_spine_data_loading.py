@@ -12,7 +12,7 @@ Rules (spec sections 4-5):
 Every accepted record carries provenance: source system/file, extract date,
 load timestamp, owner, and a deterministic row hash.
 Missing revenue extract => placeholder affordability ratios must be flagged
-in every downstream brief (see ``placeholder_ratios_required``).
+in every downstream brief (see `placeholder_ratios_required`).
 """
 
 import hashlib
@@ -198,7 +198,7 @@ def row_quarantine_reason(
     """Return a quarantine reason, or None if the row may load.
 
     File-level faults (missing columns, duplicate PK, invalid month/RP) are
-    handled by ``load_extract`` before this is called.
+    handled by `load_extract` before this is called.
     """
     extract = _parse_date(row.get("extract_date", ""))
     if extract is None:

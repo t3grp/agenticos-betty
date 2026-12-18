@@ -1,6 +1,6 @@
 """The Betty Phase 3 synthetic routes, through the app: the wire contract.
 
-Gate first: ``betty:view`` is owner/admin only, the API is default-off,
+Gate first: `betty:view` is owner/admin only, the API is default-off,
 and every answer is labelled synthetic/draft/persisted-nothing. The
 module-backed answers additionally need their draft PRs merged, so those
 tests skip until the module is present rather than failing the suite

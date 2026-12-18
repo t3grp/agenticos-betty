@@ -7,7 +7,7 @@ only joins, reconciles and queues exceptions for human review.
 Decision model (workshop still owns the actual decision):
   A composite natural key (recommended MVP): ambition rp+skill_id+month+
     account_id; ATP rp+skill_id+month; roles account_id+rp+skill_id.
-  B spine surrogate ``spine_line_id`` + source cross-reference. The surrogate
+  B spine surrogate `spine_line_id` + source cross-reference. The surrogate
     is assigned deterministically from day one even under A, so a later
     migration to B needs no re-keying.
   C canonical IDs only -- recordable only when alignment is proven.

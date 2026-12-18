@@ -2,11 +2,11 @@
 
 Every response carries the same envelope: synthetic, draft, persisted
 nothing, commits nothing. Every request that carries caller-supplied rows
-must declare ``data_classification="synthetic"`` - this surface has no
+must declare `data_classification="synthetic"` - this surface has no
 client-data path, and a body that does not say so is refused by validation
 before any module runs.
 
-Owner fields are role labels (``rp_lead_role``), never person names.
+Owner fields are role labels (`rp_lead_role`), never person names.
 Actor identity for sign-off is never taken from the body; it comes from
 the authenticated session in the service layer.
 """

@@ -1,13 +1,13 @@
 """Betty Phase 3 synthetic API: orchestrator, spine, reconciliations,
 affordability, channel routing, briefs and the sign-off queue.
 
-Mounted at ``/api/v1/betty/phase3`` by ``app.api.routes.v1``. Console-only
-on purpose: no ``PUBLIC`` or ``ASSISTANT`` marker, so organization API
-keys are refused before lookup (see ``app.api.public_api``) and only a
+Mounted at `/api/v1/betty/phase3` by `app.api.routes.v1`. Console-only
+on purpose: no `PUBLIC` or `ASSISTANT` marker, so organization API
+keys are refused before lookup (see `app.api.public_api`) and only a
 signed-in session reaches these routes. Every route additionally requires
-``betty:view``, which owner and admin hold and no other role does.
+`betty:view`, which owner and admin hold and no other role does.
 
-Synthetic only, default-off (``BETTY_PHASE3_SYNTHETIC_ENABLED=1``),
+Synthetic only, default-off (`BETTY_PHASE3_SYNTHETIC_ENABLED=1`),
 stateless and read/compute-only: agents draft, named owner roles sign
 off, and nothing here persists or commits. The sign-off decision route
 is a preview that validates and discards; a durable queue belongs on

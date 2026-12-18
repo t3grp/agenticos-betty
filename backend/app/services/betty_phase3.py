@@ -1,6 +1,6 @@
 """Adapter between the Phase 3 synthetic modules and the HTTP API.
 
-The modules under ``app.betty_phase3`` are pure Python, stateless and
+The modules under `app.betty_phase3` are pure Python, stateless and
 synthetic-only (draft PRs #388-#411, issue #387). This service is the
 only place that imports them, and it imports each one lazily per call:
 
@@ -14,10 +14,10 @@ only place that imports them, and it imports each one lazily per call:
   sign-off queue needs durable storage and audit - use the existing
   workflow approvals surface for that, not this synthetic preview.
 
-Default-off, following ``app.services.bee_runtime``: the synthetic API
-answers only when ``BETTY_PHASE3_SYNTHETIC_ENABLED`` is exactly ``1``.
+Default-off, following `app.services.bee_runtime`: the synthetic API
+answers only when `BETTY_PHASE3_SYNTHETIC_ENABLED` is exactly `1`.
 Unlike BEE staging there is no organization pin, because nothing is
-staged or read: the ``betty:view`` permission on the router (owner and
+staged or read: the `betty:view` permission on the router (owner and
 admin only) is the gate, and the data is synthetic by construction.
 
 Caller-supplied rows are never echoed back or logged. Spine and
@@ -157,7 +157,7 @@ def _refuse_forbidden_columns(rows: list[dict[str, Any]]) -> None:
 def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
     """Run one pure module function, mapping its refusals to API errors.
 
-    Module ``ValueError`` messages can quote the synthetic input back, so
+    Module `ValueError` messages can quote the synthetic input back, so
     the answer names the refusal without echoing the row.
     """
     try:
@@ -174,8 +174,8 @@ def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
 def status() -> Phase3Envelope:
     """Which Phase 3 modules are merged, and whether the API is enabled.
 
-    Answered even while disabled (still behind ``betty:view``) so the
-    console can show why the other routes refuse. ``find_spec`` only:
+    Answered even while disabled (still behind `betty:view`) so the
+    console can show why the other routes refuse. `find_spec` only:
     checking availability must not import a module.
     """
     modules = {}
@@ -753,7 +753,7 @@ def sign_off_preview(request: SignOffPreviewRequest, ctx: AuthContext) -> Phase3
 
     The actor is the session user. An API key, an agent run or a
     subject-less context cannot sign, mirroring the module's own
-    ``agent:`` refusal and its submitter-cannot-sign rule. The claimed
+    `agent:` refusal and its submitter-cannot-sign rule. The claimed
     domain role is not yet mapped to a platform user, which is exactly
     why this is a preview: a durable queue must resolve that mapping
     before a decision here can count.

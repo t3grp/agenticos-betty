@@ -2,8 +2,8 @@
 
 Pure Python, no external calls, no client/private data, no secrets.
 Hard rule: agents draft; named owner roles sign off. There is no autonomous
-commit path -- ``commit`` refuses anything not signed off by its named
-owner with timestamp and rationale, and ``orchestrate`` only ever produces
+commit path -- `commit` refuses anything not signed off by its named
+owner with timestamp and rationale, and `orchestrate` only ever produces
 a draft brief.
 
 Sequence: validate -> apply accepted rules only -> three reconciliations ->
@@ -196,7 +196,7 @@ def run_reconciliations(
     Keys: revenue_supported_fte, official_atp_fte, ambition_fte,
     rp_line_fte, skill_demand_fte. Missing keys default to 0 and are
     surfaced as exceptions (never silently dropped); unmatched/quarantined
-    rows passed via ``exceptions`` are attached with owners.
+    rows passed via `exceptions` are attached with owners.
     """
     exceptions = exceptions or {}
     for key, value in spine.items():
