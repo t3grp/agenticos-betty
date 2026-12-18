@@ -102,9 +102,7 @@ describe("phase3 artifacts", () => {
   });
 
   it("refuses an unlabelled artifact", () => {
-    expect(() =>
-      normalizeArtifact({ artifact: { ...ARTIFACT, synthetic: false } }),
-    ).toThrow();
+    expect(() => normalizeArtifact({ artifact: { ...ARTIFACT, synthetic: false } })).toThrow();
     expect(() =>
       normalizeArtifact({ artifact: { ...ARTIFACT, commits_nothing: false } }),
     ).toThrow();

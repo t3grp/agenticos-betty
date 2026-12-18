@@ -121,8 +121,7 @@ export function normalizeArtifact(data: unknown): Phase3Artifact {
     content_hash: artifact.content_hash,
     sections: sections.filter(isRecord).map((section) => ({
       name: stringOr(section.name),
-      shape:
-        section.shape === "list" || section.shape === "object" ? section.shape : "value",
+      shape: section.shape === "list" || section.shape === "object" ? section.shape : "value",
       count: typeof section.count === "number" ? section.count : 0,
     })),
     body: artifact.body ?? null,
@@ -260,9 +259,7 @@ export function normalizeSavedArtifact(data: unknown): Phase3SavedArtifact {
   };
 }
 
-export async function saveArtifact(
-  artifact: Phase3Artifact,
-): Promise<Phase3SavedArtifact> {
+export async function saveArtifact(artifact: Phase3Artifact): Promise<Phase3SavedArtifact> {
   const payload = await apiClient.post<unknown>("/betty/phase3/artifacts/saved", {
     data_classification: "synthetic",
     slug: artifact.slug,

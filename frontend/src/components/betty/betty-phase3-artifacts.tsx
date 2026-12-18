@@ -60,9 +60,7 @@ function ArtifactDetail({
       <p className={`mt-2 ${MUTED}`}>{artifact.description}</p>
       <dl className="mt-4 space-y-1 text-sm">
         <div>{t("ownerRole", { role: artifact.owner_role })}</div>
-        <div>
-          {t("signOffPending", { roles: artifact.sign_off.required_roles.join(", ") })}
-        </div>
+        <div>{t("signOffPending", { roles: artifact.sign_off.required_roles.join(", ") })}</div>
         <div>{t("commitment", { state: artifact.commitment_state })}</div>
         <div className="break-all">
           {t("provenance", { id: artifact.artifact_id, hash: artifact.content_hash })}
@@ -93,7 +91,6 @@ function ArtifactDetail({
   );
 }
 
-
 function SavedArtifacts({
   saved,
   onDecide,
@@ -112,8 +109,7 @@ function SavedArtifacts({
 }) {
   const t = useTranslations("betty.phase3.artifacts");
   const [role, setRole] = useState("");
-  const [decision, setDecision] =
-    useState<Phase3SignOffDecision["decision"]>("approve");
+  const [decision, setDecision] = useState<Phase3SignOffDecision["decision"]>("approve");
   const [rationale, setRationale] = useState("");
   if (saved.length === 0) return null;
   return (
@@ -122,10 +118,7 @@ function SavedArtifacts({
       <p className={`mt-2 ${MUTED}`}>{t("savedIntro")}</p>
       <ul className="mt-4 space-y-4">
         {saved.map((entry) => (
-          <li
-            key={entry.id}
-            className="min-w-0 rounded-xl border border-[var(--betty-border)] p-4"
-          >
+          <li key={entry.id} className="min-w-0 rounded-xl border border-[var(--betty-border)] p-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{entry.title}</span>
               <span className={CHIP}>{entry.state}</span>
@@ -170,9 +163,7 @@ function SavedArtifacts({
                     className="ml-2 min-h-9 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] px-2"
                     value={decision}
                     onChange={(event) =>
-                      setDecision(
-                        event.target.value as Phase3SignOffDecision["decision"],
-                      )
+                      setDecision(event.target.value as Phase3SignOffDecision["decision"])
                     }
                   >
                     <option value="approve">{t("approve")}</option>
@@ -198,11 +189,7 @@ function SavedArtifacts({
                 </button>
               </div>
             )}
-            <button
-              type="button"
-              className={`${BUTTON} mt-3`}
-              onClick={() => onAudit(entry.id)}
-            >
+            <button type="button" className={`${BUTTON} mt-3`} onClick={() => onAudit(entry.id)}>
               {t("auditTrail")}
             </button>
             {(audit[entry.id] ?? []).map((item, index) => (
@@ -299,18 +286,14 @@ export function BettyPhase3Artifacts() {
                   <span className={CHIP}>{entry.kind}</span>
                 </div>
                 <p className={`mt-1 ${MUTED}`}>{entry.description}</p>
-                <p className={`mt-1 ${MUTED}`}>
-                  {t("ownerRole", { role: entry.owner_role })}
-                </p>
+                <p className={`mt-1 ${MUTED}`}>{t("ownerRole", { role: entry.owner_role })}</p>
                 <button
                   type="button"
                   className={`${BUTTON} mt-3`}
                   disabled={!entry.available || loadingSlug === entry.slug}
                   onClick={() => open(entry.slug)}
                 >
-                  {entry.available
-                    ? t("open")
-                    : t("notMerged", { pr: entry.draft_pr })}
+                  {entry.available ? t("open") : t("notMerged", { pr: entry.draft_pr })}
                 </button>
               </li>
             ))}
