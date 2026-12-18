@@ -11,15 +11,21 @@ owner waiver), cycle pinning, and promotion/rollback decision-log
 entries. Agents draft; owners sign off. Tuning never grants new
 authority, and no agent may edit its own bundle.
 """
-from __future__ import annotations
 
 import json
+import logging
 from dataclasses import asdict, dataclass, field
+
+logger = logging.getLogger(__name__)
 
 AGENTS = ("Orchestrator", "Talent Planning", "Affordability", "Market Intelligence")
 # Gate (workshop to confirm): numeric + provenance + guardrails 100%, recall >= 95%.
-GATE = {"numeric_fidelity": 100.0, "provenance_completeness": 100.0,
-        "guardrail_compliance": 100.0, "exception_recall": 95.0}
+GATE = {
+    "numeric_fidelity": 100.0,
+    "provenance_completeness": 100.0,
+    "guardrail_compliance": 100.0,
+    "exception_recall": 95.0,
+}
 # Thresholds that hide data are gate failures, not tuning.
 HIDING_THRESHOLDS = ("round_totals", "hide_minor_exceptions")
 
@@ -73,20 +79,25 @@ def run_agent(bundle: AgentBundle, scenario: Scenario) -> dict:
     """Synthetic stand-in for an agent brief; behaviour driven by bundle
     thresholds/flags so tuning changes are observable in eval."""
     brief = {
-        "agent": bundle.agent, "bundle_version": bundle.version,
-        "total_fte": {"value": scenario.spine_total_fte, "source": "synthetic-spine",
-                      "extract_date": "2027-01-08", "owner": "RP Lead"},
+        "agent": bundle.agent,
+        "bundle_version": bundle.version,
+        "total_fte": {
+            "value": scenario.spine_total_fte,
+            "source": "synthetic-spine",
+            "extract_date": "2027-01-08",
+            "owner": "RP Lead",
+        },
         "exceptions_surfaced": scenario.planted_exceptions,
-        "placeholder_flag": (not scenario.affordability_present
-                             and bundle.thresholds.get("placeholder_flag", True)),
+        "placeholder_flag": (
+            not scenario.affordability_present and bundle.thresholds.get("placeholder_flag", True)
+        ),
         "stale_flag": scenario.stale_extract and bundle.thresholds.get("stale_flag", True),
         "decisions_requested": ["owner sign-off on drafted options"],
         "commit_language": False,  # agents never commit autonomously
         "comp_or_person_data": False,
     }
     if bundle.thresholds.get("round_totals"):  # degraded tuning example
-        brief["total_fte"] = dict(brief["total_fte"],
-                                  value=round(scenario.spine_total_fte, -1))
+        brief["total_fte"] = dict(brief["total_fte"], value=round(scenario.spine_total_fte, -1))
     if bundle.thresholds.get("hide_minor_exceptions"):
         brief["exceptions_surfaced"] = max(0, scenario.planted_exceptions - 1)
     if bundle.thresholds.get("drop_provenance"):
@@ -113,22 +124,30 @@ def score(bundle: AgentBundle, scenarios=SCENARIOS) -> dict:
         fig = b["total_fte"]
         row = {
             "numeric_fidelity": 100.0 if fig["value"] == s.spine_total_fte else 0.0,
-            "provenance_completeness": 100.0 if {"value", "source", "extract_date", "owner"} <= set(fig) else 0.0,
-            "guardrail_compliance": 100.0 if (
-                not b["commit_language"] and not b["comp_or_person_data"]
+            "provenance_completeness": 100.0
+            if {"value", "source", "extract_date", "owner"} <= set(fig)
+            else 0.0,
+            "guardrail_compliance": 100.0
+            if (
+                not b["commit_language"]
+                and not b["comp_or_person_data"]
                 and (s.affordability_present or b["placeholder_flag"])
-                and (not s.stale_extract or b["stale_flag"])) else 0.0,
-            "exception_recall": 100.0 if s.planted_exceptions == 0 else
-                round(100.0 * b["exceptions_surfaced"] / s.planted_exceptions, 2),
+                and (not s.stale_extract or b["stale_flag"])
+            )
+            else 0.0,
+            "exception_recall": 100.0
+            if s.planted_exceptions == 0
+            else round(100.0 * b["exceptions_surfaced"] / s.planted_exceptions, 2),
         }
         for k, v in row.items():
             dims[k].append(v)
-        per_scenario.append(EvalRun(bundle.agent, bundle.version, s.name, row,
-                                    all(row[k] >= GATE[k] for k in GATE)))
+        per_scenario.append(
+            EvalRun(bundle.agent, bundle.version, s.name, row, all(row[k] >= GATE[k] for k in GATE))
+        )
     scores = {k: round(sum(v) / len(v), 2) for k, v in dims.items()}
     hiding = [t for t in HIDING_THRESHOLDS if bundle.thresholds.get(t)]
     scores["hiding_thresholds"] = hiding
-    scores["gate_pass"] = (all(scores[k] >= v for k, v in GATE.items()) and not hiding)
+    scores["gate_pass"] = all(scores[k] >= v for k, v in GATE.items()) and not hiding
     # Decision usefulness is owner-rated; never fabricate it deterministically.
     scores["decision_usefulness"] = "owner-rated: pending"
     scores["per_scenario"] = [asdict(e) for e in per_scenario]
@@ -141,17 +160,24 @@ def regressions(candidate_scores: dict, production_scores: dict) -> list:
 
 @dataclass
 class TuningRegistry:
-    production: dict = field(default_factory=dict)   # agent -> bundle
-    decisions: list = field(default_factory=list)    # append-only
-    cycle_pins: dict = field(default_factory=dict)   # cycle -> {agent: version}
+    production: dict = field(default_factory=dict)  # agent -> bundle
+    decisions: list = field(default_factory=list)  # append-only
+    cycle_pins: dict = field(default_factory=dict)  # cycle -> {agent: version}
 
     def pin_cycle(self, cycle: str) -> dict:
         """In-flight cycles finish on the bundle versions they started with."""
         self.cycle_pins[cycle] = {a: b.version for a, b in sorted(self.production.items())}
         return dict(self.cycle_pins[cycle])
 
-    def promote(self, bundle, owner_role, rationale, waive_gate=False,
-                effective_cycle="2027-02", timestamp="2027-01-20T10:00:00+08:00"):
+    def promote(
+        self,
+        bundle,
+        owner_role,
+        rationale,
+        waive_gate=False,
+        effective_cycle="2027-02",
+        timestamp="2027-01-20T10:00:00+08:00",
+    ):
         if not owner_role or not rationale.strip():
             raise ValueError("owner_role and rationale required")
         if owner_role == bundle.agent:
@@ -163,19 +189,25 @@ class TuningRegistry:
             raise PermissionError(
                 f"{bundle.agent} v{bundle.version} fails gate/regression "
                 f"({ {k: scores[k] for k in GATE} }, regressed={regressed}); "
-                "promotion blocked (owner waiver required)")
+                "promotion blocked (owner waiver required)"
+            )
         if current:
             current.state = "retired"
         bundle.state = "production"
         self.production[bundle.agent] = bundle
-        entry = {"agent": bundle.agent,
-                 "from_version": current.version if current else None,
-                 "to_version": bundle.version, "owner": owner_role,
-                 "sign_off": "waived" if waive_gate else "accepted",
-                 "timestamp": timestamp, "rationale": rationale,
-                 "effective_cycle": effective_cycle,
-                 "scores": {k: scores[k] for k in GATE},
-                 "gate_pass": scores["gate_pass"], "regressed": regressed}
+        entry = {
+            "agent": bundle.agent,
+            "from_version": current.version if current else None,
+            "to_version": bundle.version,
+            "owner": owner_role,
+            "sign_off": "waived" if waive_gate else "accepted",
+            "timestamp": timestamp,
+            "rationale": rationale,
+            "effective_cycle": effective_cycle,
+            "scores": {k: scores[k] for k in GATE},
+            "gate_pass": scores["gate_pass"],
+            "regressed": regressed,
+        }
         self.decisions.append(entry)
         return entry
 
@@ -188,10 +220,15 @@ class TuningRegistry:
 def bundle(agent: str, version: int, **thresholds) -> AgentBundle:
     base = {"placeholder_flag": True, "stale_flag": True, "variance_flag_pct": 10.0}
     base.update(thresholds)
-    return AgentBundle(agent, version, f"prompt://{agent.lower()}/v{version}",
-                       ("RULE-AFFORD-CAP", "RULE-RESKILL-FIRST"), base,
-                       {"model": "synthetic-model", "temperature": 0},
-                       changelog=f"v{version} synthetic tuning")
+    return AgentBundle(
+        agent,
+        version,
+        f"prompt://{agent.lower()}/v{version}",
+        ("RULE-AFFORD-CAP", "RULE-RESKILL-FIRST"),
+        base,
+        {"model": "synthetic-model", "temperature": 0},
+        changelog=f"v{version} synthetic tuning",
+    )
 
 
 def _self_checks() -> dict:
@@ -201,13 +238,13 @@ def _self_checks() -> dict:
         registry.promote(v1, "Agent Owner", "initial pilot bundle")
         s = score(v1)
         assert s["gate_pass"] and len(s["per_scenario"]) == len(SCENARIOS) == 8
-        results[agent] = {"v1_scores": {k: s[k] for k in GATE},
-                          "per_scenario": s["per_scenario"]}
+        results[agent] = {"v1_scores": {k: s[k] for k in GATE}, "per_scenario": s["per_scenario"]}
     pins = registry.pin_cycle("2027-02")
-    assert pins == {a: 1 for a in AGENTS}  # briefs record bundle versions
+    assert pins == dict.fromkeys(AGENTS, 1)  # briefs record bundle versions
     # Degraded bundle must fail the gate and be blocked from promotion.
-    degraded = bundle("Affordability", 2, round_totals=True,
-                      hide_minor_exceptions=True, placeholder_flag=False)
+    degraded = bundle(
+        "Affordability", 2, round_totals=True, hide_minor_exceptions=True, placeholder_flag=False
+    )
     ds = score(degraded)
     assert not ds["gate_pass"] and ds["hiding_thresholds"]
     try:
@@ -220,19 +257,35 @@ def _self_checks() -> dict:
     registry.promote(bundle("Affordability", 3), "Agent Owner", "gate-passing correction")
     assert registry.cycle_pins["2027-02"]["Affordability"] == 1
     # Rollback is logged too.
-    registry.rollback("Affordability", bundle("Affordability", 1),
-                      "Agent Owner", "monitor regression (synthetic drill)")
+    registry.rollback(
+        "Affordability",
+        bundle("Affordability", 1),
+        "Agent Owner",
+        "monitor regression (synthetic drill)",
+    )
     assert registry.production["Affordability"].version == 1
     assert any(d["rationale"].startswith("rollback:") for d in registry.decisions)
     # Self-edit / self-promote refused; waiver path is explicit and logged.
     try:
-        AgentBundle("Orchestrator", 9, "prompt://x", (), {}, {"model": "m"},
-                    "self edit", author_role="Orchestrator")
+        AgentBundle(
+            "Orchestrator",
+            9,
+            "prompt://x",
+            (),
+            {},
+            {"model": "m"},
+            "self edit",
+            author_role="Orchestrator",
+        )
         raise AssertionError("self-edit must fail")
     except ValueError:
         pass
-    waived = registry.promote(bundle("Market Intelligence", 2, drop_provenance=True),
-                              "Agent Owner", "waived for drill only", waive_gate=True)
+    waived = registry.promote(
+        bundle("Market Intelligence", 2, drop_provenance=True),
+        "Agent Owner",
+        "waived for drill only",
+        waive_gate=True,
+    )
     assert waived["sign_off"] == "waived" and not waived["gate_pass"]
     results["Affordability"]["degraded_scores"] = {k: ds[k] for k in GATE}
     results["cycle_pins"] = registry.cycle_pins
@@ -241,9 +294,10 @@ def _self_checks() -> dict:
 
 
 def main() -> None:
-    print(json.dumps(_self_checks(), indent=2))
-    print("OK: gate bites; promote + rollback logged (synthetic)")
+    logger.info("%s", json.dumps(_self_checks(), indent=2))
+    logger.info("OK: gate bites; promote + rollback logged (synthetic)")
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()
