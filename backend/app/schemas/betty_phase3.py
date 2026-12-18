@@ -609,3 +609,17 @@ class LearningLoopRequest(_SyntheticInput):
     cycle: str = Field(default="", max_length=16)
     unmatched_aliases: list[str] = Field(default_factory=list, max_length=MAX_LINES)
     stale_extracts: list[str] = Field(default_factory=list, max_length=MAX_LINES)
+
+
+class BedrockDraftRequest(_SyntheticInput):
+    """One synthetic drafting task for a Phase 3 module, via Bedrock.
+
+    Synthetic only, like every request here: the task text is sent to the
+    model only when the Bedrock seam is explicitly enabled and pinned to
+    the caller's organization, and the answer is a draft for the named
+    owner role to sign off. Nothing is persisted or committed.
+    """
+
+    module: str = Field(pattern=r"^[a-z][a-z0-9_]{1,63}$")
+    task: str = Field(min_length=1, max_length=4000)
+    owner_role: str = Field(default="TP&O", pattern=OWNER_LABEL_PATTERN)

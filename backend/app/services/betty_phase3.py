@@ -20,21 +20,31 @@ Unlike BEE staging there is no organization pin, because nothing is
 staged or read: the `betty:view` permission on the router (owner and
 admin only) is the gate, and the data is synthetic by construction.
 
+The Bedrock seam at the end of this module is the one place a Phase 3
+draft may come from a model: default-off, pinned to one organization,
+resolved through the existing model-profile machinery (ambient AWS
+identity, no stored key), provenance-labelled, and still only a draft
+for a named owner role. With any piece missing it falls back to a
+labelled synthetic draft instead of calling a model.
+
 Caller-supplied rows are never echoed back or logged. Spine and
 affordability answers carry counts, quarantine reasons and provenance
 hashes only, and payroll/compensation columns are refused up front.
 """
 
+import hashlib
 import importlib
 import importlib.util
 import os
 import re
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, is_dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from enum import Enum
 from types import ModuleType
 from typing import Any
+from uuid import UUID
 
 from app.core.exceptions import (
     AuthorizationError,
@@ -45,6 +55,7 @@ from app.core.permissions import AuthContext
 from app.schemas.betty_phase3 import (
     AffordabilityRequest,
     AgentTuningRequest,
+    BedrockDraftRequest,
     BriefsRequest,
     CareHooksRequest,
     ChannelRoutingRequest,
@@ -78,6 +89,23 @@ from app.schemas.betty_phase3 import (
 )
 
 ENABLED_ENV = "BETTY_PHASE3_SYNTHETIC_ENABLED"
+
+# Bedrock seam (issue #387): a second, separate default-off flag. The
+# synthetic API being on never implies model spend; Bedrock drafting
+# additionally needs BETTY_PHASE3_BEDROCK_ENABLED=1, the organization pin
+# below, and a Bedrock model profile in that organization. Any missing
+# piece answers with the labelled synthetic fallback, never a model call.
+BEDROCK_ENABLED_ENV = "BETTY_PHASE3_BEDROCK_ENABLED"
+# The same pin embedding resolution uses for the backend AWS identity:
+# ambient credentials are deployment-wide, so exactly one organization
+# may spend them.
+BEDROCK_ORGANIZATION_ENV = "BETTY_BEDROCK_ORGANIZATION_ID"
+# Which profile in the pinned organization: an explicit profile id wins,
+# otherwise the label the Betty agent seed already uses.
+BEDROCK_PROFILE_ID_ENV = "BETTY_PHASE3_BEDROCK_PROFILE_ID"
+BEDROCK_PROFILE_LABEL_ENV = "BETTYOS_MODEL_PROFILE"
+BEDROCK_PROVIDER = "bedrock"
+BEDROCK_MAX_OUTPUT_CHARS = 8000
 
 # slug -> (module, draft PR that adds it). Foundation #388-#395 first;
 # the reconciliations / channel-routing / briefs / sign-off modules the
@@ -234,7 +262,14 @@ def status() -> Phase3Envelope:
         except ImportError, ValueError:
             available = False
         modules[slug] = {"available": available, "draft_pr": pr_number}
-    return _envelope({"enabled": enabled(), "enable_env": ENABLED_ENV, "modules": modules})
+    return _envelope(
+        {
+            "enabled": enabled(),
+            "enable_env": ENABLED_ENV,
+            "modules": modules,
+            "bedrock": bedrock_status(),
+        }
+    )
 
 
 # Orchestrator (#390)
@@ -1932,3 +1967,243 @@ async def kb_ingestion_ingest(
         reference_date=reference_date,
     )
     return _envelope(result, "kb_ingestion")
+
+
+# Bedrock drafting seam (issue #387)
+#
+# Phase 3 modules stay pure and synthetic; this is where a module's
+# drafting task may be answered by the organization's Bedrock model
+# profile instead of the deterministic synthetic fallback. Resolution
+# goes through ModelProfileService, so the profile's provider/model and
+# the ambient AWS identity (backend credential chain, AWS_REGION, no
+# stored key) are exactly what agent runs already use - no second
+# credential path, no model id or secret in this repo.
+#
+# Every refusal is graceful and labelled: disabled flag, unpinned or
+# mismatched organization, absent/non-Bedrock/personal/keyed profile,
+# or a model error all answer `mode="synthetic_fallback"` with a reason
+# code and no model call (or no model output). A model answer carries
+# provenance (provider, model, profile, prompt/output hashes, region)
+# and remains a draft: agents draft, the named owner role signs off
+# outside this API, and nothing here persists or commits.
+
+# (spec, refusal_reason): exactly one of the two is set. `spec` is a
+# ModelRequestSpec from ModelProfileService; tests inject fakes.
+BedrockSpecResolver = Callable[[Any, UUID], Awaitable[tuple[Any | None, str | None]]]
+BedrockModelRunner = Callable[[Any, str], Awaitable[str]]
+
+_BEDROCK_INSTRUCTIONS = (
+    "You draft for Betty Phase 3 workforce planning. The input is synthetic "
+    "only - no client data. Produce a concise draft for a named owner role "
+    "to review and sign off. Never present the draft as decided, approved "
+    "or committed, and flag every assumption or missing input explicitly."
+)
+
+
+def bedrock_enabled() -> bool:
+    return os.environ.get(BEDROCK_ENABLED_ENV) == "1"
+
+
+def _bedrock_organization_id() -> UUID | None:
+    configured = os.environ.get(BEDROCK_ORGANIZATION_ENV, "").strip()
+    try:
+        return UUID(configured)
+    except ValueError:
+        return None
+
+
+def _bedrock_profile_selector() -> str:
+    if os.environ.get(BEDROCK_PROFILE_ID_ENV, "").strip():
+        return "profile_id"
+    if os.environ.get(BEDROCK_PROFILE_LABEL_ENV, "").strip():
+        return "profile_label"
+    return "none"
+
+
+def bedrock_status() -> dict[str, Any]:
+    """Configuration shape only: no organization id, label or model echoed.
+
+    `live_profile_verified` is deliberately not claimed here - whether
+    the pinned organization's workspace actually holds the profile, and
+    whether IAM/region let it invoke, is a signed-in/deployment check
+    (see betty-docs/betty-phase3-bedrock.md), not something this
+    stateless status can prove.
+    """
+    return {
+        "enabled": bedrock_enabled(),
+        "enable_env": BEDROCK_ENABLED_ENV,
+        "organization_pinned": _bedrock_organization_id() is not None,
+        "organization_env": BEDROCK_ORGANIZATION_ENV,
+        "profile_selector": _bedrock_profile_selector(),
+        "provider": BEDROCK_PROVIDER,
+        "credential": "ambient AWS identity (no stored key)",
+        "synthetic_fallback": True,
+        "live_profile_verified": False,
+        "owner_sign_off_required": True,
+    }
+
+
+def bedrock_status_envelope() -> Phase3Envelope:
+    """Answered while disabled, like `status`, so the console can explain."""
+    return _envelope(bedrock_status())
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _bedrock_prompt(request: BedrockDraftRequest) -> str:
+    return (
+        f"Phase 3 module: {request.module}\n"
+        f"Owner role who must sign off: {request.owner_role}\n"
+        f"Data classification: synthetic only - no client data\n\n"
+        f"Drafting task:\n{request.task}"
+    )
+
+
+def _bedrock_fallback(request: BedrockDraftRequest, reason: str) -> Phase3Envelope:
+    """The deterministic synthetic draft; the task text is never echoed."""
+    prompt = _bedrock_prompt(request)
+    draft = (
+        f"Synthetic draft for {request.module}: no model was called "
+        f"({reason}). The {request.owner_role} owner role reviews the "
+        "module's synthetic output and signs off outside this API; "
+        "nothing here is decided or committed."
+    )
+    return _envelope(
+        {
+            "mode": "synthetic_fallback",
+            "fallback_reason": reason,
+            "draft": draft,
+            "owner_role": request.owner_role,
+            "owner_sign_off_required": True,
+            "provenance": {
+                "source": "synthetic_fallback",
+                "provider": None,
+                "model": None,
+                "profile_id": None,
+                "profile_label": None,
+                "region": None,
+                "prompt_sha256": _sha256(prompt),
+                "output_sha256": _sha256(draft),
+                "generated_at": datetime.now(UTC).isoformat(),
+            },
+        },
+        request.module,
+    )
+
+
+async def _resolve_bedrock_spec(db: Any, organization_id: UUID) -> tuple[Any | None, str | None]:
+    """The pinned organization's Bedrock profile, via model-profile machinery.
+
+    Refuses (as a fallback reason, not an exception) a missing profile, a
+    non-Bedrock provider, a personal profile, and a keyed profile: this
+    seam runs on the backend's ambient AWS identity only, so a profile
+    carrying a vault secret is not the profile it may spend.
+    """
+    from app.repositories import credential_repo
+    from app.services.model_profile import ModelProfileService
+
+    profile_id = os.environ.get(BEDROCK_PROFILE_ID_ENV, "").strip()
+    label = os.environ.get(BEDROCK_PROFILE_LABEL_ENV, "").strip()
+    if profile_id:
+        try:
+            parsed = UUID(profile_id)
+        except ValueError:
+            return None, "profile_selector_invalid"
+        profile = await credential_repo.get_profile(db, parsed, organization_id=organization_id)
+    elif label:
+        profile = await credential_repo.get_profile_by_label(
+            db, label, organization_id=organization_id
+        )
+    else:
+        return None, "profile_not_configured"
+    if profile is None:
+        return None, "profile_absent"
+    if profile.provider != BEDROCK_PROVIDER:
+        return None, "profile_not_bedrock"
+    if profile.usage_scope != "organization":
+        return None, "profile_not_organization"
+    if profile.secret_id is not None or not profile.runs_without_key:
+        return None, "profile_not_ambient"
+    spec = await ModelProfileService(db).resolve_for_organization(
+        organization_id, profile_id=profile.id
+    )
+    if spec.provider != BEDROCK_PROVIDER:
+        return None, "profile_not_bedrock"
+    return spec, None
+
+
+async def _run_bedrock_model(spec: Any, prompt: str) -> str:
+    """One bounded drafting call on the resolved profile's model."""
+    from pydantic_ai import Agent
+
+    result = await Agent(model=spec.build(), instructions=_BEDROCK_INSTRUCTIONS).run(prompt)
+    return str(result.output)[:BEDROCK_MAX_OUTPUT_CHARS]
+
+
+async def bedrock_draft(
+    request: BedrockDraftRequest,
+    ctx: AuthContext,
+    db: Any = None,
+    *,
+    spec_resolver: BedrockSpecResolver | None = None,
+    model_runner: BedrockModelRunner | None = None,
+) -> Phase3Envelope:
+    """Draft one synthetic Phase 3 task, via Bedrock when fully configured.
+
+    Gate order is deliberate: synthetic API on, module known, Bedrock
+    flag on, caller in the pinned organization, profile present and
+    ambient. Each missing piece is the labelled synthetic fallback.
+    Model/vendor errors likewise fall back with the error type only -
+    vendor text can quote the prompt back, so it is never echoed.
+    """
+    _require_enabled()
+    if request.module not in MODULES:
+        raise ValidationError(
+            message="Unknown Phase 3 module",
+            details={"field": "module"},
+        )
+    if not bedrock_enabled():
+        return _bedrock_fallback(request, "bedrock_disabled")
+    pinned = _bedrock_organization_id()
+    if pinned is None:
+        return _bedrock_fallback(request, "organization_not_pinned")
+    if ctx.organization_id != pinned:
+        return _bedrock_fallback(request, "organization_mismatch")
+    if db is None and spec_resolver is None:
+        return _bedrock_fallback(request, "profile_unavailable")
+    try:
+        spec, reason = await (spec_resolver or _resolve_bedrock_spec)(db, pinned)
+    except Exception as exc:  # resolution failure is a fallback, not a 500
+        return _bedrock_fallback(request, f"profile_unavailable:{type(exc).__name__}")
+    if spec is None:
+        return _bedrock_fallback(request, reason or "profile_absent")
+    prompt = _bedrock_prompt(request)
+    try:
+        draft = await (model_runner or _run_bedrock_model)(spec, prompt)
+    except Exception as exc:  # vendor text never echoed; type only
+        return _bedrock_fallback(request, f"model_error:{type(exc).__name__}")
+    if not draft.strip():
+        return _bedrock_fallback(request, "model_empty_output")
+    return _envelope(
+        {
+            "mode": "bedrock",
+            "fallback_reason": None,
+            "draft": draft,
+            "owner_role": request.owner_role,
+            "owner_sign_off_required": True,
+            "provenance": {
+                "source": "model",
+                "provider": spec.provider,
+                "model": spec.model,
+                "profile_id": str(spec.profile_id),
+                "profile_label": spec.label,
+                "region": os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION"),
+                "prompt_sha256": _sha256(prompt),
+                "output_sha256": _sha256(draft),
+                "generated_at": datetime.now(UTC).isoformat(),
+            },
+        },
+        request.module,
+    )
