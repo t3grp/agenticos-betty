@@ -4,7 +4,7 @@ Each CI run starts from one event, and the event decides what runs.
 
 ## Pull requests { #pull-requests }
 
-A pull request runs one job, `quick-check`, and only while it carries the `quick-check` label. The job runs `make lint-backend`, `make lint-frontend` and the tests that pin the workflow files. Its output is pasted into the pull request, and the person who merges reads it first. The job starts on the label event only, so to run it again on a newer commit, remove the label and add it again.
+A same-repository pull request to `betty` automatically runs one job, `quick-check`, on a free GitHub-hosted runner (public repository). The job runs `make lint-backend`, `make lint-frontend` and the tests that pin the workflow files, with `contents: read` and no secrets. Fork pull requests get no auto-run. The full suite remains manual dispatch.
 
 ## After a merge { #after-a-merge }
 
