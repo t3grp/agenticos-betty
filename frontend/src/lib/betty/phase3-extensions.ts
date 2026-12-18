@@ -161,6 +161,7 @@ export function phase3ExtensionByTab(tab: string): Phase3ExtensionFeature | null
 
 export function phase3ExtensionById(id: Phase3ExtensionFeatureId): Phase3ExtensionFeature {
   const feature = PHASE3_EXTENSION_FEATURES.find((entry) => entry.id === id);
+  // i18n-exempt: developer error, never rendered
   if (!feature) throw new Error(`unknown Phase 3 extension feature: ${id}`);
   return feature;
 }
