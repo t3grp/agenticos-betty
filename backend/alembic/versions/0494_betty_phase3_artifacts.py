@@ -105,7 +105,7 @@ def upgrade() -> None:
         ),
         sa.Column("actor_role", sa.String(40), nullable=False),
         sa.Column("decision", sa.String(24), nullable=False),
-        sa.Column("rationale", sa.Text(), nullable=False, server_default=""),
+        sa.Column("rationale", sa.Text(), nullable=False),
         sa.Column("decided_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column(
             "created_at",
@@ -125,7 +125,7 @@ def upgrade() -> None:
         ),
     )
     op.create_index(
-        "ix_betty_phase3_signoff_decisions_artifact_row_id",
+        "betty_phase3_signoff_decisions_artifact_row_id_idx",
         "betty_phase3_signoff_decisions",
         ["artifact_row_id"],
     )
@@ -167,7 +167,7 @@ def upgrade() -> None:
         ),
     )
     op.create_index(
-        "ix_betty_phase3_audit_log_artifact_row_id",
+        "betty_phase3_audit_log_artifact_row_id_idx",
         "betty_phase3_audit_log",
         ["artifact_row_id"],
     )
