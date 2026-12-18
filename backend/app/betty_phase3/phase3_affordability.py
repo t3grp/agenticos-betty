@@ -153,7 +153,7 @@ def ingest_extract(
             baseline = float(row["headcount_baseline"])
             extract = date.fromisoformat(str(row["extract_date"]))
         except KeyError, TypeError, ValueError:
-            problem = problem or "unparseable numeric/date field"
+            problem = problem or "unparsable numeric/date field"
             result.quarantined.append((row, problem))
             continue
         if not all(math.isfinite(v) for v in (revenue, growth, baseline)):
