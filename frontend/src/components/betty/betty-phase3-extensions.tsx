@@ -111,9 +111,7 @@ export function BettyPhase3Extension({ featureId }: { featureId: Phase3Extension
   }
 
   if (status.isError || !backendEnabled) {
-    const reason: Phase3UnavailableReason = status.isError
-      ? reasonOf(status.error)
-      : "disabled";
+    const reason: Phase3UnavailableReason = status.isError ? reasonOf(status.error) : "disabled";
     const enableEnv = status.data?.data.enable_env ?? "";
     return (
       <div className={`${CARD} space-y-4`}>

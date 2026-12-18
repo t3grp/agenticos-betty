@@ -48,9 +48,7 @@ describe("BettyPhase3Extension", () => {
     expect(screen.getByText("blocked")).toBeInTheDocument();
     expect(screen.getByText("SEC-01")).toBeInTheDocument();
     // Signing is never an action on this page: agents draft, owners sign off.
-    expect(
-      screen.getByRole("button", { name: "extensions.signOffPreview.action" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "extensions.signOffPreview.action" })).toBeDisabled();
   });
 
   it("shows the default-off state with no figures when the backend is disabled", () => {
@@ -66,9 +64,7 @@ describe("BettyPhase3Extension", () => {
     expect(screen.getByText("extensions.unavailable.title")).toBeInTheDocument();
     expect(screen.getByText("extensions.unavailable.disabled")).toBeInTheDocument();
     expect(screen.getByText("BETTY_PHASE3_SYNTHETIC_ENABLED")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "extensions.signOffPreview.action" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "extensions.signOffPreview.action" })).toBeDisabled();
   });
 
   it("shows not-wired when the feature route refuses with 404", () => {

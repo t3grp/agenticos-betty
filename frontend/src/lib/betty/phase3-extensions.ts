@@ -151,8 +151,9 @@ export const PHASE3_EXTENSION_FEATURES: readonly Phase3ExtensionFeature[] = [
   },
 ] as const;
 
-export const PHASE3_EXTENSION_TABS: readonly Phase3ExtensionTab[] =
-  PHASE3_EXTENSION_FEATURES.map((feature) => feature.tab);
+export const PHASE3_EXTENSION_TABS: readonly Phase3ExtensionTab[] = PHASE3_EXTENSION_FEATURES.map(
+  (feature) => feature.tab,
+);
 
 export function phase3ExtensionByTab(tab: string): Phase3ExtensionFeature | null {
   return PHASE3_EXTENSION_FEATURES.find((feature) => feature.tab === tab) ?? null;
@@ -247,8 +248,7 @@ export async function fetchBettyPhase3Status(): Promise<Phase3Envelope<Phase3Sta
       data: {
         enabled: data?.enabled === true,
         enable_env: typeof data?.enable_env === "string" ? data.enable_env : "",
-        modules:
-          typeof data?.modules === "object" && data.modules !== null ? data.modules : {},
+        modules: typeof data?.modules === "object" && data.modules !== null ? data.modules : {},
       },
     };
   } catch (error) {
@@ -377,9 +377,9 @@ function tableFrom(name: string, rows: Record<string, unknown>[]): Phase3Extensi
   return {
     name,
     columns,
-    rows: rows.slice(0, MAX_ROWS).map((row) =>
-      columns.map((column) => cellText(column, row[column]) ?? "—"),
-    ),
+    rows: rows
+      .slice(0, MAX_ROWS)
+      .map((row) => columns.map((column) => cellText(column, row[column]) ?? "—")),
     truncated: rows.length > MAX_ROWS,
   };
 }
