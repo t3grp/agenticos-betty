@@ -120,6 +120,7 @@ import * as spend from "./spend/[[...path]]/route";
 import * as stats from "./stats/[[...path]]/route";
 import * as syncSources from "./sync-sources/[[...path]]/route";
 import * as tables from "./tables/[[...path]]/route";
+import * as bettyPhase3 from "./betty/phase3/[[...path]]/route";
 import * as tasks from "./tasks/[[...path]]/route";
 import * as triggerPortals from "./trigger-portals/[[...path]]/route";
 import * as triggers from "./triggers/[[...path]]/route";
@@ -247,6 +248,7 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["stats", stats],
   ["sync-sources", syncSources],
   ["tables", tables],
+  ["betty/phase3", bettyPhase3],
   ["tasks", tasks],
   ["trigger-portals", triggerPortals],
   ["triggers", triggers],
