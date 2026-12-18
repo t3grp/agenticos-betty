@@ -50,7 +50,7 @@ jobs:
   resolve:
     name: Resolve the commit
     if: github.event_name != 'release' || (!github.event.release.prerelease && !github.event.release.draft)
-    runs-on: boat
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
@@ -93,7 +93,7 @@ jobs:
   full-suite:
     name: Require a green full suite
     needs: resolve
-    runs-on: boat
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
