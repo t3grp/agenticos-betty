@@ -370,3 +370,22 @@ async def kb_ingestion_ingest(
         known_skills=[item.strip() for item in known_skills.split(",") if item.strip()],
         reference_date=reference_date,
     )
+
+
+# --- Artifact views (issue #387) -------------------------------------------
+# Each module output as a named artifact (brief, reconciliation,
+# exception report, sign-off queue, ...). Same gate, same default-off
+# synthetic envelope; a view persists and commits nothing.
+
+
+@router.get("/artifacts", response_model=Phase3Envelope)
+async def artifacts_catalog(ctx: Auth) -> Any:
+    """Every named Phase 3 artifact and whether its module merged."""
+    return service.artifacts_catalog()
+
+
+@router.get("/artifacts/{slug}", response_model=Phase3Envelope)
+async def artifact_view(slug: str, ctx: Auth) -> Any:
+    """One module's synthetic output as its named draft artifact, with
+    sections, provenance hash and the owner roles still to sign off."""
+    return service.artifact_view(slug)

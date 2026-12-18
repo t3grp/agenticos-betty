@@ -40328,7 +40328,8 @@
         "scaleOut": "Scale-out",
         "securityReview": "Security review",
         "uat": "UAT & handover",
-        "kbIngestion": "KB ingestion"
+        "kbIngestion": "KB ingestion",
+        "artifacts": "Artifacts"
       },
       "tabsLabel": "Phase 3 views",
       "title": "Phase 3 Talent Spine",
@@ -40438,6 +40439,23 @@
           "draft": "Draft — owner sign-off required",
           "owner": "Owner: {ownerRole}"
         }
+      },
+      "artifacts": {
+        "title": "Phase 3 artifacts",
+        "intro": "Every Phase 3 module output as one named draft artifact — brief, reconciliation, exception report, sign-off queue. Viewing persists and commits nothing; agents draft, named owner roles sign off.",
+        "loading": "Loading artifacts…",
+        "unavailable": "The Phase 3 synthetic API is unavailable (default-off, not wired, or your session lacks betty:view), so no artifact figures are shown.",
+        "open": "Open artifact",
+        "notMerged": "Module not merged yet (draft PR #{pr})",
+        "ownerRole": "Owner role: {role}",
+        "signOffPending": "Sign-off pending from: {roles}",
+        "commitment": "Commitment: {state}",
+        "provenance": "Artifact {id} · content hash {hash}",
+        "sections": "Sections",
+        "section": "{name} ({shape}, {count})",
+        "body": "Artifact body (synthetic)",
+        "draftBadge": "Draft — commits nothing",
+        "syntheticBadge": "Synthetic only"
       }
     }
   },
