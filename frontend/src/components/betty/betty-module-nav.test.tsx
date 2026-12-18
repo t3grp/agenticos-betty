@@ -68,6 +68,7 @@ describe("BettyModuleNav", () => {
       "/apps/betty/automation?country=TH&sector=hps",
       "/apps/betty/scenario?country=TH&sector=hps",
       "/apps/betty/action?country=TH&sector=hps",
+      "/apps/betty/phase3?country=TH&sector=hps",
       "/apps/betty/jtbd?country=TH&sector=hps",
       "/apps/betty/into-the-future?country=TH&sector=hps",
     ]);
