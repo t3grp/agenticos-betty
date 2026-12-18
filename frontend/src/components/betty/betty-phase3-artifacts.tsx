@@ -249,16 +249,6 @@ export function BettyPhase3Artifacts() {
     };
   }, [enabled, catalog]);
 
-  if (status.isPending) return <p role="status">{t("loading")}</p>;
-  if (!enabled || error !== null) {
-    return (
-      <div className={CARD} role="note">
-        <h2 className="text-lg font-semibold">{t("title")}</h2>
-        <p className={`mt-2 ${MUTED}`}>{t("unavailable")}</p>
-      </div>
-    );
-  }
-
   const refreshSaved = () => {
     fetchSavedArtifacts()
       .then(setSaved)
@@ -269,6 +259,16 @@ export function BettyPhase3Artifacts() {
     if (enabled) refreshSaved();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
+
+  if (status.isPending) return <p role="status">{t("loading")}</p>;
+  if (!enabled || error !== null) {
+    return (
+      <div className={CARD} role="note">
+        <h2 className="text-lg font-semibold">{t("title")}</h2>
+        <p className={`mt-2 ${MUTED}`}>{t("unavailable")}</p>
+      </div>
+    );
+  }
 
   const open = (slug: string) => {
     setLoadingSlug(slug);
