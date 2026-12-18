@@ -14,10 +14,9 @@ is a preview that validates and discards; a durable queue belongs on
 the existing workflow approvals surface.
 """
 
-from datetime import date
-from typing import Any, Literal
+from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends
 
 from app.api.deps import Auth, require
 from app.core.permissions import Perm
@@ -330,43 +329,3 @@ async def learning_loop_preview(data: LearningLoopRequest, ctx: Auth) -> Any:
     """Score synthetic outcomes and draft proposals. Deciding or
     applying a proposal is an owner action outside this API."""
     return service.learning_loop_preview(data)
-
-
-# --- Knowledge-base ingestion workflow (refs #387) -------------------------
-# Same router, same `betty:view` gate, same default-off synthetic envelope.
-# Uploads are read in memory and discarded; the answer is classification,
-# spine mapping, quarantine and draft artifacts for owner sign-off.
-
-
-@router.get("/kb-ingestion/synthetic", response_model=Phase3Envelope)
-async def kb_ingestion_synthetic(ctx: Auth) -> Any:
-    """Synthetic ingestion batch with planted mismatches: classification,
-    spine join keys, quarantine, three reconciliations, draft artifacts."""
-    return service.kb_ingestion_synthetic()
-
-
-@router.post("/kb-ingestion/ingest", response_model=Phase3Envelope)
-async def kb_ingestion_ingest(
-    ctx: Auth,
-    files: list[UploadFile] = File(...),
-    data_classification: Literal["synthetic"] = Form(...),
-    known_accounts: str = Form(default=""),
-    known_skills: str = Form(default=""),
-    reference_date: date | None = Form(default=None),
-) -> Any:
-    """Ingest uploaded synthetic documents (csv/xlsx/pdf/docx/txt/json).
-
-    Each document is extracted, classified (AP27/ATP/myScheduling/MMS/
-    revenue/unknown), mapped onto the talent spine, validated and
-    quarantined; the batch returns draft executive-brief, reconciliation
-    and exception-report artifacts. Payroll/compensation columns refuse
-    that document. Agents draft, owners sign off: nothing is persisted
-    or committed, and uploads are discarded after the answer.
-    """
-    uploads = [(upload.filename or "upload", await upload.read()) for upload in files]
-    return await service.kb_ingestion_ingest(
-        uploads,
-        known_accounts=[item.strip() for item in known_accounts.split(",") if item.strip()],
-        known_skills=[item.strip() for item in known_skills.split(",") if item.strip()],
-        reference_date=reference_date,
-    )

@@ -63,10 +63,10 @@ describe("normalizeKbIngestionData", () => {
       affordability_placeholder: true,
     });
     expect(data.totals.rows_accepted).toBe(2);
-    expect(data.documents[0].classified_as).toBe("ap27");
-    expect(data.exceptions[0].reason).toContain("unmatched account_id");
-    expect(data.reconciliations[0].placeholder).toBe(true);
-    expect(data.artifacts[0].state).toBe("draft");
+    expect(data.documents[0]?.classified_as).toBe("ap27");
+    expect(data.exceptions[0]?.reason).toContain("unmatched account_id");
+    expect(data.reconciliations[0]?.placeholder).toBe(true);
+    expect(data.artifacts[0]?.state).toBe("draft");
     expect(data.affordability_placeholder).toBe(true);
   });
 
