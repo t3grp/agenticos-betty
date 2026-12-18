@@ -566,8 +566,8 @@ jobs:
           if-missing: ignore
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
       - name: Report coverage of template-inherited code
         # Informational. Holding code we did not design to the platform bar
@@ -605,8 +605,8 @@ jobs:
           if-missing: warn
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
       # Read-only measurement behind the Postgres tmpfs cap (see the comment on this job).
       # Non-failing: it prints the numbers and leaves judging them to a person.
@@ -781,8 +781,8 @@ jobs:
           path: frontend/.vitest-reports
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
   build-frontend:
     needs: changes
@@ -855,8 +855,8 @@ jobs:
           path: ${{ runner.temp }}/frontend-build.tar.gz
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
@@ -920,8 +920,8 @@ jobs:
           path: frontend
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Download shard 2 report
         uses: ./.github/actions/r2-artifact
         with:
@@ -930,8 +930,8 @@ jobs:
           path: frontend
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Download shard 3 report
         uses: ./.github/actions/r2-artifact
         with:
@@ -940,8 +940,8 @@ jobs:
           path: frontend
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Download shard 4 report
         uses: ./.github/actions/r2-artifact
         with:
@@ -950,8 +950,8 @@ jobs:
           path: frontend
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Require all shard reports
         run: make test-frontend-reports-check
       - name: Apply the coverage gate to the complete suite
@@ -1167,8 +1167,8 @@ jobs:
           path: ${{ runner.temp }}/frontend-build
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Unpack the production build
         run: make build-frontend-unpack FRONTEND_BUILD_ARCHIVE="$RUNNER_TEMP/frontend-build/frontend-build.tar.gz"
 
@@ -1273,8 +1273,8 @@ jobs:
           if-missing: warn
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
       # The raw per-test output beside the report: the screenshot at the moment
       # of failure, the video, the trace `retain-on-failure` kept, and the
@@ -1292,8 +1292,8 @@ jobs:
           if-missing: ignore
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
       - name: Show the backend log when a journey fails
         # Half of an E2E failure is on the other side of the proxy.
@@ -1325,8 +1325,8 @@ jobs:
           if-missing: ignore
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Upload the worker log
         if: always()
         uses: ./.github/actions/r2-artifact
@@ -1337,8 +1337,8 @@ jobs:
           if-missing: ignore
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
   e2e:
     needs: [changes, build-frontend, e2e-shards]
@@ -1485,5 +1485,5 @@ jobs:
           path: checked-source.txt
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
