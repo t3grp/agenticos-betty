@@ -25,6 +25,7 @@ from app.core.permissions import Perm
 from app.schemas.betty_phase3 import (
     AffordabilityRequest,
     AgentTuningRequest,
+    BedrockDraftRequest,
     BriefsRequest,
     CareHooksRequest,
     ChannelRoutingRequest,
@@ -439,3 +440,30 @@ async def artifact_view(slug: str, ctx: Auth) -> Any:
     """One module's synthetic output as its named draft artifact, with
     sections, provenance hash and the owner roles still to sign off."""
     return service.artifact_view(slug)
+# --- Bedrock drafting seam (refs #387) -------------------------------------
+# Same router, same `betty:view` gate. Model drafting is separately
+# default-off and pinned to one organization; any missing piece answers
+# with the labelled synthetic fallback. Draft only: the named owner role
+# signs off outside this API and nothing persists or commits.
+
+
+@router.get("/bedrock/status", response_model=Phase3Envelope)
+async def bedrock_status(ctx: Auth) -> Any:
+    """Bedrock seam configuration shape (no ids, labels or models echoed).
+
+    Answered while disabled so the console can explain the fallback;
+    live profile/IAM verification is a signed-in deployment check.
+    """
+    return service.bedrock_status_envelope()
+
+
+@router.post("/bedrock/draft", response_model=Phase3Envelope)
+async def bedrock_draft(data: BedrockDraftRequest, ctx: Auth, db: DBSession) -> Any:
+    """Draft one synthetic Phase 3 task via the pinned org's Bedrock profile.
+
+    Resolved through the existing model-profile machinery on the
+    backend's ambient AWS identity (no stored key). Disabled, unpinned,
+    mismatched, profile-absent and model-error cases all answer with
+    the labelled synthetic fallback and provenance hashes.
+    """
+    return await service.bedrock_draft(data, ctx, db)
