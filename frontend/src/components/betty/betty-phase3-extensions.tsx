@@ -182,7 +182,7 @@ export function BettyPhase3Extension({ featureId }: { featureId: Phase3Extension
               className="min-w-0 rounded-xl border border-[var(--betty-border)] p-3"
             >
               <dt className="text-xs font-medium text-[var(--betty-text-muted)]">{entry.key}</dt>
-              <dd className="mt-1 break-words text-sm font-semibold">{entry.value}</dd>
+              <dd className="mt-1 text-sm font-semibold break-words">{entry.value}</dd>
             </div>
           ))}
         </dl>
