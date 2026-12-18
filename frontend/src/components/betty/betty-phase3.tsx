@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
 import { BettyPhase3Extension } from "@/components/betty/betty-phase3-extensions";
+import { BettyPhase3KbIngestion } from "@/components/betty/betty-phase3-kb-ingestion";
 import { useBettyPhase3 } from "@/hooks/use-betty-phase3";
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import {
@@ -39,6 +40,7 @@ import {
 
 const CORE_TABS = [
   "spine",
+  "kbIngestion",
   "reconciliations",
   "affordability",
   "routing",
@@ -451,6 +453,8 @@ export function BettyPhase3() {
           </Table>
         </div>
       )}
+
+      {active === "kbIngestion" && <BettyPhase3KbIngestion />}
 
       {extensionFeature && <BettyPhase3Extension featureId={extensionFeature.id} />}
     </section>
