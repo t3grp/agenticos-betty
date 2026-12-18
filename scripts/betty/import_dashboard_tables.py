@@ -745,7 +745,11 @@ def main() -> int:
     conn.set_session(readonly=True)
     scheduled_tables: dict[str, SourceTable] = {}
     scheduled_snapshots: dict[str, SnapshotRange] = {}
-    scheduled_snapshot_file = tempfile.TemporaryFile(mode="w+b") if args.keyed_only else None
+    scheduled_snapshot_file = (
+        tempfile.TemporaryFile(mode="w+b")  # noqa: SIM115 - conditional lifetime, closed explicitly
+        if args.keyed_only
+        else None
+    )
     snapshot_bytes_used = 0
     if args.keyed_only:
         preflight_bytes = 0
@@ -787,9 +791,10 @@ def main() -> int:
                 preflight_error = f"{name}: estimated total would pass {mb(budget)} storage"
             if preflight_error:
                 break
+            if scheduled_snapshot_file is None:
+                preflight_error = "scheduled snapshot file is unavailable"
+                break
             try:
-                if scheduled_snapshot_file is None:
-                    raise ValueError("scheduled snapshot file is unavailable")
                 snapshot_range, snapshot_size = snapshot_scheduled_table(
                     conn,
                     table,
@@ -815,9 +820,8 @@ def main() -> int:
             scheduled_tables[name] = table
         if not preflight_error:
             try:
-                if scheduled_snapshot_file is None:
-                    raise ValueError("scheduled snapshot file is unavailable")
-                scheduled_snapshot_file.flush()
+                if scheduled_snapshot_file is not None:
+                    scheduled_snapshot_file.flush()
             except (OSError, ValueError):
                 preflight_error = "scheduled snapshot could not be finalized"
         if preflight_error:
