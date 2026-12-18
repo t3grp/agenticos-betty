@@ -293,6 +293,13 @@ from app.db.models.workflow_exposure import (
     WorkflowWebhookDelivery,
 )
 from app.db.models.workflow_approval import WorkflowApproval, WorkflowApprovalStatus
+from app.db.models.betty_phase3_artifact import (
+    BettyPhase3Artifact,
+    BettyPhase3ArtifactState,
+    BettyPhase3AuditEntry,
+    BettyPhase3Decision,
+    BettyPhase3SignoffDecision,
+)
 from app.db.models.workflow_eval import WorkflowEvalRun, WorkflowStepEval
 from app.db.models.failure_learning import (
     AgentEvalCase,
@@ -640,6 +647,11 @@ __all__ = [
     "AgentFailureLedger",
     "AgentInstructionProposal",
     "WorkflowApprovalStatus",
+    "BettyPhase3Artifact",
+    "BettyPhase3ArtifactState",
+    "BettyPhase3AuditEntry",
+    "BettyPhase3Decision",
+    "BettyPhase3SignoffDecision",
     "WorkflowFile",
     "AppTask",
     "AppTaskEvent",

@@ -7,9 +7,16 @@ import { useBettyPhase3Status } from "@/hooks/use-betty-phase3-extensions";
 import {
   artifactUnavailableReason,
   fetchArtifact,
+  fetchArtifactAudit,
   fetchArtifactCatalog,
+  fetchSavedArtifacts,
+  recordSignOff,
+  saveArtifact,
   type Phase3Artifact,
   type Phase3ArtifactCatalogEntry,
+  type Phase3AuditEntry,
+  type Phase3SavedArtifact,
+  type Phase3SignOffDecision,
 } from "@/lib/betty/phase3-artifacts";
 
 /**
@@ -32,7 +39,15 @@ const CHIP =
 const BUTTON =
   "min-h-9 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] px-4 text-sm font-medium disabled:opacity-60";
 
-function ArtifactDetail({ artifact }: { artifact: Phase3Artifact }) {
+function ArtifactDetail({
+  artifact,
+  onSave,
+  saving,
+}: {
+  artifact: Phase3Artifact;
+  onSave: () => void;
+  saving: boolean;
+}) {
   const t = useTranslations("betty.phase3.artifacts");
   return (
     <article className={CARD}>
@@ -65,6 +80,9 @@ function ArtifactDetail({ artifact }: { artifact: Phase3Artifact }) {
           </li>
         ))}
       </ul>
+      <button type="button" className={`${BUTTON} mt-4`} disabled={saving} onClick={onSave}>
+        {t("saveDraft")}
+      </button>
       <details className="mt-4">
         <summary className="cursor-pointer text-sm font-medium">{t("body")}</summary>
         <pre className="mt-2 max-h-96 overflow-auto rounded-lg border border-[var(--betty-border)] p-3 text-xs">
@@ -75,6 +93,134 @@ function ArtifactDetail({ artifact }: { artifact: Phase3Artifact }) {
   );
 }
 
+
+function SavedArtifacts({
+  saved,
+  onDecide,
+  audit,
+  onAudit,
+}: {
+  saved: Phase3SavedArtifact[];
+  onDecide: (
+    id: string,
+    role: string,
+    decision: Phase3SignOffDecision["decision"],
+    rationale: string,
+  ) => void;
+  audit: Record<string, Phase3AuditEntry[]>;
+  onAudit: (id: string) => void;
+}) {
+  const t = useTranslations("betty.phase3.artifacts");
+  const [role, setRole] = useState("");
+  const [decision, setDecision] =
+    useState<Phase3SignOffDecision["decision"]>("approve");
+  const [rationale, setRationale] = useState("");
+  if (saved.length === 0) return null;
+  return (
+    <div className={CARD}>
+      <h3 className="text-lg font-semibold">{t("savedTitle")}</h3>
+      <p className={`mt-2 ${MUTED}`}>{t("savedIntro")}</p>
+      <ul className="mt-4 space-y-4">
+        {saved.map((entry) => (
+          <li
+            key={entry.id}
+            className="min-w-0 rounded-xl border border-[var(--betty-border)] p-4"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{entry.title}</span>
+              <span className={CHIP}>{entry.state}</span>
+              <span className={CHIP}>{t("draftBadge")}</span>
+            </div>
+            <p className={`mt-1 ${MUTED}`}>
+              {entry.sign_off.missing_roles.length > 0
+                ? t("signOffPending", {
+                    roles: entry.sign_off.missing_roles.join(", "),
+                  })
+                : t("signOffComplete")}
+            </p>
+            {entry.sign_off.decisions.map((item) => (
+              <p key={`${item.actor_role}-${item.decided_at}`} className={`mt-1 ${MUTED}`}>
+                {t("decisionLine", {
+                  role: item.actor_role,
+                  decision: item.decision,
+                  when: item.decided_at,
+                })}
+              </p>
+            ))}
+            {entry.state === "pending_sign_off" && (
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <label className="text-sm">
+                  {t("roleLabel")}
+                  <select
+                    className="ml-2 min-h-9 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] px-2"
+                    value={role}
+                    onChange={(event) => setRole(event.target.value)}
+                  >
+                    <option value="">{t("rolePlaceholder")}</option>
+                    {entry.sign_off.missing_roles.map((missing) => (
+                      <option key={missing} value={missing}>
+                        {missing}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm">
+                  {t("decisionLabel")}
+                  <select
+                    className="ml-2 min-h-9 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] px-2"
+                    value={decision}
+                    onChange={(event) =>
+                      setDecision(
+                        event.target.value as Phase3SignOffDecision["decision"],
+                      )
+                    }
+                  >
+                    <option value="approve">{t("approve")}</option>
+                    <option value="request_changes">{t("requestChanges")}</option>
+                    <option value="reject">{t("reject")}</option>
+                  </select>
+                </label>
+                <label className="text-sm">
+                  {t("rationaleLabel")}
+                  <input
+                    className="ml-2 min-h-9 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] px-2"
+                    value={rationale}
+                    onChange={(event) => setRationale(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className={BUTTON}
+                  disabled={role === ""}
+                  onClick={() => onDecide(entry.id, role, decision, rationale)}
+                >
+                  {t("recordDecision")}
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              className={`${BUTTON} mt-3`}
+              onClick={() => onAudit(entry.id)}
+            >
+              {t("auditTrail")}
+            </button>
+            {(audit[entry.id] ?? []).map((item, index) => (
+              <p key={`${item.event}-${index}`} className={`mt-1 ${MUTED}`}>
+                {t("auditLine", {
+                  event: item.event,
+                  actor: item.actor_role ?? item.actor_kind,
+                  when: item.created_at ?? "",
+                })}
+              </p>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function BettyPhase3Artifacts() {
   const t = useTranslations("betty.phase3.artifacts");
   const status = useBettyPhase3Status();
@@ -82,6 +228,9 @@ export function BettyPhase3Artifacts() {
   const [artifact, setArtifact] = useState<Phase3Artifact | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null);
+  const [saved, setSaved] = useState<Phase3SavedArtifact[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [audit, setAudit] = useState<Record<string, Phase3AuditEntry[]>>({});
 
   const enabled = status.data?.data.enabled === true;
 
@@ -109,6 +258,17 @@ export function BettyPhase3Artifacts() {
       </div>
     );
   }
+
+  const refreshSaved = () => {
+    fetchSavedArtifacts()
+      .then(setSaved)
+      .catch(() => setSaved([]));
+  };
+
+  useEffect(() => {
+    if (enabled) refreshSaved();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled]);
 
   const open = (slug: string) => {
     setLoadingSlug(slug);
@@ -157,7 +317,33 @@ export function BettyPhase3Artifacts() {
           </ul>
         )}
       </div>
-      {artifact !== null && <ArtifactDetail artifact={artifact} />}
+      {artifact !== null && (
+        <ArtifactDetail
+          artifact={artifact}
+          saving={saving}
+          onSave={() => {
+            setSaving(true);
+            saveArtifact(artifact)
+              .then(() => refreshSaved())
+              .catch((caught: unknown) => setError(artifactUnavailableReason(caught)))
+              .finally(() => setSaving(false));
+          }}
+        />
+      )}
+      <SavedArtifacts
+        saved={saved}
+        audit={audit}
+        onAudit={(id) => {
+          fetchArtifactAudit(id)
+            .then((entries) => setAudit((prev) => ({ ...prev, [id]: entries })))
+            .catch((caught: unknown) => setError(artifactUnavailableReason(caught)));
+        }}
+        onDecide={(id, role, decision, rationale) => {
+          recordSignOff(id, role, decision, rationale)
+            .then(() => refreshSaved())
+            .catch((caught: unknown) => setError(artifactUnavailableReason(caught)));
+        }}
+      />
     </div>
   );
 }

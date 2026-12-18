@@ -40455,7 +40455,22 @@
         "section": "{name} ({shape}, {count})",
         "body": "Artifact body (synthetic)",
         "draftBadge": "Draft — commits nothing",
-        "syntheticBadge": "Synthetic only"
+        "syntheticBadge": "Synthetic only",
+        "saveDraft": "Save draft for sign-off",
+        "savedTitle": "Saved artifacts & sign-off queue",
+        "savedIntro": "Saved drafts awaiting named owner sign-off. Recording a decision is audit-logged with who, when and what; signing off records a review and commits no headcount, budget or hire.",
+        "signOffComplete": "All required owner roles have decided.",
+        "decisionLine": "{role}: {decision} at {when}",
+        "roleLabel": "Owner role",
+        "rolePlaceholder": "Choose role",
+        "decisionLabel": "Decision",
+        "approve": "Approve",
+        "requestChanges": "Request changes",
+        "reject": "Reject",
+        "rationaleLabel": "Rationale",
+        "recordDecision": "Record decision",
+        "auditTrail": "Audit trail",
+        "auditLine": "{event} by {actor} at {when}"
       }
     }
   },

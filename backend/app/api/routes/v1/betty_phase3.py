@@ -16,10 +16,11 @@ the existing workflow approvals surface.
 
 from datetime import date
 from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 
-from app.api.deps import Auth, require
+from app.api.deps import Auth, DBSession, require
 from app.core.permissions import Perm
 from app.schemas.betty_phase3 import (
     AffordabilityRequest,
@@ -32,18 +33,22 @@ from app.schemas.betty_phase3 import (
     LearningLoopRequest,
     OrchestratorDraftRequest,
     Phase3Envelope,
+    Phase3StoredEnvelope,
     PilotSupportRequest,
     ProductionUatRequest,
     Quarterly5bRequest,
     ReconciliationsRequest,
     ReconciliationTestingRequest,
+    SaveArtifactRequest,
     ScaleOutRequest,
     ScheduledRefreshRequest,
     SecurityReviewRequest,
+    SignOffDecisionRequest,
     SignOffPreviewRequest,
     SpineLoadRequest,
 )
 from app.services import betty_phase3 as service
+from app.services import betty_phase3_store as store
 
 router = APIRouter(dependencies=[Depends(require(Perm.BETTY_VIEW))])
 
@@ -382,6 +387,51 @@ async def kb_ingestion_ingest(
 async def artifacts_catalog(ctx: Auth) -> Any:
     """Every named Phase 3 artifact and whether its module merged."""
     return service.artifacts_catalog()
+
+
+# --- Artifact persistence + sign-off audit (issue #387) --------------------
+# Saved drafts and recorded owner decisions. Same router, same
+# `betty:view` gate, same default-off flag. Agents draft only: saving
+# and deciding both need a signed-in owner/admin person, and a
+# signed-off artifact commits no headcount, budget or hire. Defined
+# before `/artifacts/{slug}` so `saved` is never read as a slug.
+
+
+@router.post("/artifacts/saved", response_model=Phase3StoredEnvelope)
+async def save_artifact(data: SaveArtifactRequest, ctx: Auth, db: DBSession) -> Any:
+    """Persist one artifact view as a draft awaiting owner sign-off."""
+    return await store.save_artifact(db, ctx, data)
+
+
+@router.get("/artifacts/saved", response_model=Phase3StoredEnvelope)
+async def list_saved_artifacts(ctx: Auth, db: DBSession) -> Any:
+    """This organization's saved artifacts, newest first."""
+    return await store.list_saved_artifacts(db, ctx)
+
+
+@router.get("/artifacts/saved/{row_id}", response_model=Phase3StoredEnvelope)
+async def get_saved_artifact(row_id: UUID, ctx: Auth, db: DBSession) -> Any:
+    """One saved artifact with its recorded sign-off decisions."""
+    return await store.get_saved_artifact(db, ctx, row_id)
+
+
+@router.post("/artifacts/saved/{row_id}/sign-off", response_model=Phase3StoredEnvelope)
+async def record_sign_off(
+    row_id: UUID, data: SignOffDecisionRequest, ctx: Auth, db: DBSession
+) -> Any:
+    """Record one owner role's decision (who/when/what, audit-logged).
+
+    The actor is the signed-in session user; agent and API-key
+    credentials refuse. Signing off records a review and commits
+    nothing.
+    """
+    return await store.record_sign_off(db, ctx, row_id, data)
+
+
+@router.get("/artifacts/saved/{row_id}/audit", response_model=Phase3StoredEnvelope)
+async def artifact_audit_log(row_id: UUID, ctx: Auth, db: DBSession) -> Any:
+    """The append-only audit trail for one saved artifact."""
+    return await store.artifact_audit_log(db, ctx, row_id)
 
 
 @router.get("/artifacts/{slug}", response_model=Phase3Envelope)
