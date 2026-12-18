@@ -18,6 +18,7 @@ NavigationEntry = Literal[
     "allApps",
     "marketplace",
     "betty",
+    "explore",
     "agents",
     "workflows",
     "routines",

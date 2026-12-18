@@ -21,7 +21,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function dialog(request: Partial<ChooseRequest> = {}) {
+function dialog(
+  request: Partial<Extract<ChooseRequest, { task: NonNullable<ChooseRequest["task"]> }>> = {},
+) {
   const onDone = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -99,6 +101,54 @@ describe("files from the person's computer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("opens the picker from the keyboard, and only for Enter or Space", () => {
+    dialog();
+    const dropzone = screen.getByRole("button", { name: "Browse files" });
+    const browse = vi.spyOn(picker(), "click");
+    fireEvent.keyDown(dropzone, { key: "a" });
+    expect(browse).not.toHaveBeenCalled();
+    fireEvent.keyDown(dropzone, { key: "Enter" });
+    fireEvent.keyDown(dropzone, { key: " " });
+    expect(browse).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes files dropped on it, showing the drag until it leaves or lands", () => {
+    dialog();
+    const dropzone = screen.getByRole("button", { name: "Browse files" });
+    fireEvent.dragOver(dropzone);
+    expect(dropzone.className).toContain("border-primary");
+    fireEvent.dragLeave(dropzone);
+    expect(dropzone.className).not.toContain("border-primary");
+    fireEvent.dragOver(dropzone);
+    fireEvent.drop(dropzone, { dataTransfer: { files: [pdf("a.pdf")] } });
+    expect(dropzone.className).not.toContain("border-primary");
+    fireEvent.drop(dropzone, { dataTransfer: { files: [pdf("b.pdf")] } });
+    expect(screen.getByText("a.pdf")).toBeInTheDocument();
+    expect(screen.getByText("b.pdf")).toBeInTheDocument();
+  });
+
+  it("keeps one dropped file for a field that takes one, the last dropped", () => {
+    dialog({ multiple: false });
+    const dropzone = document.querySelector<HTMLElement>('div[role="button"]')!;
+    fireEvent.drop(dropzone, { dataTransfer: { files: [pdf("a.pdf"), pdf("b.pdf")] } });
+    expect(screen.queryByText("a.pdf")).toBeNull();
+    expect(screen.getByText("b.pdf")).toBeInTheDocument();
+  });
+
+  it("ignores clicks, keys and drops while files are being added", async () => {
+    vi.spyOn(apiClient, "upload").mockImplementation(() => new Promise(() => {}));
+    dialog();
+    const dropzone = screen.getByRole("button", { name: "Browse files" });
+    const browse = vi.spyOn(picker(), "click");
+    fireEvent.change(picker(), { target: { files: [pdf("a.pdf")] } });
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
+    fireEvent.click(dropzone);
+    fireEvent.keyDown(dropzone, { key: "Enter" });
+    fireEvent.drop(dropzone, { dataTransfer: { files: [pdf("b.pdf")] } });
+    expect(browse).not.toHaveBeenCalled();
+    expect(screen.queryByText("b.pdf")).toBeNull();
   });
 
   it("closes as cancelled, by its button or by Escape", async () => {

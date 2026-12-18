@@ -55,7 +55,13 @@ from pydantic_ai.toolsets import AbstractToolset, WrapperToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
 
 from app.agents.deps import AgentDeps
-from app.agents.mcp_apps import McpAppResults, app_client, visible_to_model
+from app.agents.mcp_apps import (
+    McpAppResults,
+    app_client,
+    personal_headers,
+    pin_endpoint,
+    visible_to_model,
+)
 from app.agents.mcp_http import McpHttpClientFactory
 from app.agents.spec import ApprovalMode, McpApproval
 from app.agents.untrusted_text import as_data
@@ -460,11 +466,11 @@ async def _mcp_transport(
         from mcp.client.streamable_http import streamable_http_client
 
         limits = httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT_SECS)
-        async with (
-            factory(headers=headers, timeout=limits) as http_client,
-            streamable_http_client(url, http_client=http_client) as (read, write),
-        ):
-            yield read, write
+        async with factory(headers=headers, timeout=limits) as http_client:
+            if personal_headers(headers):
+                pin_endpoint(http_client, url)
+            async with streamable_http_client(url, http_client=http_client) as (read, write):
+                yield read, write
 
 
 async def probe_mcp_server(
@@ -647,7 +653,9 @@ def _make_toolset(spec: McpServerSpec) -> Any:
     Repeats stay bounded by the run's step limit.
     """
     prefix = tool_prefix(spec.name)
-    if apps_served(spec):
+    # The fork's app client binds a managed credential to its origin
+    # through the pinned factory, so managed apps keep the fence here.
+    if apps_served(spec) or (not spec.in_process and personal_headers(spec.headers)):
         # A client of our own: one that says it shows pages, and reads a page whole.
         server: Any = MCPToolset(
             app_client(
@@ -656,6 +664,7 @@ def _make_toolset(spec: McpServerSpec) -> Any:
                 init_timeout=CONNECT_TIMEOUT_SECS,
                 credential_origin=spec.credential_origin,
                 require_credential_origin=spec.managed_app_name is not None,
+                pages=apps_served(spec),
             ),
             id=f"mcp-{prefix}",
             tool_error_behavior="failed",

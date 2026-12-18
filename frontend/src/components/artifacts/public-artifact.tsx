@@ -9,6 +9,7 @@ import { ArtifactFrameView } from "@/components/artifacts/artifact-frame";
 import { AgenticosAttribution } from "@/components/shared/agenticos-attribution";
 import { Button, FormField, Input } from "@/components/ui";
 import { usePublicArtifactUnlock } from "@/hooks/use-artifacts";
+import { useResolvedTheme } from "@/hooks/use-resolved-theme";
 import { ApiError, getErrorMessage } from "@/lib/api-error";
 import type {
   ArtifactTheme,
@@ -28,7 +29,9 @@ import type {
 export function OpenedArtifact({ artifact }: { artifact: OpenPublicArtifact }) {
   const t = useTranslations("artifacts");
   const format = useFormatter();
-  const [theme, setTheme] = useState<ArtifactTheme>("light");
+  const consoleTheme = useResolvedTheme();
+  const [themeOverride, setThemeOverride] = useState<ArtifactTheme | null>(null);
+  const theme = themeOverride ?? consoleTheme;
   return (
     <main className="bg-background flex h-dvh flex-col gap-3 p-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
@@ -44,18 +47,28 @@ export function OpenedArtifact({ artifact }: { artifact: OpenPublicArtifact }) {
               }),
             })}
           </p>
-          <ArtifactThemeToggle theme={theme} onChange={setTheme} />
+          <ArtifactThemeToggle theme={theme} onChange={setThemeOverride} />
         </div>
       </header>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* No minimum: on a short window the frame shrinks with it rather than
             pushing the page into a scroll. */}
-        <ArtifactFrameView
-          url={artifact.view.url}
-          title={artifact.title}
-          className="min-h-0"
-          theme={theme}
-        />
+        {artifact.interactive_url ? (
+          // The trusted embed host serves the App in its own opaque sandbox.
+          <iframe
+            title={artifact.title}
+            referrerPolicy="no-referrer"
+            className="h-full min-h-0 w-full rounded-lg border"
+            src={artifact.interactive_url}
+          />
+        ) : (
+          <ArtifactFrameView
+            url={artifact.view.url}
+            title={artifact.title}
+            className="min-h-0"
+            theme={theme}
+          />
+        )}
         <div className="pointer-events-none absolute right-3 bottom-3 left-3 flex justify-end sm:left-auto">
           <AgenticosAttribution visible={artifact.show_agenticos_attribution} />
         </div>
