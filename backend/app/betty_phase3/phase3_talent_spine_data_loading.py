@@ -388,14 +388,15 @@ def synthetic_harness() -> dict[str, LoadReport]:
     )
     accounts, skills = {"ACCT-SYN-1", "ACCT-SYN-2"}, {"SK-SYN-1", "SK-SYN-2"}
     present = set(ExtractKind) - {ExtractKind.REVENUE}  # revenue missing on purpose
-    common = {"known_accounts": accounts, "known_skills": skills, "present_kinds": present}
     return {
         "ap27": load_extract(
             ExtractKind.AP27,
             synthetic_example(),
             prov(ExtractKind.AP27),
             prior_total=12.0,
-            **common,
+            known_accounts=accounts,
+            known_skills=skills,
+            present_kinds=present,
         ),
         "atp": load_extract(
             ExtractKind.ATP,
@@ -424,7 +425,9 @@ def synthetic_harness() -> dict[str, LoadReport]:
                 },
             ],
             prov(ExtractKind.ATP),
-            **common,
+            known_accounts=accounts,
+            known_skills=skills,
+            present_kinds=present,
         ),
         "myscheduling": load_extract(
             ExtractKind.MY_SCHEDULING,
@@ -444,7 +447,9 @@ def synthetic_harness() -> dict[str, LoadReport]:
                 }
             ],
             prov(ExtractKind.MY_SCHEDULING),
-            **common,
+            known_accounts=accounts,
+            known_skills=skills,
+            present_kinds=present,
         ),
         "mms": load_extract(
             ExtractKind.MMS,
@@ -461,7 +466,9 @@ def synthetic_harness() -> dict[str, LoadReport]:
                 }
             ],
             prov(ExtractKind.MMS),
-            **common,
+            known_accounts=accounts,
+            known_skills=skills,
+            present_kinds=present,
         ),
     }
 

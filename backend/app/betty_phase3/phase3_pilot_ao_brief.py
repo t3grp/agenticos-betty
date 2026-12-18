@@ -248,7 +248,9 @@ if __name__ == "__main__":
     assert (
         abs(rec.matched_total - 50.0) < 1e-9 and abs(rec.unmatched_total - 40.0) < 1e-9
     )  # 30 left + 10 right
-    assert abs(rec.variance_pct - 10.0) < 1e-9  # (50-45)/50 on matched only
+    assert (
+        rec.variance_pct is not None and abs(rec.variance_pct - 10.0) < 1e-9
+    )  # (50-45)/50 on matched only
     assert len(brief.reconciliations) == 3
     assert all(r.exceptions for r in brief.reconciliations)
     assert_pseudonymised(body)

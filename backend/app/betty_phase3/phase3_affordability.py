@@ -376,6 +376,7 @@ if __name__ == "__main__":
     except ValueError:
         pass
     rec = reconcile_to_atp([real, missing], {("RP-A", "2027-02"): 300.0})
+    assert rec.variance_pct is not None
     assert abs(rec.matched_total - 309.0) < 1e-9 and abs(rec.variance_pct - 900.0 / 309.0) < 1e-6
     assert rec.unmatched_total == 200.0 and rec.exceptions
     entry = decision_log_entry(

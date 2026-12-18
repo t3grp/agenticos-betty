@@ -298,7 +298,7 @@ class Registry:
         current = self._current_signed(rp, cycle)
         latest = subs[-1] if subs else None
         chosen = current or latest
-        base = (
+        base: dict[str, object] = (
             chosen.status()
             if chosen is not None
             else {"rp": rp, "cycle": cycle, "state": "UNSIGNED", "missing": list(REQUIRED_ROLES)}

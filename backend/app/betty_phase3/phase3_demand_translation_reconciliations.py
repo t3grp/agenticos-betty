@@ -330,8 +330,8 @@ if __name__ == "__main__":
         AffordableLine("rp_oracle", "2027-02", 800_000, 0.06, 8),
     ]
     skill_demand = {
-        ("rp_sap", "skill_sap_abap", "2027-02"): 10,
-        ("rp_oracle", "skill_oracle_fusion", "2027-02"): 8,
+        ("rp_sap", "skill_sap_abap", "2027-02"): 10.0,
+        ("rp_oracle", "skill_oracle_fusion", "2027-02"): 8.0,
     }
     recs = run_all(ambition, atp, affordable, skill_demand)
     for rec in recs:
