@@ -1,8 +1,8 @@
 import { platformProxy } from "@/lib/platform-proxy";
 
 /**
- * Betty Phase 3 synthetic API mount: forwards `/api/betty/phase3/*` to
- * the backend's `/api/v1/betty/phase3/*` with the session cookie token
+ * Betty Phase 3 synthetic API mount: forwards the Phase 3 BFF path to
+ * the backend Phase 3 routes with the session cookie token
  * and active-organization header, like every other platform surface.
  * Without this mount the browser cannot reach the Phase 3 routes at all
  * (the backend URL and token never enter client code). The backend stays
