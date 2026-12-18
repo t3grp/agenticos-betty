@@ -72,21 +72,21 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestPullRequestsRunOnlyTheQuickCheck:
-    """CI runs only when someone starts it by hand (user rule, 2026-11-17, #149).
+    """PRs to betty auto-run quick-check only; full suite is manual dispatch.
 
-    The quick-check and full-suite jobs keep their pull-request guards, so a
-    trigger added back later still starts the quick check alone on a pull request.
+    Public repository: GitHub-hosted runners are free. Fork PRs get no
+    auto-run, and every other job keeps its pull-request refusal.
     """
 
-    def test_ci_starts_only_by_hand(self, triggers: dict[str, Any]) -> None:
-        assert set(triggers) == {"workflow_dispatch"}, (
-            "No CI unless someone asks for it: ci.yml runs on manual dispatch only (#149)."
-        )
+    def test_ci_triggers_are_pr_quick_check_and_manual(self, triggers: dict[str, Any]) -> None:
+        assert set(triggers) == {"pull_request", "workflow_dispatch"}
+        assert triggers["pull_request"]["branches"] == ["betty"]
 
-    def test_the_quick_check_is_gated_on_its_label(self, workflow: dict[str, Any]) -> None:
+    def test_the_quick_check_is_same_repo_pr_only(self, workflow: dict[str, Any]) -> None:
         condition = str(workflow["jobs"]["quick-check"]["if"])
         assert "github.event_name == 'pull_request'" in condition
-        assert "contains(github.event.pull_request.labels.*.name, 'quick-check')" in condition
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
+        assert workflow["jobs"]["quick-check"]["runs-on"] == "ubuntu-24.04"
 
     def test_every_other_job_refuses_a_pull_request(self, workflow: dict[str, Any]) -> None:
         """The quick check is the only job a pull request runs, and each other job says so in its `if`."""
@@ -116,7 +116,7 @@ class TestPullRequestsRunOnlyTheQuickCheck:
 
         Refusal must also end the aggregator: a later step carrying
         `!cancelled()` would still install and run diagnostics after the
-        refusal. Betty CI stays manual-only; this only orders the steps
+        refusal. Full-suite CI stays manual-only; this only orders the steps
         inside a dispatched run.
         """
         for job_name in ("test", "test-frontend"):
@@ -365,12 +365,12 @@ class TestOnlyJobSelectsOneJob:
             assert parts[0] == ALL_CHECK, name
             assert _unwrap(parts[1]) == ORIGINAL_CONDITIONS[name], name
 
-    def test_the_quick_check_still_runs_only_on_its_label_under_all(
+    def test_the_quick_check_still_runs_only_on_same_repo_pr_under_all(
         self, workflow: dict[str, Any]
     ) -> None:
         condition = _body(workflow["jobs"]["quick-check"]["if"])
         assert _split(condition, "&&")[0] == ALL_CHECK
-        assert "contains(github.event.pull_request.labels.*.name, 'quick-check')" in condition
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
 
     def test_changes_is_not_gated(self, workflow: dict[str, Any]) -> None:
         assert "only_job" not in str(workflow["jobs"]["changes"]["if"])
@@ -526,3 +526,4 @@ class TestCiDiagnosticsTargetNeverFails:
 
     def test_it_reports_how_many_containers_matched(self) -> None:
         assert "postgres containers on port" in "\n".join(self._recipe())
+

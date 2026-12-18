@@ -59,9 +59,7 @@ permissions:
 jobs:
   queue:
     name: Unblock and report
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
