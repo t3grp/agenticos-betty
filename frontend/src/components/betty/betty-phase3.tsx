@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
+import { BettyPhase3Artifacts } from "@/components/betty/betty-phase3-artifacts";
 import { BettyPhase3Extension } from "@/components/betty/betty-phase3-extensions";
 import { BettyPhase3KbIngestion } from "@/components/betty/betty-phase3-kb-ingestion";
 import { useBettyPhase3 } from "@/hooks/use-betty-phase3";
@@ -46,6 +47,7 @@ const CORE_TABS = [
   "routing",
   "briefs",
   "signOff",
+  "artifacts",
   "agents",
 ] as const;
 type Phase3CoreTab = (typeof CORE_TABS)[number];
@@ -455,6 +457,8 @@ export function BettyPhase3() {
       )}
 
       {active === "kbIngestion" && <BettyPhase3KbIngestion />}
+
+      {active === "artifacts" && <BettyPhase3Artifacts />}
 
       {extensionFeature && <BettyPhase3Extension featureId={extensionFeature.id} />}
     </section>

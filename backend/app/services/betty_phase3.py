@@ -1969,6 +1969,192 @@ async def kb_ingestion_ingest(
     return _envelope(result, "kb_ingestion")
 
 
+# Artifact views (issue #387): every module output as a named artifact.
+# The three foundation modules with no synthetic route of their own
+# (talent planning 5B, market intelligence, rules sprint) get a small
+# synthetic provider here so their artifacts carry real module output,
+# not registry metadata dressed as data.
+def _talent_planning_5b_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("talent_planning_5b")
+    plan = _call(module.synthetic_example)
+    return _envelope({"plan": plan}, "talent_planning_5b")
+
+
+def _market_intelligence_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("market_intelligence_sources")
+    registry = {
+        "synthetic-src-1": module.Source(
+            "synthetic-src-1", "TP&O", 30, 35, module.TermsStatus.CLEARED, tier=1
+        ),
+        "synthetic-src-2": module.Source(
+            "synthetic-src-2", "TP&O", 30, 35, module.TermsStatus.UNKNOWN, tier=2
+        ),
+    }
+    signals = [
+        module.Signal(
+            "s1",
+            "synthetic-src-1",
+            "RP-A",
+            "skill-x",
+            "2027-02",
+            "demand_index",
+            1.12,
+            "index",
+            date(2027, 1, 8),
+        ),
+        module.Signal(
+            "s2",
+            "synthetic-src-1",
+            "RP-A",
+            "skill-unknown",
+            "2027-02",
+            "demand_index",
+            0.9,
+            "index",
+            date(2027, 1, 8),
+        ),
+        module.Signal(
+            "s7",
+            "synthetic-src-2",
+            "RP-A",
+            "skill-x",
+            "2027-02",
+            "demand_index",
+            1.10,
+            "index",
+            date(2027, 1, 8),
+        ),
+    ]
+    result = _call(
+        module.ingest,
+        signals,
+        registry,
+        today=date(2027, 1, 15),
+        known_rps={"RP-A"},
+        known_skills={"skill-x"},
+        real_brief=True,
+    )
+    return _envelope(
+        {
+            "sources": [
+                {
+                    "source_id": source.source_id,
+                    "owner_role": source.owner_role,
+                    "terms_status": source.terms,
+                    "tier": source.tier,
+                }
+                for source in registry.values()
+            ],
+            "exception_report": result.exception_report(),
+            "accepted_signal_ids": [signal.signal_id for signal in result.accepted],
+        },
+        "market_intelligence_sources",
+    )
+
+
+def _rules_sprint_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("rules_sprint")
+    register = _call(module.synthetic_register)
+    return _envelope(
+        {
+            "version": register.version,
+            "rules": register.rules,
+            "production_rule_ids": [rule.rule_id for rule in register.production_rules()],
+            "shadow_rule_ids": [rule.rule_id for rule in register.shadow_rules()],
+            "gate_gaps": register.gate_gaps(),
+            "conflicts": register.conflicts(),
+            "brief_citation": register.brief_citation(),
+            "open_questions": [
+                {"question": question, "owner_role": owner, "due": due}
+                for question, owner, due in register.open_questions
+            ],
+        },
+        "rules_sprint",
+    )
+
+
+def _artifact_payload(slug: str) -> Any:
+    """One module's synthetic payload, sliced where two modules share a
+    route (spine loads vs join key, audience briefs vs pilot AO brief)."""
+    providers: dict[str, Any] = {
+        "orchestrator": lambda: orchestrator_synthetic().data,
+        "talent_spine_data_loading": lambda: spine_synthetic().data["loads"],
+        "workshop_join_key": lambda: spine_synthetic().data["join"],
+        "demand_translation_reconciliations": lambda: reconciliations_synthetic().data,
+        "affordability": lambda: affordability_synthetic().data,
+        "channel_routing_reskilling": lambda: channel_routing_synthetic().data,
+        "briefs_all_audiences": lambda: {
+            key: briefs_synthetic().data[key]
+            for key in ("briefs", "consistency_failures", "warnings")
+        },
+        "pilot_ao_brief": lambda: {
+            key: briefs_synthetic().data[key] for key in ("pilot_ao_brief", "pilot_ao_evidence")
+        },
+        "atp_signoff": lambda: sign_off_queue().data,
+        "deployment_aws": lambda: deployment_aws_synthetic().data,
+        "pilot_support_rp_review": lambda: pilot_support_synthetic().data,
+        "scheduled_refresh_analytical": lambda: scheduled_refresh_synthetic().data,
+        "reconciliation_testing_rules": lambda: reconciliation_testing_synthetic().data,
+        "scale_out_plan": lambda: scale_out_synthetic().data,
+        "care_maintenance_hooks": lambda: care_hooks_synthetic().data,
+        "agent_tuning": lambda: agent_tuning_synthetic().data,
+        "production_uat_handover": lambda: production_uat_synthetic().data,
+        "connectors_security_pack": lambda: connectors_security_synthetic().data,
+        "quarterly_5b_execution_views": lambda: quarterly_5b_synthetic().data,
+        "security_review": lambda: security_review_synthetic().data,
+        "learning_loop": lambda: learning_loop_synthetic().data,
+        "kb_ingestion": lambda: kb_ingestion_synthetic().data,
+        "talent_planning_5b": lambda: _talent_planning_5b_synthetic().data,
+        "market_intelligence_sources": lambda: _market_intelligence_synthetic().data,
+        "rules_sprint": lambda: _rules_sprint_synthetic().data,
+    }
+    provider = providers.get(slug)
+    if provider is None:
+        raise ValidationError(
+            message="Unknown Phase 3 artifact",
+            details={"slug": slug, "allowed": sorted(providers)},
+        )
+    return provider()
+
+
+def artifacts_catalog() -> Phase3Envelope:
+    """Every named artifact, with whether its module has merged."""
+    _require_enabled()
+    from app.betty_phase3.phase3_artifacts import artifact_catalog
+
+    catalog = []
+    for entry in artifact_catalog():
+        module_name, pr_number = MODULES[entry["slug"]]
+        try:
+            available = importlib.util.find_spec(module_name) is not None
+        except ImportError, ValueError:
+            available = False
+        catalog.append({**entry, "available": available, "draft_pr": pr_number})
+    return _envelope({"artifacts": catalog}, *MODULES)
+
+
+def artifact_view(slug: str) -> Phase3Envelope:
+    """One module output rendered as its named draft artifact."""
+    _require_enabled()
+    from app.betty_phase3.phase3_artifacts import build_artifact
+
+    if slug not in MODULES:
+        raise ValidationError(
+            message="Unknown Phase 3 artifact",
+            details={"slug": slug, "allowed": sorted(MODULES)},
+        )
+    payload = _plain(_artifact_payload(slug))
+    try:
+        artifact = build_artifact(slug, payload)
+    except ValueError as exc:
+        raise ValidationError(
+            message="Phase 3 artifact payload was refused",
+            details={"reason": str(exc)},
+        ) from exc
+    return _envelope({"artifact": artifact}, slug)
 # Bedrock drafting seam (issue #387)
 #
 # Phase 3 modules stay pure and synthetic; this is where a module's
