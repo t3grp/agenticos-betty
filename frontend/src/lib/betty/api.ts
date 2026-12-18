@@ -3,22 +3,16 @@ import type { BettyBootstrapResponse, BettyProfileResponse } from "./types";
 import type { BettyScope } from "./scope";
 
 /**
- * Where Betty's dashboard data comes from.
+ * Where Betty's dashboard data comes from: the Betty dashboard tables in
+ * AgenticOS Tables (./tables-source.ts).
  *
- * "tables" (default): the Betty dashboard tables in AgenticOS Tables (./tables-source.ts).
- * "fixture" (opt-in): synthetic data from ./fixtures.ts. The page says so.
- *
- * Read at build time. Set NEXT_PUBLIC_BETTY_DATA_SOURCE=fixture in the environment the
- * image is built with only to serve fixtures; any other value, or none, reads Tables.
+ * The synthetic fixtures in ./fixtures.ts are test-only. Importing them here,
+ * even behind a build-time flag, emitted them as a public static chunk that a
+ * signed-out visitor could fetch, which `check:public-catalog` refuses.
  */
-export const BETTY_DATA_SOURCE: "fixture" | "tables" =
-  process.env.NEXT_PUBLIC_BETTY_DATA_SOURCE === "fixture" ? "fixture" : "tables";
+export const BETTY_DATA_SOURCE: "fixture" | "tables" = "tables";
 
 export async function fetchBettyBootstrap(scope: BettyScope): Promise<BettyBootstrapResponse> {
-  if (process.env.NEXT_PUBLIC_BETTY_DATA_SOURCE === "fixture") {
-    const { fixtureBootstrap } = await import("./fixtures");
-    return fixtureBootstrap(scope.country, scope.sector);
-  }
   return fetchBettyBootstrapFromTables(scope);
 }
 
