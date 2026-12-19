@@ -21,12 +21,62 @@ in the refusal, never values.
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
+# Payroll/compensation/person field names, matched on the key only and at
+# any depth. Case-insensitive and separator/camelCase-insensitive, so
+# `base_salary`, `grossPay`, `NRIC` and `Employee Name` all match. Three
+# layers keep ordinary words ("company", "payload", "classname",
+# "composite_key", "skill_name") from tripping it:
+# - stems unambiguous enough to match as a substring of the compacted key;
+# - whole tokens for short words that are only safe as a token;
+# - an exact key for "comp", and person-qualified name fields.
 FORBIDDEN_COLUMNS = frozenset(
     {"payroll", "compensation", "salary", "bonus", "pay", "comp", "person_name"}
 )
+FORBIDDEN_STEMS = (
+    "salar",  # salary, salaries
+    "payroll",
+    "payslip",
+    "compensat",  # compensation, compensate
+    "remunerat",
+    "wage",
+    "bonus",
+    "nric",
+    "passport",
+    "birthdate",
+    "dateofbirth",
+    "email",
+    "phone",  # phone, telephone
+    "address",
+)
+FORBIDDEN_TOKENS = frozenset({"pay", "ssn", "dob"})
+FORBIDDEN_EXACT = frozenset({"comp"})
+# A "name" field is refused only when it names a person.
+PERSON_NAME_QUALIFIERS = frozenset(
+    {
+        "person",
+        "employee",
+        "staff",
+        "full",
+        "first",
+        "last",
+        "given",
+        "sur",
+        "family",
+        "maiden",
+        "candidate",
+        "applicant",
+        "holder",
+    }
+)
+PERSON_NAME_COMPACT = frozenset(
+    {"surname", "fullname", "firstname", "lastname", "givenname", "familyname", "maidenname"}
+)
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 # Owner roles a sign-off decision may be recorded under. Role labels
 # only - never a person name, never an agent.
@@ -256,17 +306,39 @@ ARTIFACT_SPECS: dict[str, ArtifactSpec] = {
 }
 
 
+def _is_forbidden_key(key: Any) -> bool:
+    """Whether one field name is a payroll/compensation/person column."""
+    raw = str(key).strip()
+    tokens = [t for t in _NON_ALNUM.split(_CAMEL_BOUNDARY.sub("_", raw).lower()) if t]
+    compact = "".join(tokens)
+    if not tokens:
+        return False
+    if raw.lower() in FORBIDDEN_COLUMNS or compact in FORBIDDEN_EXACT:
+        return True
+    if any(stem in compact for stem in FORBIDDEN_STEMS):
+        return True
+    if FORBIDDEN_TOKENS.intersection(tokens):
+        return True
+    if compact in PERSON_NAME_COMPACT:
+        return True
+    return "name" in tokens and bool(PERSON_NAME_QUALIFIERS.intersection(tokens))
+
+
 def forbidden_columns_in(payload: Any) -> list[str]:
-    """Payroll/compensation/person field names anywhere in a payload."""
+    """Payroll/compensation/person field names anywhere in a payload.
+
+    Keys only, at any depth (dicts inside lists included); values are
+    never inspected or returned. Returns the offending field names,
+    lower-cased and sorted.
+    """
     found: set[str] = set()
     stack = [payload]
     while stack:
         item = stack.pop()
         if isinstance(item, dict):
             for key, value in item.items():
-                name = str(key).strip().lower()
-                if name in FORBIDDEN_COLUMNS:
-                    found.add(name)
+                if _is_forbidden_key(key):
+                    found.add(str(key).strip().lower())
                 stack.append(value)
         elif isinstance(item, (list, tuple)):
             stack.extend(item)

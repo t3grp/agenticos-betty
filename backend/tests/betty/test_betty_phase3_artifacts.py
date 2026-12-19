@@ -90,6 +90,56 @@ def test_payroll_columns_refused_at_any_depth():
         build_artifact("not_a_module", {})
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        "base_salary",
+        "grossPay",
+        "pay_rate",
+        "hourlyWage",
+        "bonus_pool",
+        "Compensation Band",
+        "NRIC",
+        "nric_no",
+        "SSN",
+        "passportNo",
+        "DOB",
+        "date_of_birth",
+        "contact_email",
+        "mobilePhone",
+        "home_address",
+        "Employee Name",
+        "full_name",
+        "firstName",
+        "surname",
+    ],
+)
+def test_payroll_and_person_patterns_refused_at_any_depth(key: str):
+    assert forbidden_columns_in({"a": [{"b": {key: 1}}]}) == [key.strip().lower()]
+    with pytest.raises(ValueError, match="refused"):
+        build_artifact("orchestrator", {"outer": [{"inner": {key: "x"}}]})
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "company",
+        "competency",
+        "composite_key",
+        "comp_or_person_data",
+        "payload",
+        "classname",
+        "skill_name",
+        "account_name",
+        "filename",
+        "approver_named",
+        "owner_role",
+    ],
+)
+def test_ordinary_field_names_are_not_refused(key: str):
+    assert forbidden_columns_in({"a": [{key: 1}]}) == []
+
+
 async def test_artifact_routes_refuse_until_enabled(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv(ENABLED_ENV, raising=False)
     for open_client in _client_for(OrgRoleName.ADMIN):
