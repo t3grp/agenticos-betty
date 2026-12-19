@@ -246,6 +246,8 @@ ORIGINAL_CONDITIONS = {
     "test-shard": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
     "parsing-eval": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
     "checked-source": "github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success'",
+    "smb-broker": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.smb_broker != 'false'",
+    "smb-broker-samba": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.smb_broker != 'false'",
 }
 
 
@@ -325,8 +327,12 @@ def _runs(
     )
 
 
-CHANGES_RUN = {"changes": {"backend": "true", "frontend": "true", "e2e": "true"}}
-CHANGES_SKIP = {"changes": {"backend": "false", "frontend": "false", "e2e": "false"}}
+CHANGES_RUN = {
+    "changes": {"backend": "true", "frontend": "true", "e2e": "true", "smb_broker": "true"}
+}
+CHANGES_SKIP = {
+    "changes": {"backend": "false", "frontend": "false", "e2e": "false", "smb_broker": "false"}
+}
 
 
 class TestOnlyJobSelectsOneJob:
