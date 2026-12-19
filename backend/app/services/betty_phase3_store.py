@@ -13,6 +13,17 @@ preview. Rules, enforced here before any write:
 - owner-gated: the decision role must be one of the artifact's
   required roles, each role decides once, and the artifact state is
   derived from the recorded decisions, never set by a caller;
+- separation of duties: the submitter who saved an artifact
+  (`created_by_user_id`) can never record a sign-off decision on it -
+  a different owner/admin person must decide. An agent-drafted
+  artifact (no submitter user) is exactly the draft an owner signs;
+  a user-submitted artifact whose submitter is unknown is refused,
+  because distinctness cannot be verified;
+- snapshot integrity: sign-off re-verifies that the stored body
+  still matches its recorded content hash, so a stale or altered
+  snapshot cannot be signed - save a fresh draft instead. (No
+  supersede chain yet: a newer draft of the same slug does not
+  invalidate an older pending row.)
 - no autonomous commit: even `signed_off` is only a record that owners
   reviewed a draft. `commitment_state` stays `none`; nothing here
   commits headcount, budget or hires, and there is no route that does;
@@ -276,6 +287,31 @@ async def record_sign_off(
     _require_enabled()
     user_id = _require_person(ctx, "record a Phase 3 sign-off decision")
     row = await _get_row(db, ctx, row_id)
+    if row.created_by_user_id is not None and row.created_by_user_id == user_id:
+        raise AuthorizationError(
+            message=(
+                "The submitter of a Phase 3 artifact cannot sign off their "
+                "own artifact; a different owner must record this decision"
+            ),
+            details={"slug": row.slug, "role": request.role},
+        )
+    if row.created_by_kind == "user" and row.created_by_user_id is None:
+        raise AuthorizationError(
+            message=(
+                "This artifact's submitter cannot be verified, so sign-off "
+                "is refused; save a fresh draft for a different owner to sign"
+            ),
+            details={"slug": row.slug, "role": request.role},
+        )
+    if content_hash(row.body) != row.content_hash:
+        raise ValidationError(
+            message=(
+                "This artifact snapshot is stale: its body no longer matches "
+                "the recorded content hash, so it cannot be signed off; "
+                "save a fresh draft"
+            ),
+            details={"slug": row.slug},
+        )
     if request.role not in row.required_roles:
         raise AuthorizationError(
             message="That owner role is not a required sign-off for this artifact",
