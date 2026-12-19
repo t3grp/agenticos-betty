@@ -2155,6 +2155,8 @@ def artifact_view(slug: str) -> Phase3Envelope:
             details={"reason": str(exc)},
         ) from exc
     return _envelope({"artifact": artifact}, slug)
+
+
 # Bedrock drafting seam (issue #387)
 #
 # Phase 3 modules stay pure and synthetic; this is where a module's

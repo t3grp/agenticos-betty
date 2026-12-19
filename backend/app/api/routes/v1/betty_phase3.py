@@ -440,6 +440,8 @@ async def artifact_view(slug: str, ctx: Auth) -> Any:
     """One module's synthetic output as its named draft artifact, with
     sections, provenance hash and the owner roles still to sign off."""
     return service.artifact_view(slug)
+
+
 # --- Bedrock drafting seam (refs #387) -------------------------------------
 # Same router, same `betty:view` gate. Model drafting is separately
 # default-off and pinned to one organization; any missing piece answers

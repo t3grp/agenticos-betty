@@ -657,6 +657,8 @@ class SignOffDecisionRequest(_SyntheticInput):
     role: Literal["rp_lead", "engine_lead", "tsc_finance", "cg_lead", "planning_lead", "tpo_lead"]
     decision: Literal["approve", "request_changes", "reject"]
     rationale: str = Field(default="", max_length=2_000)
+
+
 class BedrockDraftRequest(_SyntheticInput):
     """One synthetic drafting task for a Phase 3 module, via Bedrock.
 

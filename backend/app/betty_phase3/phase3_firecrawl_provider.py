@@ -124,8 +124,11 @@ if __name__ == "__main__":
     result = synthetic_example()
     assert result.synthetic and result.confidence > 0
     blocked = ProviderSource(
-        "syn-linkedin", ProviderKind.FIRECRAWL,
-        "https://www.linkedin.com/jobs", TermsGate.CLEARED, True,
+        "syn-linkedin",
+        ProviderKind.FIRECRAWL,
+        "https://www.linkedin.com/jobs",
+        TermsGate.CLEARED,
+        True,
     )
     assert gate(blocked) is not None
     logger.info("firecrawl provider synthetic ok confidence=%s", result.confidence)

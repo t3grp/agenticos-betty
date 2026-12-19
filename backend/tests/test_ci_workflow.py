@@ -526,4 +526,3 @@ class TestCiDiagnosticsTargetNeverFails:
 
     def test_it_reports_how_many_containers_matched(self) -> None:
         assert "postgres containers on port" in "\n".join(self._recipe())
-
