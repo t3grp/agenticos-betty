@@ -21,7 +21,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Upgrading
 
-- Sync upstream to v1.127.0 (t3 `55faaa335`) while preserving the T3 overlay and the Betty fork changes; upstream added no migrations, so the single head remains `0493_merge_betty_v11260`. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
+- Sync upstream to v1.127.0 (t3 `55faaa335`) while preserving the T3 overlay and the Betty fork changes; upstream added no migrations, so the single head remains `0494_betty_phase3_artifacts`. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
 - Sync upstream to v1.126.0 (t3 `4d99910bf`) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0493_merge_betty_v11260`. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
 - Sync upstream to v1.125.0 (t3 `3f7acaeb6`) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0469_merge_t3_v11250`. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
 - Sync upstream to v1.111.0 while preserving the T3 overlay and the Betty fork changes; migration histories join at `0415_merge_t3_v11110`. CI and downstream compatibility remain unverified.
