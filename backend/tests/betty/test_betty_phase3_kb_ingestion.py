@@ -44,7 +44,7 @@ def _url(tail: str) -> str:
     return f"{settings.API_V1_STR}/betty/phase3{tail}"
 
 
-# --- Module: extraction and classification ---------------------------------
+# Extraction and classification.
 
 
 def test_classifies_each_extract_kind_from_columns():
@@ -120,7 +120,7 @@ def test_xlsx_extracts_rows():
     assert document.rows[0]["account_id"] == "ACCT-SYN-1"
 
 
-# --- Module: quarantine, refusal, artifacts ---------------------------------
+# Quarantine, refusal and artifacts.
 
 
 def test_synthetic_batch_quarantines_and_refuses():
@@ -185,7 +185,7 @@ def test_revenue_document_clears_placeholder():
     assert revenue_rec["variance_pct"] == 0.0
 
 
-# --- Wire: gate, envelope, multipart upload ---------------------------------
+# Gate, envelope and multipart upload wiring.
 
 
 async def test_kb_synthetic_refuses_until_enabled(monkeypatch: pytest.MonkeyPatch):

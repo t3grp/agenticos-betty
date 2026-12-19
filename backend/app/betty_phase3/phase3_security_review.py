@@ -4,8 +4,8 @@ Implements SEC-01..SEC-10 from betty-docs/phase3/phase3-security-review.md
 over in-memory records. Agents draft; a named role owner signs off before any
 commitment. No network, no secrets, no real person/client data.
 
-Dispositions: ``reject`` (whole file/load), ``quarantine`` (row held out),
-``block`` (gate/commitment blocked), ``warn`` (visible placeholder/notice).
+Dispositions: `reject` (whole file/load), `quarantine` (row held out),
+`block` (gate/commitment blocked), `warn` (visible placeholder/notice).
 """
 
 import hashlib
@@ -112,7 +112,7 @@ def _parse_date(value: str) -> date | None:
 
 
 def scan_text_for_secrets(text: str) -> list[Finding]:
-    """SEC-08: vault references (``vault:<name>``) pass; raw values fail."""
+    """SEC-08: vault references (`vault:<name>`) pass; raw values fail."""
     if not isinstance(text, str):
         raise TypeError("text must be str")
     return (

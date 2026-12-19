@@ -6,7 +6,7 @@ stored. Refs #387.
 
 Workflow: any uploaded document (csv/xlsx/pdf/docx/txt/json - text extraction
 for pdf/docx happens in the service layer through the existing
-``DocumentText`` reader, tabular parsing lives here) is
+`DocumentText` reader, tabular parsing lives here) is
 
 1. extracted to rows,
 2. classified (AP27 / ATP / myScheduling / MMS / revenue / unknown) from its
@@ -19,8 +19,8 @@ for pdf/docx happens in the service layer through the existing
    reconciliations and an exception report.
 
 Spine identity follows the workshop join key: composite
-``rp + skill + month + account`` plus a deterministic surrogate
-``spine_line_id`` stored from day one. Agents draft; named owner roles sign
+`rp + skill + month + account` plus a deterministic surrogate
+`spine_line_id` stored from day one. Agents draft; named owner roles sign
 off outside this module. Nothing here commits headcount, budget or hires,
 and no artifact is persisted as committed state.
 """
@@ -311,7 +311,7 @@ def normalise_month(value: str) -> str | None:
 
 def spine_line_id(rp: str, skill_id: str, month: str, account_id: str) -> str:
     """Surrogate spine ID (join-key option B), deterministic on the
-    composite natural key ``rp + skill + month + account`` (option A)."""
+    composite natural key `rp + skill + month + account` (option A)."""
     key = "|".join([rp, skill_id, month, account_id])
     return "spine_" + hashlib.sha256(key.encode()).hexdigest()[:16]
 
@@ -334,10 +334,8 @@ def _truthy(value: str) -> bool:
     return str(value or "").strip().lower() in {"true", "yes", "y", "1"}
 
 
-# ---------------------------------------------------------------------------
 # Extraction: tabular formats here; pdf/docx text arrives from the service
 # layer's existing DocumentText reader and is parsed as tabular text.
-# ---------------------------------------------------------------------------
 
 
 def rows_from_csv_text(text: str) -> list[dict[str, str]]:
@@ -426,7 +424,7 @@ def rows_from_xlsx_bytes(data: bytes) -> list[dict[str, str]]:
 def extract_document(
     filename: str, data: bytes, extracted_text: str | None = None
 ) -> ExtractedDocument:
-    """Extract rows from one uploaded file. ``extracted_text`` carries the
+    """Extract rows from one uploaded file. `extracted_text` carries the
     service layer's DocumentText output for pdf/docx; every other format is
     parsed here. Failures are reported on the document, never raised, so
     one bad file cannot sink the batch."""
@@ -458,9 +456,7 @@ def extract_document(
     return document
 
 
-# ---------------------------------------------------------------------------
 # Validation, spine mapping, quarantine
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -534,9 +530,7 @@ def _join_key(row: dict[str, str]) -> dict[str, str]:
     }
 
 
-# ---------------------------------------------------------------------------
 # Reconciliations and draft artifacts
-# ---------------------------------------------------------------------------
 
 
 def _variance_pct(left: float, right: float) -> float:
@@ -705,9 +699,7 @@ def _artifact(
     }
 
 
-# ---------------------------------------------------------------------------
 # The workflow
-# ---------------------------------------------------------------------------
 
 
 def ingest_batch(

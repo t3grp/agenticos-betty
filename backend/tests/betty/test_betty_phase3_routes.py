@@ -177,7 +177,7 @@ async def test_api_key_cannot_preview_sign_off(monkeypatch: pytest.MonkeyPatch):
     assert response.status_code == 403
 
 
-# --- Integration-2 modules (#396, #400-#407, #409-#411) --------------------
+# Integration-2 modules (#396, #400-#407, #409-#411)
 
 INTEGRATION2_SYNTHETIC = [
     ("deployment_aws", "/deployment-aws/synthetic"),
