@@ -46,10 +46,18 @@ from app.schemas.workflow import WorkflowDraftUpdate
 from app.services.agent_registry import AgentRegistryService
 from app.services.artifact import ArtifactService, publish_with
 from app.services.marketplace.listings import listing_state, resolve_manifest, version_key
-from app.services.marketplace.package import manifest_sha256
+from app.services.marketplace.package import (
+    manifest_from_snapshot,
+    manifest_sha256,
+    manifest_snapshot,
+)
 from app.services.skills import SkillService
 from app.services.virtual_tables import VirtualTableService
 from app.services.workflow_registry import WorkflowRegistryService
+
+# Apply in dependency order: tables first so page bindings resolve against
+# the new schema, the app page last so it rebinds to everything above it.
+_APPLY_ORDER = {"table": 0, "skill": 1, "workflow": 2, "agent": 3, "app": 4}
 
 
 def diff_manifests(installed: PackageManifest, target: PackageManifest) -> list[UpdateResourceDiff]:
@@ -184,7 +192,7 @@ class MarketplaceUpdates:
 
     async def _installed(
         self, ctx: AuthContext, package_id: str
-    ) -> tuple[Any, PackageManifest, PackageManifest]:
+    ) -> tuple[Any, PackageManifest, PackageManifest, bool]:
         from app.services.marketplace.install import receipt_key
 
         if ctx.subject_id is None:
@@ -200,21 +208,54 @@ class MarketplaceUpdates:
         version = row.resources.get("__meta__", {}).get("version")
         if not version:
             raise BadRequestError(message="Installed version is unknown; reinstall to update")
-        installed = await resolve_manifest(self.db, package_id, version)
         target = await resolve_manifest(self.db, package_id)
-        if installed is None or target is None:
+        if target is None:
             raise BadRequestError(message="Package version not found")
+        installed = manifest_from_snapshot(row.resources.get("__meta__", {}).get("manifest"))
+        if installed is not None and installed.package.version != version:
+            installed = None
+        if installed is None:
+            installed = await resolve_manifest(self.db, package_id, version)
+        baseline_missing = installed is None
+        if baseline_missing:
+            # Installed from a superseded repository seed version: no listing
+            # row and no receipt snapshot, so there is no baseline manifest.
+            # Refresh every installed resource from the target instead of
+            # refusing the update; table columns the target no longer names
+            # are kept, never archived, on this path.
+            installed = target.model_copy(deep=True)
+            installed.package.version = version
         if await listing_state(self.db, package_id, target.package.version) != "listed":
             raise BadRequestError(message="Updates are not available for this package")
         if version_key(target.package.version) <= version_key(version):
             raise BadRequestError(message="No update available")
-        return row, installed, target
+        return row, installed, target, baseline_missing
 
     async def plan(self, ctx: AuthContext, package_id: str) -> UpdatePlan:
-        row, installed, target = await self._installed(ctx, package_id)
-        diffs = diff_manifests(installed, target)
+        row, installed, target, baseline_missing = await self._installed(ctx, package_id)
+        if baseline_missing:
+            diffs = [
+                UpdateResourceDiff(
+                    key=resource.key,
+                    kind=resource.kind,
+                    change="changed" if resource.key in row.resources else "added",
+                    details=[
+                        "installed version manifest unavailable; "
+                        "this resource will be refreshed from the new version"
+                    ],
+                )
+                for resource in target.resources
+            ]
+        else:
+            diffs = diff_manifests(installed, target)
         for diff in diffs:
-            if diff.change in ("changed", "removed") and diff.key in row.resources:
+            # Without a baseline, "edited" cannot be told from "older version";
+            # the plan already says each resource will be refreshed.
+            if (
+                not baseline_missing
+                and diff.change in ("changed", "removed")
+                and diff.key in row.resources
+            ):
                 diff.edited = await _edited(
                     self.db,
                     ctx,
@@ -234,7 +275,7 @@ class MarketplaceUpdates:
     async def apply(
         self, ctx: AuthContext, package_id: str, request: UpdateRequest
     ) -> UpdateReceipt:
-        row, installed, target = await self._installed(ctx, package_id)
+        row, installed, target, _baseline_missing = await self._installed(ctx, package_id)
         if request.fingerprint != update_fingerprint(installed, target):
             raise ConflictError(message="The package changed since review")
         from app.services.marketplace.install import required_permissions
@@ -262,19 +303,27 @@ class MarketplaceUpdates:
         columns: dict[str, dict[str, UUID]] = {}
         for resource in target.resources:
             if isinstance(resource, TableContent) and resource.key in ids:
-                table = await VirtualTableService(self.db).describe_table(ctx, ids[resource.key])
-                by_label = {column.label: column.id for column in table.columns}
-                columns[resource.key] = {
-                    column.key: by_label[column.label]
-                    for column in resource.columns
-                    if column.label in by_label
-                }
+                await self._refresh_columns(ctx, resource, ids, columns)
         applied: list[str] = []
         kept: list[str] = []
         notes: list[str] = ["Seed rows not re-applied"]
         stored = dict(row.resources)
-        for diff in plan.resources:
+        for diff in sorted(plan.resources, key=lambda item: _APPLY_ORDER.get(item.kind, 5)):
             if diff.change == "unchanged":
+                # A schema change stales the page's stored binding reach even
+                # when the page itself is unchanged: republish it so its
+                # queries resolve against the new columns.
+                resource = target.resource(diff.key)
+                if (
+                    isinstance(resource, AppContent)
+                    and diff.key in ids
+                    and any(binding.table_key in applied for binding in resource.bindings.values())
+                ):
+                    await self._overwrite(
+                        ctx, installed, target, resource, ids, columns, request, notes
+                    )
+                    applied.append(diff.key)
+                    notes.append(f"{diff.key} rebound to the updated table schema")
                 continue
             if diff.change == "removed":
                 kept.append(diff.key)
@@ -294,10 +343,15 @@ class MarketplaceUpdates:
                     ctx, installed, target, resource, ids, columns, request, notes
                 )
             applied.append(diff.key)
+            if isinstance(resource, TableContent):
+                # Later resources (workflow placeholders, the app page) must
+                # see columns this update just added or retyped.
+                await self._refresh_columns(ctx, resource, ids, columns)
         stored["__meta__"] = {
             "kind": "meta",
             "id": stored.get("__meta__", {}).get("id", str(ids.get(target.app_key or "", ""))),
             "version": target.package.version,
+            "manifest": manifest_snapshot(target),
         }
         await receipts.update(self.db, row, manifest_hash=manifest_sha256(target), resources=stored)
         await record_audit(
@@ -322,6 +376,21 @@ class MarketplaceUpdates:
             kept=kept,
             notes=notes,
         )
+
+    async def _refresh_columns(
+        self,
+        ctx: AuthContext,
+        resource: TableContent,
+        ids: dict[str, UUID],
+        columns: dict[str, dict[str, UUID]],
+    ) -> None:
+        table = await VirtualTableService(self.db).describe_table(ctx, ids[resource.key])
+        by_label = {column.label: column.id for column in table.columns}
+        columns[resource.key] = {
+            column.key: by_label[column.label]
+            for column in resource.columns
+            if column.label in by_label
+        }
 
     async def _create(
         self,
@@ -428,6 +497,12 @@ class MarketplaceUpdates:
             )
             notes.append(f"{resource.key} updated as draft; triggers unchanged")
         elif isinstance(resource, AppContent):
+            from app.services.marketplace.install import app_page_sources
+
+            # Pass the target bindings/actions whole: omitting them keeps the
+            # previous version's queries, whose column reach the schema
+            # change just staled, so the page would serve nothing.
+            sources = app_page_sources(target, resource, ids)
             artifact = await self.db.get(Artifact, resource_id)
             await publish_with(
                 self.db,
@@ -439,7 +514,12 @@ class MarketplaceUpdates:
                 title=resource.title,
                 media_type=ArtifactMediaType(resource.media_type),
                 data=resource.body.encode(),
+                bindings=sources.bindings,
                 run_person=ctx.subject_id,
+                table_grants=sources.table_grants,
+                actions=sources.actions,
+                workflow_ids=sources.workflow_ids,
+                agent_ids=sources.agent_ids,
             )
 
     async def _update_table(
@@ -526,7 +606,9 @@ async def uninstall(
     if row is None:
         raise BadRequestError(message="Package is not installed")
     version = row.resources.get("__meta__", {}).get("version", "")
-    installed = await resolve_manifest(db, package_id, version or None)
+    installed = manifest_from_snapshot(row.resources.get("__meta__", {}).get("manifest"))
+    if installed is None:
+        installed = await resolve_manifest(db, package_id, version or None)
     if installed is None:
         raise BadRequestError(message="Installed package version not found")
     removed: list[str] = []
