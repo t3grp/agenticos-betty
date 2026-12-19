@@ -26,34 +26,58 @@ from dataclasses import dataclass
 from typing import Any
 
 # Payroll/compensation/person field names, matched on the key only and at
-# any depth. Case-insensitive and separator/camelCase-insensitive, so
-# `base_salary`, `grossPay`, `NRIC` and `Employee Name` all match. Three
-# layers keep ordinary words ("company", "payload", "classname",
-# "composite_key", "skill_name") from tripping it:
-# - stems unambiguous enough to match as a substring of the compacted key;
-# - whole tokens for short words that are only safe as a token;
-# - an exact key for "comp", and person-qualified name fields.
+# any depth. The key is split into lower-case tokens on separators and
+# camelCase, and tokens are matched whole, so `base_salary`, `grossPay`,
+# `NRIC`, `owner_name` and `Employee Name` match while `enrichment`,
+# `compensating_controls`, `ip_address`, `company`, `payload` and
+# `skill_name` do not. Only stems that cannot sit inside an ordinary word
+# are also matched as a substring (for run-together keys like `basesalary`).
 FORBIDDEN_COLUMNS = frozenset(
     {"payroll", "compensation", "salary", "bonus", "pay", "comp", "person_name"}
 )
+# Whole tokens.
+FORBIDDEN_TOKENS = frozenset(
+    {
+        "salary",
+        "salaries",
+        "payroll",
+        "payslip",
+        "compensation",
+        "remuneration",
+        "wage",
+        "wages",
+        "bonus",
+        "income",
+        "pay",
+        "ssn",
+        "dob",
+        "nric",
+        "passport",
+        "birthdate",
+        "birthday",
+        "email",
+        "phone",
+        "telephone",
+    }
+)
+# Substrings of the compacted key, for stems no ordinary word contains.
 FORBIDDEN_STEMS = (
-    "salar",  # salary, salaries
+    "salary",
     "payroll",
     "payslip",
-    "compensat",  # compensation, compensate
-    "remunerat",
-    "wage",
-    "bonus",
-    "nric",
-    "passport",
+    "compensation",
+    "remuneration",
     "birthdate",
     "dateofbirth",
-    "email",
-    "phone",  # phone, telephone
-    "address",
 )
-FORBIDDEN_TOKENS = frozenset({"pay", "ssn", "dob"})
 FORBIDDEN_EXACT = frozenset({"comp"})
+# `address` is personal unless a technical qualifier says otherwise
+# (`ip_address`, `mac_address`, `memory_address`).
+TECHNICAL_ADDRESS_QUALIFIERS = frozenset(
+    {"ip", "mac", "memory", "base", "remote", "host", "server", "url", "web", "network", "bind"}
+)
+# `mobile_no`, `mobile_number`: a mobile phone number, not a mobile app.
+MOBILE_NUMBER_TOKENS = frozenset({"no", "num", "number", "phone", "tel"})
 # A "name" field is refused only when it names a person.
 PERSON_NAME_QUALIFIERS = frozenset(
     {
@@ -70,12 +94,18 @@ PERSON_NAME_QUALIFIERS = frozenset(
         "candidate",
         "applicant",
         "holder",
+        "owner",
+        "contact",
+        "spouse",
+        "guardian",
+        "kin",
+        "emergency",
     }
 )
 PERSON_NAME_COMPACT = frozenset(
     {"surname", "fullname", "firstname", "lastname", "givenname", "familyname", "maidenname"}
 )
-_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 # Owner roles a sign-off decision may be recorded under. Role labels
@@ -310,18 +340,21 @@ def _is_forbidden_key(key: Any) -> bool:
     """Whether one field name is a payroll/compensation/person column."""
     raw = str(key).strip()
     tokens = [t for t in _NON_ALNUM.split(_CAMEL_BOUNDARY.sub("_", raw).lower()) if t]
-    compact = "".join(tokens)
     if not tokens:
         return False
+    compact = "".join(tokens)
+    token_set = set(tokens)
     if raw.lower() in FORBIDDEN_COLUMNS or compact in FORBIDDEN_EXACT:
         return True
-    if any(stem in compact for stem in FORBIDDEN_STEMS):
+    if token_set & FORBIDDEN_TOKENS or any(stem in compact for stem in FORBIDDEN_STEMS):
         return True
-    if FORBIDDEN_TOKENS.intersection(tokens):
+    if "address" in token_set and not token_set & TECHNICAL_ADDRESS_QUALIFIERS:
+        return True
+    if "mobile" in token_set and token_set & MOBILE_NUMBER_TOKENS:
         return True
     if compact in PERSON_NAME_COMPACT:
         return True
-    return "name" in tokens and bool(PERSON_NAME_QUALIFIERS.intersection(tokens))
+    return "name" in token_set and bool(PERSON_NAME_QUALIFIERS & token_set)
 
 
 def forbidden_columns_in(payload: Any) -> list[str]:

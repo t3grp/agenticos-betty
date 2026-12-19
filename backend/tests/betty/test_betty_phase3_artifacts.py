@@ -99,6 +99,8 @@ def test_payroll_columns_refused_at_any_depth():
         "hourlyWage",
         "bonus_pool",
         "Compensation Band",
+        "income",
+        "annual_income",
         "NRIC",
         "nric_no",
         "SSN",
@@ -106,12 +108,17 @@ def test_payroll_columns_refused_at_any_depth():
         "DOB",
         "date_of_birth",
         "contact_email",
+        "email_address",
         "mobilePhone",
+        "mobile_no",
         "home_address",
+        "address",
         "Employee Name",
         "full_name",
         "firstName",
         "surname",
+        "owner_name",
+        "contact_name",
     ],
 )
 def test_payroll_and_person_patterns_refused_at_any_depth(key: str):
@@ -123,6 +130,11 @@ def test_payroll_and_person_patterns_refused_at_any_depth(key: str):
 @pytest.mark.parametrize(
     "key",
     [
+        "enrichment",
+        "compensating_controls",
+        "ip_address",
+        "IPAddress",
+        "memory_address",
         "company",
         "competency",
         "composite_key",
@@ -134,10 +146,13 @@ def test_payroll_and_person_patterns_refused_at_any_depth(key: str):
         "filename",
         "approver_named",
         "owner_role",
+        "owner",
+        "mobile_app",
     ],
 )
 def test_ordinary_field_names_are_not_refused(key: str):
     assert forbidden_columns_in({"a": [{key: 1}]}) == []
+    assert build_artifact("orchestrator", {key: 1})["slug"] == "orchestrator"
 
 
 async def test_artifact_routes_refuse_until_enabled(monkeypatch: pytest.MonkeyPatch):
