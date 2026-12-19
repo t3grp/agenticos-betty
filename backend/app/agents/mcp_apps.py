@@ -40,7 +40,6 @@ from app.agents.spec import (
     OrgMcpServerRef,
     PersonalMcpServerRef,
 )
-from app.core.pinned_http import PinnedAsyncClient
 
 if TYPE_CHECKING:
     from app.agents.mcp import McpSourceIdentity
@@ -248,7 +247,7 @@ def _app_http_client(
     url: str | None = None,
     credential_origin: str | None = None,
     endpoint: str | None = None,
-) -> PinnedAsyncClient:
+) -> httpx2.AsyncClient:
     selected_timeout = timeout if timeout is not None else httpx2.Timeout(30.0, read=300.0)
     request_headers = httpx2.Headers(headers)
     request_headers["Accept-Encoding"] = "identity"
@@ -262,7 +261,7 @@ def _app_http_client(
         client.event_hooks["response"].append(_bound_app_response)
         if endpoint:
             pin_endpoint(client, endpoint)
-        return client  # type: ignore[return-value]
+        return client
     client = McpHttpClientFactory(
         url=url,
         connect_timeout=(

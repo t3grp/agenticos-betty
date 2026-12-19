@@ -9,6 +9,7 @@ store only, never in code. Agents draft; named owners sign off.
 
 import logging
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from urllib.parse import urlparse
@@ -62,9 +63,9 @@ class ProviderResult:
     synthetic: bool = True
 
 
-def firecrawl_enabled(env: dict | None = None) -> bool:
-    env = os.environ if env is None else env
-    return env.get(ENABLED_ENV) == "1" and bool(env.get(API_KEY_ENV))
+def firecrawl_enabled(env: Mapping[str, str] | None = None) -> bool:
+    values: Mapping[str, str] = os.environ if env is None else env
+    return values.get(ENABLED_ENV) == "1" and bool(values.get(API_KEY_ENV))
 
 
 def gate(source: ProviderSource) -> str | None:
