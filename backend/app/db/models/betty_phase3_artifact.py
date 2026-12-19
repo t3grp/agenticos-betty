@@ -159,10 +159,15 @@ class BettyPhase3SignoffDecision(Base, TimestampMixin):
         nullable=False,
         index=True,
     )
-    actor_user_id: Mapped[uuid.UUID] = mapped_column(
+    # Nulled when the user is deleted (migration 0495); `actor_label` is the
+    # signer's email at decision time, so the history stays readable.
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=False,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    actor_label: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="", server_default=""
     )
     actor_role: Mapped[str] = mapped_column(String(40), nullable=False)
     decision: Mapped[str] = mapped_column(String(24), nullable=False)

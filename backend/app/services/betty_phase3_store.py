@@ -20,7 +20,9 @@ preview. Rules, enforced here before any write:
   artifact body before insert (field names only, values never logged);
 - every save and decision appends an audit row (who/when/what, labels
   only). There is no update or delete path for artifacts, decisions
-  or audit entries.
+  or audit entries, and the audit table refuses direct UPDATE/DELETE
+  in the database itself (migration 0495). A decision keeps the
+  signer's email as `actor_label`, so it outlives the user row.
 """
 
 import uuid
@@ -44,6 +46,7 @@ from app.db.models.betty_phase3_artifact import (
     BettyPhase3AuditEntry,
     BettyPhase3SignoffDecision,
 )
+from app.db.models.user import User
 from app.schemas.betty_phase3 import (
     Phase3StoredEnvelope,
     SaveArtifactRequest,
@@ -102,12 +105,19 @@ def _audit(
     )
 
 
+async def _actor_label(db: AsyncSession, user_id: uuid.UUID) -> str:
+    """The signer's email now, kept on the decision if the user is later deleted."""
+    email = (await db.execute(select(User.email).where(User.id == user_id))).scalar_one_or_none()
+    return email or ""
+
+
 def _artifact_answer(
     row: BettyPhase3Artifact, decisions: list[BettyPhase3SignoffDecision]
 ) -> dict[str, Any]:
     decision_rows = [
         {
-            "actor_user_id": str(entry.actor_user_id),
+            "actor_user_id": str(entry.actor_user_id) if entry.actor_user_id else None,
+            "actor_label": entry.actor_label,
             "actor_role": entry.actor_role,
             "decision": entry.decision,
             "rationale": entry.rationale,
@@ -300,6 +310,7 @@ async def record_sign_off(
         organization_id=ctx.organization_id,
         artifact_row_id=row.id,
         actor_user_id=user_id,
+        actor_label=await _actor_label(db, user_id),
         actor_role=request.role,
         decision=request.decision,
         rationale=request.rationale,

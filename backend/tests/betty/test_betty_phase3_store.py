@@ -15,7 +15,10 @@ import pytest
 from app.betty_phase3.phase3_artifacts import content_hash
 from app.core.exceptions import AuthorizationError, ValidationError
 from app.core.permissions import AuthContext, OrgRoleName
-from app.db.models.betty_phase3_artifact import BettyPhase3ArtifactState
+from app.db.models.betty_phase3_artifact import (
+    BettyPhase3ArtifactState,
+    BettyPhase3SignoffDecision,
+)
 from app.schemas.betty_phase3 import SaveArtifactRequest, SignOffDecisionRequest
 from app.services.betty_phase3 import ENABLED_ENV
 from app.services.betty_phase3_store import (
@@ -79,6 +82,13 @@ def test_derive_state_from_decisions_only():
         derive_state(roles, [{"actor_role": "rp_lead", "decision": "request_changes"}])
         is BettyPhase3ArtifactState.CHANGES_REQUESTED
     )
+
+
+def test_decision_actor_survives_user_delete():
+    column = BettyPhase3SignoffDecision.__table__.c.actor_user_id
+    assert column.nullable
+    assert {fk.ondelete for fk in column.foreign_keys} == {"SET NULL"}
+    assert BettyPhase3SignoffDecision.__table__.c.actor_label.nullable is False
 
 
 def test_agents_and_api_keys_cannot_sign():
