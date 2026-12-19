@@ -218,7 +218,7 @@ class SignOffPreviewRequest(_SyntheticInput):
     rationale: str = Field(default="", max_length=2_000)
 
 
-# --- Integration-2 modules (#396, #400-#407, #409-#411) --------------------
+# Integration-2 modules (#396, #400-#407, #409-#411)
 # Same contract as above: synthetic declaration required, role labels only,
 # bounded inputs. Several modules keep their own owner vocabulary
 # ("RP Lead", "role:rp-lead", "TP&O"); OWNER_LABEL_PATTERN admits those
@@ -611,7 +611,7 @@ class LearningLoopRequest(_SyntheticInput):
     stale_extracts: list[str] = Field(default_factory=list, max_length=MAX_LINES)
 
 
-# --- Artifact persistence + sign-off audit (issue #387) --------------------
+# Artifact persistence + sign-off audit (issue #387)
 # Saved artifacts wear a different envelope: persisted is true and state
 # moves with recorded decisions, but synthetic and commits-nothing never
 # change. A signed-off artifact records a review, not a commitment.
@@ -657,6 +657,8 @@ class SignOffDecisionRequest(_SyntheticInput):
     role: Literal["rp_lead", "engine_lead", "tsc_finance", "cg_lead", "planning_lead", "tpo_lead"]
     decision: Literal["approve", "request_changes", "reject"]
     rationale: str = Field(default="", max_length=2_000)
+
+
 class BedrockDraftRequest(_SyntheticInput):
     """One synthetic drafting task for a Phase 3 module, via Bedrock.
 

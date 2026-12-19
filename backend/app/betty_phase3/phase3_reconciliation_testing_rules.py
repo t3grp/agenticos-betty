@@ -199,7 +199,7 @@ def three_reconciliations(*, affordable, demand, skill_demand, atp_official, ope
     )
 
 
-# --- Registered rules (deterministic; agent prose explains, never overrides)
+# Registered rules (deterministic; agent prose explains, never overrides)
 @dataclass
 class Rule:
     rule_id: str

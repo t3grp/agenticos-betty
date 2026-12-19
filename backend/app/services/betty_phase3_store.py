@@ -25,7 +25,7 @@ preview. Rules, enforced here before any write:
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -144,7 +144,10 @@ def _artifact_answer(
 
 def _envelope(row: BettyPhase3Artifact, data: Any) -> Phase3StoredEnvelope:
     return Phase3StoredEnvelope(
-        state=row.state,  # type: ignore[arg-type]
+        state=cast(
+            Literal["draft", "pending_sign_off", "signed_off", "changes_requested", "rejected"],
+            row.state,
+        ),
         source_modules=[row.slug],
         data=data,
     )

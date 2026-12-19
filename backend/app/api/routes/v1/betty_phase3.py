@@ -164,7 +164,7 @@ async def sign_off_preview(data: SignOffPreviewRequest, ctx: Auth) -> Any:
     return service.sign_off_preview(data, ctx)
 
 
-# --- Integration-2 modules (#396, #400-#407, #409-#411) --------------------
+# Integration-2 modules (#396, #400-#407, #409-#411)
 # Same router, same `betty:view` gate, same default-off synthetic
 # envelope. Every POST is a draft/preview: agents draft, named owner
 # roles sign off outside this API, and nothing persists or commits.
@@ -338,7 +338,7 @@ async def learning_loop_preview(data: LearningLoopRequest, ctx: Auth) -> Any:
     return service.learning_loop_preview(data)
 
 
-# --- Knowledge-base ingestion workflow (refs #387) -------------------------
+# Knowledge-base ingestion workflow (refs #387)
 # Same router, same `betty:view` gate, same default-off synthetic envelope.
 # Uploads are read in memory and discarded; the answer is classification,
 # spine mapping, quarantine and draft artifacts for owner sign-off.
@@ -378,7 +378,7 @@ async def kb_ingestion_ingest(
     )
 
 
-# --- Artifact views (issue #387) -------------------------------------------
+# Artifact views (issue #387)
 # Each module output as a named artifact (brief, reconciliation,
 # exception report, sign-off queue, ...). Same gate, same default-off
 # synthetic envelope; a view persists and commits nothing.
@@ -390,7 +390,7 @@ async def artifacts_catalog(ctx: Auth) -> Any:
     return service.artifacts_catalog()
 
 
-# --- Artifact persistence + sign-off audit (issue #387) --------------------
+# Artifact persistence + sign-off audit (issue #387)
 # Saved drafts and recorded owner decisions. Same router, same
 # `betty:view` gate, same default-off flag. Agents draft only: saving
 # and deciding both need a signed-in owner/admin person, and a
@@ -440,7 +440,9 @@ async def artifact_view(slug: str, ctx: Auth) -> Any:
     """One module's synthetic output as its named draft artifact, with
     sections, provenance hash and the owner roles still to sign off."""
     return service.artifact_view(slug)
-# --- Bedrock drafting seam (refs #387) -------------------------------------
+
+
+# Bedrock drafting seam (refs #387)
 # Same router, same `betty:view` gate. Model drafting is separately
 # default-off and pinned to one organization; any missing piece answers
 # with the labelled synthetic fallback. Draft only: the named owner role

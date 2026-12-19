@@ -853,7 +853,7 @@ def sign_off_preview(request: SignOffPreviewRequest, ctx: AuthContext) -> Phase3
     )
 
 
-# --- Integration-2 modules (#396, #400-#407, #409-#411) --------------------
+# Integration-2 modules (#396, #400-#407, #409-#411)
 # Same rules as the foundation routes above: default-off, lazy import per
 # call (503 naming the unmerged PR), synthetic envelope, caller rows never
 # echoed, nothing persisted. Stateful module operations (sign-off,
@@ -1925,7 +1925,7 @@ async def kb_ingestion_ingest(
 ) -> Phase3Envelope:
     """Ingest one batch of uploaded synthetic documents.
 
-    pdf/docx text comes from the existing ``DocumentText`` reader (the
+    pdf/docx text comes from the existing `DocumentText` reader (the
     same parser chat attachments and the knowledge base use); csv/xlsx/
     txt/json are parsed by the ingestion module. Payroll/compensation
     columns refuse that document inside the module - field names only in
@@ -2155,6 +2155,8 @@ def artifact_view(slug: str) -> Phase3Envelope:
             details={"reason": str(exc)},
         ) from exc
     return _envelope({"artifact": artifact}, slug)
+
+
 # Bedrock drafting seam (issue #387)
 #
 # Phase 3 modules stay pure and synthetic; this is where a module's
