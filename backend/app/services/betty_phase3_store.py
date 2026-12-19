@@ -21,10 +21,13 @@ preview. Rules, enforced here before any write:
 - every save and decision appends an audit row (who/when/what, labels
   only). There is no update or delete path for artifacts, decisions
   or audit entries, and the audit table refuses direct UPDATE/DELETE
-  in the database itself (migration 0495). A decision keeps the
-  signer's email as `actor_label`, so it outlives the user row.
+  in the database itself (migration 0495). A decision keeps a
+  pseudonymous `actor_label` (owner role plus 8 hex of a hash, never an
+  email or name), so it outlives the user row; an audit row keeps its
+  artifact slug in `detail` and outlives the artifact row.
 """
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
@@ -46,7 +49,6 @@ from app.db.models.betty_phase3_artifact import (
     BettyPhase3AuditEntry,
     BettyPhase3SignoffDecision,
 )
-from app.db.models.user import User
 from app.schemas.betty_phase3 import (
     Phase3StoredEnvelope,
     SaveArtifactRequest,
@@ -105,10 +107,15 @@ def _audit(
     )
 
 
-async def _actor_label(db: AsyncSession, user_id: uuid.UUID) -> str:
-    """The signer's email now, kept on the decision if the user is later deleted."""
-    email = (await db.execute(select(User.email).where(User.id == user_id))).scalar_one_or_none()
-    return email or ""
+def actor_label(organization_id: uuid.UUID, user_id: uuid.UUID, role: str) -> str:
+    """A stable pseudonymous signer label: owner role plus 8 hex of a hash.
+
+    `<role>#<first 8 hex of sha256("<organization_id>:<user_id>")>`. It
+    holds no email or name, so it can stay on a decision after the user
+    row is deleted. Migration 0495 backfills existing rows the same way.
+    """
+    digest = hashlib.sha256(f"{organization_id}:{user_id}".encode()).hexdigest()
+    return f"{role}#{digest[:8]}"
 
 
 def _artifact_answer(
@@ -310,7 +317,7 @@ async def record_sign_off(
         organization_id=ctx.organization_id,
         artifact_row_id=row.id,
         actor_user_id=user_id,
-        actor_label=await _actor_label(db, user_id),
+        actor_label=actor_label(ctx.organization_id, user_id, request.role),
         actor_role=request.role,
         decision=request.decision,
         rationale=request.rationale,

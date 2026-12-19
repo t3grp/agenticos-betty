@@ -7,6 +7,7 @@ pinned without a database. The migration itself is exercised by the
 migration suite, not here.
 """
 
+import hashlib
 import uuid
 from typing import Any
 
@@ -17,12 +18,14 @@ from app.core.exceptions import AuthorizationError, ValidationError
 from app.core.permissions import AuthContext, OrgRoleName
 from app.db.models.betty_phase3_artifact import (
     BettyPhase3ArtifactState,
+    BettyPhase3AuditEntry,
     BettyPhase3SignoffDecision,
 )
 from app.schemas.betty_phase3 import SaveArtifactRequest, SignOffDecisionRequest
 from app.services.betty_phase3 import ENABLED_ENV
 from app.services.betty_phase3_store import (
     _require_person,
+    actor_label,
     derive_state,
     record_sign_off,
     save_artifact,
@@ -89,6 +92,23 @@ def test_decision_actor_survives_user_delete():
     assert column.nullable
     assert {fk.ondelete for fk in column.foreign_keys} == {"SET NULL"}
     assert BettyPhase3SignoffDecision.__table__.c.actor_label.nullable is False
+
+
+def test_audit_rows_outlive_their_artifact_row():
+    column = BettyPhase3AuditEntry.__table__.c.artifact_row_id
+    assert column.nullable
+    assert {fk.ondelete for fk in column.foreign_keys} == {"SET NULL"}
+
+
+def test_actor_label_is_pseudonymous_and_stable():
+    org, user = uuid.uuid4(), uuid.uuid4()
+    label = actor_label(org, user, "rp_lead")
+    digest = hashlib.sha256(f"{org}:{user}".encode()).hexdigest()
+    assert label == f"rp_lead#{digest[:8]}"
+    assert label == actor_label(org, user, "rp_lead")
+    assert label != actor_label(org, uuid.uuid4(), "rp_lead")
+    assert "@" not in label
+    assert str(user) not in label
 
 
 def test_agents_and_api_keys_cannot_sign():
