@@ -145,7 +145,7 @@ def test_shards_preserve_required_contexts_and_isolation() -> None:
             assert (result.returncode == 0) is (statuses == ("success", "success"))
     assert set(jobs["e2e-shards"]["services"]) == {"postgres", "redis"}
     assert "build-frontend" in jobs["e2e-shards"]["needs"]
-    for name in ("test", "e2e-shards"):
+    for name in ("test-shard", "e2e-shards"):
         postgres = jobs[name]["services"]["postgres"]
         assert postgres["image"] == "pgvector/pgvector:pg16"
         assert "--tmpfs" not in postgres["options"]
@@ -187,14 +187,12 @@ def test_shards_wait_for_the_cheap_checks_and_stay_red_when_those_fail() -> None
     assert "e2e-shards" in jobs["e2e"]["needs"]
 
 
-def test_the_heavy_jobs_run_on_boat_behind_a_switch_and_the_rest_stay_on_ovh() -> None:
+def test_every_job_runs_on_a_github_hosted_runner() -> None:
+    """Betty has no self-hosted fleet: upstream's boat/ovh runner topology must
+    not creep back in a sync, or jobs would queue forever on runners that do
+    not exist here. Pin the exact GitHub-hosted image per job instead."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    heavy = {
-        "test": "${{ fromJSON(vars.HEAVY_RUNNER_LARGE || vars.HEAVY_RUNNER || '\"boat-large\"') }}",
-        "frontend-shards": "${{ fromJSON(vars.HEAVY_RUNNER || '\"boat\"') }}",
-        "test-frontend": "${{ fromJSON(vars.HEAVY_RUNNER || '\"boat\"') }}",
-    }
+    exceptions = {"parsing-eval": "ubuntu-latest"}
     for name, job in jobs.items():
-        expected = heavy.get(name, ["self-hosted", "linux", "x64", "docker", "ovh-trial"])
-        assert job["runs-on"] == expected, name
+        assert job["runs-on"] == exceptions.get(name, "ubuntu-24.04"), name
     assert jobs["e2e-shards"]["strategy"]["max-parallel"] == 1
