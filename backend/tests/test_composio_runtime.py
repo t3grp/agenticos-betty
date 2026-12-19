@@ -747,9 +747,13 @@ async def test_managed_preflight_and_execution_keep_the_credential_bound_to_its_
             assert sent[0].headers["host"] == httpx2.URL(spec.url).netloc.decode()
             assert sent[0].headers["x-api-key"] == "runtime-provider-key"
             assert len(clients) == 1
-            remote = build.call_args.args[0]
+            # Fork: managed apps keep the credential-fenced app client, so
+            # the toolset is built from a Client whose transport carries
+            # the URL, headers and pinned factory (t3 builds the bare
+            # transport instead).
+            remote = build.call_args.args[0].transport
             assert remote.url == spec.url
-            assert build.call_args.kwargs["http_client"] is None
+            assert build.call_args.kwargs.get("http_client") is None
             async with remote.httpx_client_factory(headers=remote.headers) as execution:
                 assert execution is clients[1] and not execution.is_closed
                 assert execution.headers["x-api-key"] == "runtime-provider-key"
