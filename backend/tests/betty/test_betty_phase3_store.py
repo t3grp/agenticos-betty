@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any, Self
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.betty_phase3.phase3_artifacts import content_hash
 from app.core.exceptions import AuthorizationError, ValidationError
@@ -20,6 +21,7 @@ from app.core.permissions import AuthContext, OrgRoleName
 from app.db.models.betty_phase3_artifact import (
     BettyPhase3Artifact,
     BettyPhase3ArtifactState,
+    BettyPhase3AuditEntry,
     BettyPhase3SignoffDecision,
 )
 from app.schemas.betty_phase3 import SaveArtifactRequest, SignOffDecisionRequest
@@ -86,8 +88,10 @@ class SignOffSession(FakeSession):
         super().__init__()
         self.row = row
         self.decisions = decisions or []
+        self.statements: list[Any] = []
 
     async def execute(self, statement: Any) -> _Result:
+        self.statements.append(statement)
         table = statement.get_final_froms()[0].name
         row = self.row if table == "betty_phase3_artifacts" else None
         return _Result(row, self.decisions)
@@ -141,6 +145,16 @@ def _sign_request(role: str = "rp_lead") -> SignOffDecisionRequest:
         role=role,  # type: ignore[arg-type]
         decision="approve",
     )
+
+
+def _assert_only_refusal_audit(db: SignOffSession, reason: str) -> None:
+    """A refused decision writes one labels-only audit row and nothing else."""
+    assert len(db.added) == 1
+    entry = db.added[0]
+    assert isinstance(entry, BettyPhase3AuditEntry)
+    assert entry.event == "sign_off_refused"
+    assert entry.detail == {"slug": "atp_signoff", "reason": reason, "commitment_state": "none"}
+    assert db.committed
 
 
 def test_derive_state_from_decisions_only():
@@ -258,8 +272,7 @@ async def test_submitter_cannot_sign_own_artifact(monkeypatch: pytest.MonkeyPatc
     db = SignOffSession(row)
     with pytest.raises(AuthorizationError, match="different owner"):
         await record_sign_off(db, submitter, row.id, _sign_request())  # type: ignore[arg-type]
-    assert db.added == []
-    assert not db.committed
+    _assert_only_refusal_audit(db, "submitter_self_sign")
     assert row.state == BettyPhase3ArtifactState.PENDING_SIGN_OFF.value
 
 
@@ -270,8 +283,7 @@ async def test_unknown_submitter_is_refused(monkeypatch: pytest.MonkeyPatch):
     db = SignOffSession(row)
     with pytest.raises(AuthorizationError, match="submitter cannot be verified"):
         await record_sign_off(db, signer, row.id, _sign_request())  # type: ignore[arg-type]
-    assert db.added == []
-    assert not db.committed
+    _assert_only_refusal_audit(db, "submitter_unverifiable")
 
 
 async def test_agent_principal_cannot_sign(monkeypatch: pytest.MonkeyPatch):
@@ -339,3 +351,72 @@ async def test_owner_can_sign_agent_drafted_artifact(monkeypatch: pytest.MonkeyP
     assert answer.data["artifact"]["sign_off"]["missing_roles"] == ["tsc_finance"]
     assert answer.commitment_state == "none"
     assert db.committed
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        {"routine_id": uuid.uuid4()},
+        {"fired_as_creator": "schedule"},
+        {"subject_is_publisher_fallback": True},
+        {"is_impersonated": True},
+    ],
+    ids=["routine", "fired_as_creator", "publisher_fallback", "impersonated"],
+)
+async def test_non_person_contexts_cannot_sign_or_save(
+    monkeypatch: pytest.MonkeyPatch, context: dict[str, Any]
+):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    ctx = _ctx(**context)
+    assert ctx.user_id is not None
+    row = _saved_row(uuid.uuid4(), ctx.organization_id)
+    db = SignOffSession(row)
+    with pytest.raises(AuthorizationError, match="agents draft only"):
+        await record_sign_off(db, ctx, row.id, _sign_request())  # type: ignore[arg-type]
+    assert db.added == []
+    assert not db.committed
+    body = {"brief": {}}
+    with pytest.raises(AuthorizationError, match="agents draft only"):
+        await save_artifact(
+            db,  # type: ignore[arg-type]
+            ctx,
+            SaveArtifactRequest(
+                data_classification="synthetic",
+                slug="orchestrator",
+                body=body,
+                content_hash=content_hash(body),
+            ),
+        )
+    assert db.added == []
+
+
+async def test_one_person_cannot_decide_a_second_role(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    signer = _ctx()
+    row = _saved_row(uuid.uuid4(), signer.organization_id)
+    earlier = _decision("rp_lead", signer.user_id, signer.organization_id)  # type: ignore[arg-type]
+    db = SignOffSession(row, decisions=[earlier])
+    with pytest.raises(AuthorizationError, match="One person cannot decide more than one"):
+        await record_sign_off(
+            db,  # type: ignore[arg-type]
+            signer,
+            row.id,
+            _sign_request(role="tsc_finance"),
+        )
+    _assert_only_refusal_audit(db, "person_already_decided")
+    assert row.state == BettyPhase3ArtifactState.PENDING_SIGN_OFF.value
+
+
+async def test_sign_off_locks_the_artifact_row(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    signer = _ctx()
+    row = _saved_row(uuid.uuid4(), signer.organization_id)
+    db = SignOffSession(row)
+    await record_sign_off(db, signer, row.id, _sign_request())  # type: ignore[arg-type]
+    artifact_selects = [
+        statement
+        for statement in db.statements
+        if statement.get_final_froms()[0].name == "betty_phase3_artifacts"
+    ]
+    assert len(artifact_selects) == 1
+    assert "FOR UPDATE" in str(artifact_selects[0].compile(dialect=postgresql.dialect()))
