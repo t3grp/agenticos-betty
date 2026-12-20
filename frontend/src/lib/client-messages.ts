@@ -51,6 +51,7 @@ export const PUBLIC_ROUTE_NAMESPACES = {
     "environmentConnection",
     "files",
     "hosted",
+    "organizations",
     "phone",
     "states",
     "tables",
