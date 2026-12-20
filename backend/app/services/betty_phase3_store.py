@@ -9,10 +9,29 @@ preview. Rules, enforced here before any write:
 - agents draft only: saving a draft needs a signed-in person on this
   surface, and recording a decision refuses agent runs, API keys and
   subject-less contexts outright - a decision row is always a named
-  person acting in a named owner role;
+  person acting in a named owner role. "A person" means the person
+  themselves (`acts_in_person`): not a routine or scheduled run, a
+  publisher fallback, a key without personal consent, or an active
+  impersonator;
 - owner-gated: the decision role must be one of the artifact's
-  required roles, each role decides once, and the artifact state is
-  derived from the recorded decisions, never set by a caller;
+  required roles, each role decides once, one person decides at most
+  one role of an artifact, and the artifact state is derived from the
+  recorded decisions, never set by a caller;
+- separation of duties: the submitter who saved an artifact
+  (`created_by_user_id`) can never record a sign-off decision on it -
+  a different owner/admin person must decide. An agent-drafted
+  artifact (no submitter user) is exactly the draft an owner signs;
+  a user-submitted artifact whose submitter is unknown is refused,
+  because distinctness cannot be verified. Each such refusal appends a
+  labels-only audit row;
+- concurrency: the artifact row is locked (`FOR UPDATE`) while a
+  decision is recorded, so two role decisions cannot leave the derived
+  state stale;
+- snapshot integrity: sign-off re-verifies that the stored body
+  still matches its recorded content hash, so a stale or altered
+  snapshot cannot be signed - save a fresh draft instead. (No
+  supersede chain yet: a newer draft of the same slug does not
+  invalidate an older pending row.)
 - no autonomous commit: even `signed_off` is only a record that owners
   reviewed a draft. `commitment_state` stays `none`; nothing here
   commits headcount, budget or hires, and there is no route that does;
@@ -25,7 +44,7 @@ preview. Rules, enforced here before any write:
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any, Literal, cast
+from typing import Any, Literal, NoReturn, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,8 +94,19 @@ def derive_state(
 
 
 def _require_person(ctx: AuthContext, action: str) -> uuid.UUID:
-    """A signed-in person, never an agent run or an API key."""
-    if ctx.user_id is None or ctx.api_key_id is not None or ctx.acts_as_agent:
+    """The signed-in person themselves, never an agent, key, routine or impersonator.
+
+    `acts_in_person` is the gate that excludes fired routines, publisher
+    fallbacks and keys without personal consent; an active impersonator
+    is refused beside it.
+    """
+    if (
+        ctx.user_id is None
+        or ctx.api_key_id is not None
+        or ctx.acts_as_agent
+        or not ctx.acts_in_person
+        or ctx.is_impersonated
+    ):
         raise AuthorizationError(message=f"Only a signed-in person may {action}; agents draft only")
     if ctx.role not in OWNER_PLATFORM_ROLES:
         raise AuthorizationError(message=f"Only an organization owner or admin may {action}")
@@ -100,6 +130,33 @@ def _audit(
         actor_role=actor_role,
         detail=detail,
     )
+
+
+async def _refuse_and_audit(
+    db: AsyncSession,
+    ctx: AuthContext,
+    row: BettyPhase3Artifact,
+    *,
+    role: str,
+    reason: str,
+    error: AuthorizationError,
+) -> NoReturn:
+    """Append a labels-only refusal row, commit it, then raise `error`.
+
+    Only the artifact slug, the requested role and a fixed reason label
+    are recorded; no body, rationale or caller value.
+    """
+    db.add(
+        _audit(
+            ctx,
+            event="sign_off_refused",
+            artifact_row_id=row.id,
+            actor_role=role,
+            detail={"slug": row.slug, "reason": reason, "commitment_state": "none"},
+        )
+    )
+    await db.commit()
+    raise error
 
 
 def _artifact_answer(
@@ -164,13 +221,16 @@ async def _decisions_for(
     return list(result.scalars().all())
 
 
-async def _get_row(db: AsyncSession, ctx: AuthContext, row_id: uuid.UUID) -> BettyPhase3Artifact:
-    result = await db.execute(
-        select(BettyPhase3Artifact).where(
-            BettyPhase3Artifact.id == row_id,
-            BettyPhase3Artifact.organization_id == ctx.organization_id,
-        )
+async def _get_row(
+    db: AsyncSession, ctx: AuthContext, row_id: uuid.UUID, *, lock: bool = False
+) -> BettyPhase3Artifact:
+    statement = select(BettyPhase3Artifact).where(
+        BettyPhase3Artifact.id == row_id,
+        BettyPhase3Artifact.organization_id == ctx.organization_id,
     )
+    if lock:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(statement)
     row = result.scalar_one_or_none()
     if row is None:
         raise NotFoundError(message="Saved Phase 3 artifact not found")
@@ -275,7 +335,46 @@ async def record_sign_off(
     """
     _require_enabled()
     user_id = _require_person(ctx, "record a Phase 3 sign-off decision")
-    row = await _get_row(db, ctx, row_id)
+    row = await _get_row(db, ctx, row_id, lock=True)
+    if row.created_by_user_id is not None and row.created_by_user_id == user_id:
+        await _refuse_and_audit(
+            db,
+            ctx,
+            row,
+            role=request.role,
+            reason="submitter_self_sign",
+            error=AuthorizationError(
+                message=(
+                    "The submitter of a Phase 3 artifact cannot sign off their "
+                    "own artifact; a different owner must record this decision"
+                ),
+                details={"slug": row.slug, "role": request.role},
+            ),
+        )
+    if row.created_by_kind == "user" and row.created_by_user_id is None:
+        await _refuse_and_audit(
+            db,
+            ctx,
+            row,
+            role=request.role,
+            reason="submitter_unverifiable",
+            error=AuthorizationError(
+                message=(
+                    "This artifact's submitter cannot be verified, so sign-off "
+                    "is refused; save a fresh draft for a different owner to sign"
+                ),
+                details={"slug": row.slug, "role": request.role},
+            ),
+        )
+    if content_hash(row.body) != row.content_hash:
+        raise ValidationError(
+            message=(
+                "This artifact snapshot is stale: its body no longer matches "
+                "the recorded content hash, so it cannot be signed off; "
+                "save a fresh draft"
+            ),
+            details={"slug": row.slug},
+        )
     if request.role not in row.required_roles:
         raise AuthorizationError(
             message="That owner role is not a required sign-off for this artifact",
@@ -295,6 +394,21 @@ async def record_sign_off(
         raise ValidationError(
             message="This artifact is no longer awaiting sign-off",
             details={"state": row.state},
+        )
+    if any(entry.actor_user_id == user_id for entry in existing):
+        await _refuse_and_audit(
+            db,
+            ctx,
+            row,
+            role=request.role,
+            reason="person_already_decided",
+            error=AuthorizationError(
+                message=(
+                    "One person cannot decide more than one required role of "
+                    "the same artifact; a different owner must record this role"
+                ),
+                details={"slug": row.slug, "role": request.role},
+            ),
         )
     decision = BettyPhase3SignoffDecision(
         organization_id=ctx.organization_id,
