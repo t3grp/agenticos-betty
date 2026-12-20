@@ -527,7 +527,7 @@ ci-test-db-configure:
 	@# Restart Postgres inside the container, not the container itself: a Docker
 	@# restart drops the published-port proxy on GitHub-hosted runners, after
 	@# which the service port refuses connections on loopback and gateway alike.
-	docker exec "$(POSTGRES_CONTAINER)" pg_ctl -D /var/lib/postgresql/data -m fast -w restart
+	docker exec -u postgres "$(POSTGRES_CONTAINER)" pg_ctl -D /var/lib/postgresql/data -m fast -w restart
 	@# TCP, not the socket: during init the entrypoint's temporary server listens on the socket only.
 	@for i in $$(seq 60); do docker exec "$(POSTGRES_CONTAINER)" pg_isready -q -h 127.0.0.1 -U postgres && exit 0; sleep 1; done; echo "Postgres did not come back after the restart" >&2; exit 1
 	@for setting in fsync synchronous_commit full_page_writes; do \
