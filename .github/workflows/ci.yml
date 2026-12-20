@@ -64,7 +64,7 @@ env:
 jobs:
   changes:
     if: ${{ github.event_name != 'pull_request' }}
-    # Which of the three expensive suites this pull request can provably not
+    # Which of the expensive suites this pull request can provably not
     # affect. `scripts/ci_changed_scope.py` decides, timidly - a path it does not
     # recognise runs everything - and its docstring says why that direction is the
     # only safe one. A skipped job satisfies a required status check (GitHub counts
@@ -93,6 +93,7 @@ jobs:
       backend: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.backend || steps.scope.outputs.backend || 'true') || 'false' }}
       frontend: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.frontend || steps.scope.outputs.frontend || 'true') || 'false' }}
       e2e: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.e2e || steps.scope.outputs.e2e || 'true') || 'false' }}
+      smb_broker: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.smb_broker || steps.scope.outputs.smb_broker || 'true') || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,6 +113,7 @@ jobs:
           echo "backend=false" >> "$GITHUB_OUTPUT"
           echo "frontend=false" >> "$GITHUB_OUTPUT"
           echo "e2e=false" >> "$GITHUB_OUTPUT"
+          echo "smb_broker=false" >> "$GITHUB_OUTPUT"
 
       - name: Work out which suites the changed paths require
         id: scope
@@ -396,8 +398,7 @@ jobs:
 
       - name: Run synthetic WhatsApp bridge tests
         if: matrix.shard == 1
-        working-directory: integrations/whatsapp-bridge
-        run: node --test bridge.test.ts
+        run: make test-whatsapp-bridge
 
       - name: Verify synthetic WhatsApp ownership and signed controls
         if: matrix.shard == 1
@@ -1349,6 +1350,54 @@ jobs:
           BUILD: ${{ needs.build-frontend.result }}
           TESTS: ${{ needs.e2e-shards.result }}
         run: test "$BUILD" = success && test "$TESTS" = success
+
+
+  # The tailscale/SMB broker is a standalone Go module; the 1.127 sync taught
+  # `scripts/ci_changed_scope.py` to gate it (`smb_broker`) but this workflow
+  # never declared the output or ran the suite, so broker changes gated on
+  # nothing. Backend/frontend-only paths are proven irrelevant to it by the
+  # classifier; anything unrecognised runs it. No `only_job` option, like `e2e`.
+  smb-broker:
+    needs: changes
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.smb_broker != 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The module pins Go 1.27.5 (integrations/tailscale-broker/README.md).
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: integrations/tailscale-broker/go.sum
+
+      - name: Test and vet the broker
+        run: make test-smb-broker
+
+  # The adapter against a disposable Samba container, as the broker README
+  # describes: a separate, 10-minute-limited job on broker-path changes. It
+  # needs Docker, so it is not part of `go test ./...` above.
+  smb-broker-samba:
+    needs: changes
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.smb_broker != 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: integrations/tailscale-broker/go.sum
+
+      - name: Run the broker against a disposable Samba server
+        run: make test-smb-broker-samba
 
   security:
     name: Security Scan
