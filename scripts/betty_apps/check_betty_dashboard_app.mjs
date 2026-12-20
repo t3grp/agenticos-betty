@@ -195,13 +195,23 @@ function mountFixture(id) {
 const poisoned = { ...fixture, scope_rollup: ok([{ country_code: "SG", source_headcount: 3186, scoped_headcount: 2608, excluded_headcount: 578 }]), metrics: ok([{ country_code: "SG", count: 4 }]) };
 assert.deepEqual(Object.keys(projectBindings(poisoned, "m1")), ["insight_cards"], "Executive projection drops scope counts even if supplied");
 assert.deepEqual(sorted(Object.keys(projectBindings(poisoned, "landscape"))), ["composition", "job_family"], "Landscape projection drops country metrics even if supplied");
-const executive = mountFixture("m1");
-executive.callback({ insight_cards: fixture.insight_cards });
-assert.match(executive.doc.nodes.status.textContent, /scope_rollup is missing/, "Executive shows a missing-binding error");
+const renderedStates = [];
+factoryContext.window.BettyBoardUI = { render: (_host, id, data) => renderedStates.push({ id, data }) };
+let executiveReady;
+factories.m1({}, factoryContext.window, { onReady: (callback) => { executiveReady = callback; } }, {});
+executiveReady({ insight_cards: fixture.insight_cards }, { country: "SG" });
+const executive = renderedStates.at(-1).data;
+assert.deepEqual(plain(executive.counts), { source: "Withheld for privacy", scoped: "Withheld for privacy", excluded: "Withheld for privacy" });
+assert.match(executive.footer, /withheld for privacy/);
 
-const landscape = mountFixture("landscape");
-landscape.callback(projectBindings(fixture, "landscape"));
-assert.match(landscape.doc.nodes["landscape-status"].textContent, /metrics is missing/, "Landscape reports withheld country metrics");
+let landscapeReady;
+factories.landscape({}, factoryContext.window, { onReady: (callback) => { landscapeReady = callback; } }, {});
+landscapeReady(projectBindings(fixture, "landscape"), { country: "SG", sector: "all" });
+const landscape = renderedStates.at(-1).data;
+assert.equal(renderedStates.at(-1).id, "landscape");
+assert.ok(landscape.metrics.every((metric) => metric.count === "Withheld for privacy"));
+assert.equal(landscape.total, "3,186", "safe job-family slice remains available");
+assert.equal(landscape.composition.length, 5, "safe composition sections remain available");
 
 const readiness = mountFixture("m3");
 assert.match(readiness.doc.nodes["ready-hero-title"].textContent, /Singapore/);

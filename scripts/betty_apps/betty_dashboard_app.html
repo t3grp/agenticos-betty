@@ -2221,7 +2221,7 @@ function computeView(data, scope) {
   var countryCode = scope && scope.country;
   if (!COUNTRIES[countryCode]) return { error: "Choose a supported country." };
   var error = bindingError(data, "scope_rollup");
-  if (error) return { error: error + "." };
+  if (error) return { country: COUNTRIES[countryCode], withheld: true };
   var rows = data.scope_rollup.records.filter(function (row) {
     return row && String(row.country_code).toUpperCase() === countryCode;
   });
@@ -2259,12 +2259,16 @@ function computeView(data, scope) {
       window.BettyBoardUI.render(host, "m1", {
         state: "ready",
         country: view.country,
-        counts: {
+        counts: view.withheld ? {
+          source: "Withheld for privacy",
+          scoped: "Withheld for privacy",
+          excluded: "Withheld for privacy"
+        } : {
           source: countLabel(view.source, "Source headcount"),
           scoped: countLabel(view.scoped, "In-scope headcount"),
           excluded: countLabel(view.excluded, "Excluded headcount")
         },
-        footer: "Source: AgenticOS Tables. Scope table refreshed " + refreshLabel(view.refreshedAt) + "."
+        footer: view.withheld ? "Country workforce counts are withheld for privacy." : "Source: AgenticOS Tables. Scope table refreshed " + refreshLabel(view.refreshedAt) + "."
       });
     } catch (error) {
       fail("Executive data unavailable: " + (error && error.message ? error.message : "invalid aggregate data") + ".");
@@ -2429,31 +2433,14 @@ function bindingError(data, name) {
 function computeView(data, country, sector) {
   if (!COUNTRIES[country]) return { error: "Choose a supported country." };
   if (!SECTORS[sector]) return { error: "Choose a supported sector." };
-  var metricError = bindingError(data, "metrics");
   var familyError = bindingError(data, "job_family");
   var compositionError = bindingError(data, "composition");
-  if (metricError || familyError || compositionError) return { error: [metricError, familyError, compositionError].filter(Boolean).join("; ") + "." };
+  if (familyError || compositionError) return { error: [familyError, compositionError].filter(Boolean).join("; ") + "." };
 
-  var countryMetrics = data.metrics.records.filter(function (row) {
-    return row && row.country_code === country;
-  });
-  var metrics = countryMetrics.filter(function (row) { return row.sector === sector; });
-  if (!metrics.length) return { error: "No metrics are available for " + country + " · " + sector + "." };
-  var withheldMetricNames = Object.create(null);
-  countryMetrics.forEach(function (row) {
-    if (!METRIC_NAMES.includes(row.table_name)) return;
-    var count = optionalCount(row.count, row.table_name + " count");
-    if (countIsWithheld(count)) withheldMetricNames[row.table_name] = true;
-  });
+  // Metrics are withheld as a group: exposing them beside scope counts permits differencing.
+  var countryMetrics = [];
   var metricMap = Object.create(null);
-  metrics.forEach(function (row) {
-    if (!METRIC_NAMES.includes(row.table_name) || Object.hasOwn(metricMap, row.table_name)) throw new Error("Metrics contain an unknown or duplicate source name");
-    var count = optionalCount(row.count, row.table_name + " count");
-    metricMap[row.table_name] = withheldMetricNames[row.table_name] ? null : count;
-  });
-  if (METRIC_NAMES.some(function (name) { return !Object.hasOwn(metricMap, name); })) {
-    return { error: "The metrics slice is incomplete for " + country + " · " + sector + "." };
-  }
+  METRIC_NAMES.forEach(function (name) { metricMap[name] = null; });
 
   var familyRows = data.job_family.records.filter(function (row) {
     return row && row.country_code === country && row.sector === sector;
@@ -2616,7 +2603,7 @@ function computeView(data, country, sector) {
         countryName: view.countryName,
         sectorName: view.sectorName,
         metrics: view.metrics.map(function (metric) {
-          return { label: metricLabels[metric.name], count: formatCount(metric.count) };
+          return { label: metricLabels[metric.name], count: "Withheld for privacy" };
         }),
         total: formatAggregate(view.total),
         groupLinks: formattedLinks(view.groupLinks),
