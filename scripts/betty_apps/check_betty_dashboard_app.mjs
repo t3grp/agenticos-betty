@@ -243,7 +243,7 @@ controller.setData(fixture);
 assert.equal(mountCalls.length, 0, "data arriving before navigation does not render unopened views");
 controller.open("m1");
 assert.deepEqual(mountCalls.map((call) => call.id), ["m1"], "opening a data view mounts only that view");
-assert.deepEqual(sorted(Object.keys(updateCalls.at(-1).data)), ["insight_cards", "scope_rollup"], "controller projects only the active view data");
+assert.deepEqual(sorted(Object.keys(updateCalls.at(-1).data)), ["insight_cards"], "controller projects only the active view data");
 controller.setScope({ country: "TH", sector: "all" });
 assert.equal(errors.at(-1).id, "m1", "unsupported scope is shown on the active view");
 controller.open("landscape");
