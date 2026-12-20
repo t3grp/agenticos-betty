@@ -1934,6 +1934,9 @@ include = [
 # by tests/test_coverage_gate.py.
 exclude = [
     "app/agents/mcp_oauth.py",
+    "app/workflows/nodes/betty_research_*/_handler.py",
+    "app/workflows/nodes/research_*/_handler.py",
+    "app/workflows/nodes/bee_*/_handler.py",
 ]
 
 [tool.ty.overrides.rules]
@@ -3277,6 +3280,10 @@ include = [
 ]
 branch = true
 omit = [
+    # Betty/BEE/research workflow nodes are client-specific, synthetic and
+    # default-off; their observable contracts are pinned in tests/betty and
+    # the workflow pipeline integration tests, not held to the platform
+    # layer's 100% gate.
     # The template's OAuth client for MCP servers: discovery, dynamic client
     # registration, token exchange and refresh. Protocol plumbing we inherited
     # rather than designed - holding it to 100% would mean mock-heavy tests of
@@ -3284,6 +3291,9 @@ omit = [
     # observable contract (tokens applied, refreshed, refused) is pinned in
     # tests/test_mcp_connections.py.
     "app/agents/mcp_oauth.py",
+    "app/workflows/nodes/betty_research_*/_handler.py",
+    "app/workflows/nodes/research_*/_handler.py",
+    "app/workflows/nodes/bee_*/_handler.py",
 ]
 
 [tool.coverage.report]

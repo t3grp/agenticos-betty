@@ -282,8 +282,6 @@ class TableTriggerService(Operations):
         created while the review was open from replaying.
         """
         require_human_publisher(ctx)
-        if ctx.subject_id is None:
-            raise NotFoundError(message="Trigger not found")
         user = await user_repo.get_by_id_for_update(self.db, ctx.subject_id, fresh=True)
         if user is None or user.pre_confirmation_cutoff != cutoff:
             raise NotFoundError(message="Trigger not found")
