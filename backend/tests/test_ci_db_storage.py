@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 
@@ -14,7 +15,7 @@ assert MAKE is not None
 
 
 @pytest.fixture
-def docker_env(tmp_path: Path) -> dict[str, str]:
+def docker_env(tmp_path: Path):
     docker = tmp_path / "docker"
     docker.write_text(
         """#!/bin/sh
@@ -35,19 +36,34 @@ esac
 """
     )
     docker.chmod(0o755)
-    return {
+    # The configure step probes the published ports on loopback first, so the
+    # fixture listens there and hands over the real ephemeral ports.
+    listeners = []
+    ports = []
+    for _ in range(2):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listeners.append(listener)
+        ports.append(str(listener.getsockname()[1]))
+    env = {
         **os.environ,
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "CI": "true",
         "POSTGRES_CONTAINER": "disposable-test-service",
-        "POSTGRES_PUBLISHED_PORT": "15432",
+        "POSTGRES_PUBLISHED_PORT": ports[0],
         "REDIS_CONTAINER": "disposable-redis-service",
-        "REDIS_PUBLISHED_PORT": "16379",
+        "REDIS_PUBLISHED_PORT": ports[1],
         "GITHUB_ENV": str(tmp_path / "github-env"),
         "DOCKER_CALLS": str(tmp_path / "calls"),
         "LOCK_STATE": str(tmp_path / "locks"),
         "RUNNING_LOCK_STATE": str(tmp_path / "running-locks"),
+        "_PG_PORT": ports[0],
+        "_REDIS_PORT": ports[1],
     }
+    yield env
+    for listener in listeners:
+        listener.close()
 
 
 def test_restart_preserves_configuration_and_reports_storage(docker_env: dict[str, str]) -> None:
@@ -61,14 +77,15 @@ def test_restart_preserves_configuration_and_reports_storage(docker_env: dict[st
     assert "inspect --format" in calls
     assert "pg_database_size" in calls and "pg_ls_waldir" in calls
     assert "Storage diagnostic unavailable: docker" in result.stderr
-    # Betty's configure also publishes the bridge-gateway host and the
-    # Docker-chosen ports for later steps (localhost refuses the published
-    # port on these runners); pin that contract, not just the restart.
+    # Betty's configure also publishes the reachable host and the
+    # Docker-chosen ports for later steps: loopback first (GitHub-hosted
+    # runners publish service ports there only), gateway as fallback.
+    # The fixture listens on loopback, so loopback must win.
     github_env = Path(docker_env["GITHUB_ENV"]).read_text()
-    assert "POSTGRES_HOST=172.17.0.1" in github_env
-    assert "POSTGRES_PORT=15432" in github_env
-    assert "REDIS_HOST=172.17.0.1" in github_env
-    assert "REDIS_PORT=16379" in github_env
+    assert "POSTGRES_HOST=127.0.0.1" in github_env
+    assert f"POSTGRES_PORT={docker_env['_PG_PORT']}" in github_env
+    assert "REDIS_HOST=127.0.0.1" in github_env
+    assert f"REDIS_PORT={docker_env['_REDIS_PORT']}" in github_env
 
 
 @pytest.mark.parametrize("failure", ["ALTER_FAIL", "WRONG_READBACK"])

@@ -511,9 +511,10 @@ TEST_DB_ENV :=
 endif
 
 # Only the workflow's ephemeral service containers may use reduced durability.
-# A published port refuses connections on localhost on these runners, so the job
-# reaches each service through the Docker bridge gateway and the port Docker chose.
-# The gateway and port go to GITHUB_ENV, where every later step reads them.
+# Which host reaches a published service port depends on the runner: GitHub-hosted
+# runners publish it on loopback only (the Docker bridge gateway refuses), while
+# container jobs on self-hosted runners need the gateway. Probe both and write the
+# reachable host and the port Docker chose to GITHUB_ENV for every later step.
 ci-test-db-configure:
 	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)" && test -n "$(POSTGRES_PUBLISHED_PORT)"
 	@test -n "$(REDIS_CONTAINER)" && test -n "$(REDIS_PUBLISHED_PORT)" && test -n "$(GITHUB_ENV)"
@@ -532,12 +533,16 @@ ci-test-db-configure:
 	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SELECT pg_reload_conf()'
 	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SHOW fsync' -c 'SHOW synchronous_commit' -c 'SHOW full_page_writes' -c 'SHOW max_locks_per_transaction'
 	@test "$$(docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -tAc 'SHOW max_locks_per_transaction')" = 256
-	pg=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(POSTGRES_CONTAINER)") && \
-	  rd=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(REDIS_CONTAINER)") && \
-	  test -n "$$pg" && test -n "$$rd" && \
-	  echo "POSTGRES_HOST=$$pg" >> "$(GITHUB_ENV)" && \
-	  echo "POSTGRES_PORT=$(POSTGRES_PUBLISHED_PORT)" >> "$(GITHUB_ENV)" && \
-	  echo "REDIS_HOST=$$rd" >> "$(GITHUB_ENV)" && \
+	@pg_gw=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(POSTGRES_CONTAINER)"); \
+	  rd_gw=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(REDIS_CONTAINER)"); \
+	  test -n "$$pg_gw" && test -n "$$rd_gw" || { echo "service gateway not found" >&2; exit 1; }; \
+	  probe() { python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(2); sys.exit(s.connect_ex((sys.argv[1],int(sys.argv[2]))))' "$$1" "$$2"; }; \
+	  pick() { for h in 127.0.0.1 "$$2"; do if probe "$$h" "$$1"; then echo "$$h"; return 0; fi; done; return 1; }; \
+	  pg=$$(pick "$(POSTGRES_PUBLISHED_PORT)" "$$pg_gw") || { echo "Postgres published port unreachable on loopback or gateway" >&2; exit 1; }; \
+	  rd=$$(pick "$(REDIS_PUBLISHED_PORT)" "$$rd_gw") || { echo "Redis published port unreachable on loopback or gateway" >&2; exit 1; }; \
+	  echo "POSTGRES_HOST=$$pg" >> "$(GITHUB_ENV)"; \
+	  echo "POSTGRES_PORT=$(POSTGRES_PUBLISHED_PORT)" >> "$(GITHUB_ENV)"; \
+	  echo "REDIS_HOST=$$rd" >> "$(GITHUB_ENV)"; \
 	  echo "REDIS_PORT=$(REDIS_PUBLISHED_PORT)" >> "$(GITHUB_ENV)"
 	$(MAKE) --no-print-directory ci-test-db-diagnostics
 

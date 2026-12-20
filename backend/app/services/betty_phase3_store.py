@@ -10,7 +10,7 @@ preview. Rules, enforced here before any write:
   surface, and recording a decision refuses agent runs, API keys and
   subject-less contexts outright - a decision row is always a named
   person acting in a named owner role. "A person" means the person
-  themselves (`acts_in_person`): not a routine or scheduled run, a
+  themselves (`in_person_for`): not a routine or scheduled run, a
   publisher fallback, a key without personal consent, or an active
   impersonator;
 - owner-gated: the decision role must be one of the artifact's
@@ -74,6 +74,7 @@ from app.schemas.betty_phase3 import (
     SignOffDecisionRequest,
 )
 from app.services.betty_phase3 import _require_enabled
+from app.services.personal_policy import in_person_for
 
 OWNER_PLATFORM_ROLES = frozenset({OrgRoleName.OWNER.value, OrgRoleName.ADMIN.value})
 
@@ -101,7 +102,7 @@ def derive_state(
 def _require_person(ctx: AuthContext, action: str) -> uuid.UUID:
     """The signed-in person themselves, never an agent, key, routine or impersonator.
 
-    `acts_in_person` is the gate that excludes fired routines, publisher
+    `in_person_for` is the gate that excludes fired routines, publisher
     fallbacks and keys without personal consent; an active impersonator
     is refused beside it.
     """
@@ -109,7 +110,7 @@ def _require_person(ctx: AuthContext, action: str) -> uuid.UUID:
         ctx.user_id is None
         or ctx.api_key_id is not None
         or ctx.acts_as_agent
-        or not ctx.acts_in_person
+        or not in_person_for(ctx)
         or ctx.is_impersonated
     ):
         raise AuthorizationError(message=f"Only a signed-in person may {action}; agents draft only")
