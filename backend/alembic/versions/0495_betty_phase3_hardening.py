@@ -62,9 +62,7 @@ def _drop_fk(table: str, referred_table: str) -> None:
 
 def upgrade() -> None:
     # Survivable decisions: nullable actor, SET NULL, label snapshot.
-    op.execute(
-        f"ALTER TABLE {DECISIONS} ADD COLUMN actor_label VARCHAR(255) NOT NULL DEFAULT ''"
-    )
+    op.execute(f"ALTER TABLE {DECISIONS} ADD COLUMN actor_label VARCHAR(255) NOT NULL DEFAULT ''")
     op.execute(
         f"""
         UPDATE {DECISIONS}
