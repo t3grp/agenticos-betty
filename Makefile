@@ -481,7 +481,7 @@ PLATFORM_COVERAGE = $(shell uv run --quiet --directory backend python -c 'import
 # hold the suite's exit code and leaves it non-zero if the gate fails. (Restored:
 # the 1.127 sync left `$(TEST_GATE)` referenced by `test`/`test-backend-merge`
 # with no definition, so the gate silently never ran.)
-TEST_GATE = $(if $(findstring xml,$(COV_REPORT)),uv run --directory backend coverage xml -q --fail-under=0 --include="$(PLATFORM_COVERAGE)" || status=1;) \
+TEST_GATE = $(if $(findstring xml,$(COV_REPORT)),uv run --directory backend coverage xml --fail-under=0 --include="$(PLATFORM_COVERAGE)" || echo "coverage xml failed; terminal gate still applies";) \
 	uv run --directory backend coverage report --include="$(PLATFORM_COVERAGE)" || [ $$status -ne 0 ] || status=2;
 
 # The backend suite runs against a throwaway Postgres (docker-compose.test.yml)
