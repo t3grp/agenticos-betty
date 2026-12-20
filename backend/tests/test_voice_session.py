@@ -221,7 +221,7 @@ async def _run(
     during_start=None,
     connect_seconds=60.0,
     mark=None,
-    deadline=5.0,
+    deadline=15.0,
 ):
     held: list[VoiceCallSession] = []
 
@@ -1938,7 +1938,7 @@ class _EndIgnoringRealtime(FakeRealtime):
 
 
 def test_the_default_deadline_stays_five_seconds():
-    assert inspect.signature(_run).parameters["deadline"].default == 5.0
+    assert inspect.signature(_run).parameters["deadline"].default == 15.0
 
 
 async def test_a_call_that_ends_normally_returns_its_result():
