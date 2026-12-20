@@ -152,7 +152,7 @@ NO_MARKS = PageMarks()
 SYMBOL_TABLE_URL = "https://www.unicode.org/Public/MAPPINGS/VENDORS/ADOBE/symbol.txt"
 """Where `symbol.txt`, Adobe's Symbol encoding to Unicode, was copied from, unchanged."""
 
-SYMBOL_TABLE_SHA256 = "deb78ca840a429311939b9d165890873f71fb23ef223ceeb144a6c6d641a7e52"
+SYMBOL_TABLE_SHA256 = "4fcc3ed2bc7494ba4058bf0325879fe6f8ddb22a1e6490ec7b3890d922f1a2fc"
 
 # Adobe maps some codes to two characters and lists them in Unicode order; the
 # first is taken. `mu` is listed as MICRO SIGN first, which is what a unit means.

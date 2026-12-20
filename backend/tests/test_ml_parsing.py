@@ -143,7 +143,7 @@ async def test_a_parser_this_service_does_not_offer_is_refused_on_the_field() ->
 
 async def test_a_file_type_the_chosen_parser_cannot_read_is_refused() -> None:
     with pytest.raises(BadRequestError) as caught:
-        await parsing.analyze(b"", "sheet.xlsx", parser="pymupdf")
+        await parsing.analyze(b"", "sheet.xls", parser="pymupdf")
 
     assert caught.value.details is not None
     assert caught.value.details["fields"][0]["field"] == "file"

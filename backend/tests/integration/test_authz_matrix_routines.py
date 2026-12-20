@@ -328,7 +328,7 @@ async def _delete(w: World, principal: str, trigger: AgentTrigger) -> Outcome:
 
 SCHEDULE = TriggerCreate(prompt="Summarise the week", interval_seconds=3600, runs_as_creator=False)
 AS_ME = TriggerCreate(prompt="Summarise the week", interval_seconds=3600, runs_as_creator=True)
-# `runs_as_creator` left out: the schema defaults it to true.
+# `runs_as_creator` left out: the schema defaults it to false, so a key may create it.
 UNSAID = TriggerCreate(prompt="Summarise the week", interval_seconds=3600)
 REWORD = TriggerUpdate(prompt="Summarise the month")
 

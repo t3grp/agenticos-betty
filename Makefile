@@ -515,6 +515,17 @@ endif
 # runners publish it on loopback only (the Docker bridge gateway refuses), while
 # container jobs on self-hosted runners need the gateway. Probe both and write the
 # reachable host and the port Docker chose to GITHUB_ENV for every later step.
+ci-media-inspector:
+	@test "$(CI)" = true && test -n "$(GITHUB_PATH)"
+	bash scripts/ci_install_media_inspector.sh
+
+ci-browser-runtime-check:
+	@test "$(CI)" = true && test -n "$(GITHUB_ENV)"
+	@binary="$$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)"; \
+	test -n "$$binary" || { echo "No runner Chromium found for the acceptance tests"; exit 1; }; \
+	"$$binary" --version; \
+	echo "T3OS_TEST_CHROMIUM_EXECUTABLE=$$binary" >> "$(GITHUB_ENV)"
+
 ci-test-db-configure:
 	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)" && test -n "$(POSTGRES_PUBLISHED_PORT)"
 	@test -n "$(REDIS_CONTAINER)" && test -n "$(REDIS_PUBLISHED_PORT)" && test -n "$(GITHUB_ENV)"
@@ -703,9 +714,9 @@ security-report:
 	if [ -n "$$GITHUB_STEP_SUMMARY" ]; then \
 	  { echo "## Security refusal tests"; echo; \
 	    echo "$$count tests carry the security marker. Run them with: make test-security"; echo; \
-		    echo 'Download the security-tests artifact for the complete list.'; echo; \
-		    echo '<details><summary>First 100 tests (up to 500 characters each)</summary>'; echo; echo '```'; \
-		    head -n 100 backend/security-tests.txt | cut -c 1-500; echo '```'; echo; echo '</details>'; \
+		    echo 'download the security-tests artifact (security-tests.txt) for the complete list.'; echo; \
+		    echo '<details><summary>First 25 tests (up to 1000 characters each)</summary>'; echo; echo '```'; \
+		    head -n 25 backend/security-tests.txt | cut -c 1-1000; echo '```'; echo; echo '</details>'; \
 	  } >> "$$GITHUB_STEP_SUMMARY"; \
 	fi
 

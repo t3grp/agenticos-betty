@@ -908,22 +908,20 @@ entries:
     resource: "org-visible published agent owned by P-OWNER"
     action: "create a schedule routine without sending runs_as_creator"
     entry_point: "POST /api/v1/agents/{agent_id}/triggers"
-    expected: authorization_error
+    expected: allowed
     source:
       - "R-022"
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_routines.py::test_routines_matrix[M-RTN-041]
-    note: "A key or MCP client that omits the field is refused; it must send runs_as_creator false."
+    note: "A key or MCP client that omits the field gets the safe default: the routine fires as the agent, not as its creator."
     filled_by: agent:routines-matrix-filler
     status: verified
     verified_by: agent:routines-matrix-verifier
     evidence:
-      - ref: backend/app/schemas/agent_trigger.py:567
-        shows: "TriggerCreate defaults runs_as_creator to true."
-      - ref: backend/app/core/permissions.py:813
-        shows: "A key without personal:consent does not act in person."
-      - ref: backend/app/services/agent_trigger.py:1022
-        shows: "create refuses the defaulted runs_as_creator with AuthorizationError."
+      - ref: backend/app/schemas/agent_trigger.py:662
+        shows: "TriggerCreate defaults runs_as_creator to false."
+      - ref: backend/app/services/agent_trigger.py:1154
+        shows: "create refuses runs_as_creator only when it is explicitly enabled by someone not acting as themselves."
   - id: M-RTN-042
     principal: P-MEMBER
     resource: "finding published for a schedule routine P-MEMBER created (the Inbox case and chat are written)"

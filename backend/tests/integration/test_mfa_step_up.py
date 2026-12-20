@@ -85,7 +85,7 @@ async def test_password_and_factor_completion_start_recent_proof(
     assert payload is not None
     async with sessions() as db:
         row = await db.get(Session, UUID(payload["sid"]))
-        assert row is not None and row.mfa_method == "totp"
+        assert row is not None and row.mfa_method == factor
         assert row.authenticated_at is not None and before <= row.authenticated_at <= datetime.now(
             UTC
         )

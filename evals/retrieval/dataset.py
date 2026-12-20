@@ -55,6 +55,8 @@ UNPUBLISHED: tuple[str, ...] = (
     "design/",
     "plans/",
     "audits/",
+    "pr-shell/",
+    "pr-automation/",
     "ROADMAP.md",
     "about/design.md",
     "assets/screens/README.md",
