@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -43,10 +43,10 @@ export function useChannelSwitch(
   const running = useRef(new Set<NotificationChannel>());
   const pendingNow = useRef(pending);
   const presetNow = useRef(presetSaving);
-  useEffect(() => {
-    pendingNow.current = pending;
-    presetNow.current = presetSaving;
-  }, [pending, presetSaving]);
+  // Assigned during render, not in an effect: the Undo closure must agree with
+  // what the render already shows (a re-enabled preset radio means it saved).
+  pendingNow.current = pending;
+  presetNow.current = presetSaving;
 
   const locked = (channel: NotificationChannel) =>
     presetSaving || busy.has(channel) || saving(pending, channel);
