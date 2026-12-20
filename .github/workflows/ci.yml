@@ -502,6 +502,7 @@ jobs:
     needs: [changes, test-shard]
     if: ${{ inputs.only_job == 'test' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false')) }}
     runs-on: ubuntu-24.04
+    environment: ci-artifacts
     timeout-minutes: 15
     env:
       BACKEND_SHARDS: "3"
