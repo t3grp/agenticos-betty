@@ -335,3 +335,67 @@ async def test_decide_blocks_fenced_trigger():
         )
     assert result is None
     add.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_decide_blocks_principal_mismatch():
+    from app.services.virtual_tables.triggers import TableTriggerConsumer
+
+    service = TableTriggerConsumer(MagicMock())
+    trigger = SimpleNamespace(id=uuid.uuid4(), revision=1, execution_principal_user_id=uuid.uuid4())
+    event = SimpleNamespace(id=uuid.uuid4(), organization_id=uuid.uuid4())
+    with patch(
+        "app.services.virtual_tables.triggers.trigger_repo.add_admission",
+        new=AsyncMock(),
+    ):
+        assert (
+            await service._decide(
+                trigger,
+                event,
+                None,
+                None,
+                principal_user=None,
+                locked_principal_user_id=uuid.uuid4(),
+            )
+            is None
+        )
+
+
+@pytest.mark.anyio
+async def test_fire_context_without_member_context():
+    from app.services.virtual_tables.triggers import TableTriggerConsumer
+
+    service = TableTriggerConsumer(MagicMock())
+    principal_id = uuid.uuid4()
+    trigger = SimpleNamespace(
+        execution_principal_user_id=principal_id, organization_id=uuid.uuid4()
+    )
+    user = SimpleNamespace(id=principal_id, is_active=True)
+    with (
+        patch(
+            "app.services.virtual_tables.triggers.member_repo.get_active",
+            new=AsyncMock(return_value=SimpleNamespace()),
+        ),
+        patch(
+            "app.services.virtual_tables.triggers.user_repo.get_by_id",
+            new=AsyncMock(return_value=user),
+        ),
+        patch("app.services.virtual_tables.triggers.PrincipalService") as principal,
+    ):
+        principal.return_value.for_deferred_member = AsyncMock(return_value=None)
+        assert await service._fire_context(trigger, MagicMock(), user) is None
+
+
+def test_betty_node_sync_keeps_other_versions(monkeypatch):
+    mine = SimpleNamespace(id="bee.intake", version=1)
+    other = SimpleNamespace(id="bee.intake", version=1)
+    extra = SimpleNamespace(id="bee.promote", version=1)
+    monkeypatch.setitem(_registry._betty_definitions, "bee.intake", {1: mine})
+    monkeypatch.setitem(_registry._betty_definitions, "bee.promote", {1: extra})
+    monkeypatch.setitem(_registry.REGISTRY, "bee.intake", {1: other})
+    monkeypatch.setitem(_registry.REGISTRY, "bee.promote", {1: extra})
+    monkeypatch.delenv("BETTY_BEE_WORKFLOWS_ENABLED", raising=False)
+    monkeypatch.delenv("BETTY_RESEARCH_WORKFLOWS_ENABLED", raising=False)
+    _registry._sync_betty_nodes()
+    assert _registry.REGISTRY["bee.intake"][1] is other
+    assert "bee.promote" not in _registry.REGISTRY
