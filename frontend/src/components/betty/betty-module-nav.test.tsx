@@ -102,6 +102,7 @@ describe("BettyModuleNav", () => {
       "shell.nav.planning",
       "shell.nav.scenario",
       "shell.nav.action",
+      "shell.nav.phase3",
       "shell.nav.jobs",
       "shell.nav.future",
     ]);

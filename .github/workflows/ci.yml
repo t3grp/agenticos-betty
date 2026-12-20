@@ -766,6 +766,16 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: frontend
 
+      - name: Install uv for the fresh help prerequisite
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "latest"
+          enable-cache: true
+
+      # next.config.test.ts reads the built help alias manifest.
+      - name: Build the help artifact
+        run: make frontend-help
+
       - name: Run a quarter of the frontend tests
         run: make test-frontend-cov
         env:

@@ -70,8 +70,10 @@ beforeEach(() => {
 
 describe("the tour without the Betty text", () => {
   it("has no Betty stop in the first-run walk, though the caller holds tables:view", async () => {
-    const withBetty = visibleTourSteps(() => true).filter((step) => step.gated).length;
-    const total = visibleTourSteps(() => true).length;
+    const withBetty = visibleTourSteps(() => true, { networks: false }).filter(
+      (step) => step.gated,
+    ).length;
+    const total = visibleTourSteps(() => true, { networks: false }).length;
     const { result } = renderHook(() => useOnboardingTour(), { wrapper });
     await waitFor(() => expect(result.current.steps.length).toBe(total - withBetty));
     expect(result.current.steps.some((step) => step.gated)).toBe(false);

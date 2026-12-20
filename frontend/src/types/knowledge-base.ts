@@ -296,6 +296,11 @@ export interface EmbeddingProvider {
    * connection.
    */
   any_model: boolean;
+  /**
+   * Reached with the server's own cloud credentials (Bedrock): no vault key
+   * and no service connection is chosen for it.
+   */
+  env_credentials?: boolean;
   secret_kind?: StorableSecretKind | null;
 }
 
