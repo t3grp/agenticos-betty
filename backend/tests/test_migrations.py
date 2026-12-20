@@ -4529,7 +4529,10 @@ def test_room_migrations_are_lock_safe_on_populated_tables_and_retry() -> None:
                 )
             )
             connection.execute(
-                text("UPDATE alembic_version SET version_num = '0349_room_participants'")
+                text(
+                    "UPDATE alembic_version SET version_num = '0349_room_participants' "
+                    "WHERE version_num = '0350_room_mention_requests'"
+                )
             )
         retried = _alembic("upgrade", "0350_room_mention_requests")
         assert retried.returncode == 0, retried.stderr
