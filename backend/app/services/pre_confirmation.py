@@ -344,8 +344,8 @@ class PreConfirmationService:
         )
         for organization, _role in organizations:
             if tenant_sessions is None:
-                ctx = await member_context(
-                    self.db, organization_id=organization.id, user_id=user_id
+                ctx = await PrincipalService(self.db).for_member(
+                    organization_id=organization.id, user_id=user_id
                 )
                 if ctx is None:
                     continue
@@ -359,8 +359,8 @@ class PreConfirmationService:
                 )
             else:
                 async with tenant_sessions.begin() as tenant_db:
-                    ctx = await member_context(
-                        tenant_db, organization_id=organization.id, user_id=user_id
+                    ctx = await PrincipalService(tenant_db).for_member(
+                        organization_id=organization.id, user_id=user_id
                     )
                     if ctx is None:
                         continue
