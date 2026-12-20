@@ -1,4 +1,4 @@
-.PHONY: ci-test-db-configure ci-media-inspector ci-browser-runtime-check test-backend-jobs-check test-backend-reports-check test-backend-merge test-backend-partition-check backend-file-times test-deployment test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack build-frontend-unpack frontend-help docker-test-db docker-test-db-down docker-minio install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom test-backend-shard subscription-gateway-token eval-parsing eval-parsing-check ci-diagnostics ci-minio-up ci-minio-down
+.PHONY: ci-test-db-configure ci-test-db-diagnostics ci-media-inspector ci-browser-runtime-check test-backend-jobs-check test-backend-reports-check test-backend-merge test-backend-partition-check backend-file-times test-deployment test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack build-frontend-unpack frontend-help docker-test-db docker-test-db-down docker-minio install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom test-backend-shard subscription-gateway-token eval-parsing eval-parsing-check ci-diagnostics ci-minio-up ci-minio-down
 
 # === Environments ===========================================================
 # Three. The images are published to GHCR by `.github/workflows/images.yml`
@@ -476,6 +476,13 @@ format:
 # when a test failed, and the recipe then fails with the suite's status.
 COV_REPORT ?= term-missing
 PLATFORM_COVERAGE = $(shell uv run --quiet --directory backend python -c 'import tomllib; print(",".join(tomllib.load(open("pyproject.toml", "rb"))["tool"]["coverage"]["run"]["include"]))')
+# The platform gate over whatever `backend/.coverage` holds: one run's data, or
+# the shards' data once `test-backend-merge` has combined it. Expects `status` to
+# hold the suite's exit code and leaves it non-zero if the gate fails. (Restored:
+# the 1.127 sync left `$(TEST_GATE)` referenced by `test`/`test-backend-merge`
+# with no definition, so the gate silently never ran.)
+TEST_GATE = $(if $(findstring xml,$(COV_REPORT)),uv run --directory backend coverage xml -q --fail-under=0 --include="$(PLATFORM_COVERAGE)" || status=1;) \
+	uv run --directory backend coverage report --include="$(PLATFORM_COVERAGE)" || [ $$status -ne 0 ] || status=2;
 
 # The backend suite runs against a throwaway Postgres (docker-compose.test.yml)
 # rather than the development one. The integration reset TRUNCATEs the tables
@@ -510,11 +517,21 @@ endif
 ci-test-db-configure:
 	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)" && test -n "$(POSTGRES_PUBLISHED_PORT)"
 	@test -n "$(REDIS_CONTAINER)" && test -n "$(REDIS_PUBLISHED_PORT)" && test -n "$(GITHUB_ENV)"
+	# Parallel workers each run whole migration chains in one transaction and hold a
+	# lock per table and index; Postgres's default of 64 locks per transaction ran the
+	# shared lock table out ("out of shared memory", #232). The setting only applies at
+	# server start. Docker's disposable disk-backed volume preserves ALTER SYSTEM's
+	# configuration across this restart; entrypoint init scripts would not run again.
+	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -v ON_ERROR_STOP=1 -c 'ALTER SYSTEM SET max_locks_per_transaction = 256'
+	docker restart "$(POSTGRES_CONTAINER)"
+	@# TCP, not the socket: during init the entrypoint's temporary server listens on the socket only.
+	@for i in $$(seq 60); do docker exec "$(POSTGRES_CONTAINER)" pg_isready -q -h 127.0.0.1 -U postgres && exit 0; sleep 1; done; echo "Postgres did not come back after the restart" >&2; exit 1
 	@for setting in fsync synchronous_commit full_page_writes; do \
 	  docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c "ALTER SYSTEM SET $$setting = off" || exit 1; \
 	done
 	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SELECT pg_reload_conf()'
-	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SHOW fsync' -c 'SHOW synchronous_commit' -c 'SHOW full_page_writes'
+	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SHOW fsync' -c 'SHOW synchronous_commit' -c 'SHOW full_page_writes' -c 'SHOW max_locks_per_transaction'
+	@test "$$(docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -tAc 'SHOW max_locks_per_transaction')" = 256
 	pg=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(POSTGRES_CONTAINER)") && \
 	  rd=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(REDIS_CONTAINER)") && \
 	  test -n "$$pg" && test -n "$$rd" && \
@@ -522,6 +539,15 @@ ci-test-db-configure:
 	  echo "POSTGRES_PORT=$(POSTGRES_PUBLISHED_PORT)" >> "$(GITHUB_ENV)" && \
 	  echo "REDIS_HOST=$$rd" >> "$(GITHUB_ENV)" && \
 	  echo "REDIS_PORT=$(REDIS_PUBLISHED_PORT)" >> "$(GITHUB_ENV)"
+	$(MAKE) --no-print-directory ci-test-db-diagnostics
+
+# Bounded storage measurements from the disposable service, run after the
+# shards whether they passed or failed. The script reports and never gates:
+# a crashed database must not hide the measurements or the test result.
+# `test_ci_parity.py` names it in CI_ONLY_TARGETS.
+ci-test-db-diagnostics:
+	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)"
+	bash scripts/ci_test_db_diagnostics.sh "$(POSTGRES_CONTAINER)"
 
 # `-n auto --maxprocesses 4`: run across worker processes. The integration
 # suite is I/O-bound on one Postgres and roughly halves; the unit suite is
@@ -558,6 +584,30 @@ test-backend-jobs-check:
 .PHONY: test-whatsapp-bridge-check
 test-whatsapp-bridge-check:
 	@test "$(BRIDGE_TESTS)" = success
+
+# The bridge's mocked-socket suite, run by shard 1 of CI's `test-shard` job
+# after it installs the bridge's own dependencies. `make install` does not
+# install those, so `check` does not reach this target; `test_ci_parity.py`
+# names it in CI_ONLY_TARGETS for that reason.
+.PHONY: test-whatsapp-bridge
+test-whatsapp-bridge:
+	cd integrations/whatsapp-bridge && node --test bridge.test.ts
+
+# The tailscale/SMB broker's Go suite and vet, with the build tag its README
+# pins. CI's `smb-broker` job runs this on broker-path changes (gated by
+# `scripts/ci_changed_scope.py`). The pinned Go 1.27.5 toolchain is not part
+# of `make install`, so `check` does not reach it; `test_ci_parity.py` names
+# it in CI_ONLY_TARGETS for that reason.
+.PHONY: test-smb-broker
+test-smb-broker:
+	cd integrations/tailscale-broker && go test -tags=ts_omit_webclient ./... && go vet -tags=ts_omit_webclient ./...
+
+# The broker adapter against a disposable Samba container. Needs Docker and
+# the pinned Go toolchain, so it is CI-only for the same reason as above;
+# CI's `smb-broker-samba` job runs it on broker-path changes.
+.PHONY: test-smb-broker-samba
+test-smb-broker-samba:
+	sh integrations/tailscale-broker/testdata/samba/run.sh
 
 # The ownership proof creates a root-owned fixture on CI's disposable runner.
 .PHONY: ci-whatsapp-ownership
