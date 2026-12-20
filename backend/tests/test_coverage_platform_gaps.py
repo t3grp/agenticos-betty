@@ -399,3 +399,69 @@ def test_betty_node_sync_keeps_other_versions(monkeypatch):
     _registry._sync_betty_nodes()
     assert _registry.REGISTRY["bee.intake"][1] is other
     assert "bee.promote" not in _registry.REGISTRY
+
+
+@pytest.mark.anyio
+async def test_table_triggers_skips_unreachable_workflow():
+    service = PreConfirmationService(MagicMock())
+    org = SimpleNamespace(id=uuid.uuid4())
+    trigger = SimpleNamespace(
+        id=uuid.uuid4(),
+        table_id=uuid.uuid4(),
+        created_at=datetime.now(UTC),
+        activated_at=None,
+        is_active=True,
+        organization_id=org.id,
+    )
+    workflow = SimpleNamespace(id=uuid.uuid4(), name="Flow")
+    service._reaches = AsyncMock(return_value=False)
+    with (
+        patch(
+            "app.services.pre_confirmation.organization_repo.list_for_user",
+            new=AsyncMock(return_value=[(org, None)]),
+        ),
+        patch(
+            "app.services.pre_confirmation.table_rls_state",
+            new=AsyncMock(return_value=SimpleNamespace(active=False)),
+        ),
+        patch("app.services.pre_confirmation.PrincipalService") as principal,
+        patch(
+            "app.services.pre_confirmation.pre_confirmation_repo.table_triggers",
+            new=AsyncMock(return_value=[(trigger, workflow)]),
+        ),
+    ):
+        principal.return_value.for_member = AsyncMock(return_value=MagicMock())
+        assert await service._table_triggers(uuid.uuid4(), datetime.now(UTC)) == []
+
+
+@pytest.mark.anyio
+async def test_estimate_connection_change_checks_key():
+    from app.services.embedding_probe import EmbeddingProbeEstimate, EmbeddingProbeService
+
+    service = EmbeddingProbeService(MagicMock(), MagicMock())
+    row = SimpleNamespace(
+        kind="embedding",
+        secret_id=uuid.uuid4(),
+        organization_id=uuid.uuid4(),
+        provider="openai",
+        base_url=None,
+        id=uuid.uuid4(),
+    )
+    service.connections._editable = AsyncMock(return_value=row)
+    service.connections._check_key = AsyncMock()
+    service._estimate = AsyncMock(
+        return_value=EmbeddingProbeEstimate(calls=0, max_calls=0, knowledge_bases=0)
+    )
+    with (
+        patch(
+            "app.services.embedding_probe.knowledge_base_repo.list_by_endpoint",
+            new=AsyncMock(return_value=[]),
+        ),
+        patch(
+            "app.services.embedding_probe._authorize_connection_sources",
+            new=AsyncMock(),
+        ),
+    ):
+        estimate = await service.estimate_connection_change(MagicMock(), row.id)
+    assert estimate.calls == 0
+    service.connections._check_key.assert_awaited_once()
