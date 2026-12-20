@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore, type ReactNode } from "react";
-import { NextIntlClientProvider, useLocale } from "next-intl";
+import { NextIntlClientProvider, useLocale, useMessages } from "next-intl";
 
 const subscribe = () => () => {};
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -17,9 +17,10 @@ const serverZone = () => undefined;
  */
 export function BrowserTimeZone({ children }: { children: ReactNode }) {
   const locale = useLocale();
+  const messages = useMessages();
   const timeZone = useSyncExternalStore(subscribe, browserZone, serverZone);
   return (
-    <NextIntlClientProvider locale={locale} timeZone={timeZone}>
+    <NextIntlClientProvider locale={locale} messages={messages} timeZone={timeZone}>
       {children}
     </NextIntlClientProvider>
   );

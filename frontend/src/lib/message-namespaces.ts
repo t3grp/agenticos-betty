@@ -13,9 +13,7 @@ export const ROOT_NAMESPACES = [
   "invitations",
   "legal",
   "mobile",
-  "organizations",
   "pages",
-  "start",
   "stepUp",
 ] as const;
 

@@ -158,13 +158,17 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
     <header className="betty-toolbar" data-boardui-workspace-toolbar>
       <div className="betty-toolbar-heading">
         <p className="betty-toolbar-title" data-testid="betty-toolbar-title">
-          {["exec", "landscape", "readiness", "market"].includes(navigationModule)
-            ? t(`shell.nav.${navigationModule}`)
-            : planningLabel
-              ? t(`shell.nav.${planningLabel}`)
-              : moduleId === "ddss-sea"
-                ? t("shell.nav.demand")
-                : t(`modules.${moduleId}.title`)}
+          {["skills-gap", "reskilling"].includes(navigationModule)
+            ? t("shell.nav.readiness")
+            : ["pipeline", "clients"].includes(navigationModule)
+              ? t("shell.nav.market")
+              : ["exec", "landscape", "readiness", "market"].includes(navigationModule)
+                ? t(`shell.nav.${navigationModule}`)
+                : planningLabel
+                  ? t(`shell.nav.${planningLabel}`)
+                  : moduleId === "ddss-sea"
+                    ? t("shell.nav.demand")
+                    : t(`modules.${moduleId}.title`)}
         </p>
       </div>
       <div
