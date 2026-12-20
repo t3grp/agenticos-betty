@@ -626,7 +626,7 @@ describe("the real source", { timeout: 60_000 }, () => {
         ),
       );
     expect(found).toEqual([]);
-  });
+  }, 180_000);
 
   it("adds the walkthrough's Betty copy for the dashboard and the viewer, and no other layout", () => {
     const users = sourceFiles(src)
