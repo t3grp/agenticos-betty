@@ -293,10 +293,13 @@ describe("what this dialog will and will not change", () => {
     expect(screen.queryByLabelText("Key")).toBeNull();
     expect(screen.queryByLabelText("Server")).toBeNull();
     expect(screen.getByText(/server's own AWS credentials/)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await testThenSave();
 
     await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(save.mock.calls[0]?.[0]).toEqual({ embedding_provider: "bedrock" });
+    expect(save.mock.calls[0]?.[0]).toEqual({
+      embedding_provider: "bedrock",
+      probe_token: "tok",
+    });
   });
 
   it("sends the key chosen for the new provider", async () => {

@@ -116,6 +116,7 @@ async def list_embedding_models() -> Any:
                 "keyless": entry.keyless,
                 "any_model": entry.any_model,
                 "secret_kind": None if entry.via_connection else entry.secret_kind,
+                "env_credentials": entry.env_credentials,
             }
             for entry in embedding_providers.providers()
         ],

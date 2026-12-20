@@ -93,6 +93,11 @@ def test_one_backend_run_preserves_the_platform_gate(tmp_path: Path, failure: st
         "PYTEST_PLUGINS": "pytest_cov.plugin,xdist.plugin",
     }
     env.pop("PYTEST_ADDOPTS", None)
+    # The shard job exports these; inheriting them makes `make test` shard
+    # the tiny fixture suite and look for the shard script beside it.
+    env.pop("BACKEND_SHARD", None)
+    env.pop("BACKEND_SHARD_INDEX", None)
+    env.pop("COVERAGE_FILE", None)
     result = subprocess.run(
         [MAKE, "test", "TEST_DB=external", "COV_REPORT=xml"],
         cwd=tmp_path,

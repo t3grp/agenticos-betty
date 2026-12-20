@@ -1440,12 +1440,12 @@ async def test_table_trigger_never_uses_deployment_admin_bypass(world):
         )
         assert table is not None
         consumer = TableTriggerConsumer(db)
-        assert await consumer._fire_context(trigger, table) is None
+        assert await consumer._fire_context(trigger, table, user) is None
         user = await db.get(User, world.owner.id)
         assert user is not None
         user.is_app_admin = False
         await db.flush()
-        assert await consumer._fire_context(trigger, table) is None
+        assert await consumer._fire_context(trigger, table, user) is None
 
 
 async def _table_editor(world: _World, table: TableRead | None = None) -> AuthContext:

@@ -60,7 +60,7 @@ describe("BettyPhase3Extension", () => {
       },
     });
     extension.mockReturnValue({ isPending: true, isError: false, data: undefined });
-    render(<BettyPhase3Extension featureId="deploymentAws" />);
+    render(<BettyPhase3Extension featureId="deployment" />);
     expect(screen.getByText("extensions.unavailable.title")).toBeInTheDocument();
     expect(screen.getByText("extensions.unavailable.disabled")).toBeInTheDocument();
     expect(screen.getByText("BETTY_PHASE3_SYNTHETIC_ENABLED")).toBeInTheDocument();

@@ -40623,7 +40623,7 @@
             "body": "How each inbound dataset arrives, how it is checked, and why secrets are refused.",
             "title": "Connectors & security pack"
           },
-          "deploymentAws": {
+          "deployment": {
             "body": "Landing and output key scheme, stale-extract and IAM checklist gaps, and release-gate state. No cloud calls are made from this layer.",
             "title": "Deployment"
           },

@@ -57,7 +57,7 @@ from app.repositories import (
 from app.services import rate_limit
 from app.services.background_jobs import enqueue
 from app.services.file_storage import get_file_storage
-from app.services.rag.config import PARSER_FORMATS
+from app.services.rag.config import PARSER_FORMATS, SPREADSHEET_FORMATS
 from app.worker.jobs import READ_CHAT_FILE, ReadChatFile
 
 logger = logging.getLogger(__name__)
@@ -247,6 +247,11 @@ class AttachmentReadingService:
         if row is None or row.kind != ServiceConnectionKind.DOCUMENT_PARSER.value:
             return reader
         formats = PARSER_FORMATS.get(row.provider, set())
+        if row.provider == "openai_vision":
+            # A vision model reads pages; a spreadsheet has none, so the
+            # built-in spreadsheet reader takes it even though the catalog
+            # advertises spreadsheets for every collection parser.
+            formats = formats - SPREADSHEET_FORMATS
         suffix = _suffix(chat_file.filename, chat_file.mime_type)
         return reader if suffix in formats else AttachmentReader.builtin()
 

@@ -53,6 +53,8 @@ def _setup(
         filters=[],
         node_instance_id=uuid4(),
         table_id=table_id,
+        execution_principal_user_id=user_id,
+        is_fenced_for_preconfirmation=lambda *_: False,
     )
     event = SimpleNamespace(
         id=uuid4(),
@@ -120,7 +122,17 @@ async def test_delayed_event_is_filtered_after_current_assignee_changes(monkeypa
     setup.snapshot.values[key] = str(setup.user_id)
     setup.current_read.return_value = SimpleNamespace(values={key: str(setup.other_id)})
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) is None
+    assert (
+        await setup.consumer._decide(
+            setup.trigger,
+            setup.event,
+            setup.snapshot,
+            None,
+            principal_user=SimpleNamespace(id=setup.user_id, pre_confirmation_cutoff=None),
+            locked_principal_user_id=setup.user_id,
+        )
+        is None
+    )
 
     setup.current_read.assert_awaited_once_with(
         setup.consumer.db,
@@ -145,7 +157,17 @@ async def test_revoked_row_grant_filters_a_delayed_event(monkeypatch):
         event_name="created",
     )
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) is None
+    assert (
+        await setup.consumer._decide(
+            setup.trigger,
+            setup.event,
+            setup.snapshot,
+            None,
+            principal_user=SimpleNamespace(id=setup.user_id, pre_confirmation_cutoff=None),
+            locked_principal_user_id=setup.user_id,
+        )
+        is None
+    )
 
     setup.consumer.runs.admit_pinned.assert_not_awaited()
     assert setup.admitted.await_args.kwargs["reason"] == AdmissionReason.ROW_POLICY.value
@@ -170,7 +192,14 @@ async def test_hidden_before_snapshot_is_omitted_without_blocking_visible_update
     setup.snapshot.values[key] = str(setup.user_id)
     setup.snapshot.before[key] = str(setup.other_id)
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) == (
+    assert await setup.consumer._decide(
+        setup.trigger,
+        setup.event,
+        setup.snapshot,
+        None,
+        principal_user=SimpleNamespace(id=setup.user_id, pre_confirmation_cutoff=None),
+        locked_principal_user_id=setup.user_id,
+    ) == (
         setup.run_id,
         setup.entry_id,
     )
@@ -194,7 +223,17 @@ async def test_deleted_row_is_fail_closed_for_row_restricted_publisher(monkeypat
     setup.snapshot.values[key] = str(setup.user_id)
     setup.snapshot.before[key] = str(setup.user_id)
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) is None
+    assert (
+        await setup.consumer._decide(
+            setup.trigger,
+            setup.event,
+            setup.snapshot,
+            None,
+            principal_user=SimpleNamespace(id=setup.user_id, pre_confirmation_cutoff=None),
+            locked_principal_user_id=setup.user_id,
+        )
+        is None
+    )
 
     setup.consumer.runs.admit_pinned.assert_not_awaited()
     assert setup.admitted.await_args.kwargs["status"] == AdmissionStatus.FILTERED.value
@@ -211,7 +250,14 @@ async def test_deleted_row_keeps_snapshot_for_unrestricted_publisher(monkeypatch
         unrestricted=True,
     )
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) == (
+    assert await setup.consumer._decide(
+        setup.trigger,
+        setup.event,
+        setup.snapshot,
+        None,
+        principal_user=SimpleNamespace(id=setup.user_id, pre_confirmation_cutoff=None),
+        locked_principal_user_id=setup.user_id,
+    ) == (
         setup.run_id,
         setup.entry_id,
     )
@@ -239,7 +285,17 @@ async def test_invalid_policy_fails_closed_for_missing_or_present_row(
         event_name=event_name,
     )
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) is None
+    assert (
+        await setup.consumer._decide(
+            setup.trigger,
+            setup.event,
+            setup.snapshot,
+            None,
+            principal_user=SimpleNamespace(id=setup.user_id, pre_confirmation_cutoff=None),
+            locked_principal_user_id=setup.user_id,
+        )
+        is None
+    )
 
     setup.consumer.runs.admit_pinned.assert_not_awaited()
     assert setup.admitted.await_args.kwargs["status"] == AdmissionStatus.FILTERED.value
@@ -255,7 +311,17 @@ async def test_a_historical_snapshot_the_publisher_cannot_see_is_filtered(monkey
     setup.snapshot.values[key] = str(setup.other_id)
     setup.snapshot.before[key] = str(setup.other_id)
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) is None
+    assert (
+        await setup.consumer._decide(
+            setup.trigger,
+            setup.event,
+            setup.snapshot,
+            None,
+            principal_user=SimpleNamespace(id=setup.user_id, pre_confirmation_cutoff=None),
+            locked_principal_user_id=setup.user_id,
+        )
+        is None
+    )
 
     setup.consumer.runs.admit_pinned.assert_not_awaited()
     assert setup.admitted.await_args.kwargs["status"] == AdmissionStatus.FILTERED.value
@@ -270,7 +336,14 @@ async def test_a_before_snapshot_equal_to_the_current_row_keeps_its_visibility(m
     setup.snapshot.before.update(current)
     setup.snapshot.values.update({key: str(setup.user_id), "note": "new"})
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) == (
+    assert await setup.consumer._decide(
+        setup.trigger,
+        setup.event,
+        setup.snapshot,
+        None,
+        principal_user=SimpleNamespace(id=setup.user_id, pre_confirmation_cutoff=None),
+        locked_principal_user_id=setup.user_id,
+    ) == (
         setup.run_id,
         setup.entry_id,
     )
