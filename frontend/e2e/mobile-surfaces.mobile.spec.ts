@@ -61,10 +61,9 @@ for (const platform of ["ios", "android"] as const) {
       // The phone app opens the composer only after the account agreed to AI processing.
       // Idempotent; retry a transient proxy failure rather than failing the layout check.
       await expect
-        .poll(
-          async () => (await page.request.post("/api/users/me/ai-processing/consent")).ok(),
-          { timeout: 30_000 },
-        )
+        .poll(async () => (await page.request.post("/api/users/me/ai-processing/consent")).ok(), {
+          timeout: 30_000,
+        })
         .toBe(true);
     });
 
