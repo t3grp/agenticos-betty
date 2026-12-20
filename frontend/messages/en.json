@@ -40685,7 +40685,7 @@
         "syntheticSample": "Run synthetic sample",
         "working": "Ingesting…",
         "error": "Ingestion failed. Check the files and try again.",
-        "totals": "{documents} document(s): {accepted} spine rows accepted, {quarantined} quarantined, {refused} refused.",
+        "totals": "Documents: {documents}. Spine rows accepted: {accepted}. Quarantined: {quarantined}. Refused: {refused}.",
         "placeholder": "Affordability ratios are placeholder: no revenue extract in this batch.",
         "documents": {
           "title": "Ingested documents",
