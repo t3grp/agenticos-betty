@@ -1002,7 +1002,7 @@ CHECK_DB_HOST ?= $(if $(POSTGRES_HOST),$(POSTGRES_HOST),127.0.0.1)
 # Where `test` reached its database: the throwaway one, or the one `CHECK_DB_PORT` names.
 INTEGRATION_DB_PORT = $(if $(TEST_DB_START),$(TEST_DB_PORT),$(CHECK_DB_PORT))
 
-check: lint test db-check test-frontend-cov build-frontend docs-build docs-slug-check audit audit-frontend licenses-check eval-parsing-check
+check: lint test db-check frontend-help test-frontend-cov build-frontend docs-build docs-slug-check audit audit-frontend licenses-check eval-parsing-check
 	@echo ""
 	@echo "All checks passed — every CI job except e2e."
 	@if ! python3 -c 'import socket; socket.create_connection(("$(CHECK_DB_HOST)", $(INTEGRATION_DB_PORT)), 1).close()' 2>/dev/null; then \
