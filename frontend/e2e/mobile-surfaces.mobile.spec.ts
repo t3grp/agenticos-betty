@@ -59,7 +59,13 @@ for (const platform of ["ios", "android"] as const) {
       await expect(page.getByRole("dialog", { name: "We use cookies" })).toHaveCount(0);
       await expect(page).toHaveURL(/\/dashboard(?:\?.*)?$/, { timeout: 30_000 });
       // The phone app opens the composer only after the account agreed to AI processing.
-      expect((await page.request.post("/api/users/me/ai-processing/consent")).ok()).toBe(true);
+      // Idempotent; retry a transient proxy failure rather than failing the layout check.
+      await expect
+        .poll(
+          async () => (await page.request.post("/api/users/me/ai-processing/consent")).ok(),
+          { timeout: 30_000 },
+        )
+        .toBe(true);
     });
 
     test("keeps notifications inside the phone from the header, not the navigation drawer", async ({
