@@ -329,6 +329,10 @@ class TestTheSweep:
         monkeypatch.setattr(f"{MODULE}.SandboxWorkspaceService.purge_for_conversation", AsyncMock())
         # One active member, matching the budget the table-sweep tests below already assume.
         monkeypatch.setattr(f"{MODULE}.member_repo.count_active_for_org", AsyncMock(return_value=1))
+        mocks["delete_expired_bee_stage"] = AsyncMock(return_value=counts.get("bee_stage", 0))
+        monkeypatch.setattr(
+            f"{MODULE}.bee_stage_repo.delete_expired", mocks["delete_expired_bee_stage"]
+        )
         # Record files ride the same sweep; their delete answers storage paths.
         mocks["delete_expired_record_files"] = AsyncMock(
             return_value=["table-attachments/x"] * counts.get("table_files", 0)

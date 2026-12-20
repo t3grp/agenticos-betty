@@ -129,6 +129,7 @@ from app.services.rag.config import (
     PYMUPDF_MAX_IMAGES,
     PYMUPDF_MAX_TABLES,
     PYMUPDF_PDF_FORMATS,
+    SPREADSHEET_FORMATS,
     TEXT_FORMATS,
     DocumentExtensions,
     PdfParser,
@@ -154,6 +155,12 @@ from app.services.rag.models import (
     SkipReason,
 )
 from app.services.rag.parser_errors import ParserEndpoint, ParserRefused
+from app.services.rag.spreadsheets import (
+    SpreadsheetLimitError,
+    read_sheets,
+    sheet_text,
+    spreadsheet_chunks,
+)
 
 if TYPE_CHECKING:
     from pymupdf import Document as PDFDocument
@@ -270,6 +277,62 @@ class TextDocumentParser(BaseDocumentParser):
             raise ValueError(f"Extension {filepath.suffix} not supported by TextDocumentParser")
 
         return self._parse_text_file(filepath)
+
+
+class SpreadsheetDocumentParser(BaseDocumentParser):
+    """Reads a CSV or XLSX into chunks that each name their sheet and columns.
+
+    The generic splitter would leave every chunk after the first as bare rows
+    with no header, so this parser chunks the sheets itself (see
+    `spreadsheets.py`) and `DocumentProcessor` returns its chunks as they are.
+    """
+
+    allowed = sorted(SPREADSHEET_FORMATS)
+
+    async def parse(self, filepath: Path, chunk_size: int = 2500) -> Document:  # type: ignore[override]
+        if not self.is_extension_allowed(filepath):
+            raise ValueError(
+                f"Extension {filepath.suffix} not supported by SpreadsheetDocumentParser"
+            )
+        if chunk_size <= 0:
+            raise ValueError("chunk_size must be positive")
+        try:
+            sheets = await asyncio.to_thread(
+                read_sheets, filepath.suffix.lower(), filepath.read_bytes()
+            )
+        except SpreadsheetLimitError:
+            raise
+        except Exception:
+            # Never echo the file's contents or a library's message about them.
+            raise ValueError(f"{filepath.name} could not be read as a spreadsheet") from None
+        if not sheets:
+            raise ValueError(f"{filepath.name} has no rows to index")
+        document = Document(
+            pages=[
+                DocumentPage(page_num=number, content=sheet_text(sheet), dialect="text")
+                for number, sheet in enumerate(sheets, start=1)
+            ],
+            metadata=self.get_document_metadata(filepath),
+        )
+        counts: dict[int, int] = {}
+        chunked: list[DocumentPageChunk] = []
+        for page_num, text in spreadsheet_chunks(filepath.name, sheets, chunk_size):
+            chunk_num = counts.get(page_num, 0)
+            counts[page_num] = chunk_num + 1
+            chunked.append(
+                DocumentPageChunk(
+                    chunk_content=text,
+                    chunk_num=chunk_num,
+                    parent_doc_id=document.id,
+                    page_id=document.pages[page_num - 1].page_id,
+                    page_num=page_num,
+                    content=document.pages[page_num - 1].content,
+                    image_count=0,
+                    dialect="text",
+                )
+            )
+        document.chunked_pages = chunked
+        return document
 
 
 def _markdown_cell(text: str) -> str:
@@ -2053,6 +2116,7 @@ class DocumentProcessor:
 
         self.text_parser = TextDocumentParser()
         self.docx_parser = DocxDocumentParser()
+        self.spreadsheet_parser = SpreadsheetDocumentParser()
         self.image_describer = image_describer
         self.description_cache = description_cache
         self.retry_failures: PictureFailures | None = None
@@ -2324,6 +2388,18 @@ class DocumentProcessor:
             ValueError: If the configured parser cannot read the file type.
         """
         suffix = filepath.suffix.lower()
+        if suffix in SPREADSHEET_FORMATS:
+            # Chunked by sheet and header, never by the generic splitter.
+            document = await self.spreadsheet_parser.parse(
+                filepath, chunk_size=self.settings.chunk_size
+            )
+            if sum(len(chunk.chunk_content) for chunk in document.chunked_pages or []) > (
+                self.settings.max_chunk_chars
+            ):
+                raise DocumentLimitExceeded(
+                    "prepared chunk characters", self.settings.max_chunk_chars
+                )
+            return document
         if suffix in TEXT_FORMATS:
             document = await self.text_parser.parse(filepath)
         elif suffix in self.pdf_parser.allowed:

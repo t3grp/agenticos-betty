@@ -745,7 +745,12 @@ async def test_review_before_activation_saves_paused_until_the_review_is_saved(
         TriggerCreate(prompt="Check", interval_seconds=300, review_before_activation=True),
     )
     assert not created.is_active and created.setup_required
-    assert created.approved_sources == {"pending_review": True, "unavailable_sources": []}
+    assert created.approved_sources == {
+        "mode": "reviewed",
+        "source_mode": "restricted",
+        "pending_review": True,
+        "unavailable_sources": [],
+    }
     with pytest.raises(RoutineSourcesRequired):
         await service.update(world.ctx, world.agent.id, created.id, TriggerUpdate(is_active=True))
     world.trigger = created
