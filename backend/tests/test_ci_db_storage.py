@@ -29,6 +29,7 @@ case "$*" in
     cp "$LOCK_STATE" "$RUNNING_LOCK_STATE" ;;
   *'-tAc SHOW max_locks_per_transaction')
     if test "${WRONG_READBACK:-0}" = 1; then echo 64; else cat "$RUNNING_LOCK_STATE"; fi ;;
+  *'inspect --format'*NetworkSettings*) echo 172.17.0.1 ;;
   inspect*) exit 9 ;;
 esac
 """
@@ -39,6 +40,10 @@ esac
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "CI": "true",
         "POSTGRES_CONTAINER": "disposable-test-service",
+        "POSTGRES_PUBLISHED_PORT": "15432",
+        "REDIS_CONTAINER": "disposable-redis-service",
+        "REDIS_PUBLISHED_PORT": "16379",
+        "GITHUB_ENV": str(tmp_path / "github-env"),
         "DOCKER_CALLS": str(tmp_path / "calls"),
         "LOCK_STATE": str(tmp_path / "locks"),
         "RUNNING_LOCK_STATE": str(tmp_path / "running-locks"),
@@ -56,6 +61,14 @@ def test_restart_preserves_configuration_and_reports_storage(docker_env: dict[st
     assert "inspect --format" in calls
     assert "pg_database_size" in calls and "pg_ls_waldir" in calls
     assert "Storage diagnostic unavailable: docker" in result.stderr
+    # Betty's configure also publishes the bridge-gateway host and the
+    # Docker-chosen ports for later steps (localhost refuses the published
+    # port on these runners); pin that contract, not just the restart.
+    github_env = Path(docker_env["GITHUB_ENV"]).read_text()
+    assert "POSTGRES_HOST=172.17.0.1" in github_env
+    assert "POSTGRES_PORT=15432" in github_env
+    assert "REDIS_HOST=172.17.0.1" in github_env
+    assert "REDIS_PORT=16379" in github_env
 
 
 @pytest.mark.parametrize("failure", ["ALTER_FAIL", "WRONG_READBACK"])
@@ -93,7 +106,17 @@ def test_service_measurements_run_after_success_or_failure() -> None:
         )
 
 
-@pytest.mark.parametrize("override", [{"CI": "false"}, {"POSTGRES_CONTAINER": ""}])
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"CI": "false"},
+        {"POSTGRES_CONTAINER": ""},
+        {"POSTGRES_PUBLISHED_PORT": ""},
+        {"REDIS_CONTAINER": ""},
+        {"REDIS_PUBLISHED_PORT": ""},
+        {"GITHUB_ENV": ""},
+    ],
+)
 def test_configuration_requires_the_ci_service(
     docker_env: dict[str, str], override: dict[str, str]
 ) -> None:

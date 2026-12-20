@@ -159,7 +159,7 @@ class BettyPhase3SignoffDecision(Base, TimestampMixin):
         nullable=False,
         index=True,
     )
-    # Nulled when the user is deleted (migration 0495); `actor_label` is a
+    # Nulled when the user is deleted (migration 0500); `actor_label` is a
     # pseudonymous "<role>#<8 hex>" snapshot (no email or name), so the
     # history stays readable.
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -208,7 +208,7 @@ class BettyPhase3AuditEntry(Base, TimestampMixin):
         ForeignKey("organizations.id", ondelete="CASCADE"),
         nullable=False,
     )
-    # SET NULL, not CASCADE (migration 0495): deleting an artifact row must
+    # SET NULL, not CASCADE (migration 0500): deleting an artifact row must
     # not delete its audit trail. `detail["slug"]` keeps the artifact name.
     artifact_row_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),

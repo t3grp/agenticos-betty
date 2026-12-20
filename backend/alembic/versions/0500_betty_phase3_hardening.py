@@ -19,14 +19,14 @@ Review of #422 and #429 (issue #387):
   a pseudonym with no email or name (existing rows are backfilled the same
   way, so the label matches `betty_phase3_store.actor_label`).
 
-Revision ID: 0495_betty_phase3_hardening
-Revises: 0494_betty_phase3_artifacts
+Revision ID: 0500_betty_phase3_hardening
+Revises: 0499_merge_betty_v11290
 """
 
 from alembic import op
 
-revision: str = "0495_betty_phase3_hardening"
-down_revision: str = "0494_betty_phase3_artifacts"
+revision: str = "0500_betty_phase3_hardening"
+down_revision: str = "0499_merge_betty_v11290"
 branch_labels: None = None
 depends_on: None = None
 

@@ -4,7 +4,7 @@ Both were added by #317, both to spend fewer Actions minutes, and both fail
 quietly rather than loudly:
 
   - **The path gate.** `scripts/ci_changed_scope.py` decides which of `test`,
-    `test-frontend` and `e2e` a pull request can skip. Get it wrong in the
+    `test-frontend`, `e2e` and the `smb-broker` jobs a pull request can skip. Get it wrong in the
     permissive direction and a suite stops running - which is not a red build, it
     is a green one with a gate missing from it. That is #143 and #165 exactly, and
     the reason the script is written to skip only what it can prove irrelevant.
@@ -42,7 +42,17 @@ ci_changed_scope = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_changed_scope)
 
 # Job name in the workflow -> the `changes` output that gates it.
-GATED_JOBS = {"test": "backend", "test-frontend": "frontend", "e2e": "e2e"}
+GATED_JOBS = {
+    "test": "backend",
+    "test-frontend": "frontend",
+    "e2e": "e2e",
+    "smb-broker": "smb_broker",
+    "smb-broker-samba": "smb_broker",
+}
+
+# Gated jobs with no `only_job` option: their gate is the all-check and the
+# original condition, nothing else.
+NO_OPTION_JOBS = {"e2e", "smb-broker", "smb-broker-samba"}
 
 
 @pytest.fixture(scope="module")
@@ -85,16 +95,26 @@ class TestNothingUnrecognisedIsEverSkipped:
         ],
     )
     def test_an_unclassified_path_requires_every_suite(self, path: str) -> None:
-        assert ci_changed_scope.scope([path]) == {"backend": True, "frontend": True, "e2e": True}
+        assert ci_changed_scope.scope([path]) == {
+            "backend": True,
+            "frontend": True,
+            "e2e": True,
+            "smb_broker": True,
+        }
 
     def test_one_unclassified_path_among_documentation_is_enough(self) -> None:
         """All of them have to be irrelevant, not most of them."""
         decided = ci_changed_scope.scope(["docs/testing.md", "README.md", "Makefile"])
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": True}
 
     def test_an_empty_change_set_requires_every_suite(self) -> None:
-        """`all()` over nothing is `True`, which would have skipped all three."""
-        assert ci_changed_scope.scope([]) == {"backend": True, "frontend": True, "e2e": True}
+        """`all()` over nothing is `True`, which would have skipped every suite."""
+        assert ci_changed_scope.scope([]) == {
+            "backend": True,
+            "frontend": True,
+            "e2e": True,
+            "smb_broker": True,
+        }
 
     def test_a_workflow_edit_is_not_documentation(self) -> None:
         """`tests/test_ci_parity.py` reads `ci.yml`, so the backend suite cares."""
@@ -110,23 +130,24 @@ class TestNothingUnrecognisedIsEverSkipped:
         decided = ci_changed_scope.scope(
             ["frontend/src/lib/moved.ts", "backend/app/services/moved.py"]
         )
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        # Both halves are proven irrelevant to the broker, so it alone skips.
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
 
 class TestWhatMayBeSkipped:
-    def test_a_documentation_only_change_skips_all_three(self) -> None:
+    def test_a_documentation_only_change_skips_every_suite(self) -> None:
         decided = ci_changed_scope.scope(
             ["docs/testing.md", "docs/reference/spec.md", "mkdocs.yml", "CHANGELOG.md"]
         )
-        assert decided == {"backend": False, "frontend": False, "e2e": False}
+        assert decided == {"backend": False, "frontend": False, "e2e": False, "smb_broker": False}
 
     def test_a_backend_only_change_skips_the_frontend_suite_and_nothing_else(self) -> None:
         decided = ci_changed_scope.scope(["backend/app/services/access.py"])
-        assert decided == {"backend": True, "frontend": False, "e2e": True}
+        assert decided == {"backend": True, "frontend": False, "e2e": True, "smb_broker": False}
 
     def test_a_frontend_only_change_skips_the_backend_suite_and_nothing_else(self) -> None:
         decided = ci_changed_scope.scope(["frontend/src/lib/api-client.ts"])
-        assert decided == {"backend": False, "frontend": True, "e2e": True}
+        assert decided == {"backend": False, "frontend": True, "e2e": True, "smb_broker": False}
 
     def test_a_change_to_a_bff_proxy_runs_the_backend_suite(self) -> None:
         """`frontend/src/app/api/**` is the one directory both suites read.
@@ -136,7 +157,7 @@ class TestWhatMayBeSkipped:
         to a handler would be a gate that never runs when it matters.
         """
         decided = ci_changed_scope.scope(["frontend/src/app/api/admin/users/route.ts"])
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
     @pytest.mark.parametrize(
         "path",
@@ -158,12 +179,24 @@ class TestWhatMayBeSkipped:
         decided = ci_changed_scope.scope(
             ["backend/app/api/routes/v1/agents.py", "frontend/src/hooks/use-agents.ts"]
         )
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
     def test_e2e_is_exempted_from_neither_half(self) -> None:
         """It drives the frontend against the backend, so either half affects it."""
         assert ci_changed_scope.scope(["backend/app/main.py"])["e2e"] is True
         assert ci_changed_scope.scope(["frontend/src/app/page.tsx"])["e2e"] is True
+
+    def test_a_broker_change_runs_the_broker_suite(self) -> None:
+        """The broker is its own Go module; its paths are unclassified to the
+        other suites, so they run too - the timid direction."""
+        decided = ci_changed_scope.scope(["integrations/tailscale-broker/smb.go"])
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": True}
+
+    def test_either_half_alone_skips_the_broker_suite(self) -> None:
+        """Only the two known application trees are proven not to affect the
+        broker; shared workflow/config paths keep it enabled (above)."""
+        assert ci_changed_scope.scope(["backend/app/main.py"])["smb_broker"] is False
+        assert ci_changed_scope.scope(["frontend/src/app/page.tsx"])["smb_broker"] is False
 
     def test_a_release_bump_with_no_patches_still_runs_everything(self) -> None:
         """The paths alone prove nothing, and this is the direction that is safe.
@@ -176,9 +209,11 @@ class TestWhatMayBeSkipped:
         """
         decided = ci_changed_scope.scope(_CUT_PATHS)
 
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        # The broker alone skips: every cut path is documentation or inside a
+        # tree proven irrelevant to it, patch or no patch.
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
-    def test_a_release_bump_whose_diff_is_only_the_version_skips_all_three(self) -> None:
+    def test_a_release_bump_whose_diff_is_only_the_version_skips_every_suite(self) -> None:
         """What #317 claimed a release pull request would do, and did not.
 
         A CHANGELOG entry is already exempt for being a top-level `*.md`, so once
@@ -187,7 +222,7 @@ class TestWhatMayBeSkipped:
         """
         decided = ci_changed_scope.scope(_CUT_PATHS, _CUT_PATCHES)
 
-        assert decided == {"backend": False, "frontend": False, "e2e": False}
+        assert decided == {"backend": False, "frontend": False, "e2e": False, "smb_broker": False}
 
     def test_a_dependency_added_beside_the_bump_runs_everything(self) -> None:
         """One unrecognised line in the diff is enough, which is the whole point:
@@ -235,7 +270,7 @@ class TestWhatMayBeSkipped:
             [*_CUT_PATHS, "backend/app/services/agent_runner.py"], _CUT_PATCHES
         )
 
-        assert decided == {"backend": True, "frontend": False, "e2e": True}
+        assert decided == {"backend": True, "frontend": False, "e2e": True, "smb_broker": False}
 
     def test_a_dependency_pinned_to_a_version_is_not_a_version_line(self) -> None:
         """`_VERSION_LINE` is anchored end to end, so a lockfile entry naming some
@@ -291,8 +326,8 @@ class TestTheWorkflowActuallyUsesIt:
         # The gate is `[only_job option ||] (all-check && (original))`; the original is what
         # this test pins, so it is unwrapped from the only_job layer before comparing.
         expression = _body(definition["if"])
-        if job == "e2e":
-            # e2e has no option: its gate is the all-check and the original, nothing else.
+        if job in NO_OPTION_JOBS:
+            # No option: its gate is the all-check and the original, nothing else.
             assert "inputs.only_job ==" not in expression, job
         else:
             option_part, expression = _split(expression, "||")
