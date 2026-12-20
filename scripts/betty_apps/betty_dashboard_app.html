@@ -2743,8 +2743,8 @@ function valueFor(column, row) {
 
 var DASHBOARD_SECTIONS = [{"heading": "", "entries": ["m1", "landscape", "data-sources"]}];
 var DASHBOARD_VIEWS = {
-  "m1": {"title": "Executive Summary", "kind": "view", "bindings": ["scope_rollup"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all"], "template": "m1"},
-  "landscape": {"title": "Talent Landscape", "kind": "view", "bindings": ["metrics", "job_family", "composition"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all", "hps", "mnc", "big"], "template": "landscape"},
+  "m1": {"title": "Executive Summary", "kind": "view", "bindings": ["insight_cards"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all"], "template": "m1"},
+  "landscape": {"title": "Talent Landscape", "kind": "view", "bindings": ["job_family", "composition"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all", "hps", "mnc", "big"], "template": "landscape"},
   "data-sources": {"title": "Data Sources & Freshness", "kind": "view", "bindings": ["data_quality_by_source", "source_freshness"], "countries": ["all"], "sectors": ["all"], "template": "data-sources"}
 };
 
@@ -2757,6 +2757,7 @@ function projectBindings(data, viewId) {
   var result = {};
   var bindings = DASHBOARD_VIEWS[viewId] && DASHBOARD_VIEWS[viewId].bindings || [];
   bindings.forEach(function (name) {
+    if (name === "scope_rollup" || name === "metrics") return;
     if (data && Object.prototype.hasOwnProperty.call(data, name)) result[name] = data[name];
   });
   return result;
