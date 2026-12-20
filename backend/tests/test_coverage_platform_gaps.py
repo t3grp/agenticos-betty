@@ -280,7 +280,7 @@ def test_mcp_app_http_client_without_endpoint():
 
 
 @pytest.mark.anyio
-async def test_table_triggers_tenant_sessions_skip_missing_context():
+async def test_table_triggers_scoped_sessions_skip_missing_context():
     service = PreConfirmationService(MagicMock())
     service.db.bind = MagicMock()
     orgs = [(SimpleNamespace(id=uuid.uuid4()), None), (SimpleNamespace(id=uuid.uuid4()), None)]

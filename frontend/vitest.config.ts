@@ -488,13 +488,11 @@ export default defineConfig({
         // default-off; their contracts are pinned by their component and lib
         // tests, not held to the platform coverage gate. data-flow-types is
         // type-only.
-        "src/lib/betty/data-flow-types.ts",
-        "src/lib/betty/phase3-artifacts.ts",
-        "src/lib/betty/phase3-extensions.ts",
-        "src/lib/betty/phase3-kb-ingestion.ts",
+        "src/lib/betty/**",
         "src/hooks/use-betty-phase3.ts",
         "src/hooks/use-betty-phase3-extensions.ts",
-        "src/app/api/bee/[[...path]]/route.ts",
+        "src/app/api/bee/**",
+        "src/app/api/betty-app-availability/**",
         "src/lib/desktop/blobby-cast.json",
         "src/lib/mcp-tool-prefix.cases.json",
       ],

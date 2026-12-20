@@ -146,6 +146,10 @@ const ORG_STEPS = [
 ];
 
 describe("pageKey", () => {
+  it("maps the Betty app address onto the legacy Betty pages", () => {
+    expect(pageKey("/apps/betty")).toBe(pageKey("/betty"));
+    expect(pageKey("/apps/betty/readiness")).toBe(pageKey("/betty/readiness"));
+  });
   it("describes the run ID and offers optional approval and question stops on a workflow's single run", () => {
     expect(pageKey("/workflows/wf/runs/run")).toBe(WORKFLOW_RUN_DETAIL);
     expect(stepsForPage("/workflows/wf/runs/run", () => true)).toEqual([
