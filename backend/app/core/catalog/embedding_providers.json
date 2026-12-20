@@ -31,6 +31,7 @@
     "base_url": null,
     "keyless": false,
     "secret_kind": "aws_credentials",
+    "env_credentials": true,
     "models": [
       { "model": "amazon.titan-embed-text-v2:0", "dim": 1024 },
       { "model": "amazon.titan-embed-text-v1", "dim": 1536 },

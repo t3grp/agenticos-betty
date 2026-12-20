@@ -33,7 +33,7 @@ export type Phase3Envelope<T = unknown> = {
 };
 
 export type Phase3ExtensionFeatureId =
-  | "deploymentAws"
+  | "deployment"
   | "pilotSupport"
   | "scheduledRefresh"
   | "reconciliationTesting"
@@ -90,7 +90,7 @@ export const PHASE3_EXTENSION_FEATURES: readonly Phase3ExtensionFeature[] = [
     moduleSlug: "security_review",
   },
   {
-    id: "deploymentAws",
+    id: "deployment",
     tab: "deployment",
     endpoint: "/betty/phase3/deployment-aws/synthetic",
     moduleSlug: "deployment_aws",

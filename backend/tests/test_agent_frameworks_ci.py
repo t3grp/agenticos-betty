@@ -17,7 +17,9 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = REPO_ROOT / ".github" / "workflows" / "agent-frameworks.yml"
+# Parked in this fork like the other upstream workflows; the contract is
+# still pinned against the parked definition.
+WORKFLOW = REPO_ROOT / ".github" / "workflows-disabled" / "agent-frameworks.yml"
 DEPENDABOT = REPO_ROOT / ".github" / "dependabot.yml"
 MAKEFILE = REPO_ROOT / "Makefile"
 

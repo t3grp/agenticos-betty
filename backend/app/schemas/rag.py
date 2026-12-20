@@ -402,6 +402,7 @@ class EmbeddingProviderEntry(BaseSchema):
     # empty and the form asks for a name.
     any_model: bool
     secret_kind: SecretKind | None = None
+    env_credentials: bool = False
 
 
 class EmbeddingModelsResponse(BaseSchema):

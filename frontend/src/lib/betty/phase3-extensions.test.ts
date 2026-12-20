@@ -93,7 +93,7 @@ describe("phase3 extension fetching", () => {
       [500, "error"],
     ] as const) {
       get.mockRejectedValueOnce(new ApiError(status, "refused"));
-      await expect(fetchBettyPhase3Extension("deploymentAws")).rejects.toMatchObject({ reason });
+      await expect(fetchBettyPhase3Extension("deployment")).rejects.toMatchObject({ reason });
     }
   });
 });
