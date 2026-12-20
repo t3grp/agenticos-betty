@@ -63,6 +63,7 @@ from app.schemas.virtual_table_trigger import (
     TableTriggerUpdate,
 )
 from app.services.access import TABLE, WORKFLOW, resolve_access
+from app.services.authz import PrincipalService
 from app.services.virtual_tables._base import Operations
 from app.services.virtual_tables.computed import visible_link_ids
 from app.services.virtual_tables.exceptions import InvalidRowPolicyError
@@ -998,12 +999,16 @@ class TableTriggerConsumer:
             return None
         if user.id != trigger.execution_principal_user_id or not user.is_active:
             return None
-        ctx = AuthContext(
-            user_id=trigger.execution_principal_user_id,
+        fresh_user = await user_repo.get_by_id(self.db, trigger.execution_principal_user_id)
+        if fresh_user is None or not fresh_user.is_active:
+            return None
+        # Deferred fire: for_deferred_member never carries app-admin bypass (F-107).
+        ctx = await PrincipalService(self.db).for_deferred_member(
             organization_id=trigger.organization_id,
-            role=membership.role,
-            is_app_admin=user.is_app_admin,
+            user_id=trigger.execution_principal_user_id,
         )
+        if ctx is None:
+            return None
         workflow = await workflow_repo.get(
             self.db, trigger.workflow_id, organization_id=trigger.organization_id
         )
