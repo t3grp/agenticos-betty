@@ -82,16 +82,14 @@
         "id": "ef89e233-6d1e-5bda-9060-e0a927428574",
         "definition_id": "core.output",
         "definition_version": 1,
-        "config": {
-          "text": "Dry run only. Run: python scripts/betty/bee_import.py --fixtures DIR (synthetic). A live write is refused without BEE_IMPORT_ALLOW_LIVE=1, BEE_IMPORT_ALLOW_WRITE=1 and --bee-222-suppression-live, and is gated on Betty-BEE #40."
-        },
+        "config": {},
         "policy": null,
         "layout": {
           "x": 480,
           "y": 0
         },
         "label": "Plan summary",
-        "notes": null,
+        "notes": "Structured dry-run report from the reconciliation step. No table writes.",
         "disabled": false,
         "pinned_output": null
       }
