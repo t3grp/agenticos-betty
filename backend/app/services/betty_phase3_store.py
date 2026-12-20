@@ -39,9 +39,14 @@ preview. Rules, enforced here before any write:
   artifact body before insert (field names only, values never logged);
 - every save and decision appends an audit row (who/when/what, labels
   only). There is no update or delete path for artifacts, decisions
-  or audit entries.
+  or audit entries, and the audit table refuses direct UPDATE/DELETE
+  in the database itself (migration 0500). A decision keeps a
+  pseudonymous `actor_label` (owner role plus 8 hex of a hash, never an
+  email or name), so it outlives the user row; an audit row keeps its
+  artifact slug in `detail` and outlives the artifact row.
 """
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal, NoReturn, cast
@@ -159,12 +164,24 @@ async def _refuse_and_audit(
     raise error
 
 
+def actor_label(organization_id: uuid.UUID, user_id: uuid.UUID, role: str) -> str:
+    """A stable pseudonymous signer label: owner role plus 8 hex of a hash.
+
+    `<role>#<first 8 hex of sha256("<organization_id>:<user_id>")>`. It
+    holds no email or name, so it can stay on a decision after the user
+    row is deleted. Migration 0500 backfills existing rows the same way.
+    """
+    digest = hashlib.sha256(f"{organization_id}:{user_id}".encode()).hexdigest()
+    return f"{role}#{digest[:8]}"
+
+
 def _artifact_answer(
     row: BettyPhase3Artifact, decisions: list[BettyPhase3SignoffDecision]
 ) -> dict[str, Any]:
     decision_rows = [
         {
-            "actor_user_id": str(entry.actor_user_id),
+            "actor_user_id": str(entry.actor_user_id) if entry.actor_user_id else None,
+            "actor_label": entry.actor_label,
             "actor_role": entry.actor_role,
             "decision": entry.decision,
             "rationale": entry.rationale,
@@ -414,6 +431,7 @@ async def record_sign_off(
         organization_id=ctx.organization_id,
         artifact_row_id=row.id,
         actor_user_id=user_id,
+        actor_label=actor_label(ctx.organization_id, user_id, request.role),
         actor_role=request.role,
         decision=request.decision,
         rationale=request.rationale,

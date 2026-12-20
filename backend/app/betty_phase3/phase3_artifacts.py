@@ -21,12 +21,92 @@ in the refusal, never values.
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
+# Payroll/compensation/person field names, matched on the key only and at
+# any depth. The key is split into lower-case tokens on separators and
+# camelCase, and tokens are matched whole, so `base_salary`, `grossPay`,
+# `NRIC`, `owner_name` and `Employee Name` match while `enrichment`,
+# `compensating_controls`, `ip_address`, `company`, `payload` and
+# `skill_name` do not. Only stems that cannot sit inside an ordinary word
+# are also matched as a substring (for run-together keys like `basesalary`).
 FORBIDDEN_COLUMNS = frozenset(
     {"payroll", "compensation", "salary", "bonus", "pay", "comp", "person_name"}
 )
+# Whole tokens.
+FORBIDDEN_TOKENS = frozenset(
+    {
+        "salary",
+        "salaries",
+        "payroll",
+        "payslip",
+        "compensation",
+        "remuneration",
+        "wage",
+        "wages",
+        "bonus",
+        "income",
+        "pay",
+        "ssn",
+        "dob",
+        "nric",
+        "passport",
+        "birthdate",
+        "birthday",
+        "email",
+        "phone",
+        "telephone",
+    }
+)
+# Substrings of the compacted key, for stems no ordinary word contains.
+FORBIDDEN_STEMS = (
+    "salary",
+    "payroll",
+    "payslip",
+    "compensation",
+    "remuneration",
+    "birthdate",
+    "dateofbirth",
+)
+FORBIDDEN_EXACT = frozenset({"comp"})
+# `address` is personal unless a technical qualifier says otherwise
+# (`ip_address`, `mac_address`, `memory_address`).
+TECHNICAL_ADDRESS_QUALIFIERS = frozenset(
+    {"ip", "mac", "memory", "base", "remote", "host", "server", "url", "web", "network", "bind"}
+)
+# `mobile_no`, `mobile_number`: a mobile phone number, not a mobile app.
+MOBILE_NUMBER_TOKENS = frozenset({"no", "num", "number", "phone", "tel"})
+# A "name" field is refused only when it names a person.
+PERSON_NAME_QUALIFIERS = frozenset(
+    {
+        "person",
+        "employee",
+        "staff",
+        "full",
+        "first",
+        "last",
+        "given",
+        "sur",
+        "family",
+        "maiden",
+        "candidate",
+        "applicant",
+        "holder",
+        "owner",
+        "contact",
+        "spouse",
+        "guardian",
+        "kin",
+        "emergency",
+    }
+)
+PERSON_NAME_COMPACT = frozenset(
+    {"surname", "fullname", "firstname", "lastname", "givenname", "familyname", "maidenname"}
+)
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+_NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 # Owner roles a sign-off decision may be recorded under. Role labels
 # only - never a person name, never an agent.
@@ -256,17 +336,42 @@ ARTIFACT_SPECS: dict[str, ArtifactSpec] = {
 }
 
 
+def _is_forbidden_key(key: Any) -> bool:
+    """Whether one field name is a payroll/compensation/person column."""
+    raw = str(key).strip()
+    tokens = [t for t in _NON_ALNUM.split(_CAMEL_BOUNDARY.sub("_", raw).lower()) if t]
+    if not tokens:
+        return False
+    compact = "".join(tokens)
+    token_set = set(tokens)
+    if raw.lower() in FORBIDDEN_COLUMNS or compact in FORBIDDEN_EXACT:
+        return True
+    if token_set & FORBIDDEN_TOKENS or any(stem in compact for stem in FORBIDDEN_STEMS):
+        return True
+    if "address" in token_set and not token_set & TECHNICAL_ADDRESS_QUALIFIERS:
+        return True
+    if "mobile" in token_set and token_set & MOBILE_NUMBER_TOKENS:
+        return True
+    if compact in PERSON_NAME_COMPACT:
+        return True
+    return "name" in token_set and bool(PERSON_NAME_QUALIFIERS & token_set)
+
+
 def forbidden_columns_in(payload: Any) -> list[str]:
-    """Payroll/compensation/person field names anywhere in a payload."""
+    """Payroll/compensation/person field names anywhere in a payload.
+
+    Keys only, at any depth (dicts inside lists included); values are
+    never inspected or returned. Returns the offending field names,
+    lower-cased and sorted.
+    """
     found: set[str] = set()
     stack = [payload]
     while stack:
         item = stack.pop()
         if isinstance(item, dict):
             for key, value in item.items():
-                name = str(key).strip().lower()
-                if name in FORBIDDEN_COLUMNS:
-                    found.add(name)
+                if _is_forbidden_key(key):
+                    found.add(str(key).strip().lower())
                 stack.append(value)
         elif isinstance(item, (list, tuple)):
             stack.extend(item)
