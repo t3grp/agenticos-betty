@@ -25,7 +25,7 @@ case "$*" in
   *'ALTER SYSTEM SET max_locks_per_transaction = 256'*)
     test "${ALTER_FAIL:-0}" = 0 || exit 7
     echo 256 > "$LOCK_STATE" ;;
-  restart*)
+  *'pg_ctl'*restart*)
     test -f "$LOCK_STATE" || exit 8
     cp "$LOCK_STATE" "$RUNNING_LOCK_STATE" ;;
   *'-tAc SHOW max_locks_per_transaction')
