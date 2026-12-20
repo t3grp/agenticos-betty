@@ -2848,7 +2848,11 @@ class TestRoomThreadMigration:
                 # the v1.85.0 branch joined by `0346_merge_t3_v1850` keeps its own head.
                 assert sorted(
                     connection.scalars(text("SELECT version_num FROM alembic_version")).all()
-                ) == ["0332_merge_t3_pools_v1761", "0342_criterion_verdicts"]
+                ) == [
+                    "0326_bee_stage_batches",
+                    "0332_merge_t3_pools_v1761",
+                    "0342_criterion_verdicts",
+                ]
                 assert (
                     connection.scalar(
                         text("SELECT reply_to_message_id FROM messages WHERE id=:id"),
