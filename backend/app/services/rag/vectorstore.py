@@ -88,6 +88,17 @@ def _document_is_unaddressed(doc: DocumentInfo) -> bool:
 _PORTABLE_CHUNK_METADATA = TypeAdapter(dict[str, JsonValue])
 
 
+def _without_nul(value: Any) -> Any:
+    """Postgres text and jsonb both refuse U+0000; extracted text can carry it."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {_without_nul(key): _without_nul(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_nul(item) for item in value]
+    return value
+
+
 class BaseVectorStore(ABC):
     supports_knowledge_overlay = False
 
@@ -463,7 +474,7 @@ class BaseVectorStore(ABC):
         # The rules the chunk was embedded under, so the probe rebuilds the same text.
         if chunk.dialect == "markdown":
             metadata["embedding_text"] = EMBEDDING_TEXT_VERSION
-        return metadata
+        return _without_nul(metadata)
 
     def _sanitize_id(self, document_id: str) -> str:
         """Sanitize document_id to prevent filter injection."""
@@ -1074,7 +1085,7 @@ class PgVectorStore(BaseVectorStore):
                         {
                             "id": chunk.chunk_id,
                             "parent_doc_id": chunk.parent_doc_id,
-                            "content": chunk.chunk_content,
+                            "content": chunk.chunk_content.replace("\x00", ""),
                             "embedding": str(vectors[i]),
                             "metadata": json.dumps(
                                 self._build_chunk_metadata(chunk, document, scope, writer_kind)
@@ -1194,11 +1205,11 @@ class PgVectorStore(BaseVectorStore):
                 )
                 overlay_params.update(
                     {
-                        f"overlay_content_{index}": doc.content,
+                        f"overlay_content_{index}": doc.content.replace("\x00", ""),
                         f"overlay_metadata_{index}": json.dumps(
                             {
                                 "organization_id": str(doc.organization_id),
-                                "filename": doc.title,
+                                "filename": doc.title.replace("\x00", ""),
                                 "source": "upload",
                                 "document_type": "md",
                                 "chunk_num": 0,

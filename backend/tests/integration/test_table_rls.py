@@ -267,9 +267,14 @@ async def test_trigger_consumer_and_worker_fanout_do_not_claim_another_tenant(
 
 
 async def test_preconfirmation_table_triggers_are_fenced_reviewed_and_paused_per_tenant(
-    rls_world,
+    rls_world, monkeypatch
 ):
     world = rls_world
+    monkeypatch.setattr(
+        settings,
+        "POSTGRES_MAINTENANCE_URL",
+        SecretStr(world.maintenance_engine.url.render_as_string(hide_password=False)),
+    )
     first, second = world.tenants
     principal_id = first.owner.id
     tenants = (first, second)

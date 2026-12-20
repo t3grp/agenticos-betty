@@ -33,6 +33,7 @@ from app.services.rag.config import (
     NATIVE_FORMATS,
     PARSER_FORMATS,
     PYMUPDF_FORMATS,
+    SPREADSHEET_FORMATS,
     TEXT_FORMATS,
     PdfParser,
     RAGSettings,
@@ -107,7 +108,8 @@ def test_native_formats_are_offered_by_every_parser() -> None:
     every parser's set contains all three.
     """
     assert {".txt", ".md"} == TEXT_FORMATS
-    assert TEXT_FORMATS | {".docx"} == NATIVE_FORMATS
+    assert {".csv", ".xlsx"} == SPREADSHEET_FORMATS
+    assert TEXT_FORMATS | {".docx"} | SPREADSHEET_FORMATS == NATIVE_FORMATS
     for parser_name, formats in PARSER_FORMATS.items():
         assert formats >= NATIVE_FORMATS, f"{parser_name} drops a natively-read format"
 

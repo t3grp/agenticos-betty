@@ -521,7 +521,7 @@ services:
     # in the env file. `scripts/deploy.sh` does both when the token is there.
     profiles: [subscriptions]
     logging: *logging
-    image: ${AGENTICOS_IMAGE_PREFIX:-ghcr.io/vstorm-co/agenticos}-backend:${AGENTICOS_VERSION:-latest}
+    image: ${AGENTICOS_IMAGE_PREFIX:-ghcr.io/t3grp/agenticos-betty}-backend:${AGENTICOS_VERSION:-latest}
     command: python -m app.subscription_gateway
     init: true
     environment:

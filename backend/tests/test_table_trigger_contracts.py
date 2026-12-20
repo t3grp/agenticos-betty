@@ -135,18 +135,22 @@ async def test_background_authority_refuses_a_user_lost_after_membership_read(mo
 
     module = importlib.import_module("app.services.virtual_tables.triggers")
     monkeypatch.setattr(
-        "app.services.authz.principals.member_repo.get_active",
+        "app.services.virtual_tables.triggers.member_repo.get_active",
         AsyncMock(return_value=SimpleNamespace(role="viewer", role_perms=None)),
-    )
-    user = None if active is None else SimpleNamespace(is_active=False, is_app_admin=True)
-    monkeypatch.setattr(
-        "app.services.authz.principals.user_repo.get_by_id", AsyncMock(return_value=user)
     )
     exposure = SimpleNamespace(
         execution_principal_user_id=uuid.uuid4(), organization_id=uuid.uuid4()
     )
+    user = (
+        None
+        if active is None
+        else SimpleNamespace(
+            id=exposure.execution_principal_user_id, is_active=False, is_app_admin=True
+        )
+    )
     assert (
-        await module.TableTriggerConsumer(MagicMock())._fire_context(exposure, MagicMock()) is None
+        await module.TableTriggerConsumer(MagicMock())._fire_context(exposure, MagicMock(), user)
+        is None
     )
 
 
@@ -196,6 +200,8 @@ def _trigger_decide_setup(monkeypatch, *, values, role="member"):
         filters=[],
         node_instance_id=_TRIGGER_NODE,
         table_id=_TRIGGER_TABLE,
+        execution_principal_user_id=_TRIGGER_MEMBER,
+        is_fenced_for_preconfirmation=lambda *_: False,
     )
     event = SimpleNamespace(
         id=_TRIGGER_EVENT,
@@ -249,7 +255,17 @@ async def test_a_trigger_does_not_fire_for_a_row_its_publisher_cannot_see(monkey
         monkeypatch, values=str(_TRIGGER_OTHER)
     )
 
-    assert await consumer._decide(trigger, event, snapshot, None) is None
+    assert (
+        await consumer._decide(
+            trigger,
+            event,
+            snapshot,
+            None,
+            principal_user=SimpleNamespace(id=_TRIGGER_MEMBER, pre_confirmation_cutoff=None),
+            locked_principal_user_id=_TRIGGER_MEMBER,
+        )
+        is None
+    )
     consumer.runs.admit_pinned.assert_not_awaited()
     admitted.assert_awaited_once()
     assert admitted.await_args.kwargs["status"] == _AdmissionStatus.FILTERED.value
@@ -261,7 +277,14 @@ async def test_a_trigger_fires_for_a_row_its_publisher_can_see(monkeypatch):
         monkeypatch, values=str(_TRIGGER_MEMBER)
     )
 
-    assert await consumer._decide(trigger, event, snapshot, None) == (
+    assert await consumer._decide(
+        trigger,
+        event,
+        snapshot,
+        None,
+        principal_user=SimpleNamespace(id=_TRIGGER_MEMBER, pre_confirmation_cutoff=None),
+        locked_principal_user_id=_TRIGGER_MEMBER,
+    ) == (
         _TRIGGER_RUN,
         _TRIGGER_ENTRY,
     )
@@ -274,7 +297,14 @@ async def test_a_trigger_fires_for_a_bypass_publisher_on_any_row(monkeypatch):
         monkeypatch, values=str(_TRIGGER_OTHER), role="owner"
     )
 
-    assert await consumer._decide(trigger, event, snapshot, None) == (
+    assert await consumer._decide(
+        trigger,
+        event,
+        snapshot,
+        None,
+        principal_user=SimpleNamespace(id=_TRIGGER_MEMBER, pre_confirmation_cutoff=None),
+        locked_principal_user_id=_TRIGGER_MEMBER,
+    ) == (
         _TRIGGER_RUN,
         _TRIGGER_ENTRY,
     )
@@ -288,7 +318,14 @@ async def test_a_trigger_honours_the_publishers_current_explicit_row_grant(monke
     grants = AsyncMock(return_value={} if level is None else {event.record_id: level})
     monkeypatch.setattr(resource_grant_repo, "record_levels", grants)
 
-    result = await consumer._decide(trigger, event, snapshot, None)
+    result = await consumer._decide(
+        trigger,
+        event,
+        snapshot,
+        None,
+        principal_user=SimpleNamespace(id=_TRIGGER_MEMBER, pre_confirmation_cutoff=None),
+        locked_principal_user_id=_TRIGGER_MEMBER,
+    )
 
     grants.assert_awaited_once_with(
         consumer.db,
@@ -360,7 +397,17 @@ async def test_trigger_payload_projects_both_snapshots_without_changing_stored_e
     original = deepcopy((before, values))
     snapshot = _Happened(event="updated", values=values, before=before, author_id=_TRIGGER_MEMBER)
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, snapshot, None) is not None
+    assert (
+        await setup.consumer._decide(
+            setup.trigger,
+            setup.event,
+            snapshot,
+            None,
+            principal_user=SimpleNamespace(id=_TRIGGER_MEMBER, pre_confirmation_cutoff=None),
+            locked_principal_user_id=_TRIGGER_MEMBER,
+        )
+        is not None
+    )
     payload = setup.consumer.runs.admit_pinned.await_args.kwargs["run_input"]
     assert payload["values"][link] == payload["before"][link] == [_VISIBLE_LINK]
     assert archived not in payload["values"] and archived not in payload["before"]
@@ -391,7 +438,17 @@ async def test_hidden_only_link_changes_do_not_admit_a_trigger(monkeypatch, watc
         author_id=_TRIGGER_MEMBER,
     )
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, snapshot, None) is None
+    assert (
+        await setup.consumer._decide(
+            setup.trigger,
+            setup.event,
+            snapshot,
+            None,
+            principal_user=SimpleNamespace(id=_TRIGGER_MEMBER, pre_confirmation_cutoff=None),
+            locked_principal_user_id=_TRIGGER_MEMBER,
+        )
+        is None
+    )
     setup.consumer.runs.admit_pinned.assert_not_awaited()
     assert setup.admitted.await_args.kwargs["reason"] == _AdmissionReason.FILTER_MISMATCH.value
 
@@ -420,7 +477,14 @@ async def test_trigger_link_filters_only_examine_readable_destinations(
         author_id=_TRIGGER_MEMBER,
     )
 
-    result = await setup.consumer._decide(setup.trigger, setup.event, snapshot, None)
+    result = await setup.consumer._decide(
+        setup.trigger,
+        setup.event,
+        snapshot,
+        None,
+        principal_user=SimpleNamespace(id=_TRIGGER_MEMBER, pre_confirmation_cutoff=None),
+        locked_principal_user_id=_TRIGGER_MEMBER,
+    )
     assert (result is not None) is fires
     if not fires:
         setup.consumer.runs.admit_pinned.assert_not_awaited()
@@ -458,7 +522,17 @@ async def test_a_trigger_redacts_both_snapshots_when_the_destination_policy_is_i
         author_id=_TRIGGER_MEMBER,
     )
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, snapshot, None) is not None
+    assert (
+        await setup.consumer._decide(
+            setup.trigger,
+            setup.event,
+            snapshot,
+            None,
+            principal_user=SimpleNamespace(id=_TRIGGER_MEMBER, pre_confirmation_cutoff=None),
+            locked_principal_user_id=_TRIGGER_MEMBER,
+        )
+        is not None
+    )
     payload = setup.consumer.runs.admit_pinned.await_args.kwargs["run_input"]
     assert payload["values"][key] == payload["before"][key] == []
     assert payload["changed"] == ["Title"]
@@ -469,7 +543,17 @@ async def test_an_invalid_source_policy_filters_the_event_before_projection(monk
     setup = _trigger_links_setup(monkeypatch)
     _vt_repo.get_table.return_value.row_policy = {"rule": "unknown"}
 
-    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) is None
+    assert (
+        await setup.consumer._decide(
+            setup.trigger,
+            setup.event,
+            setup.snapshot,
+            None,
+            principal_user=SimpleNamespace(id=_TRIGGER_MEMBER, pre_confirmation_cutoff=None),
+            locked_principal_user_id=_TRIGGER_MEMBER,
+        )
+        is None
+    )
     setup.targets.assert_not_awaited()
     setup.consumer.runs.admit_pinned.assert_not_awaited()
     assert setup.admitted.await_args.kwargs["reason"] == _AdmissionReason.ROW_POLICY.value
@@ -479,10 +563,11 @@ async def test_an_active_account_without_its_membership_cannot_fire_a_table_trig
     from app.services.virtual_tables.triggers import TableTriggerConsumer
 
     trigger = MagicMock(execution_principal_user_id=uuid.uuid4(), organization_id=uuid.uuid4())
+    user = SimpleNamespace(id=trigger.execution_principal_user_id, is_active=True)
     with (
         patch(
-            "app.services.virtual_tables.triggers.user_repo.get_by_id",
-            new=AsyncMock(return_value=MagicMock(is_active=True)),
+            "app.services.virtual_tables.triggers.member_repo.get_active",
+            new=AsyncMock(return_value=None),
         ),
         patch(
             "app.services.authz.PrincipalService.for_deferred_member",
@@ -492,5 +577,8 @@ async def test_an_active_account_without_its_membership_cannot_fire_a_table_trig
             "app.services.virtual_tables.triggers.workflow_repo.get", new=AsyncMock()
         ) as workflow,
     ):
-        assert await TableTriggerConsumer(MagicMock())._fire_context(trigger, MagicMock()) is None
+        assert (
+            await TableTriggerConsumer(MagicMock())._fire_context(trigger, MagicMock(), user)
+            is None
+        )
     workflow.assert_not_awaited()
