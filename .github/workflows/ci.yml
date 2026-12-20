@@ -314,6 +314,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: test_db
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=256
         ports:
           # Use an ephemeral host port for this runner's disposable database.
           - 5432/tcp
@@ -987,6 +988,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: e2e_db
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=256
         ports:
           # Docker picks the host port, so runners sharing a host do not collide on 5432.
           # Each step that reaches the database reads job.services.postgres.ports[5432].

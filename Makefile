@@ -521,15 +521,10 @@ ci-test-db-configure:
 	# Parallel workers each run whole migration chains in one transaction and hold a
 	# lock per table and index; Postgres's default of 64 locks per transaction ran the
 	# shared lock table out ("out of shared memory", #232). The setting only applies at
-	# server start. Docker's disposable disk-backed volume preserves ALTER SYSTEM's
-	# configuration across this restart; entrypoint init scripts would not run again.
-	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -v ON_ERROR_STOP=1 -c 'ALTER SYSTEM SET max_locks_per_transaction = 256'
-	@# Restart Postgres inside the container, not the container itself: a Docker
-	@# restart drops the published-port proxy on GitHub-hosted runners, after
-	@# which the service port refuses connections on loopback and gateway alike.
-	docker exec -u postgres "$(POSTGRES_CONTAINER)" pg_ctl -D /var/lib/postgresql/data -m fast -w restart
-	@# TCP, not the socket: during init the entrypoint's temporary server listens on the socket only.
-	@for i in $$(seq 60); do docker exec "$(POSTGRES_CONTAINER)" pg_isready -q -h 127.0.0.1 -U postgres && exit 0; sleep 1; done; echo "Postgres did not come back after the restart" >&2; exit 1
+	# server start, so the workflow sets it through POSTGRES_INITDB_ARGS when the
+	# service container initializes; restarting Postgres here would kill the
+	# container (its PID 1) and a Docker restart drops the published-port proxy.
+	@# The readback below still asserts the setting took effect.
 	@for setting in fsync synchronous_commit full_page_writes; do \
 	  docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c "ALTER SYSTEM SET $$setting = off" || exit 1; \
 	done
