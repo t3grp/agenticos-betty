@@ -1,4 +1,4 @@
-"""Exercise the CI restart contract without a Docker daemon."""
+"""Exercise the CI test-database configure contract without a Docker daemon."""
 
 import os
 import shutil
@@ -22,14 +22,10 @@ def docker_env(tmp_path: Path):
 printf '%s\\n' "$*" >> "$DOCKER_CALLS"
 test "${DOCKER_UNAVAILABLE:-0}" = 0 || exit 1
 case "$*" in
-  *'ALTER SYSTEM SET max_locks_per_transaction = 256'*)
-    test "${ALTER_FAIL:-0}" = 0 || exit 7
-    echo 256 > "$LOCK_STATE" ;;
-  *'pg_ctl'*restart*)
-    test -f "$LOCK_STATE" || exit 8
-    cp "$LOCK_STATE" "$RUNNING_LOCK_STATE" ;;
+  *'ALTER SYSTEM SET'*)
+    test "${ALTER_FAIL:-0}" = 0 || exit 7 ;;
   *'-tAc SHOW max_locks_per_transaction')
-    if test "${WRONG_READBACK:-0}" = 1; then echo 64; else cat "$RUNNING_LOCK_STATE"; fi ;;
+    if test "${WRONG_READBACK:-0}" = 1; then echo 64; else echo 256; fi ;;
   *'inspect --format'*NetworkSettings*) echo 172.17.0.1 ;;
   inspect*) exit 9 ;;
 esac
@@ -66,13 +62,13 @@ esac
         listener.close()
 
 
-def test_restart_preserves_configuration_and_reports_storage(docker_env: dict[str, str]) -> None:
+def test_configure_publishes_reachable_host_and_reports_storage(docker_env: dict[str, str]) -> None:
     result = subprocess.run(
         [MAKE, "ci-test-db-configure"], cwd=ROOT, env=docker_env, capture_output=True, text=True
     )
     assert result.returncode == 0, result.stdout + result.stderr
     calls = Path(docker_env["DOCKER_CALLS"]).read_text()
-    assert "pg_isready -q -h 127.0.0.1 -U postgres" in calls
+    assert "restart" not in calls
     assert "-tAc SHOW max_locks_per_transaction" in calls
     assert "inspect --format" in calls
     assert "pg_database_size" in calls and "pg_ls_waldir" in calls
@@ -102,8 +98,6 @@ def test_configuration_failure_remains_a_failed_gate(
     assert result.returncode != 0
     calls = Path(docker_env["DOCKER_CALLS"]).read_text()
     assert "inspect --format" not in calls
-    if failure == "ALTER_FAIL":
-        assert "restart" not in calls
 
 
 def test_service_measurements_run_after_success_or_failure() -> None:
