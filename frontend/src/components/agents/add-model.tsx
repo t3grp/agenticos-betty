@@ -535,12 +535,14 @@ export function AddModel({
     : staleKey
       ? ""
       : secretId || (secretId === null && !selected?.missing_key ? "" : autoKey);
-  const keyUnavailable = staleKey || (secretId === null && chosenKey === "");
+  // An ambient provider (Bedrock) runs on the backend identity: no key is
+  // unavailable, because none is needed or accepted.
+  const keyUnavailable = !ambient && (staleKey || (secretId === null && chosenKey === ""));
   const chosenConnection = keys.find((secret) => secret.id === chosenKey);
   const personal = chosenConnection?.usage_scope === "personal";
   // Upstream's `personal` here meant the personal gateway; in the fork that is
   // `personalGateway`, and `personal` is the chosen connection's scope.
-  const showKey = provider !== undefined && !personalGateway && keys.length > 0;
+  const showKey = provider !== undefined && !personalGateway && !ambient && keys.length > 0;
   const keyError =
     failure.fields.secret_id ??
     (keyUnavailable && showKey && !loadingKeys ? tVault("speechKey.stale") : undefined);

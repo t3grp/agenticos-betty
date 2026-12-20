@@ -336,8 +336,9 @@ jobs:
 
     # On the job rather than repeated under each step, which is how the `e2e` job
     # below already does it. Four identical copies is four places to forget one.
-    # Database and Redis hosts and ports are not set here: ci-test-db-configure writes
-    # the gateway and the published port to GITHUB_ENV, because localhost refuses them.
+    # Database and Redis hosts and ports are not set here: ci-test-db-configure probes
+    # loopback then the Docker gateway and writes the reachable host and published
+    # port to GITHUB_ENV (GitHub-hosted runners publish service ports on loopback).
     env:
       PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
       BACKEND_SHARD: ${{ matrix.shard }}/3
