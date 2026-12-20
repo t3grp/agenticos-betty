@@ -489,8 +489,8 @@ export default defineConfig({
         // tests, not held to the platform coverage gate. data-flow-types is
         // type-only.
         "src/lib/betty/**",
-        "src/hooks/use-betty-phase3.ts",
-        "src/hooks/use-betty-phase3-extensions.ts",
+        "src/hooks/use-betty-*.ts",
+        "src/components/betty/**",
         "src/app/api/bee/**",
         "src/app/api/betty-app-availability/**",
         "src/lib/desktop/blobby-cast.json",
