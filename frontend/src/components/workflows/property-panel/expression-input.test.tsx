@@ -14,7 +14,9 @@ import {
 import { seenPaths } from "./output-sample";
 import { ExpressionInput, expressionPath, expressionFields } from "./expression-input";
 
-vi.mock("@/lib/workflows/workflows-api", () => ({ checkExpression: vi.fn() }));
+vi.mock("@/lib/workflows/workflows-api", () => ({
+  checkExpression: vi.fn(async () => ({ error: null })),
+}));
 
 const context = {
   graph: graph({

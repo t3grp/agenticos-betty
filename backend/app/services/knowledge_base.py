@@ -115,7 +115,7 @@ def _check_provider_fits_scope(
         raise refused_field(
             "embedding_provider",
             f"An app-scoped collection belongs to no organization and has no vault to hold a "
-            f"key for {provider.name}. Choose a keyless provider on the deployment's own "
+            f"key for {provider.name}. Choose a keyless or server-credentialed provider on the deployment's own "
             "network, or a custom one at a deployment-wide connection, or create the "
             "collection inside an organization.",
         )

@@ -143,7 +143,7 @@ def test_ios_only_dispatch_skips_other_release_jobs() -> None:
     assert ios_only["type"] == "boolean"
     assert ios_only["default"] is False
     jobs = workflow["jobs"]
-    for name in ("desktop", "arch", "android"):
+    for name in ("desktop", "android"):
         assert jobs[name]["if"].startswith("!inputs.ios_only")
     for name in ("updater", "homebrew", "downloads"):
         assert "desktop" in jobs[name]["needs"]

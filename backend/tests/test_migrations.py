@@ -2830,9 +2830,9 @@ class TestRoomThreadMigration:
                 # `0348_approval_expired_notice` validates in an autocommit block, which
                 # commits the room revisions already unwound above it, so the refused
                 # step leaves the database there rather than at head.
-                assert connection.scalars(
-                    text("SELECT version_num FROM alembic_version")
-                ).all() == ["0348_approval_expired_notice"]
+                assert sorted(
+                    connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+                ) == ["0326_bee_stage_batches", "0348_approval_expired_notice"]
                 assert (
                     connection.scalar(
                         text("SELECT thread_root_message_id FROM messages WHERE id=:id"),

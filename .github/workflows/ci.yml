@@ -434,6 +434,12 @@ jobs:
       # it `tests/integration/test_s3_file_storage.py` skips itself. `ci-minio-up` starts it
       # as a plain container without requiring a Compose plugin, and sets
       # FILE_STORAGE_S3_ENDPOINT for the steps after it.
+      - name: Install the pinned media inspector
+        run: make ci-media-inspector
+
+      - name: Verify the runner Chromium for the acceptance tests
+        run: make ci-browser-runtime-check
+
       - name: Start the object store
         run: make ci-minio-up
 
