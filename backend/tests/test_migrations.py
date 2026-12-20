@@ -2617,9 +2617,9 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
         upgraded = _alembic("upgrade", "head")
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
-            assert sorted(
-                connection.scalars(text("SELECT version_num FROM alembic_version")).all()
-            ) == ["0493_merge_betty_v11260"]
+            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
+                "0499_merge_betty_v11290"
+            ]
             row = connection.execute(
                 text(
                     "SELECT email, full_name, locale, is_active, is_app_admin, "
@@ -2731,7 +2731,7 @@ class TestRoomThreadMigration:
             "0365_merge_t3_v1930",
             "0358_room_thread_context",
         )
-        assert sorted(script.get_heads()) == ["0493_merge_betty_v11260"]
+        assert script.get_heads() == ["0499_merge_betty_v11290"]
 
     def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
         reset = _alembic("downgrade", "base")
@@ -2757,9 +2757,9 @@ class TestRoomThreadMigration:
             upgraded = _alembic("upgrade", "head")
             assert upgraded.returncode == 0, upgraded.stderr
             with engine.connect() as connection:
-                assert sorted(
-                    connection.scalars(text("SELECT version_num FROM alembic_version")).all()
-                ) == ["0493_merge_betty_v11260"]
+                assert connection.scalars(
+                    text("SELECT version_num FROM alembic_version")
+                ).all() == ["0499_merge_betty_v11290"]
                 rows = connection.execute(
                     text(
                         "SELECT id,reply_to_message_id,thread_root_message_id FROM messages "
@@ -2859,9 +2859,9 @@ class TestRoomThreadMigration:
             again = _alembic("upgrade", "head")
             assert again.returncode == 0, again.stderr
             with engine.connect() as connection:
-                assert sorted(
-                    connection.scalars(text("SELECT version_num FROM alembic_version")).all()
-                ) == ["0493_merge_betty_v11260"]
+                assert connection.scalars(
+                    text("SELECT version_num FROM alembic_version")
+                ).all() == ["0499_merge_betty_v11290"]
             check = _alembic("check")
             assert check.returncode == 0, check.stderr
         finally:
@@ -3063,9 +3063,9 @@ class TestRoomThreadMigration:
         resumed = _alembic("upgrade", "head")
         assert resumed.returncode == 0, resumed.stderr
         with engine.connect() as connection:
-            assert sorted(
-                connection.scalars(text("SELECT version_num FROM alembic_version")).all()
-            ) == ["0493_merge_betty_v11260"]
+            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
+                "0499_merge_betty_v11290"
+            ]
             assert connection.execute(
                 text("SELECT content, thread_root_message_id FROM messages WHERE id = :id"),
                 {"id": message_id},
@@ -4041,9 +4041,9 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
         inspector = inspect(engine)
         assert "personal_context_cache" in inspector.get_table_names()
         with engine.begin() as connection:
-            assert sorted(
-                connection.scalars(text("SELECT version_num FROM alembic_version")).all()
-            ) == ["0493_merge_betty_v11260"]
+            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
+                "0499_merge_betty_v11290"
+            ]
             assert (
                 connection.scalar(
                     text("SELECT count(*) FROM suggestions WHERE id = :id"), {"id": kept}
@@ -6074,7 +6074,7 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
         heads = ScriptDirectory.from_config(config).get_heads()
-        assert sorted(heads) == ["0493_merge_betty_v11260"]
+        assert heads == ["0499_merge_betty_v11290"]
         with engine.connect() as db:
             assert sorted(
                 db.execute(text("SELECT version_num FROM alembic_version")).scalars().all()

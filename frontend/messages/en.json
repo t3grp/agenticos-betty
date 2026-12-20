@@ -1264,7 +1264,9 @@
     "callsShownArgs": "Name and arguments, no result",
     "callsShownNone": "Nothing",
     "callsShownForTool": "Who sees the calls of {tool}",
-    "callsShownNow": "Shown in chat: {shown}"
+    "callsShownNow": "Shown in chat: {shown}",
+    "modelApiInteractions": "Interactions API",
+    "modelApiHintGoogle": "Standard generation is the default. With the Interactions API, each request sends the full conversation with store=false. This API ignores top_k and penalty settings and does not support computer use."
   },
   "auth": {
     "agreeToTerms": "By creating an account, you agree to our <terms>Terms</terms> and <privacy>Privacy Policy</privacy>.",
@@ -1913,7 +1915,6 @@
       "loadingModels": "Loading models…",
       "model": "Model",
       "modelHasNoKey": "{model} is saved without a key, so this conversation cannot run on it. Give it a key in an agent's model panel first.",
-      "needsConnectionsManage": "Choosing another model needs a permission you do not hold. Somebody who can manage this organization's connections can change it.",
       "noMatchingModels": "No matching models.",
       "noProviderKey": "No {provider} key in the vault yet.",
       "notAChatModel": "{model} is not a chat model, so this conversation cannot run on it. Choose another model.",
@@ -1928,7 +1929,8 @@
       "selected": "Selected",
       "thisChat": "Just this chat",
       "searchCount": "Search {count, plural, one {# model} other {# models}}",
-      "advanced": "Advanced"
+      "advanced": "Advanced",
+      "needsModelsManage": "Only people who can manage this organization’s models can choose another model."
     },
     "newChat": "New chat",
     "newConversation": "New conversation",
@@ -8221,6 +8223,14 @@
       "knowledge-local-services": {
         "title": "Local services",
         "body": "Servers on your own network: register an Ollama to embed with no key, or an OCR server for LiteParse, and pick one per collection - so a knowledge base can stay entirely on your hardware."
+      },
+      "org-custom-roles": {
+        "title": "Your own roles",
+        "body": "Roles your organization defines from the permissions above. Owner and Admin create them here; a change reaches everyone holding the role at once."
+      },
+      "org-custom-roles-new": {
+        "title": "Define a role",
+        "body": "Name it and choose its permissions, never wider than your own. Before saving, the editor says how many people hold the role and what they gain or lose."
       }
     },
     "chooseLanguage": "Language",
@@ -9370,7 +9380,8 @@
       "limitsDefault": "Server default",
       "limitsSingleHint": "Set 1–100 MiB or leave empty. Server ceilings still apply. Projects and knowledge bases allow {upload} MiB per file, chat allows {chat} MiB. Files above 100 MiB go directly to a connected sandboxd container and count toward the project or chat total.",
       "limitsStorage": "Files mode stores up to {size} MiB of encoded data per workspace. For large folders choose a container. Shell writes depend on host disk quotas.",
-      "limitsLinked": "Use the project limit"
+      "limitsLinked": "Use the project limit",
+      "defaultOrganizationCustomRole": "A custom role"
     },
     "agents": {
       "shippedUpdate": {
@@ -10151,7 +10162,88 @@
       "workspaceProfile": "Organization profile",
       "workspaces": "Organizations",
       "you": "(you)",
-      "yourRoleHere": "Your role here is <badge>{role}</badge>"
+      "yourRoleHere": "Your role here is <badge>{role}</badge>",
+      "customRoles": "Custom roles",
+      "customRolesBody": "Owners and Admins can define roles for this organization.",
+      "newCustomRole": "New role",
+      "editCustomRole": "Edit role",
+      "customRoleEditorBody": "Choose permissions and their scope. You can only grant access you have.",
+      "customRoleName": "Name",
+      "customRoleDescription": "Description",
+      "customRolePermissions": "Permissions",
+      "grantedOnly": "Granted only",
+      "permissionArea": {
+        "agents": "Agents",
+        "api_keys": "API keys",
+        "approvals": "Approvals",
+        "artifacts": "Pages",
+        "audit": "Audit log",
+        "budgets": "Budgets",
+        "channels": "Channels",
+        "collections": "Knowledge bases",
+        "connections": "Connections",
+        "context": "Context files",
+        "datasets": "Datasets",
+        "event_sources": "Event sources",
+        "mcp": "MCP",
+        "members": "Members",
+        "ml": "ML services",
+        "models": "Models",
+        "org": "Organization",
+        "personal": "Personal data",
+        "projects": "Projects",
+        "promotions": "Promotions",
+        "roles": "Roles",
+        "runs": "Runs",
+        "secrets": "Secrets",
+        "skills": "Skills",
+        "tables": "Tables",
+        "workflows": "Workflows"
+      },
+      "permissionAction": {
+        "configuration": "View configuration",
+        "create": "Create",
+        "edit": "Edit",
+        "publish": "Publish",
+        "run": "Run",
+        "view": "View",
+        "revoke": "Revoke",
+        "decide": "Decide",
+        "read": "Read",
+        "manage": "Manage",
+        "use": "Use",
+        "personal_use": "Use personal connections",
+        "invoke": "Invoke",
+        "delete": "Delete",
+        "settings": "Settings",
+        "consent": "Approve personal access",
+        "override": "Override checks"
+      },
+      "scopeFor": "Scope for {permission}",
+      "scopeNone": "Not allowed",
+      "scope": {
+        "own": "Own",
+        "shared": "Shared",
+        "team": "Team",
+        "all": "All"
+      },
+      "scopeOn": "Allowed",
+      "customRoleReaches": "{count, plural, =0 {Nobody holds this role yet.} =1 {1 person holds this role and is affected at once.} other {# people hold this role and are affected at once.}}",
+      "customRoleGains": "They gain: {permissions}",
+      "customRoleLoses": "They lose: {permissions}",
+      "customRoleKeysToo": "Their API keys change too, within the permissions each key lists.",
+      "cancelCustomRole": "Cancel",
+      "saveCustomRole": "Save role",
+      "createCustomRole": "Create role",
+      "noCustomRoles": "No custom roles yet.",
+      "customRoleHolders": "{count, plural, =0 {Nobody holds it} =1 {1 person holds it} other {# people hold it}}",
+      "editCustomRoleNamed": "Edit {name}",
+      "deleteCustomRoleNamed": "Delete {name}",
+      "deleteCustomRoleBody": "A role somebody holds, a pending invitation offers, or a directory or Discord mapping hands out cannot be deleted. Move them to another role first.",
+      "deleteCustomRole": "Delete role",
+      "customRoleCreated": "Role created",
+      "customRoleSaved": "Role saved",
+      "customRoleDeleted": "Role deleted"
     },
     "rag": {
       "active": "Active",
@@ -15015,6 +15107,13 @@
       "nameInvalid": "Lower-case letters, digits and underscores, starting with a letter.",
       "nameTaken": "Another field already has this name.",
       "add": "Add field",
+      "fromLink": "From the form's link",
+      "fromLinkOptions": {
+        "never": "Not from the link",
+        "prefill": "Filled in from the link",
+        "hidden": "From the link, without a box"
+      },
+      "fromLinkHint": "The form's link fills this in with ?{name}=… added to its address.",
       "types": {
         "text": "Text",
         "string_list": "List of text",
@@ -16178,7 +16277,11 @@
     "bettyDashboard": {
       "description": "Open the built-in Betty dashboard.",
       "title": "Betty"
-    }
+    },
+    "formSending": "Sending to the form: {values}",
+    "formSent": "Sent to the form: {values}",
+    "formNotSent": "Not sent: {values}",
+    "formClose": "Close"
   },
   "tables": {
     "cells": {
@@ -17246,11 +17349,13 @@
     "noRoleToOffer": "No role you can hand out",
     "notYours": "Directory mappings are for member managers",
     "organizations": "Organizations",
-    "precedence": "When several mappings match, the role is chosen in this order: admin, builder, operator, member, viewer. Memberships the sync made are marked Directory, and it updates and removes only those. Changing such a member's role by hand takes the membership over.",
+    "precedence": "Directory sync only updates or removes memberships marked Directory. Changing a member’s role by hand stops the sync for that membership.",
     "removal": "Deleting a mapping removes the people it placed at their next sign-in, unless their membership was taken over.",
     "role": "Role",
     "searchMappings": "Search mappings…",
-    "title": "Directory mappings"
+    "title": "Directory mappings",
+    "priority": "Priority",
+    "priorityHint": "Admin always wins. Otherwise the highest priority wins. Ties favor Builder, then Operator, Member, Viewer and finally custom roles in ascending ID order."
   },
   "apiKeys": {
     "access": "Access",
@@ -25772,29 +25877,33 @@
           "fields": {
             "title": "Fields"
           },
-          "fields__items__description": {
-            "title": "Description"
-          },
-          "fields__items__label": {
-            "description": "Shown in the Run form",
-            "title": "Label"
+          "input_schema": {
+            "description": "JSON Schema Draft 2020-12 contract for JSON object input; references must be local to this document"
           },
           "fields__items__name": {
-            "description": "The key in the run's input, and in payload for a binding",
-            "title": "Name"
+            "title": "Name",
+            "description": "The key in the run's input, and in payload for a binding"
           },
-          "fields__items__options": {
-            "description": "What a choice offers",
-            "title": "Options"
-          },
-          "fields__items__required": {
-            "title": "Required"
+          "fields__items__label": {
+            "title": "Label",
+            "description": "Shown in the Run form"
           },
           "fields__items__type": {
             "title": "Type"
           },
-          "input_schema": {
-            "description": "JSON Schema Draft 2020-12 contract for JSON object input; references must be local to this document"
+          "fields__items__required": {
+            "title": "Required"
+          },
+          "fields__items__description": {
+            "title": "Description"
+          },
+          "fields__items__options": {
+            "title": "Options",
+            "description": "What a choice offers"
+          },
+          "fields__items__from_link": {
+            "title": "From Link",
+            "description": "Whether a form's page fills the field from its link's query parameter of the same name"
           }
         }
       },
@@ -26041,26 +26150,42 @@
       },
       "email_send": {
         "config": {
-          "reply_to": {
-            "description": "Where a reply goes. The sender's default reply address when empty.",
-            "title": "Reply to"
-          },
           "smtp_secret_id": {
-            "description": "Choose a vault SMTP account, or leave empty to use the platform sender.",
-            "title": "SMTP account"
+            "title": "SMTP account",
+            "description": "Choose a vault SMTP account, or leave empty to use the platform sender."
+          },
+          "reply_to": {
+            "title": "Reply to",
+            "description": "Where a reply goes. The sender's default reply address when empty."
           }
         },
         "input": {
-          "body": {
-            "description": "Plain text.",
-            "title": "Body"
+          "to": {
+            "title": "To",
+            "description": "Up to ten addresses. Each gets its own copy."
           },
           "subject": {
             "title": "Subject"
           },
-          "to": {
-            "description": "Up to ten addresses. Each gets its own copy.",
-            "title": "To"
+          "body": {
+            "title": "Body",
+            "description": "Plain text."
+          },
+          "attachments": {
+            "title": "Attachments",
+            "description": "Up to five files from this run, 10 MB in total. Each recipient gets the same attachments."
+          },
+          "attachments__items__kind": {
+            "title": "Kind"
+          },
+          "attachments__items__file_id": {
+            "title": "File Id"
+          },
+          "attachments__items__content_type": {
+            "title": "Content Type"
+          },
+          "attachments__items__byte_size": {
+            "title": "Byte Size"
           }
         }
       },
@@ -27756,57 +27881,61 @@
       },
       "trigger_form": {
         "config": {
-          "appearance__accent": {
-            "title": "Accent"
-          },
-          "appearance__layout": {
-            "title": "Layout"
-          },
-          "appearance__width": {
-            "title": "Width"
-          },
-          "description": {
-            "description": "Shown under the title: what the form is for",
-            "title": "Description"
-          },
           "fields": {
             "title": "Fields"
-          },
-          "fields__items__description": {
-            "title": "Description"
-          },
-          "fields__items__label": {
-            "description": "Shown in the Run form",
-            "title": "Label"
-          },
-          "fields__items__name": {
-            "description": "The key in the run's input, and in payload for a binding",
-            "title": "Name"
-          },
-          "fields__items__options": {
-            "description": "What a choice offers",
-            "title": "Options"
-          },
-          "fields__items__required": {
-            "title": "Required"
-          },
-          "fields__items__type": {
-            "title": "Type"
           },
           "input_schema": {
             "title": "Input Schema"
           },
+          "title": {
+            "title": "Title",
+            "description": "The page's heading"
+          },
+          "description": {
+            "title": "Description",
+            "description": "Shown under the title: what the form is for"
+          },
           "submit_label": {
-            "description": "The button's words",
-            "title": "Submit Label"
+            "title": "Submit Label",
+            "description": "The button's words"
           },
           "success_message": {
-            "description": "What the page says once the answers are in",
-            "title": "Success Message"
+            "title": "Success Message",
+            "description": "What the page says once the answers are in"
           },
-          "title": {
-            "description": "The page's heading",
-            "title": "Title"
+          "appearance__accent": {
+            "title": "Accent"
+          },
+          "appearance__width": {
+            "title": "Width"
+          },
+          "appearance__layout": {
+            "title": "Layout"
+          },
+          "fields__items__name": {
+            "title": "Name",
+            "description": "The key in the run's input, and in payload for a binding"
+          },
+          "fields__items__label": {
+            "title": "Label",
+            "description": "Shown in the Run form"
+          },
+          "fields__items__type": {
+            "title": "Type"
+          },
+          "fields__items__required": {
+            "title": "Required"
+          },
+          "fields__items__description": {
+            "title": "Description"
+          },
+          "fields__items__options": {
+            "title": "Options",
+            "description": "What a choice offers"
+          },
+          "fields__items__from_link": {
+            "title": "From Link",
+            "description": "Whether a form's page fills the field from its link's query parameter of the same name"
           }
         }
       },
@@ -27860,29 +27989,33 @@
           "fields": {
             "title": "Fields"
           },
-          "fields__items__description": {
-            "title": "Description"
-          },
-          "fields__items__label": {
-            "description": "Shown in the Run form",
-            "title": "Label"
+          "input_schema": {
+            "description": "JSON Schema Draft 2020-12 contract for JSON object input; references must be local to this document"
           },
           "fields__items__name": {
-            "description": "The key in the run's input, and in payload for a binding",
-            "title": "Name"
+            "title": "Name",
+            "description": "The key in the run's input, and in payload for a binding"
           },
-          "fields__items__options": {
-            "description": "What a choice offers",
-            "title": "Options"
-          },
-          "fields__items__required": {
-            "title": "Required"
+          "fields__items__label": {
+            "title": "Label",
+            "description": "Shown in the Run form"
           },
           "fields__items__type": {
             "title": "Type"
           },
-          "input_schema": {
-            "description": "JSON Schema Draft 2020-12 contract for JSON object input; references must be local to this document"
+          "fields__items__required": {
+            "title": "Required"
+          },
+          "fields__items__description": {
+            "title": "Description"
+          },
+          "fields__items__options": {
+            "title": "Options",
+            "description": "What a choice offers"
+          },
+          "fields__items__from_link": {
+            "title": "From Link",
+            "description": "Whether a form's page fills the field from its link's query parameter of the same name"
           }
         }
       },
@@ -27996,29 +28129,33 @@
           "fields": {
             "title": "Fields"
           },
-          "fields__items__description": {
-            "title": "Description"
-          },
-          "fields__items__label": {
-            "description": "Shown in the Run form",
-            "title": "Label"
+          "input_schema": {
+            "description": "JSON Schema Draft 2020-12 contract for JSON object input; references must be local to this document"
           },
           "fields__items__name": {
-            "description": "The key in the run's input, and in payload for a binding",
-            "title": "Name"
+            "title": "Name",
+            "description": "The key in the run's input, and in payload for a binding"
           },
-          "fields__items__options": {
-            "description": "What a choice offers",
-            "title": "Options"
-          },
-          "fields__items__required": {
-            "title": "Required"
+          "fields__items__label": {
+            "title": "Label",
+            "description": "Shown in the Run form"
           },
           "fields__items__type": {
             "title": "Type"
           },
-          "input_schema": {
-            "description": "JSON Schema Draft 2020-12 contract for JSON object input; references must be local to this document"
+          "fields__items__required": {
+            "title": "Required"
+          },
+          "fields__items__description": {
+            "title": "Description"
+          },
+          "fields__items__options": {
+            "title": "Options",
+            "description": "What a choice offers"
+          },
+          "fields__items__from_link": {
+            "title": "From Link",
+            "description": "Whether a form's page fills the field from its link's query parameter of the same name"
           }
         }
       },
