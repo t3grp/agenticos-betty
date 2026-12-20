@@ -1362,7 +1362,6 @@ jobs:
           TESTS: ${{ needs.e2e-shards.result }}
         run: test "$BUILD" = success && test "$TESTS" = success
 
-
   # The tailscale/SMB broker is a standalone Go module; the 1.127 sync taught
   # `scripts/ci_changed_scope.py` to gate it (`smb_broker`) but this workflow
   # never declared the output or ran the suite, so broker changes gated on
