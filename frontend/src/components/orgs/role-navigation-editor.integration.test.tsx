@@ -212,13 +212,14 @@ describe("role navigation editor", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Show Skills" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Show All pages" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Show Marketplace" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show Betty" }));
     expect(preview().queryByText("Pages")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save sidebar" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Save sidebar" }));
     await waitFor(() =>
       expect(apiClient.patch).toHaveBeenCalledWith(
         "/roles/navigation/member",
-        { hidden_items: ["allApps", "marketplace"] },
+        { hidden_items: ["allApps", "marketplace", "betty"] },
         { headers: { "X-Organization-Id": "org-a" } },
       ),
     );

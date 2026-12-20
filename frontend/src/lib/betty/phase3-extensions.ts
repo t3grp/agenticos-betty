@@ -64,7 +64,7 @@ export type Phase3ExtensionFeature = {
   id: Phase3ExtensionFeatureId;
   /** `?tab=` value on the Phase 3 page; also the i18n tab key. */
   tab: Phase3ExtensionTab;
-  /** apiClient path; the proxy forwards it to `/api/v1` + this path. */
+  /** apiClient path; the proxy forwards it to the backend v1 API plus this path. */
   endpoint: string;
   /** Backend module slug, as named in the envelope's source_modules. */
   moduleSlug: string;
