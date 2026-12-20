@@ -991,8 +991,12 @@ jobs:
           # Docker picks the host port, so runners sharing a host do not collide on 5432.
           # Each step that reaches the database reads job.services.postgres.ports[5432].
           - 5432/tcp
+        # No --tmpfs cap on the data directory: the configure step restarts this
+        # container to apply max_locks_per_transaction and relies on the
+        # disk-backed anonymous volume preserving ALTER SYSTEM across it, and a
+        # 1 GiB tmpfs cap already produced a DiskFull failure on the backend
+        # shards (run 46446033776). The anonymous volume is job-local.
         options: >-
-          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
@@ -1261,6 +1265,13 @@ jobs:
           done
           echo "worker did not stop within 45s; forcing shutdown"
           kill -KILL "$worker_pid" 2>/dev/null || true
+
+      - name: Report database storage after tests or failure
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: make ci-test-db-diagnostics
 
       - name: Upload the Playwright report when a journey fails
         if: failure()
