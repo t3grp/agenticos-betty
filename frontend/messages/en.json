@@ -5464,6 +5464,7 @@
     "key": "Key",
     "keyRequiredHere": "Embeddings bill this key, and it has to be one for the chosen provider. There is no deployment-wide key to fall back to.",
     "keylessProvider": "{provider} takes no key: it is a server on the deployment's own network, and nothing is billed for these embeddings.",
+    "envCredentialsProvider": "{provider} uses the server's own AWS credentials, so no key or server is chosen here.",
     "knowledgeBase": "Knowledge base",
     "knowledgeBasesAlreadyUsing": "Knowledge bases already using it keep their own copy - this only removes the one nothing is syncing from.",
     "leaveEmptyAutoGenerate": "Leave empty to auto-generate",
@@ -40619,12 +40620,12 @@
             "title": "Care & maintenance hooks"
           },
           "connectorsSecurity": {
-            "body": "Route registry and transport per extract: file extract until a connector is approved, with validation summaries and secret refusal.",
+            "body": "How each inbound dataset arrives, how it is checked, and why secrets are refused.",
             "title": "Connectors & security pack"
           },
           "deploymentAws": {
             "body": "Landing and output key scheme, stale-extract and IAM checklist gaps, and release-gate state. No cloud calls are made from this layer.",
-            "title": "Deployment (AWS)"
+            "title": "Deployment"
           },
           "learningLoop": {
             "body": "Forecast-versus-actual scoring, attributions and the typed proposal queue by owner role. Proposals are approval previews only.",
