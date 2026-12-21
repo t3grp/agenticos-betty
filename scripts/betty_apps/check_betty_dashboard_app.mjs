@@ -22,7 +22,7 @@ function block(tag, attribute, value) {
 
 const safeBindingNames = ["data_quality_by_source", "source_freshness"];
 assert.deepEqual(sorted(Object.keys(manifest.bindings)), safeBindingNames, "manifest keeps only independently approved bindings");
-assert.deepEqual(sorted(manifest.apps.betty_dashboard), safeBindingNames, "App requests exactly the three approved bindings");
+assert.deepEqual(sorted(manifest.apps.betty_dashboard), safeBindingNames, "App requests exactly the two approved bindings");
 for (const name of ["scope_rollup", "metrics", "insight_cards", "composition", "job_family"]) {
   assert.equal(name in manifest.bindings, false, `${name} cannot be refreshed into the App`);
   assert.equal(manifest.apps.betty_dashboard.includes(name), false, `${name} is not requested by the App`);
@@ -166,6 +166,9 @@ assert.equal(landscape.composition.length, 5, "static composition labels remain 
 assert.ok(landscape.composition.every((section) => section.note === "Figures are withheld for privacy."), "composition is replaced by neutral withheld states");
 assert.ok(!JSON.stringify(landscape).includes("POISONED"), "poisoned job-family values and labels never reach the renderer");
 assert.doesNotMatch(html, /Withheld\s*\(<5\)/, "masked values never disclose the suppression threshold");
+assert.match(html, /Withheld for privacy\./, "empty family links use neutral privacy wording");
+assert.match(html, /Job-family data withheld for privacy/, "scope status clearly says job-family data is withheld");
+assert.doesNotMatch(html, /Complete source slice|Partial source slice|Counts are read within this exact source slice|No links in this zero-count slice/, "stale source-slice and zero-count claims are absent");
 
 
 const mountCalls = [];
