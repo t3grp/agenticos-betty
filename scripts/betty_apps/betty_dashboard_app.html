@@ -2263,18 +2263,17 @@ window.__bettyDashboardViewFactories = window.__bettyDashboardViewFactories || {
 window.__bettyDashboardViewFactories["landscape"] = function(document, window, agenticos, host) {
 
 var BINDINGS = {
-  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"],
-  composition: ["country_code", "sector", "country_rows", "service_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"]
+  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"]
 };
 var COUNTRIES = { SG: "Singapore", TH: "Thailand", MY: "Malaysia", ID: "Indonesia" };
 var SECTORS = { all: "All clusters", hps: "H&PS", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
 var METRIC_NAMES = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
 var COMPOSITION_SECTIONS = [
-  { key: "country_rows", title: "Country snapshot", note: "Source snapshot; its stored headcount is independent of the metric rollup.", columns: [{ key: "country_code", label: "Country code" }, { key: "country", label: "Country" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Share (%)", format: "share" }, { key: "status", label: "Status" }] },
-  { key: "service_rows", title: "Service lines (top five)", note: "Source shares use the full denominator before the top-five limit and may sum below 100%.", columns: [{ key: "service_line", label: "Service line" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
-  { key: "worker_type_rows", title: "Worker types", columns: [{ key: "worker_type", label: "Worker type" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "rent_signal_count", label: "Rent signal count", format: "count" }] },
-  { key: "role_family_rows", title: "Role families", note: "Country-name values are excluded by the source query.", columns: [{ key: "role_family", label: "Role family" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
-  { key: "job_family_group_rows", title: "Job family groups", note: "Separate source breakdown from the job-family link view above.", columns: [{ key: "label", label: "Job family group" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] }
+  { key: "country_rows", title: "Country snapshot" },
+  { key: "service_rows", title: "Service lines" },
+  { key: "worker_type_rows", title: "Worker types" },
+  { key: "role_family_rows", title: "Role families" },
+  { key: "job_family_group_rows", title: "Job family groups" }
 ];
 
 function numeric(value, label) {
@@ -2339,51 +2338,6 @@ function links(value, label) {
   });
 }
 
-function sourceRows(value, label, columns) {
-  var parsed = value;
-  if (typeof parsed === "string") {
-    try { parsed = JSON.parse(parsed); } catch (_) { throw new Error(label + " is not valid JSON"); }
-  }
-  if (!Array.isArray(parsed)) throw new Error(label + " is not an array");
-  return parsed.map(function (row, index) {
-    if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error(label + " row " + index + " is invalid");
-    columns.forEach(function (column) {
-      if (!Object.hasOwn(row, column.key)) throw new Error(label + " row " + index + " is missing " + column.key);
-      var isCount = column.format === "count" || column.format === "share";
-      if (isCount && row[column.key] !== null) numeric(row[column.key], label + " row " + index + " " + column.key);
-      if (column.format === "boolean" && typeof row[column.key] !== "boolean") {
-        throw new Error(label + " row " + index + " requires_human_review is not boolean");
-      }
-      if (!isCount && column.format !== "boolean" && row[column.key] !== null && typeof row[column.key] !== "string") {
-        throw new Error(label + " row " + index + " " + column.key + " is not text");
-      }
-    });
-    return row;
-  });
-}
-
-function compositionRowHasWithheldValue(row, columns) {
-  return columns.some(function (column) {
-    var value = row[column.key];
-    if (column.format === "count") return countIsWithheld(value);
-    return column.format === "share" && value === null;
-  });
-}
-
-function compositionSectionHasSmallRemainder(section, rows) {
-  return section.key === "service_rows" && rows.length === 5;
-}
-
-function withholdCompositionValues(rows, columns) {
-  return rows.map(function (row) {
-    var withheld = Object.assign({}, row);
-    columns.forEach(function (column) {
-      if (column.format === "count" || column.format === "share") withheld[column.key] = null;
-    });
-    return withheld;
-  });
-}
-
 function bindingError(data, name) {
   var binding = data && data[name];
   if (!binding) return name + " binding is missing";
@@ -2397,8 +2351,7 @@ function computeView(data, country, sector) {
   if (!COUNTRIES[country]) return { error: "Choose a supported country." };
   if (!SECTORS[sector]) return { error: "Choose a supported sector." };
   var familyError = bindingError(data, "job_family");
-  var compositionError = bindingError(data, "composition");
-  if (familyError || compositionError) return { error: [familyError, compositionError].filter(Boolean).join("; ") + "." };
+  if (familyError) return { error: familyError + "." };
 
   // All country-level count metrics remain withheld from this view.
   var metricMap = Object.create(null);
@@ -2408,36 +2361,15 @@ function computeView(data, country, sector) {
     return row && row.country_code === country && row.sector === sector;
   });
   if (familyRows.length !== 1) return { error: "Expected one job-family slice for " + country + " · " + sector + ", found " + familyRows.length + "." };
-  var compositionRows = data.composition.records.filter(function (row) {
-    return row && row.country_code === country && row.sector === sector;
-  });
-  if (compositionRows.length !== 1) return { error: "Expected one composition slice for " + country + " · " + sector + ", found " + compositionRows.length + "." };
-  var composition = compositionRows[0];
+  // The App no longer requests composition data. Keep only static section labels.
   var compositionSections = COMPOSITION_SECTIONS.map(function (section) {
-    if (!Object.hasOwn(composition, section.key)) throw new Error("Composition " + section.key + " is missing");
-    return { key: section.key, title: section.title, note: section.note || "", columns: section.columns, rows: sourceRows(composition[section.key], "Composition " + section.key, section.columns) };
-  });
-  var privacyCompositionKeys = ["country_rows", "service_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"];
-  var countryCompositionRows = data.composition.records.filter(function (row) {
-    return row && row.country_code === country;
-  });
-  var withheldCompositionKeys = new Set();
-  countryCompositionRows.forEach(function (countryComposition) {
-    COMPOSITION_SECTIONS.forEach(function (section) {
-      if (!privacyCompositionKeys.includes(section.key)) return;
-      if (!Object.hasOwn(countryComposition, section.key)) throw new Error("Composition " + section.key + " is missing");
-      var rows = sourceRows(countryComposition[section.key], "Composition " + section.key, section.columns);
-      if (compositionSectionHasSmallRemainder(section, rows) || rows.some(function (row) {
-        return compositionRowHasWithheldValue(row, section.columns);
-      })) withheldCompositionKeys.add(section.key);
-    });
-  });
-  // A sensitive section is masked across the country's sector slices, while
-  // unrelated sections with no suppressed values keep their safe figures.
-  compositionSections = compositionSections.map(function (section) {
-    return withheldCompositionKeys.has(section.key)
-      ? { key: section.key, title: section.title, note: section.note, columns: section.columns, rows: withholdCompositionValues(section.rows, section.columns) }
-      : section;
+    return {
+      key: section.key,
+      title: section.title,
+      note: "Figures are withheld for privacy.",
+      columns: [{ key: "status", label: "Status" }],
+      rows: [{ status: "Withheld for privacy" }]
+    };
   });
   var row = familyRows[0];
   if (typeof row.partial !== "boolean") throw new Error("job-family partial is not a boolean");
@@ -2694,7 +2626,7 @@ function valueFor(column, row) {
 var DASHBOARD_SECTIONS = [{"heading": "", "entries": ["m1", "landscape", "data-sources"]}];
 var DASHBOARD_VIEWS = {
   "m1": {"title": "Executive Summary", "kind": "view", "bindings": [], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all"], "template": "m1"},
-  "landscape": {"title": "Talent Landscape", "kind": "view", "bindings": ["job_family", "composition"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all", "hps", "mnc", "big"], "template": "landscape"},
+  "landscape": {"title": "Talent Landscape", "kind": "view", "bindings": ["job_family"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all", "hps", "mnc", "big"], "template": "landscape"},
   "data-sources": {"title": "Data Sources & Freshness", "kind": "view", "bindings": ["data_quality_by_source", "source_freshness"], "countries": ["all"], "sectors": ["all"], "template": "data-sources"}
 };
 

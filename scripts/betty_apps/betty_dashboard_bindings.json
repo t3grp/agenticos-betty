@@ -16,19 +16,6 @@
       },
       "limit": 1000
     },
-    "composition": {
-      "table": "Betty · agg_landscape_composition",
-      "fields": {
-        "country_code": "country_code",
-        "sector": "sector",
-        "country_rows": "country_rows",
-        "service_rows": "service_rows",
-        "worker_type_rows": "worker_type_rows",
-        "role_family_rows": "role_family_rows",
-        "job_family_group_rows": "job_family_group_rows"
-      },
-      "limit": 1000
-    },
     "data_quality_by_source": {
       "table": "Betty · agg_data_quality_by_source_family",
       "fields": {
@@ -63,7 +50,6 @@
   "apps": {
     "betty_dashboard": [
       "job_family",
-      "composition",
       "data_quality_by_source",
       "source_freshness"
     ]

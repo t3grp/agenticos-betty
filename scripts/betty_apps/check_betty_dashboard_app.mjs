@@ -20,10 +20,10 @@ function block(tag, attribute, value) {
   return match[1];
 }
 
-const safeBindingNames = ["composition", "data_quality_by_source", "job_family", "source_freshness"];
-assert.deepEqual(sorted(Object.keys(manifest.bindings)), safeBindingNames, "manifest keeps all four safe App bindings");
-assert.deepEqual(sorted(manifest.apps.betty_dashboard), safeBindingNames, "App requests exactly the four safe bindings");
-for (const name of ["scope_rollup", "metrics", "insight_cards"]) {
+const safeBindingNames = ["data_quality_by_source", "job_family", "source_freshness"];
+assert.deepEqual(sorted(Object.keys(manifest.bindings)), safeBindingNames, "manifest keeps only the three approved bindings");
+assert.deepEqual(sorted(manifest.apps.betty_dashboard), safeBindingNames, "App requests exactly the three approved bindings");
+for (const name of ["scope_rollup", "metrics", "insight_cards", "composition"]) {
   assert.equal(name in manifest.bindings, false, `${name} cannot be refreshed into the App`);
   assert.equal(manifest.apps.betty_dashboard.includes(name), false, `${name} is not requested by the App`);
 }
@@ -53,7 +53,7 @@ for (const [id, view] of Object.entries(views)) assert.ok(Array.isArray(view.bin
 
 const viewBindings = {
   m1: [],
-  landscape: ["job_family", "composition"],
+  landscape: ["job_family"],
   "data-sources": ["data_quality_by_source", "source_freshness"],
 };
 for (const [id, names] of Object.entries(viewBindings)) {
@@ -124,7 +124,7 @@ const skillsFixture = json("fixtures/skills_composition.json").rows;
 const fixture = Object.fromEntries(Object.keys(manifest.bindings).map((name) => [name, ok(batchFixture[name] || [])]));
 fixture.skills_readiness = ok(skillsFixture);
 fixture.job_family = ok([{ country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186, other_group_count: 0, other_family_count: 0, other_profile_count: 0, partial: false }]);
-fixture.composition = ok([{ country_code: "SG", sector: "all", country_rows: [{ country_code: "SG", country: "Singapore", headcount: 3186, share: 100, status: "synthetic" }], service_rows: ["A", "B", "C", "D", "E"].map((service_line, index) => ({ service_line: `Synthetic line ${service_line}`, headcount: 500 - index, share: 20 - index })), worker_type_rows: [{ worker_type: "Synthetic workers", headcount: 3186, rent_signal_count: 20 }], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] }]);
+
 
 function mountFixture(id) {
   const template = block("template", "data-view-template", id);
@@ -141,9 +141,9 @@ function mountFixture(id) {
   return { doc, callback: callbacks[0] };
 }
 
-const poisoned = { ...fixture, scope_rollup: ok([{ country_code: "SG", source_headcount: 3186, scoped_headcount: 2608, excluded_headcount: 578 }]), metrics: ok([{ country_code: "SG", count: 4 }]), insight_cards: ok([{ country_code: "SG", count: 3186 }]) };
+const poisoned = { ...fixture, composition: ok([{ country_code: "SG", sector: "all", service_rows: [{ service_line: "POISONED SMALL COHORT", headcount: 4, share: 1 }], country_rows: [], worker_type_rows: [], role_family_rows: [], job_family_group_rows: [] }]), scope_rollup: ok([{ country_code: "SG", source_headcount: 3186, scoped_headcount: 2608, excluded_headcount: 578 }]), metrics: ok([{ country_code: "SG", count: 4 }]), insight_cards: ok([{ country_code: "SG", count: 3186 }]) };
 assert.deepEqual(Object.keys(projectBindings(poisoned, "m1")), [], "Executive projection never passes count bindings to the renderer");
-assert.deepEqual(sorted(Object.keys(projectBindings(poisoned, "landscape"))), ["composition", "job_family"], "Landscape projection drops country metrics even if supplied");
+assert.deepEqual(sorted(Object.keys(projectBindings(poisoned, "landscape"))), ["job_family"], "Landscape projection excludes the poisoned composition payload");
 const renderedStates = [];
 factoryContext.window.BettyBoardUI = { render: (_host, id, data) => renderedStates.push({ id, data }) };
 let executiveReady;
@@ -155,26 +155,16 @@ assert.match(executive.footer, /withheld for privacy/);
 
 let landscapeReady;
 factories.landscape({}, factoryContext.window, { onReady: (callback) => { landscapeReady = callback; } }, {});
-landscapeReady(projectBindings(fixture, "landscape"), { country: "SG", sector: "all" });
+landscapeReady(projectBindings(poisoned, "landscape"), { country: "SG", sector: "all" });
 const landscape = renderedStates.at(-1).data;
 assert.equal(renderedStates.at(-1).id, "landscape");
 assert.ok(landscape.metrics.every((metric) => metric.count === "Withheld for privacy"));
 assert.equal(landscape.total, "Withheld for privacy", "job-family totals are withheld when sector disjointness is unproven");
 assert.ok(landscape.groupLinks.every((link) => link.count === "Withheld for privacy"), "job-family link counts are withheld");
 assert.equal(landscape.otherGroup, "Withheld for privacy", "derived Other counts are withheld");
-assert.equal(landscape.composition.length, 5, "safe composition sections remain available");
-const serviceRows = landscape.composition.find((section) => section.key === "service_rows").rows;
-assert.equal(serviceRows.length, 5, "service-line labels are retained");
-assert.ok(serviceRows.every((row) => row[1] === "Withheld for privacy" && row[2] === "Withheld for privacy"), "top-five values are withheld without a total for remainder checks");
-const countrySnapshot = landscape.composition.find((section) => section.key === "country_rows");
-assert.equal(countrySnapshot.rows[0][2], "3,186", "safe country snapshot figures remain visible");
-const workerTypes = landscape.composition.find((section) => section.key === "worker_type_rows");
-assert.equal(workerTypes.rows[0][1], "3,186", "safe worker-type figures remain visible");
-assert.ok(serviceRows.every((row) => row[1] === "Withheld for privacy" && row[2] === "Withheld for privacy"), "small-remainder-sensitive service section stays fully masked");
-const safeComposition = { ...fixture, composition: ok([{ country_code: "SG", sector: "all", country_rows: [], service_rows: [{ service_line: "Synthetic safe line", headcount: 80, share: 40 }], worker_type_rows: [], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] }]) };
-landscapeReady(projectBindings(safeComposition, "landscape"), { country: "SG", sector: "all" });
-const safeServiceRows = renderedStates.at(-1).data.composition.find((section) => section.key === "service_rows").rows;
-assert.equal(safeServiceRows[0][1], "80", "safe service figures remain visible when the section has no suppressed or hidden remainder");
+assert.equal(landscape.composition.length, 5, "static composition labels remain available");
+assert.ok(landscape.composition.every((section) => section.note === "Figures are withheld for privacy."), "composition is replaced by neutral withheld states");
+assert.ok(!JSON.stringify(landscape.composition).includes("POISONED SMALL COHORT"), "poisoned values and labels never reach the renderer");
 assert.doesNotMatch(html, /Withheld\s*\(<5\)/, "masked values never disclose the suppression threshold");
 
 
