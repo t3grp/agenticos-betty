@@ -2362,6 +2362,18 @@ function sourceRows(value, label, columns) {
   });
 }
 
+function compositionRowHasWithheldValue(row, columns) {
+  return columns.some(function (column) {
+    var value = row[column.key];
+    if (column.format === "count") return countIsWithheld(value);
+    return column.format === "share" && value === null;
+  });
+}
+
+function compositionSectionHasSmallRemainder(section, rows) {
+  return section.key === "service_rows" && rows.length === 5;
+}
+
 function withholdCompositionValues(rows, columns) {
   return rows.map(function (row) {
     var withheld = Object.assign({}, row);
@@ -2409,22 +2421,24 @@ function computeView(data, country, sector) {
   var countryCompositionRows = data.composition.records.filter(function (row) {
     return row && row.country_code === country;
   });
-  var compositionWithheld = true;
+  var withheldCompositionKeys = new Set();
   countryCompositionRows.forEach(function (countryComposition) {
     COMPOSITION_SECTIONS.forEach(function (section) {
       if (!privacyCompositionKeys.includes(section.key)) return;
       if (!Object.hasOwn(countryComposition, section.key)) throw new Error("Composition " + section.key + " is missing");
-      sourceRows(countryComposition[section.key], "Composition " + section.key, section.columns);
+      var rows = sourceRows(countryComposition[section.key], "Composition " + section.key, section.columns);
+      if (compositionSectionHasSmallRemainder(section, rows) || rows.some(function (row) {
+        return compositionRowHasWithheldValue(row, section.columns);
+      })) withheldCompositionKeys.add(section.key);
     });
   });
-  if (compositionWithheld) {
-    // Mask every sector slice and related table so no withheld value can be recovered by subtraction.
-    compositionSections = compositionSections.map(function (section) {
-      return privacyCompositionKeys.includes(section.key)
-        ? { key: section.key, title: section.title, note: section.note, columns: section.columns, rows: withholdCompositionValues(section.rows, section.columns) }
-        : section;
-    });
-  }
+  // A sensitive section is masked across the country's sector slices, while
+  // unrelated sections with no suppressed values keep their safe figures.
+  compositionSections = compositionSections.map(function (section) {
+    return withheldCompositionKeys.has(section.key)
+      ? { key: section.key, title: section.title, note: section.note, columns: section.columns, rows: withholdCompositionValues(section.rows, section.columns) }
+      : section;
+  });
   var row = familyRows[0];
   if (typeof row.partial !== "boolean") throw new Error("job-family partial is not a boolean");
   var total = optionalCount(row.total, "job-family total");

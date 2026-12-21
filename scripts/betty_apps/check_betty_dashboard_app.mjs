@@ -124,7 +124,7 @@ const skillsFixture = json("fixtures/skills_composition.json").rows;
 const fixture = Object.fromEntries(Object.keys(manifest.bindings).map((name) => [name, ok(batchFixture[name] || [])]));
 fixture.skills_readiness = ok(skillsFixture);
 fixture.job_family = ok([{ country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186, other_group_count: 0, other_family_count: 0, other_profile_count: 0, partial: false }]);
-fixture.composition = ok([{ country_code: "SG", sector: "all", country_rows: [], service_rows: ["A", "B", "C", "D", "E"].map((service_line, index) => ({ service_line: `Synthetic line ${service_line}`, headcount: 500 - index, share: 20 - index })), worker_type_rows: [], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] }]);
+fixture.composition = ok([{ country_code: "SG", sector: "all", country_rows: [{ country_code: "SG", country: "Singapore", headcount: 3186, share: 100, status: "synthetic" }], service_rows: ["A", "B", "C", "D", "E"].map((service_line, index) => ({ service_line: `Synthetic line ${service_line}`, headcount: 500 - index, share: 20 - index })), worker_type_rows: [{ worker_type: "Synthetic workers", headcount: 3186, rent_signal_count: 20 }], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] }]);
 
 function mountFixture(id) {
   const template = block("template", "data-view-template", id);
@@ -166,7 +166,15 @@ assert.equal(landscape.composition.length, 5, "safe composition sections remain 
 const serviceRows = landscape.composition.find((section) => section.key === "service_rows").rows;
 assert.equal(serviceRows.length, 5, "service-line labels are retained");
 assert.ok(serviceRows.every((row) => row[1] === "Withheld for privacy" && row[2] === "Withheld for privacy"), "top-five values are withheld without a total for remainder checks");
-assert.ok(landscape.composition.every((section) => section.rows.every((row) => section.columns.map((column, index) => ({ column, index })).filter(({ column }) => column.format === "count" || column.format === "share").every(({ index }) => row[index] === "Withheld for privacy"))), "all composition numerics are withheld across related sections");
+const countrySnapshot = landscape.composition.find((section) => section.key === "country_rows");
+assert.equal(countrySnapshot.rows[0][2], "3,186", "safe country snapshot figures remain visible");
+const workerTypes = landscape.composition.find((section) => section.key === "worker_type_rows");
+assert.equal(workerTypes.rows[0][1], "3,186", "safe worker-type figures remain visible");
+assert.ok(serviceRows.every((row) => row[1] === "Withheld for privacy" && row[2] === "Withheld for privacy"), "small-remainder-sensitive service section stays fully masked");
+const safeComposition = { ...fixture, composition: ok([{ country_code: "SG", sector: "all", country_rows: [], service_rows: [{ service_line: "Synthetic safe line", headcount: 80, share: 40 }], worker_type_rows: [], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] }]) };
+landscapeReady(projectBindings(safeComposition, "landscape"), { country: "SG", sector: "all" });
+const safeServiceRows = renderedStates.at(-1).data.composition.find((section) => section.key === "service_rows").rows;
+assert.equal(safeServiceRows[0][1], "80", "safe service figures remain visible when the section has no suppressed or hidden remainder");
 assert.doesNotMatch(html, /Withheld\s*\(<5\)/, "masked values never disclose the suppression threshold");
 
 
