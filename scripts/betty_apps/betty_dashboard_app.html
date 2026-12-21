@@ -2262,9 +2262,6 @@ function computeView(data, scope) {
 window.__bettyDashboardViewFactories = window.__bettyDashboardViewFactories || {};
 window.__bettyDashboardViewFactories["landscape"] = function(document, window, agenticos, host) {
 
-var BINDINGS = {
-  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"]
-};
 var COUNTRIES = { SG: "Singapore", TH: "Thailand", MY: "Malaysia", ID: "Indonesia" };
 var SECTORS = { all: "All clusters", hps: "H&PS", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
 var METRIC_NAMES = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
@@ -2347,21 +2344,11 @@ function bindingError(data, name) {
   return "";
 }
 
-function computeView(data, country, sector) {
+function computeView(_data, country, sector) {
   if (!COUNTRIES[country]) return { error: "Choose a supported country." };
   if (!SECTORS[sector]) return { error: "Choose a supported sector." };
-  var familyError = bindingError(data, "job_family");
-  if (familyError) return { error: familyError + "." };
-
-  // All country-level count metrics remain withheld from this view.
-  var metricMap = Object.create(null);
-  METRIC_NAMES.forEach(function (name) { metricMap[name] = null; });
-
-  var familyRows = data.job_family.records.filter(function (row) {
-    return row && row.country_code === country && row.sector === sector;
-  });
-  if (familyRows.length !== 1) return { error: "Expected one job-family slice for " + country + " · " + sector + ", found " + familyRows.length + "." };
-  // The App no longer requests composition data. Keep only static section labels.
+  // Job-family fields include counts and count-bearing links. Do not bind or
+  // inspect them in the browser until the server can provide a safe projection.
   var compositionSections = COMPOSITION_SECTIONS.map(function (section) {
     return {
       key: section.key,
@@ -2371,47 +2358,15 @@ function computeView(data, country, sector) {
       rows: [{ status: "Withheld for privacy" }]
     };
   });
-  var row = familyRows[0];
-  if (typeof row.partial !== "boolean") throw new Error("job-family partial is not a boolean");
-  var total = optionalCount(row.total, "job-family total");
-  var groupLinks = links(row.group_to_family, "group-to-family links");
-  var profileLinks = links(row.family_to_profile, "family-to-profile links");
-  var otherGroup = optionalCount(row.other_group_count, "Other group count");
-  var otherFamily = optionalCount(row.other_family_count, "Other family count");
-  var otherProfile = optionalCount(row.other_profile_count, "Other profile count");
-  var groupSum = sumLinks(groupLinks);
-  var profileSum = sumLinks(profileLinks);
-  if (total !== null && ((groupSum !== null && groupSum !== total) || (profileSum !== null && profileSum !== total))) {
-    return { error: "Job-family link totals do not match the slice total." };
-  }
-  if (total !== null && [otherGroup, otherFamily, otherProfile].some(function (count) { return count !== null && count > total; })) {
-    return { error: "An Other count exceeds the slice total." };
-  }
-  var linkedOtherGroup = sumLinks(groupLinks, function (link) { return link.source.startsWith("Other"); });
-  var linkedOtherFamily = sumLinks(groupLinks, function (link) { return link.target.startsWith("Other"); });
-  var linkedOtherFamilyProfiles = sumLinks(profileLinks, function (link) { return link.source.startsWith("Other"); });
-  var linkedOtherProfile = sumLinks(profileLinks, function (link) { return link.target.startsWith("Other"); });
-  if ((otherGroup !== null && linkedOtherGroup !== null && linkedOtherGroup !== otherGroup) ||
-      (otherFamily !== null && linkedOtherFamily !== null && linkedOtherFamily !== otherFamily) ||
-      (otherFamily !== null && linkedOtherFamilyProfiles !== null && linkedOtherFamilyProfiles !== otherFamily) ||
-      (otherProfile !== null && linkedOtherProfile !== null && linkedOtherProfile !== otherProfile)) {
-    return { error: "Job-family Other counters do not match their link buckets." };
-  }
-  // Sector filters can overlap, and this binding does not prove a partition.
-  // Keep labels but suppress every related count and derived total.
-  var familyDetailsWithheld = true;
-  groupLinks = withholdSuppressedOtherLinks(groupLinks, otherGroup, otherFamily);
-  profileLinks = withholdSuppressedOtherLinks(profileLinks, otherFamily, otherProfile);
-  groupLinks = withholdSmallLinkCounts(groupLinks);
-  profileLinks = withholdSmallLinkCounts(profileLinks);
-  if (familyDetailsWithheld) {
-    total = null;
-    otherGroup = null;
-    otherFamily = null;
-    otherProfile = null;
-    groupLinks = withholdLinkCounts(groupLinks);
-    profileLinks = withholdLinkCounts(profileLinks);
-  }
+  var metricMap = Object.create(null);
+  METRIC_NAMES.forEach(function (name) { metricMap[name] = null; });
+  var total = null;
+  var groupLinks = [];
+  var profileLinks = [];
+  var otherGroup = null;
+  var otherFamily = null;
+  var otherProfile = null;
+  var partial = false;
 
   return {
     country: country,
@@ -2425,7 +2380,7 @@ function computeView(data, country, sector) {
     otherGroup: otherGroup,
     otherFamily: otherFamily,
     otherProfile: otherProfile,
-    partial: row.partial,
+    partial: partial,
     compositionSections: compositionSections
   };
 }
@@ -2626,7 +2581,7 @@ function valueFor(column, row) {
 var DASHBOARD_SECTIONS = [{"heading": "", "entries": ["m1", "landscape", "data-sources"]}];
 var DASHBOARD_VIEWS = {
   "m1": {"title": "Executive Summary", "kind": "view", "bindings": [], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all"], "template": "m1"},
-  "landscape": {"title": "Talent Landscape", "kind": "view", "bindings": ["job_family"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all", "hps", "mnc", "big"], "template": "landscape"},
+  "landscape": {"title": "Talent Landscape", "kind": "view", "bindings": [], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all", "hps", "mnc", "big"], "template": "landscape"},
   "data-sources": {"title": "Data Sources & Freshness", "kind": "view", "bindings": ["data_quality_by_source", "source_freshness"], "countries": ["all"], "sectors": ["all"], "template": "data-sources"}
 };
 
