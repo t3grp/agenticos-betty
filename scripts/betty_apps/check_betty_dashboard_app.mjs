@@ -159,11 +159,15 @@ landscapeReady(projectBindings(fixture, "landscape"), { country: "SG", sector: "
 const landscape = renderedStates.at(-1).data;
 assert.equal(renderedStates.at(-1).id, "landscape");
 assert.ok(landscape.metrics.every((metric) => metric.count === "Withheld for privacy"));
-assert.equal(landscape.total, "3,186", "safe job-family slice remains available");
+assert.equal(landscape.total, "Withheld for privacy", "job-family totals are withheld when sector disjointness is unproven");
+assert.ok(landscape.groupLinks.every((link) => link.count === "Withheld for privacy"), "job-family link counts are withheld");
+assert.equal(landscape.otherGroup, "Withheld for privacy", "derived Other counts are withheld");
 assert.equal(landscape.composition.length, 5, "safe composition sections remain available");
 const serviceRows = landscape.composition.find((section) => section.key === "service_rows").rows;
 assert.equal(serviceRows.length, 5, "service-line labels are retained");
-assert.ok(serviceRows.every((row) => row.headcount === null && row.share === null), "top-five values are withheld without a total for remainder checks");
+assert.ok(serviceRows.every((row) => row[1] === "Withheld for privacy" && row[2] === "Withheld for privacy"), "top-five values are withheld without a total for remainder checks");
+assert.ok(landscape.composition.every((section) => section.rows.every((row) => section.columns.map((column, index) => ({ column, index })).filter(({ column }) => column.format === "count" || column.format === "share").every(({ index }) => row[index] === "Withheld for privacy"))), "all composition numerics are withheld across related sections");
+assert.doesNotMatch(html, /Withheld\s*\(<5\)/, "masked values never disclose the suppression threshold");
 
 
 const mountCalls = [];

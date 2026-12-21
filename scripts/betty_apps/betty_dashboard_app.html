@@ -2203,10 +2203,10 @@ function bindingError(data, name) {
 }
 
 function countLabel(value, label) {
-  if (value === null) return "Withheld (<5)";
+  if (value === null) return "Withheld for privacy";
   var count = Number(value);
   if (!Number.isFinite(count) || count < 0) throw new Error(label + " is not a non-negative number");
-  if (count >= 1 && count < 5) return "Withheld (<5)";
+  if (count >= 1 && count < 5) return "Withheld for privacy";
   return number.format(count);
 }
 
@@ -2362,22 +2362,6 @@ function sourceRows(value, label, columns) {
   });
 }
 
-function compositionRowHasWithheldValue(row, columns) {
-  return columns.some(function (column) {
-    var value = row[column.key];
-    if (column.format === "count") return countIsWithheld(value);
-    return column.format === "share" && value === null;
-  });
-}
-
-function serviceRowsHideSmallRemainder(slice) {
-  var serviceSection = COMPOSITION_SECTIONS.find(function (section) { return section.key === "service_rows"; });
-  var rows = sourceRows(slice.service_rows, "Composition service_rows", serviceSection.columns);
-  // A top-five section can omit a small remainder. Without a total, withhold
-  // its numeric values while retaining the safe service-line labels.
-  return rows.length === 5;
-}
-
 function withholdCompositionValues(rows, columns) {
   return rows.map(function (row) {
     var withheld = Object.assign({}, row);
@@ -2425,15 +2409,13 @@ function computeView(data, country, sector) {
   var countryCompositionRows = data.composition.records.filter(function (row) {
     return row && row.country_code === country;
   });
-  var compositionWithheld = countryCompositionRows.some(function (countryComposition) {
-    var rowHasWithheldValue = COMPOSITION_SECTIONS.some(function (section) {
-      if (!privacyCompositionKeys.includes(section.key)) return false;
+  var compositionWithheld = true;
+  countryCompositionRows.forEach(function (countryComposition) {
+    COMPOSITION_SECTIONS.forEach(function (section) {
+      if (!privacyCompositionKeys.includes(section.key)) return;
       if (!Object.hasOwn(countryComposition, section.key)) throw new Error("Composition " + section.key + " is missing");
-      return sourceRows(countryComposition[section.key], "Composition " + section.key, section.columns).some(function (row) {
-        return compositionRowHasWithheldValue(row, section.columns);
-      });
+      sourceRows(countryComposition[section.key], "Composition " + section.key, section.columns);
     });
-    return rowHasWithheldValue || serviceRowsHideSmallRemainder(countryComposition);
   });
   if (compositionWithheld) {
     // Mask every sector slice and related table so no withheld value can be recovered by subtraction.
@@ -2469,8 +2451,9 @@ function computeView(data, country, sector) {
       (otherProfile !== null && linkedOtherProfile !== null && linkedOtherProfile !== otherProfile)) {
     return { error: "Job-family Other counters do not match their link buckets." };
   }
-  var familyDetailsWithheld = groupLinks.concat(profileLinks).some(function (link) { return countIsWithheld(link.count); }) ||
-    [otherGroup, otherFamily, otherProfile].some(countIsWithheld);
+  // Sector filters can overlap, and this binding does not prove a partition.
+  // Keep labels but suppress every related count and derived total.
+  var familyDetailsWithheld = true;
   groupLinks = withholdSuppressedOtherLinks(groupLinks, otherGroup, otherFamily);
   profileLinks = withholdSuppressedOtherLinks(profileLinks, otherFamily, otherProfile);
   groupLinks = withholdSmallLinkCounts(groupLinks);
@@ -2514,7 +2497,7 @@ function computeView(data, country, sector) {
 
   function formatCount(value) {
     var count = Number(value);
-    if (value === null || (count >= 1 && count < 5)) return "Withheld (<5)";
+    if (value === null || (count >= 1 && count < 5)) return "Withheld for privacy";
     return number.format(count);
   }
 
@@ -2527,7 +2510,7 @@ function computeView(data, country, sector) {
     var rowCountHidden = row && ["headcount", "count"].some(function (key) {
       return Object.hasOwn(row, key) && (row[key] === null || (Number(row[key]) >= 1 && Number(row[key]) < 5));
     });
-    if (value === null || rowCountHidden) return "Withheld (<5)";
+    if (value === null || rowCountHidden) return "Withheld for privacy";
     return number.format(share);
   }
 
@@ -2648,7 +2631,7 @@ function recordsFor(data, name, columns) {
 
 function valueFor(column, row) {
   var value = row[column.key];
-  if (column.format === "count") return value === null || (value >= 1 && value < 5) ? "Withheld (<5)" : number.format(value);
+  if (column.format === "count") return value === null || (value >= 1 && value < 5) ? "Withheld for privacy" : number.format(value);
   if (column.format === "date") {
     if (value === null || value === "") return "Not recorded";
     return value.replace("T", " ").replace("Z", " UTC");
