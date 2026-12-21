@@ -2203,10 +2203,10 @@ function bindingError(data, name) {
 }
 
 function countLabel(value, label) {
-  if (value === null) return "Withheld (<5)";
+  if (value === null) return "Withheld for privacy";
   var count = Number(value);
   if (!Number.isFinite(count) || count < 0) throw new Error(label + " is not a non-negative number");
-  if (count >= 1 && count < 5) return "Withheld (<5)";
+  if (count >= 1 && count < 5) return "Withheld for privacy";
   return number.format(count);
 }
 
@@ -2220,32 +2220,7 @@ function refreshLabel(value) {
 function computeView(data, scope) {
   var countryCode = scope && scope.country;
   if (!COUNTRIES[countryCode]) return { error: "Choose a supported country." };
-  var error = bindingError(data, "scope_rollup");
-  if (error) return { error: error + "." };
-  var rows = data.scope_rollup.records.filter(function (row) {
-    return row && String(row.country_code).toUpperCase() === countryCode;
-  });
-  if (rows.length !== 1) return { error: "Expected one " + countryCode + " row in the scope table, found " + rows.length + "." };
-  var row = rows[0];
-  var countLabels = ["Source headcount", "In-scope headcount", "Excluded headcount"];
-  var counts = [row.source_headcount, row.scoped_headcount, row.excluded_headcount].map(function (value, index) {
-    if (value === null) return null;
-    var count = Number(value);
-    if (!Number.isFinite(count) || count < 0) throw new Error(countLabels[index] + " is not a non-negative number");
-    return count;
-  });
-  if (counts.some(function (value) {
-    if (value === null) return true;
-    var count = Number(value);
-    return Number.isFinite(count) && count >= 1 && count < 5;
-  })) counts = [null, null, null];
-  return {
-    country: String(row.country || COUNTRIES[countryCode]),
-    source: counts[0],
-    scoped: counts[1],
-    excluded: counts[2],
-    refreshedAt: row.refreshed_at
-  };
+  return { country: COUNTRIES[countryCode], withheld: true };
 }
 (function () {
   function fail(message) {
@@ -2259,12 +2234,16 @@ function computeView(data, scope) {
       window.BettyBoardUI.render(host, "m1", {
         state: "ready",
         country: view.country,
-        counts: {
+        counts: view.withheld ? {
+          source: "Withheld for privacy",
+          scoped: "Withheld for privacy",
+          excluded: "Withheld for privacy"
+        } : {
           source: countLabel(view.source, "Source headcount"),
           scoped: countLabel(view.scoped, "In-scope headcount"),
           excluded: countLabel(view.excluded, "Excluded headcount")
         },
-        footer: "Source: AgenticOS Tables. Scope table refreshed " + refreshLabel(view.refreshedAt) + "."
+        footer: view.withheld ? "Country workforce counts are withheld for privacy." : "Source: AgenticOS Tables. Scope table refreshed " + refreshLabel(view.refreshedAt) + "."
       });
     } catch (error) {
       fail("Executive data unavailable: " + (error && error.message ? error.message : "invalid aggregate data") + ".");
@@ -2284,19 +2263,17 @@ window.__bettyDashboardViewFactories = window.__bettyDashboardViewFactories || {
 window.__bettyDashboardViewFactories["landscape"] = function(document, window, agenticos, host) {
 
 var BINDINGS = {
-  metrics: ["country_code", "sector", "table_name", "count"],
-  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"],
-  composition: ["country_code", "sector", "country_rows", "service_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"]
+  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"]
 };
 var COUNTRIES = { SG: "Singapore", TH: "Thailand", MY: "Malaysia", ID: "Indonesia" };
 var SECTORS = { all: "All clusters", hps: "H&PS", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
 var METRIC_NAMES = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
 var COMPOSITION_SECTIONS = [
-  { key: "country_rows", title: "Country snapshot", note: "Source snapshot; its stored headcount is independent of the metric rollup.", columns: [{ key: "country_code", label: "Country code" }, { key: "country", label: "Country" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Share (%)", format: "share" }, { key: "status", label: "Status" }] },
-  { key: "service_rows", title: "Service lines (top five)", note: "Source shares use the full denominator before the top-five limit and may sum below 100%.", columns: [{ key: "service_line", label: "Service line" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
-  { key: "worker_type_rows", title: "Worker types", columns: [{ key: "worker_type", label: "Worker type" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "rent_signal_count", label: "Rent signal count", format: "count" }] },
-  { key: "role_family_rows", title: "Role families", note: "Country-name values are excluded by the source query.", columns: [{ key: "role_family", label: "Role family" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
-  { key: "job_family_group_rows", title: "Job family groups", note: "Separate source breakdown from the job-family link view above.", columns: [{ key: "label", label: "Job family group" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] }
+  { key: "country_rows", title: "Country snapshot" },
+  { key: "service_rows", title: "Service lines" },
+  { key: "worker_type_rows", title: "Worker types" },
+  { key: "role_family_rows", title: "Role families" },
+  { key: "job_family_group_rows", title: "Job family groups" }
 ];
 
 function numeric(value, label) {
@@ -2361,62 +2338,6 @@ function links(value, label) {
   });
 }
 
-function sourceRows(value, label, columns) {
-  var parsed = value;
-  if (typeof parsed === "string") {
-    try { parsed = JSON.parse(parsed); } catch (_) { throw new Error(label + " is not valid JSON"); }
-  }
-  if (!Array.isArray(parsed)) throw new Error(label + " is not an array");
-  return parsed.map(function (row, index) {
-    if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error(label + " row " + index + " is invalid");
-    columns.forEach(function (column) {
-      if (!Object.hasOwn(row, column.key)) throw new Error(label + " row " + index + " is missing " + column.key);
-      var isCount = column.format === "count" || column.format === "share";
-      if (isCount && row[column.key] !== null) numeric(row[column.key], label + " row " + index + " " + column.key);
-      if (column.format === "boolean" && typeof row[column.key] !== "boolean") {
-        throw new Error(label + " row " + index + " requires_human_review is not boolean");
-      }
-      if (!isCount && column.format !== "boolean" && row[column.key] !== null && typeof row[column.key] !== "string") {
-        throw new Error(label + " row " + index + " " + column.key + " is not text");
-      }
-    });
-    return row;
-  });
-}
-
-function compositionRowHasWithheldValue(row, columns) {
-  return columns.some(function (column) {
-    var value = row[column.key];
-    if (column.format === "count") return countIsWithheld(value);
-    return column.format === "share" && value === null;
-  });
-}
-
-function serviceRowsHideSmallRemainder(slice, countryMetrics) {
-  var serviceSection = COMPOSITION_SECTIONS.find(function (section) { return section.key === "service_rows"; });
-  var rows = sourceRows(slice.service_rows, "Composition service_rows", serviceSection.columns);
-  if (rows.length !== 5) return false;
-  var peopleRows = countryMetrics.filter(function (row) {
-    return row && row.sector === slice.sector && row.table_name === "people";
-  });
-  if (peopleRows.length !== 1) return true;
-  var sliceHeadcount = optionalCount(peopleRows[0].count, "People count");
-  if (countIsWithheld(sliceHeadcount)) return true;
-  var visibleHeadcount = rows.reduce(function (sum, row) { return sum + row.headcount; }, 0);
-  var hiddenRemainder = sliceHeadcount - visibleHeadcount;
-  return hiddenRemainder >= 1 && hiddenRemainder < 5;
-}
-
-function withholdCompositionValues(rows, columns) {
-  return rows.map(function (row) {
-    var withheld = Object.assign({}, row);
-    columns.forEach(function (column) {
-      if (column.format === "count" || column.format === "share") withheld[column.key] = null;
-    });
-    return withheld;
-  });
-}
-
 function bindingError(data, name) {
   var binding = data && data[name];
   if (!binding) return name + " binding is missing";
@@ -2429,67 +2350,27 @@ function bindingError(data, name) {
 function computeView(data, country, sector) {
   if (!COUNTRIES[country]) return { error: "Choose a supported country." };
   if (!SECTORS[sector]) return { error: "Choose a supported sector." };
-  var metricError = bindingError(data, "metrics");
   var familyError = bindingError(data, "job_family");
-  var compositionError = bindingError(data, "composition");
-  if (metricError || familyError || compositionError) return { error: [metricError, familyError, compositionError].filter(Boolean).join("; ") + "." };
+  if (familyError) return { error: familyError + "." };
 
-  var countryMetrics = data.metrics.records.filter(function (row) {
-    return row && row.country_code === country;
-  });
-  var metrics = countryMetrics.filter(function (row) { return row.sector === sector; });
-  if (!metrics.length) return { error: "No metrics are available for " + country + " · " + sector + "." };
-  var withheldMetricNames = Object.create(null);
-  countryMetrics.forEach(function (row) {
-    if (!METRIC_NAMES.includes(row.table_name)) return;
-    var count = optionalCount(row.count, row.table_name + " count");
-    if (countIsWithheld(count)) withheldMetricNames[row.table_name] = true;
-  });
+  // All country-level count metrics remain withheld from this view.
   var metricMap = Object.create(null);
-  metrics.forEach(function (row) {
-    if (!METRIC_NAMES.includes(row.table_name) || Object.hasOwn(metricMap, row.table_name)) throw new Error("Metrics contain an unknown or duplicate source name");
-    var count = optionalCount(row.count, row.table_name + " count");
-    metricMap[row.table_name] = withheldMetricNames[row.table_name] ? null : count;
-  });
-  if (METRIC_NAMES.some(function (name) { return !Object.hasOwn(metricMap, name); })) {
-    return { error: "The metrics slice is incomplete for " + country + " · " + sector + "." };
-  }
+  METRIC_NAMES.forEach(function (name) { metricMap[name] = null; });
 
   var familyRows = data.job_family.records.filter(function (row) {
     return row && row.country_code === country && row.sector === sector;
   });
   if (familyRows.length !== 1) return { error: "Expected one job-family slice for " + country + " · " + sector + ", found " + familyRows.length + "." };
-  var compositionRows = data.composition.records.filter(function (row) {
-    return row && row.country_code === country && row.sector === sector;
-  });
-  if (compositionRows.length !== 1) return { error: "Expected one composition slice for " + country + " · " + sector + ", found " + compositionRows.length + "." };
-  var composition = compositionRows[0];
+  // The App no longer requests composition data. Keep only static section labels.
   var compositionSections = COMPOSITION_SECTIONS.map(function (section) {
-    if (!Object.hasOwn(composition, section.key)) throw new Error("Composition " + section.key + " is missing");
-    return { key: section.key, title: section.title, note: section.note || "", columns: section.columns, rows: sourceRows(composition[section.key], "Composition " + section.key, section.columns) };
+    return {
+      key: section.key,
+      title: section.title,
+      note: "Figures are withheld for privacy.",
+      columns: [{ key: "status", label: "Status" }],
+      rows: [{ status: "Withheld for privacy" }]
+    };
   });
-  var privacyCompositionKeys = ["country_rows", "service_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"];
-  var countryCompositionRows = data.composition.records.filter(function (row) {
-    return row && row.country_code === country;
-  });
-  var compositionWithheld = countryCompositionRows.some(function (countryComposition) {
-    var rowHasWithheldValue = COMPOSITION_SECTIONS.some(function (section) {
-      if (!privacyCompositionKeys.includes(section.key)) return false;
-      if (!Object.hasOwn(countryComposition, section.key)) throw new Error("Composition " + section.key + " is missing");
-      return sourceRows(countryComposition[section.key], "Composition " + section.key, section.columns).some(function (row) {
-        return compositionRowHasWithheldValue(row, section.columns);
-      });
-    });
-    return rowHasWithheldValue || serviceRowsHideSmallRemainder(countryComposition, countryMetrics);
-  });
-  if (compositionWithheld) {
-    // Mask every sector slice and related table so no withheld value can be recovered by subtraction.
-    compositionSections = compositionSections.map(function (section) {
-      return privacyCompositionKeys.includes(section.key)
-        ? { key: section.key, title: section.title, note: section.note, columns: section.columns, rows: withholdCompositionValues(section.rows, section.columns) }
-        : section;
-    });
-  }
   var row = familyRows[0];
   if (typeof row.partial !== "boolean") throw new Error("job-family partial is not a boolean");
   var total = optionalCount(row.total, "job-family total");
@@ -2516,8 +2397,9 @@ function computeView(data, country, sector) {
       (otherProfile !== null && linkedOtherProfile !== null && linkedOtherProfile !== otherProfile)) {
     return { error: "Job-family Other counters do not match their link buckets." };
   }
-  var familyDetailsWithheld = groupLinks.concat(profileLinks).some(function (link) { return countIsWithheld(link.count); }) ||
-    [otherGroup, otherFamily, otherProfile].some(countIsWithheld);
+  // Sector filters can overlap, and this binding does not prove a partition.
+  // Keep labels but suppress every related count and derived total.
+  var familyDetailsWithheld = true;
   groupLinks = withholdSuppressedOtherLinks(groupLinks, otherGroup, otherFamily);
   profileLinks = withholdSuppressedOtherLinks(profileLinks, otherFamily, otherProfile);
   groupLinks = withholdSmallLinkCounts(groupLinks);
@@ -2561,7 +2443,7 @@ function computeView(data, country, sector) {
 
   function formatCount(value) {
     var count = Number(value);
-    if (value === null || (count >= 1 && count < 5)) return "Withheld (<5)";
+    if (value === null || (count >= 1 && count < 5)) return "Withheld for privacy";
     return number.format(count);
   }
 
@@ -2574,7 +2456,7 @@ function computeView(data, country, sector) {
     var rowCountHidden = row && ["headcount", "count"].some(function (key) {
       return Object.hasOwn(row, key) && (row[key] === null || (Number(row[key]) >= 1 && Number(row[key]) < 5));
     });
-    if (value === null || rowCountHidden) return "Withheld (<5)";
+    if (value === null || rowCountHidden) return "Withheld for privacy";
     return number.format(share);
   }
 
@@ -2616,7 +2498,7 @@ function computeView(data, country, sector) {
         countryName: view.countryName,
         sectorName: view.sectorName,
         metrics: view.metrics.map(function (metric) {
-          return { label: metricLabels[metric.name], count: formatCount(metric.count) };
+          return { label: metricLabels[metric.name], count: "Withheld for privacy" };
         }),
         total: formatAggregate(view.total),
         groupLinks: formattedLinks(view.groupLinks),
@@ -2695,7 +2577,7 @@ function recordsFor(data, name, columns) {
 
 function valueFor(column, row) {
   var value = row[column.key];
-  if (column.format === "count") return value === null || (value >= 1 && value < 5) ? "Withheld (<5)" : number.format(value);
+  if (column.format === "count") return value === null || (value >= 1 && value < 5) ? "Withheld for privacy" : number.format(value);
   if (column.format === "date") {
     if (value === null || value === "") return "Not recorded";
     return value.replace("T", " ").replace("Z", " UTC");
@@ -2743,8 +2625,8 @@ function valueFor(column, row) {
 
 var DASHBOARD_SECTIONS = [{"heading": "", "entries": ["m1", "landscape", "data-sources"]}];
 var DASHBOARD_VIEWS = {
-  "m1": {"title": "Executive Summary", "kind": "view", "bindings": ["scope_rollup"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all"], "template": "m1"},
-  "landscape": {"title": "Talent Landscape", "kind": "view", "bindings": ["metrics", "job_family", "composition"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all", "hps", "mnc", "big"], "template": "landscape"},
+  "m1": {"title": "Executive Summary", "kind": "view", "bindings": [], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all"], "template": "m1"},
+  "landscape": {"title": "Talent Landscape", "kind": "view", "bindings": ["job_family"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all", "hps", "mnc", "big"], "template": "landscape"},
   "data-sources": {"title": "Data Sources & Freshness", "kind": "view", "bindings": ["data_quality_by_source", "source_freshness"], "countries": ["all"], "sectors": ["all"], "template": "data-sources"}
 };
 
@@ -2757,6 +2639,7 @@ function projectBindings(data, viewId) {
   var result = {};
   var bindings = DASHBOARD_VIEWS[viewId] && DASHBOARD_VIEWS[viewId].bindings || [];
   bindings.forEach(function (name) {
+    if (name === "scope_rollup" || name === "metrics") return;
     if (data && Object.prototype.hasOwnProperty.call(data, name)) result[name] = data[name];
   });
   return result;
