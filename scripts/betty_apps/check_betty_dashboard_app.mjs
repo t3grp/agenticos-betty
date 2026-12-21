@@ -159,7 +159,7 @@ landscapeReady(projectBindings(poisoned, "landscape"), { country: "SG", sector: 
 const landscape = renderedStates.at(-1).data;
 assert.equal(renderedStates.at(-1).id, "landscape");
 assert.ok(landscape.metrics.every((metric) => metric.count === "Withheld for privacy"));
-assert.equal(landscape.total, "Withheld for privacy", "job-family totals are withheld when sector disjointness is unproven");
+assert.equal(landscape.total, "Withheld for privacy", "job-family totals are withheld when sectors are not proven disjoint");
 assert.ok(landscape.groupLinks.every((link) => link.count === "Withheld for privacy"), "job-family link counts are withheld");
 assert.equal(landscape.otherGroup, "Withheld for privacy", "derived Other counts are withheld");
 assert.equal(landscape.composition.length, 5, "static composition labels remain available");
