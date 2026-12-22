@@ -4,7 +4,9 @@ name: Lock update (temporary)
 # override in backend/pyproject.toml, and commit the result to the branch it
 # is dispatched from. Delete this file before merging the fix PR.
 on:
-  workflow_dispatch:
+  push:
+    branches: [fix/wcmatch-security]
+    paths: [.github/workflows/lock-update-tmp.yml, backend/pyproject.toml]
 
 permissions:
   contents: write
