@@ -37,7 +37,7 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
   const t = useTranslations("betty");
   const locale = useLocale();
   const rubricNames = buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`));
-  const query = useBettyExecutiveAi(rubricNames);
+  const query = useBettyExecutiveAi(rubricNames, locale);
   const [filter, setFilter] = useState<Filter>("all");
 
   if (query.isPending) {
