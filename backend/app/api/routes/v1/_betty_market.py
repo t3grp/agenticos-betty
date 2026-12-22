@@ -1,6 +1,7 @@
 """Read helpers and response models for the Betty market API routes."""
 
 import json
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -12,6 +13,7 @@ _COUNTRY_COLUMN = "country_code"
 _SNAPSHOT_COLUMN = "snapshot_at"
 _DDSS_TABLE = "Betty · agg_ddss_native"
 _DDSS_COUNTRIES = {"SG", "TH", "MY", "ID"}
+_GROUPING_KEYS = ["country_code", "cluster", "role_job_family_group"]
 _WITHHELD_TOTAL_FIELDS = ["overdue_roles", "critical_roles", "high_roles", "mean_aging_days"]
 
 
@@ -35,25 +37,38 @@ class BettyMarketRead(BaseModel):
 
 
 def _column_ids(table: TableRead) -> dict[str, UUID]:
-    return {column.label: column.id for column in table.columns if not column.archived}
+    ids: dict[str, UUID] = {}
+    for column in table.columns:
+        if column.archived:
+            continue
+        if column.label in ids:
+            return {}
+        ids[column.label] = column.id
+    return ids
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate DDSS payload field")
+    return fields
 
 
 def _read_payload(value: object) -> dict[str, object] | None:
     if isinstance(value, str):
         try:
-            value = json.loads(value)
-        except (TypeError, ValueError):
+            value = json.loads(value, object_pairs_hook=_unique_fields)
+        except (TypeError, ValueError, RecursionError):
             return None
     return value if isinstance(value, dict) else None
 
 
 async def _read_ddss_table(service: VirtualTableSvc, ctx: Auth) -> TableRead | None:
     tables = await service.list_tables(ctx, search=_DDSS_TABLE, limit=100)
-    match = next(
-        (table for table in tables.items if table.name == _DDSS_TABLE and not table.archived_at),
-        None,
-    )
-    return await service.describe_table(ctx, match.id) if match else None
+    matches = [table for table in tables.items if table.name == _DDSS_TABLE and not table.archived_at]
+    if tables.total != len(tables.items) or len(matches) != 1:
+        return None
+    return await service.describe_table(ctx, matches[0].id)
 
 
 async def _read_markers(
@@ -62,11 +77,14 @@ async def _read_markers(
     table_id: UUID,
     column_ids: dict[str, UUID],
 ) -> dict[str, str]:
+    labels = [
+        _COUNTRY_COLUMN, _SNAPSHOT_COLUMN, "slice_key", "row_key", "scope_marker", "sector_scope"
+    ]
     result = await service.list_records(
         ctx,
         table_id,
         RecordQuery(
-            columns=[column_ids[_COUNTRY_COLUMN], column_ids[_SNAPSHOT_COLUMN]],
+            columns=[column_ids[label] for label in labels],
             filters=[
                 RecordFilter(column_id=column_ids["sector_scope"], op="eq", value="all"),
                 RecordFilter(column_id=column_ids["scope_marker"], op="eq", value=True),
@@ -75,16 +93,55 @@ async def _read_markers(
             limit=100,
         ),
     )
+    # The producer stamps exactly one marker per country in a single statement.
+    # Never pick a winner among conflicting markers or mix refresh generations.
+    if result.has_more or result.skip != 0 or len(result.items) != len(_DDSS_COUNTRIES):
+        return {}
     markers: dict[str, str] = {}
     for record in result.items:
-        country = record.values.get(str(column_ids[_COUNTRY_COLUMN]))
-        snapshot = record.values.get(str(column_ids[_SNAPSHOT_COLUMN]))
-        if isinstance(country, str) and isinstance(snapshot, str):
-            if snapshot > markers.get(country, ""):
-                markers[country] = snapshot
-    if result.has_more and not _DDSS_COUNTRIES.issubset(markers):
-        return {}
-    return markers
+        values = {label: record.values.get(str(column_ids[label])) for label in labels}
+        country = values[_COUNTRY_COLUMN]
+        snapshot = values[_SNAPSHOT_COLUMN]
+        if (
+            not isinstance(country, str)
+            or country not in _DDSS_COUNTRIES
+            or country in markers
+            or not isinstance(snapshot, str)
+            or values["scope_marker"] is not True
+            or values["sector_scope"] != "all"
+            or values["slice_key"] != "__scope__"
+            or values["row_key"] != "__scope__"
+        ):
+            return {}
+        try:
+            stamp = datetime.fromisoformat(snapshot)
+            if stamp.strftime("%Y-%m-%dT%H:%M:%S.%fZ") != snapshot:
+                return {}
+        except ValueError:
+            return {}
+        markers[country] = snapshot
+    return markers if len(set(markers.values())) == 1 else {}
+
+
+def _safe_total(payload: object) -> int | None:
+    raw = _read_payload(payload)
+    if (
+        raw is None
+        or set(raw) != {
+            "safe_total_version", "grouping_keys", "keys_verified", "groups_safe",
+            "residual_safe", "total_complete", "_withheld_fields", "demand_roles",
+        }
+        or raw.get("safe_total_version") != "ddss-safe-total-v1"
+        or raw.get("grouping_keys") != _GROUPING_KEYS
+        or raw.get("keys_verified") is not True
+        or raw.get("groups_safe") is not True
+        or raw.get("residual_safe") is not True
+        or raw.get("total_complete") is not True
+        or raw.get("_withheld_fields") != _WITHHELD_TOTAL_FIELDS
+    ):
+        return None
+    count = raw.get("demand_roles")
+    return count if type(count) is int and 5 <= count <= 2_147_483_647 else None
 
 
 async def _read_snapshot_rows(
@@ -95,7 +152,10 @@ async def _read_snapshot_rows(
     country: str,
     snapshot: str,
 ) -> list[BettyMarketRowRead] | None:
-    labels = [_COUNTRY_COLUMN, "slice_key", "payload", _SNAPSHOT_COLUMN]
+    labels = [
+        _COUNTRY_COLUMN, _SNAPSHOT_COLUMN, "sector_scope", "slice_key", "scope_marker",
+        "withheld", "payload",
+    ]
     result = await service.list_records(
         ctx,
         table_id,
@@ -111,7 +171,7 @@ async def _read_snapshot_rows(
             limit=10,
         ),
     )
-    if result.has_more:
+    if result.has_more or result.skip != 0 or len(result.items) != 1:
         return None
 
     rows: list[BettyMarketRowRead] = [
@@ -126,28 +186,26 @@ async def _read_snapshot_rows(
             scope_marker=True,
         )
     ]
-    for record in result.items:
-        values = {label: record.values.get(str(column_ids[label])) for label in labels}
-        raw = _read_payload(values["payload"])
-        if raw is None:
-            return None
-        count = raw.get("demand_roles")
-        safe_count = (
-            count
-            if isinstance(count, int) and not isinstance(count, bool) and count >= 5
-            else None
-        )
-        withheld_fields = list(_WITHHELD_TOTAL_FIELDS)
-        if safe_count is None:
-            withheld_fields.append("demand_roles")
+    record = result.items[0]
+    values = {label: record.values.get(str(column_ids[label])) for label in labels}
+    if (
+        values[_COUNTRY_COLUMN] != country
+        or values[_SNAPSHOT_COLUMN] != snapshot
+        or values["sector_scope"] != "all"
+        or values["slice_key"] != "totals"
+        or values["scope_marker"] is not False
+    ):
+        return None
+    count = _safe_total(values["payload"]) if values["withheld"] is False else None
+    if count is not None:
         rows.append(
             BettyMarketRowRead(
                 country_code=country,
                 sector_scope="all",
                 slice_key="totals",
                 row_key="totals",
-                payload={"demand_roles": safe_count, "_withheld_fields": withheld_fields},
-                withheld=safe_count is None,
+                payload={"demand_roles": count, "_withheld_fields": _WITHHELD_TOTAL_FIELDS},
+                withheld=False,
                 snapshot_at=snapshot,
                 scope_marker=False,
             )
@@ -164,6 +222,8 @@ async def read_ddss_market(service: VirtualTableSvc, ctx: Auth) -> BettyMarketRe
         _COUNTRY_COLUMN,
         _SNAPSHOT_COLUMN,
         "sector_scope",
+        "row_key",
+        "withheld",
         "slice_key",
         "payload",
         "scope_marker",
@@ -177,4 +237,7 @@ async def read_ddss_market(service: VirtualTableSvc, ctx: Auth) -> BettyMarketRe
         if current is None:
             return BettyMarketRead(rows=[])
         rows.extend(current)
+    # A refresh may replace the markers while we read the four country totals.
+    if markers and await _read_markers(service, ctx, table.id, ids) != markers:
+        return BettyMarketRead(rows=[])
     return BettyMarketRead(rows=rows)

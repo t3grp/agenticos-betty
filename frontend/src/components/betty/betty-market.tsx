@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyMarket } from "@/hooks/use-betty-market";
@@ -30,8 +30,9 @@ export function BettyMarket({
   const scope = parseBettyScope(search);
   const query = useBettyMarket(moduleId, scope);
   const tabs: readonly string[] =
-    tabsOverride ??
-    (moduleId === "clients" ? ["overview"] : moduleId === "ddss-sea" ? DDSS_TABS : MARKET_TABS);
+    moduleId === "ddss-sea"
+      ? DDSS_TABS
+      : (tabsOverride ?? (moduleId === "clients" ? ["overview"] : MARKET_TABS));
   const urlTab = search.get("tab");
   const [chosen, setChosen] = useState<string | null>(null);
   const [lastUrl, setLastUrl] = useState(urlTab);
@@ -40,7 +41,18 @@ export function BettyMarket({
     setChosen(null);
   }
   const candidate = chosen ?? urlTab;
-  const active = candidate && tabs.includes(candidate) ? candidate : (defaultTab ?? "overview");
+  const active =
+    moduleId === "ddss-sea"
+      ? "overview"
+      : candidate && tabs.includes(candidate)
+        ? candidate
+        : (defaultTab ?? "overview");
+  useEffect(() => {
+    if (moduleId !== "ddss-sea" || urlTab === null || urlTab === "overview") return;
+    const params = new URLSearchParams(search.toString());
+    params.set("tab", "overview");
+    window.history.replaceState(null, "", "?" + params.toString() + window.location.hash);
+  }, [moduleId, search, urlTab]);
   function select(tab: string) {
     setChosen(tab);
     const params = new URLSearchParams(search.toString());

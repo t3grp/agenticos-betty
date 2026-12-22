@@ -33,14 +33,7 @@ export const PIPELINE_TABS = [
 ] as const;
 /** Clients shows aggregate sector coverage only, on one tab. */
 export const CLIENT_TABS = ["overview"] as const;
-export const DDSS_TABS = [
-  "overview",
-  "demand",
-  "urgent",
-  "tension",
-  "competitor",
-  "action",
-] as const;
+export const DDSS_TABS = ["overview"] as const;
 const DDSS_EVIDENCE_TABS = ["overview", "demand", "urgent", "tension", "competitor", "action"];
 export const MARKET_PANELS: MarketPanel[] = [
   {

@@ -3286,7 +3286,7 @@ tables:
                 and (countries.country_code::text is null or s.country_code = countries.country_code)
               order by s.country_code, s.sentiment_topic, s.metric_value desc) q
       union all
-      -- No distinct-record denominator is published for competitor metrics; do not expose or rank by them.
+      -- No distinct-record denominator is published for competitor metrics. Do not expose or rank by them.
       select 'competitorWatch'::text as slice_key,to_jsonb(q) as payload from (select
                 b.m4_batch_id as batch_id,
                 w.country_code,
@@ -3836,7 +3836,31 @@ tables:
     key: [country_code, sector_scope, slice_key, row_key]
     query: |
       with native_projection as materialized (select projected.* from (values ('SG'::text),('TH'),('MY'),('ID')) countries(country_code) cross join lateral (
-      with source_rows as materialized (
+      with ddss_role_rows as materialized (
+       select nullif(btrim(role_id::text),'') as role_id,nullif(btrim(cluster),'') as sector_key,
+       nullif(btrim(role_job_family_group),'') as role_family_key
+       from betty_workforce.demand_roles where country_code=countries.country_code
+      ), ddss_key_status as (
+       select count(*) as source_row_count,count(distinct role_id) as distinct_role_ids,
+       count(*) filter(where role_id is null or sector_key is null or role_family_key is null
+         or role_id !~ '[^[:space:]]' or sector_key !~ '[^[:space:]]' or role_family_key !~ '[^[:space:]]') as invalid_keys
+       from ddss_role_rows
+      ), ddss_dimension_groups as (
+       -- Check both margins and every intersection inside this country.
+       -- Missing keys or duplicate roles invalidate the whole country below.
+       select count(distinct role_id) as group_count from ddss_role_rows
+       group by grouping sets ((sector_key),(role_family_key),(sector_key,role_family_key))
+      ), ddss_group_status as (
+       select coalesce(bool_and(group_count>=5),false) as groups_safe,
+       coalesce(bool_and(k.distinct_role_ids-group_count=0 or k.distinct_role_ids-group_count>=5),false) as residual_safe
+       from ddss_dimension_groups cross join ddss_key_status k
+      ), ddss_total_status as (
+       select k.distinct_role_ids,k.source_row_count>0 and k.invalid_keys=0
+       and k.source_row_count=k.distinct_role_ids as keys_verified,g.groups_safe,g.residual_safe,
+       (k.source_row_count>0 and k.invalid_keys=0 and k.source_row_count=k.distinct_role_ids
+        and g.groups_safe and g.residual_safe) as total_complete
+       from ddss_key_status k cross join ddss_group_status g
+      ), source_rows as materialized (
       select 'countryCounts'::text as slice_key,to_jsonb(q) as payload from (select coalesce(country_code,'Unspecified') as country_code,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
       union all
       select 'gapFunnel'::text as slice_key,to_jsonb(q) as payload from (select coalesce(role_status,'Unspecified') as role_status,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
@@ -3848,8 +3872,6 @@ tables:
       select 'sectorPulse'::text as slice_key,to_jsonb(q) as payload from (select coalesce(cluster,'Unclustered') as cluster,count(*)::int as open_roles,count(*) filter(where role_status='GAP')::int as gap_roles,count(*) filter(where is_priority_account)::int as priority_account_count,round(count(*) filter(where role_status='GAP')::numeric/nullif(count(*),0)*100,1) as gap_percent from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
       union all
       select 'skillHeatmap'::text as slice_key,to_jsonb(q) as payload from (select rs.skill_category_group,count(distinct dr.role_id)::int as open_roles,count(distinct dr.role_id) filter(where dr.role_status='GAP')::int as gap_roles from betty_workforce.role_skill rs join betty_workforce.demand_roles dr using(role_id) where dr.country_code=countries.country_code group by 1) q
-      union all
-      select 'totals'::text as slice_key,to_jsonb(q) as payload from (select count(*)::int as demand_roles,count(*) filter(where is_overdue)::int as overdue_roles,count(*) filter(where priority='Critical')::int as critical_roles,count(*) filter(where priority='High')::int as high_roles,avg(aging_days) as mean_aging_days from betty_workforce.demand_roles where country_code=countries.country_code) q
       union all
       select 'clusterGap'::text as slice_key,to_jsonb(q) as payload from (select coalesce(nullif(btrim(dr.skill_category_group),''),'Unclassified') as skill_cluster,count(distinct dr.role_id)::int as open_roles,count(distinct dr.role_id) filter(where exists(select 1 from betty_workforce.supply_pipeline sp where sp.role_id=dr.role_id and sp.candidate_count>0))::int as with_pipeline,round(count(distinct dr.role_id) filter(where exists(select 1 from betty_workforce.supply_pipeline sp where sp.role_id=dr.role_id and sp.candidate_count>0))::numeric/nullif(count(distinct dr.role_id),0)*100,1) as coverage_percent from betty_workforce.demand_roles dr where dr.country_code=countries.country_code and dr.role_status in ('GAP','Proposed','Confirming') group by 1) q
       union all
@@ -3930,7 +3952,7 @@ tables:
        from safe where pooled group by slice_key,row_key,group_key
        ), disclosure_safe as materialized (
        -- Cross-slice filters can reveal a small role group by subtraction. Keep
-       -- only the overall role total (five or more); defer every linked breakdown
+       -- only a complete total with five or more roles in every group. Defer breakdowns
        -- until a complement analysis covers every cross-slice/filter combination.
        -- The dashboard endpoint selects the current marker first, then projects
        -- this one field before returning any DDSS payload to the browser.
@@ -3938,14 +3960,19 @@ tables:
        p.payload||coalesce((select jsonb_object_agg(key,'null'::jsonb) from jsonb_each(p.payload) where jsonb_typeof(value)='number'),'{}'::jsonb)
        ||jsonb_build_object('_withheld_fields',coalesce(p.payload->'_withheld_fields','[]'::jsonb)||coalesce((select jsonb_agg(key) from jsonb_each(p.payload) where jsonb_typeof(value)='number'),'[]'::jsonb)) as payload,
        true as withheld
-       from published p where p.slice_key<>'totals'
+       from published p
        union all
-       select 'totals',md5(t.payload::text),
-       jsonb_build_object('demand_roles',case when t.role_count>=5 then t.payload->'demand_roles' else 'null'::jsonb end,
-         '_withheld_fields',case when t.role_count>=5 then '["overdue_roles","critical_roles","high_roles","mean_aging_days"]'::jsonb
+       select 'totals','totals',
+       jsonb_build_object(
+         'demand_roles',case when t.total_complete then t.distinct_role_ids::int end,
+         'safe_total_version','ddss-safe-total-v1',
+         'grouping_keys',jsonb_build_array('country_code','cluster','role_job_family_group'),
+         'keys_verified',t.keys_verified,'groups_safe',t.groups_safe,
+         'residual_safe',t.residual_safe,'total_complete',t.total_complete,
+         '_withheld_fields',case when t.total_complete then '["overdue_roles","critical_roles","high_roles","mean_aging_days"]'::jsonb
            else '["demand_roles","overdue_roles","critical_roles","high_roles","mean_aging_days"]'::jsonb end),
-       t.role_count<5
-       from (select payload,coalesce((payload->>'demand_roles')::int,0) as role_count from source_rows where slice_key='totals') t
+       not t.total_complete
+       from ddss_total_status t
       ), snapshot_rows as (
        select *,false as scope_marker from disclosure_safe
        union all select '__scope__','__scope__','{}'::jsonb,true,true

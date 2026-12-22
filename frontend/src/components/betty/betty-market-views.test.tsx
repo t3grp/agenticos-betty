@@ -57,7 +57,7 @@ describe("dedicated market views", () => {
     });
     render(<BettyDdssSea />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("ddssTitle");
-    expect(screen.getAllByRole("button")).toHaveLength(6);
+    expect(screen.getByRole("button")).toHaveTextContent("tabs.overview");
     expect(
       within(screen.getByRole("table", { name: "panels.totals" })).getByText("240"),
     ).toBeInTheDocument();

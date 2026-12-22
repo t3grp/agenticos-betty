@@ -37811,7 +37811,7 @@
       "snapshot": "Snapshot: {date}",
       "ddssSnapshot": "DDSS snapshot: {date}",
       "ddssSnapshotUnavailable": "DDSS snapshot date unavailable",
-      "ddssBreakdownsDeferred": "Role breakdowns, role filters, and competitor panels are temporarily deferred while their cross-slice privacy is reviewed. Only the overall demand-role total is available.",
+      "ddssBreakdownsDeferred": "Role breakdowns, filters and competitor panels are under privacy review. The overall total appears only when every group meets the privacy threshold.",
       "competitorSnapshot": "Competitor snapshot: {date}",
       "competitorSnapshotUnavailable": "Competitor snapshot date unavailable",
       "marketTitle": "Market Signals",
