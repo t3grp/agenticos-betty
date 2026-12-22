@@ -38237,7 +38237,12 @@
         "interventions": "Interventions",
         "future": "Future Shape"
       },
-      "gatedPanel": "Excluded: this panel lists named accounts, roles or owners. Row-level views wait for COO sign-off on #100.",
+      "gatedPanel": "Individual details are hidden to protect privacy.",
+      "ownerGrid": {
+        "title": "Owner lanes",
+        "note": "Planning lanes are shown without action or person-level records. No named owner assignments are imported.",
+        "ownerPending": "Owner pending"
+      },
       "days": "{value}d",
       "leverNote": "No split of joiners by lever (Build, Buy, Borrow, Rent, Bot) or named lever owner has been supplied.",
       "panels": {
