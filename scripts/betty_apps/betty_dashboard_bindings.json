@@ -1,21 +1,6 @@
 {
-  "note": "Four approved non-count bindings only. Country-level metrics and workforce-scope count bindings are suppressed together to prevent differencing.",
+  "note": "Only bindings approved for viewer delivery. Workforce and job-family values remain withheld because cross-scope differencing is not ruled out.",
   "bindings": {
-    "job_family": {
-      "table": "Betty · agg_job_family_structure",
-      "fields": {
-        "country_code": "country_code",
-        "sector": "sector",
-        "group_to_family": "group_to_family",
-        "family_to_profile": "family_to_profile",
-        "total": "total",
-        "other_group_count": "other_group_count",
-        "other_family_count": "other_family_count",
-        "other_profile_count": "other_profile_count",
-        "partial": "partial"
-      },
-      "limit": 1000
-    },
     "data_quality_by_source": {
       "table": "Betty · agg_data_quality_by_source_family",
       "fields": {
@@ -49,7 +34,6 @@
   },
   "apps": {
     "betty_dashboard": [
-      "job_family",
       "data_quality_by_source",
       "source_freshness"
     ]

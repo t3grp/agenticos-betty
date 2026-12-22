@@ -20,10 +20,10 @@ function block(tag, attribute, value) {
   return match[1];
 }
 
-const safeBindingNames = ["data_quality_by_source", "job_family", "source_freshness"];
-assert.deepEqual(sorted(Object.keys(manifest.bindings)), safeBindingNames, "manifest keeps only the three approved bindings");
-assert.deepEqual(sorted(manifest.apps.betty_dashboard), safeBindingNames, "App requests exactly the three approved bindings");
-for (const name of ["scope_rollup", "metrics", "insight_cards", "composition"]) {
+const safeBindingNames = ["data_quality_by_source", "source_freshness"];
+assert.deepEqual(sorted(Object.keys(manifest.bindings)), safeBindingNames, "manifest keeps only independently approved bindings");
+assert.deepEqual(sorted(manifest.apps.betty_dashboard), safeBindingNames, "App requests exactly the two approved bindings");
+for (const name of ["scope_rollup", "metrics", "insight_cards", "composition", "job_family"]) {
   assert.equal(name in manifest.bindings, false, `${name} cannot be refreshed into the App`);
   assert.equal(manifest.apps.betty_dashboard.includes(name), false, `${name} is not requested by the App`);
 }
@@ -53,7 +53,7 @@ for (const [id, view] of Object.entries(views)) assert.ok(Array.isArray(view.bin
 
 const viewBindings = {
   m1: [],
-  landscape: ["job_family"],
+  landscape: [],
   "data-sources": ["data_quality_by_source", "source_freshness"],
 };
 for (const [id, names] of Object.entries(viewBindings)) {
@@ -123,7 +123,7 @@ const batchFixture = json("fixtures/batch2.json").bindings;
 const skillsFixture = json("fixtures/skills_composition.json").rows;
 const fixture = Object.fromEntries(Object.keys(manifest.bindings).map((name) => [name, ok(batchFixture[name] || [])]));
 fixture.skills_readiness = ok(skillsFixture);
-fixture.job_family = ok([{ country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186, other_group_count: 0, other_family_count: 0, other_profile_count: 0, partial: false }]);
+fixture.job_family = ok([{ country_code: "SG", sector: "all", group_to_family: [{ source: "POISONED GROUP", target: "POISONED FAMILY", count: 4 }], family_to_profile: [{ source: "POISONED FAMILY", target: "POISONED PROFILE", count: 4 }], total: 4, other_group_count: 0, other_family_count: 0, other_profile_count: 0, partial: false }]);
 
 
 function mountFixture(id) {
@@ -143,7 +143,7 @@ function mountFixture(id) {
 
 const poisoned = { ...fixture, composition: ok([{ country_code: "SG", sector: "all", service_rows: [{ service_line: "POISONED SMALL COHORT", headcount: 4, share: 1 }], country_rows: [], worker_type_rows: [], role_family_rows: [], job_family_group_rows: [] }]), scope_rollup: ok([{ country_code: "SG", source_headcount: 3186, scoped_headcount: 2608, excluded_headcount: 578 }]), metrics: ok([{ country_code: "SG", count: 4 }]), insight_cards: ok([{ country_code: "SG", count: 3186 }]) };
 assert.deepEqual(Object.keys(projectBindings(poisoned, "m1")), [], "Executive projection never passes count bindings to the renderer");
-assert.deepEqual(sorted(Object.keys(projectBindings(poisoned, "landscape"))), ["job_family"], "Landscape projection excludes the poisoned composition payload");
+assert.deepEqual(sorted(Object.keys(projectBindings(poisoned, "landscape"))), [], "Landscape projection excludes poisoned job-family values and links");
 const renderedStates = [];
 factoryContext.window.BettyBoardUI = { render: (_host, id, data) => renderedStates.push({ id, data }) };
 let executiveReady;
@@ -160,12 +160,17 @@ const landscape = renderedStates.at(-1).data;
 assert.equal(renderedStates.at(-1).id, "landscape");
 assert.ok(landscape.metrics.every((metric) => metric.count === "Withheld for privacy"));
 assert.equal(landscape.total, "Withheld for privacy", "job-family totals are withheld when sectors are not proven disjoint");
-assert.ok(landscape.groupLinks.every((link) => link.count === "Withheld for privacy"), "job-family link counts are withheld");
+assert.deepEqual(landscape.groupLinks, [], "job-family links are withheld before reaching the browser");
 assert.equal(landscape.otherGroup, "Withheld for privacy", "derived Other counts are withheld");
 assert.equal(landscape.composition.length, 5, "static composition labels remain available");
 assert.ok(landscape.composition.every((section) => section.note === "Figures are withheld for privacy."), "composition is replaced by neutral withheld states");
-assert.ok(!JSON.stringify(landscape.composition).includes("POISONED SMALL COHORT"), "poisoned values and labels never reach the renderer");
+assert.ok(!JSON.stringify(landscape).includes("POISONED"), "poisoned job-family values and labels never reach the renderer");
 assert.doesNotMatch(html, /Withheld\s*\(<5\)/, "masked values never disclose the suppression threshold");
+assert.match(html, /Withheld for privacy\./, "empty family links use neutral privacy wording");
+assert.match(html, /Job-family data withheld for privacy/, "scope status clearly says job-family data is withheld");
+assert.match(html, /children:"Withheld for privacy"/, "family total badge cannot show a null count");
+assert.doesNotMatch(html, /people in this slice|Slice total:/, "withheld totals do not render as raw null values");
+assert.doesNotMatch(html, /Complete source slice|Partial source slice|Counts are read within this exact source slice|No links in this zero-count slice/, "stale source-slice and zero-count claims are absent");
 
 
 const mountCalls = [];
