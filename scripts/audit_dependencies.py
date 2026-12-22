@@ -189,11 +189,11 @@ def report_findings(report: dict[str, Any]) -> int:
             fixes = ", ".join(vuln["fix_versions"]) or "none"
             aliases = " ".join(vuln.get("aliases", []))
             print(f"  {dep['name']} {dep['version']}  {vuln['id']}  fix: {fixes}  {aliases}")
-        if os.environ.get("GITHUB_ACTIONS"):
-            print(
-                f"::error title=Dependency audit::{dep['name']} {dep['version']} "
-                f"{vuln['id']} fix: {fixes} {aliases}"
-            )
+            if os.environ.get("GITHUB_ACTIONS"):
+                print(
+                    f"::error title=Dependency audit::{dep['name']} {dep['version']} "
+                    f"{vuln['id']} fix: {fixes} {aliases}"
+                )
     announce(
         "VULNERABLE",
         f"{count} known {plural} in {len(vulnerable)} of {audited} locked dependencies",
