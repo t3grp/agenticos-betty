@@ -176,7 +176,9 @@ def test_phase3_issue_430_sensitive_field_examples_are_refused(key: str):
 @pytest.mark.parametrize("key", ["net_income", "email_template", "phone_system", "wage_gap_report"])
 def test_phase3_issue_430_valid_report_fields_are_not_refused(key: str):
     assert forbidden_columns_in({key: "ordinary synthetic output"}) == []
-    assert build_artifact("orchestrator", {key: "ordinary synthetic output"})["slug"] == "orchestrator"
+    assert (
+        build_artifact("orchestrator", {key: "ordinary synthetic output"})["slug"] == "orchestrator"
+    )
 
 
 def test_phase3_field_guard_does_not_scan_values():

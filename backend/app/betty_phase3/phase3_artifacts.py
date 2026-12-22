@@ -360,7 +360,11 @@ def _is_forbidden_key(key: Any) -> bool:
     if raw.lower() in SAFE_FIELD_NAMES or compact in SAFE_FIELD_COMPACT:
         return False
     # Numeric suffixes are common in imported identifiers (for example nric1).
-    if any(re.fullmatch(rf"{re.escape(token)}\d+", part) for token in FORBIDDEN_TOKENS for part in tokens):
+    if any(
+        re.fullmatch(rf"{re.escape(token)}\d+", part)
+        for token in FORBIDDEN_TOKENS
+        for part in tokens
+    ):
         return True
     if token_set & PERSON_NUMBER_FIELDS and token_set & PERSON_NUMBER_QUALIFIERS:
         return True
