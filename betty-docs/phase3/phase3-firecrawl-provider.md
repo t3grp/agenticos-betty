@@ -17,3 +17,11 @@ Checklist:
 - [x] Default-off env gate, synthetic tests pass locally
 - [ ] Live key via secure store, pilot on cleared public sources
 - [ ] Signed-in UI, UAT, security review
+
+Update (integrations surface): live call wired (`scrape_live`, Firecrawl
+v2 scrape, URL only, vendor text never echoed), routes
+`GET /api/v1/betty/phase3/firecrawl/status` and
+`POST /api/v1/betty/phase3/firecrawl/scrape`, Integrations tab in
+BettyOS. Still default-off; live key/call in BettyOS unverified until
+the deployment key + flag and a cleared public-source pilot. See
+`phase3-integrations.md`.

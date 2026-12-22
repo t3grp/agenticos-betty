@@ -1,7 +1,7 @@
 import { ApiError, apiClient } from "@/lib/api-client";
 
 /**
- * Betty Phase 3 — the remaining twelve features (issue #387, plan #415):
+ * Betty Phase 3 — the remaining features (issue #387, plan #415):
  * deployment, pilot review, scheduled refresh, reconciliation rules,
  * scale-out, care hooks, agent tuning, production UAT, connectors,
  * quarterly 5B, security review and the learning loop.
@@ -12,9 +12,9 @@ import { ApiError, apiClient } from "@/lib/api-client";
  * fixture fallback for these twelve — if the backend is default-off
  * (`BETTY_PHASE3_SYNTHETIC_ENABLED` unset), not wired yet, or refuses the
  * caller, the panel renders an unavailable state instead of invented
- * figures. The first seven Phase 3 views still read the labelled fixture
- * in ./phase3.ts; migrating them onto the same envelope is a follow-up,
- * not something this module silently does for them.
+ * figures. The core views read the backend core aggregate on the same
+ * envelope (./phase3.ts), falling back to a labelled fixture while the
+ * API is default-off; these twelve deliberately have no such fallback.
  *
  * Every answer must carry the Phase3Envelope label (synthetic, draft,
  * persisted nothing, commits nothing). An answer without it is refused
@@ -33,6 +33,7 @@ export type Phase3Envelope<T = unknown> = {
 };
 
 export type Phase3ExtensionFeatureId =
+  | "integrations"
   | "deployment"
   | "pilotSupport"
   | "scheduledRefresh"
@@ -47,6 +48,7 @@ export type Phase3ExtensionFeatureId =
   | "learningLoop";
 
 export type Phase3ExtensionTab =
+  | "integrations"
   | "deployment"
   | "pilotReview"
   | "refresh"
@@ -77,6 +79,12 @@ export type Phase3ExtensionFeature = {
  * this table is the only frontend place that changes.
  */
 export const PHASE3_EXTENSION_FEATURES: readonly Phase3ExtensionFeature[] = [
+  {
+    id: "integrations",
+    tab: "integrations",
+    endpoint: "/betty/phase3/integrations/synthetic",
+    moduleSlug: "integrations",
+  },
   {
     id: "connectorsSecurity",
     tab: "connectors",

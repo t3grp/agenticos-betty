@@ -30,11 +30,12 @@ import {
  * twelve remaining features (connectors, security, deployment, rules,
  * refresh, pilot review, quarterly 5B, care, agent tuning, learning,
  * scale-out, UAT) as extension tabs. Tabs live in `?tab=` so a link
- * reproduces the view (same pattern as BettyPlanning). The first seven
- * views read a labelled synthetic fixture (lib/betty/phase3.ts); the
- * extension tabs read the backend synthetic envelope with no fixture
- * fallback (lib/betty/phase3-extensions.ts) and show an unavailable
- * state while it is default-off. Nothing here can commit headcount,
+ * reproduces the view (same pattern as BettyPlanning). The core views
+ * read the backend synthetic aggregate (lib/betty/phase3.ts) and fall
+ * back to a labelled fixture, named as such in the banner, while that
+ * API is default-off; the extension tabs read the backend synthetic
+ * envelope with no fixture fallback (lib/betty/phase3-extensions.ts)
+ * and show an unavailable state while it is default-off. Nothing here can commit headcount,
  * budget or hires — sign-off actions stay disabled because agents draft
  * and named owners sign off outside this page.
  */
@@ -141,7 +142,7 @@ export function BettyPhase3() {
       <div role="note" className={`${CARD} border-[var(--betty-accent-500)]`}>
         <p className="text-sm font-semibold">{t("synthetic.title")}</p>
         <p className={MUTED}>
-          {t("synthetic.body", {
+          {t(data.dataSource.origin === "backend" ? "synthetic.backendBody" : "synthetic.body", {
             loadId: data.loadId,
             generatedAt: formatBettyTimestamp(locale, data.generatedAt),
           })}
@@ -205,7 +206,7 @@ export function BettyPhase3() {
                   row.ambitionFte,
                   row.atpFte,
                   row.openRoles,
-                  row.bookedFte,
+                  row.bookedFte ?? "—",
                   <span key="join" className={CHIP}>
                     {t(`spine.joinState.${row.joinState}`)}
                   </span>,
@@ -282,11 +283,11 @@ export function BettyPhase3() {
                 cells={[
                   row.rp,
                   row.month,
-                  `${row.revenueGrowthPct}%`,
+                  row.revenueGrowthPct === null ? "—" : `${row.revenueGrowthPct}%`,
                   row.affordableFte,
-                  row.ambitionFte,
-                  row.atpFte,
-                  phase3HeadroomFte(row),
+                  row.ambitionFte ?? "—",
+                  row.atpFte ?? "—",
+                  phase3HeadroomFte(row) ?? "—",
                   <>
                     {row.placeholder && (
                       <span className={CHIP}>{t("affordability.placeholder")}</span>

@@ -38,11 +38,11 @@ const ENVELOPE = {
 };
 
 describe("betty phase3 extension registry", () => {
-  it("covers the twelve remaining features exactly once, UAT last", () => {
-    expect(PHASE3_EXTENSION_FEATURES).toHaveLength(12);
-    expect(new Set(PHASE3_EXTENSION_FEATURES.map((feature) => feature.id)).size).toBe(12);
-    expect(new Set(PHASE3_EXTENSION_FEATURES.map((feature) => feature.tab)).size).toBe(12);
-    expect(new Set(PHASE3_EXTENSION_FEATURES.map((feature) => feature.endpoint)).size).toBe(12);
+  it("covers the remaining features exactly once, UAT last", () => {
+    expect(PHASE3_EXTENSION_FEATURES).toHaveLength(13);
+    expect(new Set(PHASE3_EXTENSION_FEATURES.map((feature) => feature.id)).size).toBe(13);
+    expect(new Set(PHASE3_EXTENSION_FEATURES.map((feature) => feature.tab)).size).toBe(13);
+    expect(new Set(PHASE3_EXTENSION_FEATURES.map((feature) => feature.endpoint)).size).toBe(13);
     expect(PHASE3_EXTENSION_FEATURES.at(-1)?.id).toBe("productionUat");
     for (const feature of PHASE3_EXTENSION_FEATURES) {
       expect(feature.endpoint).toMatch(/^\/betty\/phase3\/[a-z0-9-]+\/synthetic$/);

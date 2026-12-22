@@ -388,3 +388,106 @@ async def test_agent_tuning_evaluate_promotes_nothing(monkeypatch: pytest.Monkey
     assert data["scores"]["gate_pass"] is False
     assert data["promotion_preview"]["promoted"] is False
     assert data["promotion_preview"]["owner_sign_off_required"] is True
+
+
+async def test_core_synthetic_refuses_until_enabled(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv(ENABLED_ENV, raising=False)
+    for open_client in _client_for(OrgRoleName.ADMIN):
+        async with open_client() as http:
+            response = await http.get(_url("/core/synthetic"))
+    assert response.status_code == 503
+    assert ENABLED_ENV in response.text
+
+
+async def test_core_synthetic_member_without_betty_view_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    for open_client in _client_for(OrgRoleName.MEMBER):
+        async with open_client() as http:
+            response = await http.get(_url("/core/synthetic"))
+    assert response.status_code == 403
+
+
+@pytest.mark.skipif(not _merged("talent_spine_data_loading"), reason="core modules not merged yet")
+async def test_core_synthetic_wires_all_seven_core_views(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv(ENABLED_ENV, "1")
+    for open_client in _client_for(OrgRoleName.OWNER):
+        async with open_client() as http:
+            response = await http.get(_url("/core/synthetic"))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["synthetic"] is True
+    assert body["state"] == "draft"
+    assert body["persisted"] is False
+    assert body["commits_nothing"] is True
+    data = body["data"]
+    assert data["dataSource"] == {
+        "type": "synthetic",
+        "origin": "backend",
+        "label": "Synthetic backend payload — Phase 3 modules, default-off flag on",
+    }
+    # Spine rows come from the join-key synthetic run, planted mismatch
+    # visible as unmatched, never dropped or force-matched.
+    assert [row["joinState"] for row in data["spine"]] == [
+        "matched",
+        "unmatched",
+        "matched",
+    ]
+    assert all(row["bookedFte"] is None for row in data["spine"])
+    assert data["loadReport"]["received"] == (
+        data["loadReport"]["accepted"] + data["loadReport"]["quarantined"]
+    )
+    # The three reconciliations, exactly once each, totals consistent
+    # with the module summaries the per-module route exposes.
+    assert sorted(row["id"] for row in data["reconciliations"]) == [
+        "ambitionToRp",
+        "capabilityToRp",
+        "revenueToAtp",
+    ]
+    ambition = next(row for row in data["reconciliations"] if row["id"] == "ambitionToRp")
+    assert ambition["leftFte"] == 22.0
+    assert ambition["rightFte"] == 18.0
+    assert ambition["unmatchedFte"] == 4.0
+    # Affordability: the RP with a revenue line is real, the known RP
+    # without one is the module's flagged placeholder with no invented
+    # ambition or growth.
+    by_rp = {row["rp"]: row for row in data["affordability"]}
+    assert by_rp["RP-A"]["placeholder"] is False
+    assert by_rp["RP-B"]["placeholder"] is True
+    assert by_rp["RP-B"]["ambitionFte"] is None
+    assert by_rp["RP-B"]["revenueGrowthPct"] is None
+    # Routing covers every channel outcome once, briefs every audience,
+    # and the sign-off queue carries the in-review submission.
+    assert sorted(row["channel"] for row in data["routing"]) == [
+        "contractor",
+        "externalHire",
+        "internal",
+        "reskill",
+        "unrouted",
+    ]
+    assert sorted(row["audience"] for row in data["briefs"]) == [
+        "cgLeads",
+        "engineLeads",
+        "planningLead",
+        "rpLeads",
+        "scouts",
+        "tscFinance",
+    ]
+    assert all(row["state"] == "draft" for row in data["briefs"])
+    assert data["signOffQueue"][0]["state"] == "inReview"
+    assert data["signOffQueue"][0]["missingRoles"] == [
+        "rpLead",
+        "engineLead",
+        "tscFinance",
+    ]
+    assert sorted(row["agent"] for row in data["agents"]) == [
+        "affordability",
+        "briefs",
+        "channelRouting",
+        "orchestrator",
+        "reconciliation",
+        "talentPlanning",
+    ]

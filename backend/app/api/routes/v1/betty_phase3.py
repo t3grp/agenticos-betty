@@ -31,6 +31,7 @@ from app.schemas.betty_phase3 import (
     ChannelRoutingRequest,
     ConnectorsSecurityRequest,
     DeploymentAwsRequest,
+    FirecrawlScrapeRequest,
     LearningLoopRequest,
     OrchestratorDraftRequest,
     Phase3Envelope,
@@ -62,6 +63,16 @@ async def phase3_status(ctx: Auth) -> Any:
     every other route here answers 503 until the flag is set.
     """
     return service.status()
+
+
+@router.get("/core/synthetic", response_model=Phase3Envelope)
+async def core_synthetic(ctx: Auth) -> Any:
+    """The seven core views (spine, reconciliations, affordability,
+    routing, briefs, sign-off queue, agents) as one payload computed
+    from the modules' synthetic runs, in the shape the console renders.
+    Refuses while default-off, like every other synthetic route here;
+    the console then falls back to its labelled fixture."""
+    return service.core_synthetic()
 
 
 @router.get("/orchestrator/synthetic", response_model=Phase3Envelope)
@@ -469,3 +480,46 @@ async def bedrock_draft(data: BedrockDraftRequest, ctx: Auth, db: DBSession) -> 
     the labelled synthetic fallback and provenance hashes.
     """
     return await service.bedrock_draft(data, ctx, db)
+
+
+# Integrations surface (refs #387): Bedrock / Firecrawl / KB / BEE status
+# plus the Firecrawl scrape route. Same router, same `betty:view` gate.
+# Status answers while disabled (configuration shape only, live claims
+# unverified); the scrape route keeps the synthetic gate, the
+# terms/robots/host gate, and Firecrawl's own default-off flag.
+
+
+@router.get("/integrations/status", response_model=Phase3Envelope)
+async def integrations_status(ctx: Auth) -> Any:
+    """Bedrock, Firecrawl, KB ingestion and BEE: shape + exact live asks."""
+    return service.integrations_status_envelope()
+
+
+@router.get("/integrations/synthetic", response_model=Phase3Envelope)
+async def integrations_synthetic(ctx: Auth) -> Any:
+    """The Integrations tab payload, behind the synthetic gate."""
+    return service.integrations_synthetic()
+
+
+@router.get("/firecrawl/status", response_model=Phase3Envelope)
+async def firecrawl_status(ctx: Auth) -> Any:
+    """Firecrawl provider shape; the key value is never echoed."""
+    return service.firecrawl_status_envelope()
+
+
+@router.post("/firecrawl/scrape", response_model=Phase3Envelope)
+async def firecrawl_scrape(data: FirecrawlScrapeRequest, ctx: Auth) -> Any:
+    """Scrape one cleared public URL, or answer the synthetic stand-in.
+
+    Public data only. Barred job-board hosts, uncleared terms, robots
+    disallowance and non-https URLs refuse before any live call;
+    disabled/unkeyed or vendor failure answers labelled synthetic.
+    Draft only: the owner role signs off outside this API.
+    """
+    return await service.firecrawl_scrape(data)
+
+
+@router.get("/bee/status", response_model=Phase3Envelope)
+async def bee_status(ctx: Auth) -> Any:
+    """BEE workflow registry/status: honest not-running/refused states."""
+    return service.bee_status_envelope()

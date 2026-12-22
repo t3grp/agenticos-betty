@@ -671,3 +671,21 @@ class BedrockDraftRequest(_SyntheticInput):
     module: str = Field(pattern=r"^[a-z][a-z0-9_]{1,63}$")
     task: str = Field(min_length=1, max_length=4000)
     owner_role: str = Field(default="TP&O", pattern=OWNER_LABEL_PATTERN)
+
+
+class FirecrawlScrapeRequest(_SyntheticInput):
+    """One public URL for the Firecrawl provider (default-off).
+
+    Public data only: the caller declares the source's terms state and
+    robots allowance, and the service refuses anything not cleared, any
+    barred job-board host, and any non-https URL before a live call.
+    With the provider disabled or unkeyed the answer is the labelled
+    synthetic stand-in, never a silent live scrape.
+    """
+
+    source_id: str = Field(min_length=1, max_length=128)
+    url: str = Field(min_length=1, max_length=2048)
+    terms: Literal["cleared", "unknown", "prohibited"] = "unknown"
+    robots_allowed: bool = False
+    tier: Literal[1, 2, 3] = 2
+    owner_role: str = Field(default="TP&O", pattern=OWNER_LABEL_PATTERN)
