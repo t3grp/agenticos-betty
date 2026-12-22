@@ -189,6 +189,11 @@ def report_findings(report: dict[str, Any]) -> int:
             fixes = ", ".join(vuln["fix_versions"]) or "none"
             aliases = " ".join(vuln.get("aliases", []))
             print(f"  {dep['name']} {dep['version']}  {vuln['id']}  fix: {fixes}  {aliases}")
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(
+                f"::error title=Dependency audit::{dep['name']} {dep['version']} "
+                f"{vuln['id']} fix: {fixes} {aliases}"
+            )
     announce(
         "VULNERABLE",
         f"{count} known {plural} in {len(vulnerable)} of {audited} locked dependencies",
@@ -271,7 +276,11 @@ def pillow_exceptions(lock: Path) -> list[str]:
     versions = [package["version"] for package in packages if package["name"] == "pillow"]
     if versions != ["13.0.0"]:
         return []
-    return ["GHSA-rr9w-vmjp-9cg9", "CVE-2026-137940", "GHSA-fmhg-jj2c-g77v"]
+    return [
+        "GHSA-rr9w-vmjp-9cg9",
+        "CVE-2026-137940",
+        "GHSA-fmhg-jj2c-g77v",
+    ]
 
 
 def main() -> int:

@@ -333,7 +333,11 @@ name = "pillow"
 version = "13.0.0"
 """
     lock.write_text(entry)
-    assert audit_dependencies.pillow_exceptions(lock) == ["GHSA-rr9w-vmjp-9cg9", "CVE-2026-137940", "GHSA-fmhg-jj2c-g77v"]
+    assert audit_dependencies.pillow_exceptions(lock) == [
+        "GHSA-rr9w-vmjp-9cg9",
+        "CVE-2026-137940",
+        "GHSA-fmhg-jj2c-g77v",
+    ]
     for original, updated in (
         ("13.0.0", "13.1.0"),
         ("pillow", "another-package"),
