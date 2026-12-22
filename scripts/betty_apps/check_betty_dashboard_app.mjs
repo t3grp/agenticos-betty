@@ -168,6 +168,8 @@ assert.ok(!JSON.stringify(landscape).includes("POISONED"), "poisoned job-family 
 assert.doesNotMatch(html, /Withheld\s*\(<5\)/, "masked values never disclose the suppression threshold");
 assert.match(html, /Withheld for privacy\./, "empty family links use neutral privacy wording");
 assert.match(html, /Job-family data withheld for privacy/, "scope status clearly says job-family data is withheld");
+assert.match(html, /children:"Withheld for privacy"/, "family total badge cannot show a null count");
+assert.doesNotMatch(html, /people in this slice|Slice total:/, "withheld totals do not render as raw null values");
 assert.doesNotMatch(html, /Complete source slice|Partial source slice|Counts are read within this exact source slice|No links in this zero-count slice/, "stale source-slice and zero-count claims are absent");
 
 
