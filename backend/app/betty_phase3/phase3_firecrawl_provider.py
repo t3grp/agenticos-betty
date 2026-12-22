@@ -14,7 +14,11 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
+
+if TYPE_CHECKING:
+    import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +160,7 @@ async def scrape_live(
     payload_text: str = "",
     *,
     env: Mapping[str, str] | None = None,
-    transport: object | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> ProviderResult:
     """One live Firecrawl scrape, or the labelled synthetic stand-in.
 
@@ -180,7 +184,7 @@ async def scrape_live(
     async with httpx.AsyncClient(
         timeout=60.0,
         transport=transport,
-        follow_redirects=False,  # type: ignore[arg-type]
+        follow_redirects=False,
     ) as client:
         response = await client.post(
             API_URL,
