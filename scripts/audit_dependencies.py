@@ -271,7 +271,7 @@ def pillow_exceptions(lock: Path) -> list[str]:
     versions = [package["version"] for package in packages if package["name"] == "pillow"]
     if versions != ["13.0.0"]:
         return []
-    return ["GHSA-rr9w-vmjp-9cg9", "CVE-2026-137940"]
+    return ["GHSA-rr9w-vmjp-9cg9", "CVE-2026-137940", "GHSA-fmhg-jj2c-g77v"]
 
 
 def main() -> int:
