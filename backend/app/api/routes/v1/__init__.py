@@ -76,6 +76,7 @@ from app.api.routes.v1 import agent_test_sets, eval_runs, eval_suites
 from app.api.routes.v1 import knowledge_gaps
 from app.api.routes.v1 import authoring, improvements, skill_improvements
 from app.api.routes.v1 import virtual_tables, tasks
+from app.api.routes.v1 import betty_market
 from app.api.routes.v1 import (
     failure_learning,
     workflow_approvals,
@@ -200,6 +201,7 @@ v1_router.include_router(skill_improvements.router, tags=["skill-improvements"])
 v1_router.include_router(skill_improvements.sessions, tags=["skill-improvements"])
 v1_router.include_router(skill_improvements.merges, tags=["skill-improvements"])
 v1_router.include_router(virtual_tables.router, prefix="/tables", tags=["tables"])
+v1_router.include_router(betty_market.router, prefix="/betty-market", tags=["betty-market"])
 v1_router.include_router(tasks.router, prefix="/tasks", tags=["tasks"])
 v1_router.include_router(workflows.router, prefix="/workflows", tags=["workflows"])
 v1_router.include_router(workflow_runs.router, prefix="/workflow-runs", tags=["workflow-runs"])

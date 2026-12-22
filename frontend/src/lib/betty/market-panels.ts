@@ -33,14 +33,8 @@ export const PIPELINE_TABS = [
 ] as const;
 /** Clients shows aggregate sector coverage only, on one tab. */
 export const CLIENT_TABS = ["overview"] as const;
-export const DDSS_TABS = [
-  "overview",
-  "demand",
-  "urgent",
-  "tension",
-  "competitor",
-  "action",
-] as const;
+export const DDSS_TABS = ["overview"] as const;
+const DDSS_EVIDENCE_TABS = ["overview", "demand", "urgent", "tension", "competitor", "action"];
 export const MARKET_PANELS: MarketPanel[] = [
   {
     id: "snapshot",
@@ -851,7 +845,7 @@ export const DDSS_PANELS: MarketPanel[] = [
     slice: "dataQuality",
     labels: ["label"],
     metrics: [{ field: "value", unit: "count" }],
-    tabs: ["overview"],
+    tabs: DDSS_EVIDENCE_TABS,
   },
   {
     id: "projections",
@@ -863,7 +857,7 @@ export const DDSS_PANELS: MarketPanel[] = [
         unit: "number",
       },
     ],
-    tabs: ["overview"],
+    tabs: DDSS_EVIDENCE_TABS,
   },
   {
     id: "diagnostics",
@@ -875,7 +869,7 @@ export const DDSS_PANELS: MarketPanel[] = [
         unit: "number",
       },
     ],
-    tabs: ["overview"],
+    tabs: DDSS_EVIDENCE_TABS,
   },
   {
     id: "actions",
@@ -911,6 +905,13 @@ export const DDSS_PANELS: MarketPanel[] = [
         unit: "count",
       },
     ],
+    tabs: ["demand"],
+  },
+  {
+    id: "recruitingPriority",
+    slice: "recruitingPriority",
+    labels: ["priority"],
+    metrics: [{ field: "role_count", unit: "count" }],
     tabs: ["demand"],
   },
   {
@@ -994,22 +995,15 @@ export const DDSS_PANELS: MarketPanel[] = [
     tabs: ["overview"],
   },
   {
-    id: "clientPressure",
-    slice: "priorityClients",
-    labels: ["deal_client_group"],
+    id: "competitors",
+    slice: "competitorWatch",
+    labels: ["competitor_name"],
     metrics: [
       {
-        field: "role_count",
+        field: "demand_overlap_count",
         unit: "count",
       },
-      {
-        field: "gap_roles",
-        unit: "count",
-      },
-      {
-        field: "aging_roles",
-        unit: "count",
-      },
+      { field: "talent_flow_share", unit: "percent", percentScale: "rate" },
     ],
     tabs: ["competitor"],
   },

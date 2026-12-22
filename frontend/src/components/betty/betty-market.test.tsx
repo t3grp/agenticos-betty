@@ -62,7 +62,18 @@ describe("native Market and DDSS", () => {
     expect(window.location.search).toContain("tab=market");
     expect(screen.getByRole("table", { name: "panels.flow" })).toHaveTextContent("Synthetic North");
   });
-  it("renders DDSS aggregate composition and candidate coverage", () => {
+  it.each(["demand", "urgent", "tension", "competitor", "action"])(
+    "redirects deferred DDSS tab %s to Overview without dropping scope",
+    (tab) => {
+      state.scope = `country=SG&sector=all&tab=${tab}`;
+      render(<BettyMarket moduleId="ddss-sea" />);
+      expect(window.location.search).toBe("?country=SG&sector=all&tab=overview");
+      expect(screen.getByRole("button", { name: "tabs.overview" })).toHaveAttribute(
+        "aria-pressed", "true",
+      );
+    },
+  );
+  it("renders only the DDSS demand total while breakdowns are deferred", () => {
     hook.mockReturnValue({
       isPending: false,
       isError: false,
@@ -72,7 +83,8 @@ describe("native Market and DDSS", () => {
     expect(
       within(screen.getByRole("table", { name: "panels.totals" })).getByText("240"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "panels.pipeline" })).toHaveTextContent("66.7%");
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+    expect(screen.getByText("ddssBreakdownsDeferred")).toBeInTheDocument();
     expect(screen.getByText("ddssExcluded")).toBeInTheDocument();
   });
   it.each([
