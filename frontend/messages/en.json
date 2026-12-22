@@ -1,4 +1,188 @@
 {
+  "appWorkspace": {
+    "edit": "Edit draft",
+    "draft": "Draft",
+    "document": "Document",
+    "slides": "Slides",
+    "html": "HTML",
+    "title": "Title",
+    "create": "New app",
+    "private": "Your draft starts private. Publish when it’s ready.",
+    "conflict": "The draft changed. Save a private copy to keep your edits.",
+    "published": "Changes published",
+    "comments": "Comments",
+    "publishShort": "Publish",
+    "publish": "Publish changes",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "offline": "Connection lost",
+    "copy": "Save a copy",
+    "preview": "Preview",
+    "source": "Source",
+    "visual": "Visual editor",
+    "history": "Edit history",
+    "share": "Share",
+    "back": "Back",
+    "retry": "Retry",
+    "latest": "Published version",
+    "privateNotes": "Editors only",
+    "reply": "Reply",
+    "resolve": "Resolve",
+    "reopen": "Reopen",
+    "suggest": "Suggest an edit",
+    "accept": "Accept",
+    "reject": "Reject",
+    "accepted": "Accepted",
+    "rejected": "Rejected",
+    "comment": "Add a comment",
+    "post": "Post",
+    "mention": "Mention someone",
+    "ask": "Ask an agent",
+    "quote": "Selected text",
+    "replacement": "Suggested text",
+    "clear": "Clear",
+    "noComments": "No comments yet",
+    "close": "Close",
+    "noChanges": "No edits yet",
+    "before": "Before",
+    "after": "After",
+    "publishHint": "Readers will see this version. Pinned links stay unchanged.",
+    "publishData": "Publishing includes the displayed values from Tables. Anyone with access to the page can read them.",
+    "link": "Link data",
+    "freeze": "Freeze values",
+    "insert": "Insert",
+    "field": "Column",
+    "table": "Table",
+    "record": "Record",
+    "unavailable": "Some values could not be loaded.",
+    "agentWorking": "Preparing suggestions…",
+    "shareSuggestion": "Share suggestion",
+    "changes": "Changes",
+    "workingCopy": "Working copy",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "anonymous": "Former member",
+    "requestFailed": "Couldn’t load the result.",
+    "shareHint": "Only editors can see this draft.",
+    "selectHint": "Select text to suggest a change.",
+    "dataHint": "Paste the reference into a text box or chart value.",
+    "copied": "Reference copied",
+    "currentValues": "Current values"
+  },
+  "appDocuments": {
+    "hideKeyboard": "Hide keyboard",
+    "format": "Text formatting",
+    "body": "Document body",
+    "write": "Start writing…",
+    "paragraph": "Paragraph",
+    "style": "Text style",
+    "heading": "Heading {level}",
+    "bold": "Bold",
+    "italic": "Italic",
+    "code": "Inline code",
+    "quote": "Quote",
+    "bullets": "Bulleted list",
+    "numbers": "Numbered list",
+    "undo": "Undo",
+    "redo": "Redo",
+    "insertVisual": "Insert a visual",
+    "visualCopy": "Insert a copy. Anyone who can open the document will see this visual.",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "noVisuals": "No recent visuals",
+    "docx": "DOCX",
+    "importDocx": "Insert from DOCX",
+    "exportDocx": "Download DOCX",
+    "conversion": "DOCX keeps text and tables. Layout and media may differ. Visuals export as captions."
+  },
+  "appFiles": {
+    "single": "Insert one file at a time.",
+    "insert": "Insert file",
+    "pick": "Choose a file or drop it here",
+    "unsupported": "This file type is not supported.",
+    "tooLarge": "Choose a non-empty file up to 100 MB.",
+    "processing": "Processing file…",
+    "failed": "Could not open the file. Check its format and size, then try again.",
+    "appQuota": "This file exceeds the storage limit for this App.",
+    "orgQuota": "This file exceeds your organization’s storage or file count limit for Apps.",
+    "display": "Display as",
+    "embed": "Preview",
+    "card": "File card",
+    "link": "Link",
+    "formats": "PDF, PNG, JPG, WebP, GIF, MP4, WebM, MP3, M4A, Ogg, Opus, WAV · 100 MB"
+  },
+  "appSlides": {
+    "font": "Font",
+    "italic": "Italic",
+    "underline": "Underline",
+    "left": "Align left",
+    "center": "Center",
+    "right": "Align right",
+    "shape": "Shape",
+    "rectangle": "Rectangle",
+    "ellipse": "Ellipse",
+    "line": "Line",
+    "arrow": "Arrow",
+    "column": "Column",
+    "bar": "Bar",
+    "area": "Area",
+    "layers": "Layers",
+    "layer": "Select layer {name}",
+    "useTemplate": "Use as template",
+    "copyFailed": "Could not create a private copy.",
+    "new": "Add slide",
+    "text": "Text",
+    "image": "Image",
+    "chart": "Chart",
+    "background": "Background",
+    "imageFailed": "Choose a PNG or JPEG under 3 MB and 16 megapixels.",
+    "tooLarge": "The presentation is too large. Try smaller images.",
+    "invalid": "Check the slide data or reduce the number of objects.",
+    "empty": "Add text, an image or a chart.",
+    "hint": "Select an object to edit it. Drag to move it.",
+    "slides": "Slides",
+    "slide": "Slide {n}",
+    "previousSlide": "Previous slide",
+    "nextSlide": "Next slide",
+    "earlier": "Move slide earlier",
+    "later": "Move slide later",
+    "duplicate": "Duplicate slide",
+    "delete": "Delete slide",
+    "deleteQuestion": "Remove slide {n} and all its objects from the draft?",
+    "cancel": "Cancel",
+    "inline": "Edit text on slide",
+    "resize": "Resize object",
+    "value": "Value",
+    "label": "Label",
+    "removePoint": "Remove data point",
+    "addPoint": "Add data point",
+    "color": "Color",
+    "size": "Font size",
+    "bold": "Bold",
+    "width": "Width",
+    "height": "Height",
+    "front": "Bring to front",
+    "remove": "Remove object",
+    "alt": "Image description",
+    "files": "Presentation files",
+    "import": "Import PPTX",
+    "export": "Export PPTX",
+    "downloadTemplate": "Download HTML template",
+    "importFailed": "Could not import this PPTX. Check the file format and size.",
+    "exportFailed": "Could not export this presentation.",
+    "missingData": "Check the chart’s linked values before exporting.",
+    "replace": "Replace the slides in this draft?",
+    "limits": "Text, basic shapes, PNG and JPEG images and single-series charts are editable. Layouts and fonts may change.",
+    "report": "Slides imported — {count}. Objects skipped — {skipped}."
+  },
+  "chatChoices": {
+    "open": "Open draft",
+    "save": "Save to Apps",
+    "storage": "Your choice could not be saved on this device.",
+    "failed": "Could not save your draft. Try again.",
+    "sources": "Data sources",
+    "retrieved": "Retrieved {time}"
+  },
   "sharedAttribution": {
     "madeWith": "Made with <name>AgenticOS</name>",
     "cta": "Run your own AgenticOS",
@@ -8,77 +192,59 @@
   },
   "admin": {
     "accountActions": "Account actions",
+    "impersonateHint": "Start a session as this user to troubleshoot their experience.",
+    "reactivateHint": "Let this user sign in again.",
+    "activeSessions": "Active sessions",
+    "passwordReset": "Reset password",
+    "passwordResetHint": "Send a reset email to {email} or copy a one-hour link to share directly. The link can be used once.",
+    "copyPasswordResetLink": "Copy reset link",
+    "sendPasswordResetEmail": "Send reset email",
+    "passwordResetLink": "Password reset link",
+    "passwordResetLinkCopied": "Reset link copied",
+    "passwordResetEmailSent": "Reset email sent",
+    "passwordResetFailed": "Could not issue a password reset.",
+    "close": "Close",
     "actions": "Actions",
     "active": "Active",
-    "activeSessions": "Active sessions",
     "all": "All",
     "appAdmin": "Deployment admin",
     "archived": "Archived",
     "cancel": "Cancel",
-    "close": "Close",
     "conversations": "Conversations",
     "copy": "Copy",
     "copyFailed": "Copy failed",
-    "copyPasswordResetLink": "Copy reset link",
     "couldnTLoadConversations": "Couldn't load conversations.",
     "created": "Created",
     "date": "Date",
     "delete": "Delete",
     "deleteUser": "Delete user",
     "deleteUserNamed": "Delete {email}?",
-    "demote": "Remove deployment admin",
-    "demoteLosesEveryAdminSurface": "They lose every /admin page and the cross-tenant reads behind it. Only another deployment admin, or the CLI, can give it back.",
-    "demoteUser": "Remove admin",
-    "demoteUserNamed": "Remove deployment administration from {email}?",
     "dislikes": "Dislikes",
     "displayName": "Display name",
     "email": "Email",
-    "emailCopied": "Email copied",
     "failedDeleteUser": "Failed to delete user",
     "failedImpersonateUser": "Failed to impersonate user",
     "failedLoadUsers": "Failed to load users",
     "failedUpdateUser": "Failed to update user",
     "impersonate": "Open as user",
-    "impersonateHint": "Start a session as this user to troubleshoot their experience.",
+    "nowActingAs": "Now acting as {email}",
     "joined": "Joined",
-    "lastSeen": "Last seen",
     "likes": "Likes",
-    "memberships": "Access",
-    "membershipsCouldNotBeRead": "The organizations could not be read.",
     "message": "Message",
     "messageCountShort": "{count} msg",
     "messages": "Messages",
     "name": "Name",
-    "neverSignedIn": "Never signed in",
-    "newestSession": "newest {when}",
     "noConversationsFound": "No conversations.",
-    "noMemberships": "In no organizations.",
-    "nowActingAs": "Now acting as {email}",
-    "openSessions": "{count, plural, =0 {No sessions open} =1 {1 session open} other {# sessions open}}",
     "owner": "Owner",
-    "passwordReset": "Reset password",
-    "passwordResetEmailSent": "Reset email sent",
-    "passwordResetFailed": "Could not issue a password reset.",
-    "passwordResetHint": "Send a reset email to {email} or copy a one-hour link to share directly. The link can be used once.",
-    "passwordResetLink": "Password reset link",
-    "passwordResetLinkCopied": "Reset link copied",
     "permanentlyRemovesUserTheir": "Permanently removes the user, their conversations, and credit balance. This can't be undone.",
-    "personalOrg": "Personal",
-    "promoteAdmin": "Grant deployment admin",
-    "promoteGrantsEveryTenant": "They gain every /admin page and every permission in every organization on this deployment, including ones they are not a member of.",
-    "promoteUserNamed": "Give {email} deployment administration?",
+    "grantAdminCli": "To grant deployment admin access, run this command on the server. Only the CLI can change this access.",
+    "revokeAdminCli": "To revoke deployment admin access, run this command on the server. Only the CLI can change this access.",
+    "adminCliEmail": "Replace EMAIL with the email address of this account.",
     "reactivate": "Reactivate",
-    "reactivateHint": "Let this user sign in again.",
     "recentConversations": "Recent conversations",
     "search": "Search...",
-    "sendPasswordResetEmail": "Send reset email",
-    "sessions": "Sessions",
-    "sessionsCouldNotBeRead": "The sessions could not be read.",
     "status": "Status",
     "suspend": "Suspend",
-    "suspendSignsThemOutImmediately": "They are signed out immediately and cannot sign in again until somebody reactivates the account.",
-    "suspendUser": "Suspend",
-    "suspendUserNamed": "Suspend {email}?",
     "suspended": "Suspended",
     "title": "Title",
     "untitled": "Untitled",
@@ -89,6 +255,20 @@
     "userUpdated": "User updated",
     "users": "Users",
     "view": "View",
+    "lastSeen": "Last seen",
+    "neverSignedIn": "Never signed in",
+    "memberships": "Access",
+    "noMemberships": "In no organizations.",
+    "membershipsCouldNotBeRead": "The organizations could not be read.",
+    "openSessions": "{count, plural, =0 {No sessions open} =1 {1 session open} other {# sessions open}}",
+    "newestSession": "newest {when}",
+    "personalOrg": "Personal",
+    "suspendUserNamed": "Suspend {email}?",
+    "suspendSignsThemOutImmediately": "They are signed out immediately and cannot sign in again until somebody reactivates the account.",
+    "suspendUser": "Suspend",
+    "emailCopied": "Email copied",
+    "sessions": "Sessions",
+    "sessionsCouldNotBeRead": "The sessions could not be read.",
     "unconfirmed": "Unconfirmed",
     "emailAddressStatus": "Email address",
     "emailNotConfirmed": "Not confirmed yet",
@@ -1776,6 +1956,7 @@
     "failedLoadCommands": "Failed to load commands",
     "failedRenameConversation": "Failed to rename conversation",
     "failedRestoreConversation": "Failed to restore conversation",
+    "failedStopTurn": "Couldn't stop this turn. Try again if it is still running.",
     "failedToGenerateLink": "Failed to generate link",
     "failedToRevoke": "Failed to revoke access",
     "failedToShare": "Failed to share conversation",
@@ -2056,6 +2237,7 @@
       "workingFor": "Working for {duration}…",
       "thoughtFor": "Thought for {duration}",
       "worked": "Worked · {count, plural, =1 {1 step} other {# steps}}",
+      "partialText": "Last update · No final answer",
       "workedFor": "Worked for {duration} · {count, plural, =1 {1 step} other {# steps}}",
       "elapsedSeconds": "{seconds}s",
       "elapsedMinutes": "{minutes}m{seconds, plural, =0 {} other { #s}}",
@@ -2076,6 +2258,9 @@
       "starting": "Working out what you need",
       "workingOutAnswer": "Working out the answer"
     },
+    "stopNotSent": "Could not send the stop request. The connection is closed.",
+    "stopUnconfirmed": "The stop request is unconfirmed. Check the chat for the run's status.",
+    "stopFollowingNotSent": "Could not send the request to stop following. The connection is closed.",
     "turnInterrupted": "The connection dropped mid-answer. Check this chat for the run's status and any saved reply.",
     "turnRecentSteps": "Recent steps · results unavailable",
     "turnChecked": "Checked the saved conversation.",
@@ -2563,6 +2748,20 @@
       "failed": "The browser could not be reached"
     },
     "conversationActions": "Conversation actions",
+    "answerMedia": {
+      "code": "Code",
+      "preview": "Preview",
+      "image": "Image",
+      "read": "Read aloud",
+      "pause": "Pause",
+      "resume": "Resume",
+      "stop": "Stop reading",
+      "expand": "Expand call",
+      "minimize": "Minimize call",
+      "unavailable": "Could not read this message aloud on this device.",
+      "play": "Play",
+      "seek": "Playback position"
+    },
     "imageNotLoaded": "Image (not loaded)",
     "whileWorking": {
       "steersWaiting": "Sent into the task - it reads it at its next step"
@@ -2766,41 +2965,46 @@
       "unnamed": "{reason, select, version_deleted {A skill this agent uses is unavailable: the version it is pinned to was deleted. The agent answers without it.} fork_deleted {A skill this agent uses is unavailable: the fork it follows was deleted. The agent answers without it.} other {A skill this agent uses is unavailable: it was deleted. The agent answers without it.}}"
     },
     "workspace": {
-      "allFiles": "Back to all files",
-      "browser": "Browser",
-      "browserEmpty": "Enter a website and ask the agent to open its hosted browser. Opening this panel does not start a session.",
-      "browserPrompt": "Open {url} in your hosted browser and show the page. Do not access my local browser or computer.",
-      "browserUnavailable": "This agent is not configured for hosted browser use. Update and publish its Browser settings to start it here.",
-      "busy": "Wait for the current turn to finish before starting a session.",
-      "chooseAgent": "Select an agent to start a hosted session.",
-      "close": "Close workspace",
-      "computer": "Computer",
-      "computerEmpty": "Ask the agent to start its hosted computer and show the desktop. Opening this panel does not start a session.",
-      "computerPrompt": "Start your hosted computer and show me a screenshot of its desktop once it is ready. Do not access my local computer.",
-      "computerUnavailable": "This agent is not configured for hosted computer use. Update and publish its Computer settings to start it here.",
-      "computerWaiting": "Waiting for the computer’s screenshot…",
-      "desktop": "Desktop",
-      "disconnected": "Reconnect to the chat before starting a session.",
-      "expand": "Expand workspace",
-      "files": "Files",
-      "lastView": "Last view",
-      "lastViewHint": "This is the last captured view. Ask the agent for a fresh view to continue.",
-      "localSelected": "This chat is using tools on your own computer. Switch those off in Chat controls before starting a hosted session here.",
-      "open": "Open workspace",
-      "openBrowser": "Open Browser",
-      "openComputer": "Open Computer",
       "rail": "Workspace",
-      "readOnly": "You can view this conversation, but cannot start a session here.",
+      "title": "Workspace",
+      "apps": "Apps",
+      "writing": "Writing…",
+      "publishing": "Publishing…",
+      "livePreview": "Live preview",
+      "switchApp": "Switch app",
+      "visuals": "Visuals",
+      "browser": "Browser",
+      "files": "Files",
       "resize": "Resize workspace panel",
-      "roomComposer": "Mention the agent you want in the room composer and ask them to open the browser or computer.",
+      "computerWaiting": "Waiting for the computer’s screenshot…",
+      "computerEmpty": "Ask the agent to start its hosted computer and show the desktop. Opening this panel does not start a session.",
       "startBrowser": "Ask agent to open browser",
       "startComputer": "Ask agent to start computer",
-      "title": "Workspace",
+      "browserPrompt": "Open {url} in your hosted browser and show the page. Do not access my local browser or computer.",
+      "computerPrompt": "Start your hosted computer and show me a screenshot of its desktop once it is ready. Do not access my local computer.",
+      "lastView": "Last view",
+      "lastViewHint": "This is the last captured view. Ask the agent for a fresh view to continue.",
       "unknown": "The agent’s published tool configuration is not available yet.",
-      "visuals": "Visuals",
+      "browserUnavailable": "This agent is not configured for hosted browser use. Update and publish its Browser settings to start it here.",
+      "computerUnavailable": "This agent is not configured for hosted computer use. Update and publish its Computer settings to start it here.",
+      "localSelected": "This chat is using tools on your own computer. Switch those off in Chat controls before starting a hosted session here.",
+      "chooseAgent": "Select an agent to start a hosted session.",
+      "readOnly": "You can view this conversation, but cannot start a session here.",
+      "roomComposer": "Mention the agent you want in the room composer and ask them to open the browser or computer.",
+      "busy": "Wait for the current turn to finish before starting a session.",
+      "disconnected": "Reconnect to the chat before starting a session.",
       "website": "Website address",
+      "websitePlaceholder": "https://example.com",
       "websiteInvalid": "Enter a website address starting with https:// or http://, without sign-in details.",
-      "websitePlaceholder": "https://example.com"
+      "expand": "Expand workspace",
+      "browserEmpty": "Enter a website and ask the agent to open its hosted browser. Opening this panel does not start a session.",
+      "allFiles": "Back to all files",
+      "openBrowser": "Open Browser",
+      "openComputer": "Open Computer",
+      "close": "Close workspace",
+      "computer": "Computer",
+      "desktop": "Desktop",
+      "open": "Open workspace"
     },
     "visuals": {
       "drawing": "Drawing…",
@@ -2855,56 +3059,57 @@
       "codeTab": "Code"
     },
     "dictation": {
-      "announceInserted": "{count, plural, =1 {Inserted 1 word} other {Inserted # words}}",
-      "announceLeft": "{count, plural, =1 {1 second left} other {# seconds left}}",
-      "announceRecording": "Recording",
-      "announceTranscribing": "Transcribing",
-      "askAdmin": "Ask an organization admin to set it up.",
       "cancel": "Cancel dictation",
-      "cancelTitle": "Cancel (Esc)",
       "cancelTranscription": "Cancel transcription",
-      "discard": "Discard",
-      "dismiss": "Dismiss",
-      "done": "Done dictating",
-      "hint": {
-        "empty": "<strong>No speech in that recording.</strong> Check the microphone isn't muted, then record again.",
-        "failedTitle": "Transcription didn't finish.",
-        "forbidden": "<strong>You're not allowed to dictate to this agent.</strong> Ask an organization admin for access to it.",
-        "keptBody": "Your {duration} recording is kept until you retry or discard it.",
-        "micBusy": "<strong>The microphone didn't start.</strong> Another app may be using it, or your system is blocking the browser. Close the other app or check your system's microphone settings, then try again.",
-        "micDenied": "<strong>Microphone blocked for this site.</strong> Click the icon left of the address bar, set Microphone to Allow, then try again.",
-        "micInsecure": "<strong>This page can't use the microphone.</strong> Browsers open the microphone only on HTTPS or on localhost. Ask your deployment admin to serve the console over HTTPS.",
-        "micNotFound": "<strong>No microphone found.</strong> The browser sees no input device, so it can't ask for one. Connect a microphone, or check that your system lets the browser use it (on Windows: Settings → Privacy & security → Microphone), then try again.",
-        "nearLimit": "<strong>{remaining} left.</strong> At {limit} the recording stops and is transcribed.",
-        "nearLimitSpoken": "<strong>The recording is about to stop.</strong> At {limit} it stops and is transcribed.",
-        "notSetUpBody": "This agent's speech-to-text provider has no usable key any more.",
-        "notSetUpTitle": "Dictation isn't set up.",
-        "offlineBody": "The server couldn't be reached.",
-        "providerErrorBody": "The speech-to-text provider answered with an error.",
-        "rateLimitedBody": "Too many dictations in a minute.",
-        "requesting": "<strong>Allow the microphone</strong> in your browser's prompt to start recording.",
-        "signedOut": "<strong>You're signed out.</strong> Sign in again, then record again.",
-        "silent": "<strong>Can't hear you — is your microphone muted?</strong> Recording continues.",
-        "stoppedAtLimit": "<strong>Stopped at the {limit} limit.</strong> Transcribing everything up to here.",
-        "timeoutBody": "The speech-to-text provider didn't answer in time.",
-        "tooLarge": "<strong>Recording too large to transcribe.</strong> Keep dictations shorter, and attach long audio as a file.",
-        "tooShort": "<strong>That was under a second,</strong> so nothing was sent. Press the microphone, speak, then press Stop.",
-        "unsupported": "<strong>This browser's recording isn't in a format the server accepts.</strong> Update the browser, or try Chrome or Firefox."
-      },
-      "listening": "Listening",
-      "ofAudio": "{duration} of audio",
-      "openVoiceSettings": "Open Voice settings",
-      "pill": "Dictation",
-      "recordAgain": "Record again",
-      "retry": "Retry",
-      "retryCountdown": "Retry in {seconds} s",
-      "setForAgent": "Set one for this agent",
+      "cancelTitle": "Cancel (Esc)",
       "stop": "Stop and transcribe",
       "stopTitle": "Stop and transcribe (Enter)",
       "timerLabel": "Recording time",
       "transcribing": "Transcribing",
+      "ofAudio": "{duration} of audio",
+      "uploading": "Uploading {percent}%",
+      "dismiss": "Dismiss",
+      "discard": "Discard",
+      "retry": "Retry",
+      "retryCountdown": "Retry in {seconds} s",
       "tryAgain": "Try again",
-      "uploading": "Uploading {percent}%"
+      "recordAgain": "Record again",
+      "askAdmin": "Ask an organization admin to set it up.",
+      "openVoiceSettings": "Open Voice settings",
+      "setForAgent": "Set one for this agent",
+      "announceRecording": "Recording",
+      "announceTranscribing": "Transcribing",
+      "announceLeft": "{count, plural, =1 {1 second left} other {# seconds left}}",
+      "announceInserted": "{count, plural, =1 {Inserted 1 word} other {Inserted # words}}",
+      "hint": {
+        "requesting": "<strong>Allow the microphone</strong> in your browser's prompt to start recording.",
+        "micDenied": "<strong>Microphone blocked for this site.</strong> Click the icon left of the address bar, set Microphone to Allow, then try again.",
+        "micInsecure": "<strong>This page can't use the microphone.</strong> Browsers open the microphone only on HTTPS or on localhost. Ask your deployment admin to serve the console over HTTPS.",
+        "micNotFound": "<strong>No microphone found.</strong> The browser sees no input device, so it can't ask for one. Connect a microphone, or check that your system lets the browser use it (on Windows: Settings → Privacy & security → Microphone), then try again.",
+        "micBusy": "<strong>The microphone didn't start.</strong> Another app may be using it, or your system is blocking the browser. Close the other app or check your system's microphone settings, then try again.",
+        "nearLimit": "<strong>{remaining} left.</strong> At {limit} the recording stops and is transcribed.",
+        "nearLimitSpoken": "<strong>The recording is about to stop.</strong> At {limit} it stops and is transcribed.",
+        "stoppedAtLimit": "<strong>Stopped at the {limit} limit.</strong> Transcribing everything up to here.",
+        "silent": "<strong>Can't hear you — is your microphone muted?</strong> Recording continues.",
+        "tooShort": "<strong>That was under a second,</strong> so nothing was sent. Press the microphone, speak, then press Stop.",
+        "empty": "<strong>No speech in that recording.</strong> Check the microphone isn't muted, then record again.",
+        "tooLarge": "<strong>Recording too large to transcribe.</strong> Keep dictations shorter, and attach long audio as a file.",
+        "signedOut": "<strong>You're signed out.</strong> Sign in again, then record again.",
+        "forbidden": "<strong>You're not allowed to dictate to this agent.</strong> Ask an organization admin for access to it.",
+        "unsupported": "<strong>This browser's recording isn't in a format the server accepts.</strong> Update the browser, or try Chrome or Firefox.",
+        "failedTitle": "Transcription didn't finish.",
+        "providerErrorBody": "The speech-to-text provider answered with an error.",
+        "timeoutBody": "The speech-to-text provider didn't answer in time.",
+        "offlineBody": "The server couldn't be reached.",
+        "rateLimitedBody": "Too many dictations in a minute.",
+        "keptBody": "Your {duration} recording is kept until you retry or discard it.",
+        "notSetUpTitle": "Dictation isn't set up.",
+        "notSetUpBody": "This agent's speech-to-text provider has no usable key any more.",
+        "speechDenied": "Allow Speech Recognition for this app in iOS Settings, then try dictating again."
+      },
+      "pill": "Dictation",
+      "listening": "Listening",
+      "done": "Done dictating"
     },
     "voice": {
       "approval": {
@@ -3767,10 +3972,6 @@
     },
     "runFailedNoAnswer": "The agent did not answer.",
     "viewRun": "View run",
-    "failedStopTurn": "Couldn't stop this turn. Try again if it is still running.",
-    "stopNotSent": "Could not send the stop request. The connection is closed.",
-    "stopUnconfirmed": "The stop request is unconfirmed. Check the chat for the run's status.",
-    "stopFollowingNotSent": "Could not send the request to stop following. The connection is closed.",
     "presence": {
       "heading": "Agents",
       "thinking": "Thinking",
@@ -5239,105 +5440,106 @@
     "selectedCount": "Selected ({count})"
   },
   "hosted": {
-    "attach": "Attach a file",
-    "connectionLost": "The connection was lost.",
-    "dictation": {
-      "announceInserted": "{count, plural, =1 {Inserted 1 word} other {Inserted # words}}",
-      "discard": "Discard",
-      "dismiss": "Dismiss",
-      "hint": {
-        "browserFailed": "<strong>Voice input stopped.</strong> Try again, or type your message instead.",
-        "browserNetwork": "<strong>Couldn't reach the speech service.</strong> Check your connection, then try again, or type your message instead.",
-        "browserNoSpeech": "<strong>No speech heard.</strong> Check the microphone isn't muted, then try again.",
-        "browserUnavailable": "<strong>Voice input isn't available in this browser.</strong> Please type your message instead, or try another browser.",
-        "empty": "<strong>No speech in that recording.</strong> Check the microphone isn't muted, then record again.",
-        "failedTitle": "Transcription didn't finish.",
-        "forbidden": "<strong>Voice input isn't allowed here.</strong> Please type your message instead.",
-        "keptBody": "Your {duration} recording is kept until you retry or discard it.",
-        "micBusy": "<strong>The microphone didn't start.</strong> Another app may be using it. Close it, then try again.",
-        "micDenied": "<strong>Microphone blocked for this site.</strong> Click the icon left of the address bar, set Microphone to Allow, then try again.",
-        "micInsecure": "<strong>This page can't use the microphone.</strong> Browsers open the microphone only on secure (HTTPS) pages. Please type your message instead.",
-        "micNotFound": "<strong>No microphone found.</strong> Connect one, or check that your system lets the browser use it, then try again.",
-        "nearLimit": "<strong>{remaining} left.</strong> At {limit} the recording stops and is transcribed.",
-        "nearLimitSpoken": "<strong>The recording is about to stop.</strong> At {limit} it stops and is transcribed.",
-        "notSetUpBody": "Please type your message instead.",
-        "notSetUpTitle": "Voice input isn't available right now.",
-        "offlineBody": "The server couldn't be reached.",
-        "providerErrorBody": "The transcription service answered with an error.",
-        "rateLimitedBody": "Too many recordings in a minute.",
-        "requesting": "<strong>Allow the microphone</strong> in your browser's prompt to start recording.",
-        "signedOut": "<strong>This page's session has ended.</strong> Reload the page, then try again.",
-        "silent": "<strong>Can't hear you - is your microphone muted?</strong> Recording continues.",
-        "stoppedAtLimit": "<strong>Stopped at the {limit} limit.</strong> Transcribing everything up to here.",
-        "timeoutBody": "The transcription service didn't answer in time.",
-        "tooLarge": "<strong>That recording is too long to transcribe.</strong> Try a shorter one.",
-        "tooShort": "<strong>That was under a second,</strong> so nothing was sent. Press the microphone, speak, then press Stop.",
-        "unsupported": "<strong>This browser records audio in a format we can't accept.</strong> Try a recent Chrome or Firefox."
-      },
-      "recordAgain": "Record again",
-      "retry": "Retry",
-      "retryCountdown": "Retry in {seconds} s",
-      "tryAgain": "Try again"
-    },
-    "newConversation": "New chat",
     "placeholder": "Ask a question…",
-    "reconnect": "Reconnect",
-    "removeAttachment": "Remove {name}",
     "send": "Send",
-    "startDictation": "Dictate",
-    "stopDictation": "Stop dictating",
     "thinking": "Working on it…",
     "tooManyConnections": "Too many connections from here in the last minute. Try again shortly.",
     "unavailable": "This assistant is not available right now.",
+    "connectionLost": "The connection was lost.",
+    "reconnect": "Reconnect",
+    "newConversation": "New chat",
+    "startDictation": "Dictate",
+    "stopDictation": "Stop dictating",
+    "attach": "Attach a file",
+    "removeAttachment": "Remove {name}",
     "uploadFailed": "That file could not be attached.",
     "uploading": "Attaching…",
+    "dictation": {
+      "dismiss": "Dismiss",
+      "discard": "Discard",
+      "retry": "Retry",
+      "retryCountdown": "Retry in {seconds} s",
+      "tryAgain": "Try again",
+      "recordAgain": "Record again",
+      "announceInserted": "{count, plural, =1 {Inserted 1 word} other {Inserted # words}}",
+      "hint": {
+        "requesting": "<strong>Allow the microphone</strong> in your browser's prompt to start recording.",
+        "micDenied": "<strong>Microphone blocked for this site.</strong> Click the icon left of the address bar, set Microphone to Allow, then try again.",
+        "micInsecure": "<strong>This page can't use the microphone.</strong> Browsers open the microphone only on secure (HTTPS) pages. Please type your message instead.",
+        "micNotFound": "<strong>No microphone found.</strong> Connect one, or check that your system lets the browser use it, then try again.",
+        "micBusy": "<strong>The microphone didn't start.</strong> Another app may be using it. Close it, then try again.",
+        "nearLimit": "<strong>{remaining} left.</strong> At {limit} the recording stops and is transcribed.",
+        "nearLimitSpoken": "<strong>The recording is about to stop.</strong> At {limit} it stops and is transcribed.",
+        "stoppedAtLimit": "<strong>Stopped at the {limit} limit.</strong> Transcribing everything up to here.",
+        "silent": "<strong>Can't hear you - is your microphone muted?</strong> Recording continues.",
+        "tooShort": "<strong>That was under a second,</strong> so nothing was sent. Press the microphone, speak, then press Stop.",
+        "empty": "<strong>No speech in that recording.</strong> Check the microphone isn't muted, then record again.",
+        "tooLarge": "<strong>That recording is too long to transcribe.</strong> Try a shorter one.",
+        "signedOut": "<strong>This page's session has ended.</strong> Reload the page, then try again.",
+        "forbidden": "<strong>Voice input isn't allowed here.</strong> Please type your message instead.",
+        "unsupported": "<strong>This browser records audio in a format we can't accept.</strong> Try a recent Chrome or Firefox.",
+        "failedTitle": "Transcription didn't finish.",
+        "providerErrorBody": "The transcription service answered with an error.",
+        "timeoutBody": "The transcription service didn't answer in time.",
+        "offlineBody": "The server couldn't be reached.",
+        "rateLimitedBody": "Too many recordings in a minute.",
+        "keptBody": "Your {duration} recording is kept until you retry or discard it.",
+        "notSetUpTitle": "Voice input isn't available right now.",
+        "notSetUpBody": "Please type your message instead.",
+        "browserUnavailable": "<strong>Voice input isn't available in this browser.</strong> Please type your message instead, or try another browser.",
+        "browserNetwork": "<strong>Couldn't reach the speech service.</strong> Check your connection, then try again, or type your message instead.",
+        "speechDenied": "Allow Speech Recognition for this app in iOS Settings, then try dictating again.",
+        "browserNoSpeech": "<strong>No speech heard.</strong> Check the microphone isn't muted, then try again.",
+        "browserFailed": "<strong>Voice input stopped.</strong> Try again, or type your message instead."
+      }
+    },
     "voice": {
+      "view": {
+        "mediaFailed": "<strong>The call's audio couldn't get through,</strong> so the call has ended. Your network may block it. Everything said until then is saved above.",
+        "refused": "<strong>The call didn't start.</strong> {reason}",
+        "tryAgain": "Try again",
+        "dismiss": "Dismiss",
+        "ending": {
+          "timeLimit": "Ending: time limit reached",
+          "budget": "Ending: calls aren't available right now",
+          "unavailable": "Ending: calls aren't available right now"
+        },
+        "strip": {
+          "ending": {
+            "timeLimit": "<strong>Time limit reached.</strong> The assistant is saying so, then the call ends.",
+            "budget": "<strong>Calls aren't available right now.</strong> The assistant is saying so, then the call ends."
+          }
+        }
+      },
+      "failure": {
+        "micInsecure": "<strong>This page can't use the microphone.</strong> Browsers allow it only on secure (HTTPS) pages. Please type your message instead.",
+        "micDenied": "<strong>Microphone blocked for this site.</strong> Click the icon left of the address bar, set Microphone to Allow, then try again.",
+        "micNotFound": "<strong>No microphone found.</strong> Connect one, or check that your system lets the browser use it, then try again.",
+        "micBusy": "<strong>The microphone didn't start.</strong> Another app may be using it. Close it, then try again.",
+        "connectionFailed": "<strong>The call couldn't connect.</strong> Check your connection, then try again."
+      },
       "ended": {
+        "timeLimit": "The call reached its time limit.",
         "budget": "This assistant can't take calls right now. Please type your message instead.",
-        "busy": "A call from here is already open.",
-        "forbidden": "Calls aren't available here right now. Please type your message instead.",
-        "generic": "The call ended unexpectedly. Please try again.",
+        "revoked": "Calls were switched off here.",
         "guardrail": "The call was ended by a content rule.",
+        "shutdown": "The server restarted. Please try again.",
+        "busy": "A call from here is already open.",
         "lineBusy": "All lines are busy. Try again in a few minutes, or type your message.",
+        "forbidden": "Calls aren't available here right now. Please type your message instead.",
         "notConfigured": "Calls aren't available here right now. Please type your message instead.",
         "notPriced": "Calls aren't available here right now. Please type your message instead.",
         "resumeRefused": "The call dropped and couldn't be picked up again.",
-        "revoked": "Calls were switched off here.",
-        "shutdown": "The server restarted. Please try again.",
-        "timeLimit": "The call reached its time limit.",
+        "generic": "The call ended unexpectedly. Please try again.",
         "unavailable": "This assistant can't take calls right now. Please type your message instead."
       },
-      "failure": {
-        "connectionFailed": "<strong>The call couldn't connect.</strong> Check your connection, then try again.",
-        "micBusy": "<strong>The microphone didn't start.</strong> Another app may be using it. Close it, then try again.",
-        "micDenied": "<strong>Microphone blocked for this site.</strong> Click the icon left of the address bar, set Microphone to Allow, then try again.",
-        "micInsecure": "<strong>This page can't use the microphone.</strong> Browsers allow it only on secure (HTTPS) pages. Please type your message instead.",
-        "micNotFound": "<strong>No microphone found.</strong> Connect one, or check that your system lets the browser use it, then try again."
-      },
       "notice": {
-        "budget": "Calls aren't available right now. The call is ending.",
-        "guardrail": "A content rule cut the answer off.",
         "limitWarning": "{seconds, plural, =60 {1 minute left in this call} other {# seconds left in this call}}",
+        "guardrail": "A content rule cut the answer off.",
         "providerError": "The call ran into a problem.",
         "timeLimit": "This call has reached its time limit. The call is ending.",
+        "budget": "Calls aren't available right now. The call is ending.",
         "unavailable": "Calls aren't available right now. The call is ending."
-      },
-      "view": {
-        "dismiss": "Dismiss",
-        "ending": {
-          "budget": "Ending: calls aren't available right now",
-          "timeLimit": "Ending: time limit reached",
-          "unavailable": "Ending: calls aren't available right now"
-        },
-        "mediaFailed": "<strong>The call's audio couldn't get through,</strong> so the call has ended. Your network may block it. Everything said until then is saved above.",
-        "refused": "<strong>The call didn't start.</strong> {reason}",
-        "strip": {
-          "ending": {
-            "budget": "<strong>Calls aren't available right now.</strong> The assistant is saying so, then the call ends.",
-            "timeLimit": "<strong>Time limit reached.</strong> The assistant is saying so, then the call ends."
-          }
-        },
-        "tryAgain": "Try again"
       }
     }
   },
@@ -6244,6 +6446,8 @@
     "searchAgents": "Search agents"
   },
   "nav": {
+    "developer": "Developer",
+    "drawerMode": "Navigation mode",
     "explore": "Explore",
     "accountActivity": "Account activity",
     "members": "Members",
@@ -6298,7 +6502,6 @@
     "system": "System",
     "team": "Team",
     "toggleMenu": "Toggle menu",
-    "openConversations": "Open conversations",
     "untitledConversation": "Untitled conversation",
     "usage": "Usage",
     "users": "Users",
@@ -6485,6 +6688,10 @@
       "create-memory": {
         "title": "Add a memory",
         "body": "Add a fact, preference or decision to the library you’re viewing."
+      },
+      "create-app": {
+        "title": "Create an app together?",
+        "body": "Start a private draft. Make changes and publish when you’re ready."
       }
     },
     "steps": {
@@ -6507,6 +6714,10 @@
       "agent-availability": {
         "body": "Availability is where a published agent goes live - a web chat, an embed on your site, Slack or Telegram - and where you decide who to share it with.",
         "title": "Put it to work"
+      },
+      "agent-background": {
+        "title": "Work it does on its own",
+        "body": "Background lists the agent's routines and watches, what they last did, and anything that stopped or keeps failing - the work it does with nobody at the keyboard."
       },
       "agent-history": {
         "body": "Each publish freezes the spec as a version you can promote to an environment, roll back to, or read the run history against.",
@@ -7024,6 +7235,10 @@
         "title": "Explore",
         "body": "Search by name or department. Pin agents and apps to keep them in your sidebar on this device."
       },
+      "app-create": {
+        "title": "Create a private app",
+        "body": "Start a private draft. Make changes and publish when you’re ready."
+      },
       "artifacts-list": {
         "body": "Reports and dashboards your agents published. Open one to see it, pick an earlier version, share it with colleagues or give it a public link.",
         "title": "Published pages"
@@ -7265,6 +7480,10 @@
         "title": "Interact with a server page",
         "body": "This interactive result comes from a connected MCP server. Its actions stay within the connection’s tools and require approval when configured. External resources stay blocked unless their exact origins are approved in the connection’s Edit dialog."
       },
+      "chat-choice": {
+        "title": "Keep a choice",
+        "body": "Move a slider or pick an offer. Save your selection as a private draft in Apps. The agent won’t receive it."
+      },
       "chat-visual": {
         "body": "An agent with Visuals draws diagrams, explainers and 3D scenes here, live while it writes them. Open one beside the chat, download it, ask about it, or save it as an app with a link you can share.",
         "title": "Drawings"
@@ -7420,6 +7639,10 @@
       "inbox-questions": {
         "body": "Find questions an agent is waiting for you to answer. Open the chat to reply.",
         "title": "Questions waiting for you"
+      },
+      "inbox-workflow-questions": {
+        "title": "Questions from workflows",
+        "body": "Choose Answer to open the waiting step’s form on its run page."
       },
       "inbox-filters": {
         "body": "Findings from your watches and the nightly suggestions, urgent first. Filter by where they came from, or open Done to bring back one you declined.",
@@ -7661,6 +7884,10 @@
         "body": "Memories holds facts, preferences and decisions. Notes holds longer files and checklists. Search the whole store, then open an entry to see its source and manage its use.",
         "title": "Two ways agents remember"
       },
+      "routine-event-prompt": {
+        "title": "Event fields",
+        "body": "Insert sample fields in the message where you want the event values to appear."
+      },
       "routine-advanced": {
         "body": "Routine and watch forms start with standard execution and notification settings. Expand Advanced options to choose a version, environment, budget or delivery policy.",
         "title": "Keep the defaults or fine-tune"
@@ -7792,6 +8019,10 @@
       "workflow-run-id": {
         "title": "Identify this run",
         "body": "Copy the full run ID to look up this run in logs or share it with someone on your team."
+      },
+      "workflow-run-approvals": {
+        "title": "Decide what the run waits on",
+        "body": "The approvals this run's steps and its agents wait on that you may decide. Deciding one here lets the run go on."
       },
       "workflow-run-questions": {
         "body": "An agent in this workflow can ask for clarification. Answer here to continue its saved conversation and let the workflow proceed.",
@@ -8108,6 +8339,10 @@
         "title": "Console for each role",
         "body": "Choose visible navigation for each built-in role. This changes presentation, never access permissions."
       },
+      "organization-member-setup": {
+        "title": "Member setup",
+        "body": "Choose which steps to show new members, and pick a shared agent to open when they finish."
+      },
       "organization-console-notices": {
         "title": "Product prompts",
         "body": "Choose optional prompts for this organization. Availability and security notices are unaffected."
@@ -8139,26 +8374,6 @@
       "skill-improvement-mode": {
         "title": "Step by step or search",
         "body": "Step by step proposes edits once per attempt. Search variants writes many versions of the skill text, scores them on one agent's training questions and brings the best to Changes."
-      },
-      "agent-background": {
-        "title": "Work it does on its own",
-        "body": "Background lists the agent's routines and watches, what they last did, and anything that stopped or keeps failing - the work it does with nobody at the keyboard."
-      },
-      "inbox-workflow-questions": {
-        "title": "Questions from workflows",
-        "body": "Choose Answer to open the waiting step’s form on its run page."
-      },
-      "routine-event-prompt": {
-        "title": "Event fields",
-        "body": "Insert sample fields in the message where you want the event values to appear."
-      },
-      "workflow-run-approvals": {
-        "title": "Decide what the run waits on",
-        "body": "The approvals this run's steps and its agents wait on that you may decide. Deciding one here lets the run go on."
-      },
-      "organization-member-setup": {
-        "title": "Member setup",
-        "body": "Choose which steps to show new members, and pick a shared agent to open when they finish."
       },
       "integration-provider-setup": {
         "title": "Organization integrations",
@@ -8209,6 +8424,26 @@
         "body": "Describe the fact and add a typed value or effective date if needed.",
         "absent": "Open the Claims view in Personal or switch to an organization library you can edit."
       },
+      "org-custom-roles": {
+        "title": "Your own roles",
+        "body": "Roles your organization defines from the permissions above. Owner and Admin create them here; a change reaches everyone holding the role at once."
+      },
+      "org-custom-roles-new": {
+        "title": "Define a role",
+        "body": "Name it and choose its permissions, never wider than your own. Before saving, the editor says how many people hold the role and what they gain or lose."
+      },
+      "flow-app-open": {
+        "title": "Start a private draft",
+        "body": "Choose New app to open the form."
+      },
+      "flow-app-format": {
+        "title": "Choose a format and title",
+        "body": "Pick a document, slides or HTML. You can leave the title blank."
+      },
+      "flow-app-submit": {
+        "title": "Open the editor",
+        "body": "Choose New app. Your draft stays private until you share it."
+      },
       "chat-background-tasks": {
         "body": "Independent work opens a fresh topic in this project. Keep talking here; the agent returns with the result. Open or stop each task from this strip.",
         "title": "Background topics"
@@ -8224,14 +8459,6 @@
       "knowledge-local-services": {
         "title": "Local services",
         "body": "Servers on your own network: register an Ollama to embed with no key, or an OCR server for LiteParse, and pick one per collection - so a knowledge base can stay entirely on your hardware."
-      },
-      "org-custom-roles": {
-        "title": "Your own roles",
-        "body": "Roles your organization defines from the permissions above. Owner and Admin create them here; a change reaches everyone holding the role at once."
-      },
-      "org-custom-roles-new": {
-        "title": "Define a role",
-        "body": "Name it and choose its permissions, never wider than your own. Before saving, the editor says how many people hold the role and what they gain or lose."
       }
     },
     "chooseLanguage": "Language",
@@ -12229,6 +12456,10 @@
     "toggleCommand": "Enable /{name}"
   },
   "sharing": {
+    "appView": "View",
+    "appEdit": "Edit",
+    "appReadComments": "View with comments",
+    "appComment": "Comment",
     "access": "Access",
     "accessFor": "Access for {name}",
     "accessRemoved": "Access removed",
@@ -12242,10 +12473,6 @@
     "failedShare": "Failed to share",
     "levelEdit": "Can edit",
     "levelEditData": "Can edit, including data",
-    "editDataConfirmTitle": "Let them change the page's data?",
-    "editDataConfirmPerson": "{name} can change the data everyone sees on this page, including new tables and columns, without asking you. This also covers their API runs.",
-    "editDataConfirmGroup": "Anyone in {name}, now or later, can change the data everyone sees on this page, including new tables and columns, without asking you. This also covers their API runs.",
-    "editDataConfirmAction": "Give access",
     "levelRead": "Can view",
     "levelReadConfiguration": "Can view configuration",
     "levelReadConfigurationOnly": "Can view configuration only",
@@ -15945,6 +16172,10 @@
     "openLinkTitle": "Open this link?",
     "openLinkWhy": "The page wants to open another site in a new tab. Check the address before you go on.",
     "openLink": "Open link",
+    "formSending": "Sending to the form: {values}",
+    "formSent": "Sent to the form: {values}",
+    "formNotSent": "Not sent: {values}",
+    "formClose": "Close",
     "linkExpiry": "Stops opening after",
     "linkExpiryWhy": "Leave it empty to keep the link on until you turn it off.",
     "linkVersion": "Shows",
@@ -16078,26 +16309,26 @@
       "why": "Ask its owner for access."
     },
     "requests": {
-      "approve": "Approve",
-      "approveFrom": "Approve the request from {name}",
-      "approved": "Request approved",
-      "askSubject": "{who} - {level, select, edit {can edit} use {can use} other {can read}}",
-      "askVisibility": "{visibility, select, org {Visible to the whole organization} team {Visible to the team} other {Private}}",
-      "confirmData": "Confirm data",
-      "consentRequired": "Confirm the page's data before sharing it",
-      "consentRequiredOwner": "The page's owner has to confirm its data before it can be shared",
-      "decline": "Decline",
-      "declineFrom": "Decline the request from {name}",
-      "declined": "Request declined",
+      "title": "Requests",
       "includeDecided": "Show decided",
-      "kind": "{kind, select, audience {{name} asked to share this page with more people} access {{name} asked for access to this page} other {{name} changed the data v{version} shows}}",
       "newestOnly": "Every waiting request is shown, and the newest {shown} of {total} decided ones.",
       "none": "No requests.",
+      "someone": "Someone",
+      "kind": "{kind, select, audience {{name} asked to share this page with more people} access {{name} asked for access to this page} other {{name} changed the data v{version} shows}}",
+      "state": "{status, select, approved {Approved} declined {Declined} other {{reason, select, replaced {Replaced by a newer request} page_changed {Closed - the page's data changed} owner_changed {Closed - the owner changed} archived {Closed - the page was archived} superseded {Replaced by a newer version} other {Closed}}}}",
+      "askVisibility": "{visibility, select, org {Visible to the whole organization} team {Visible to the team} other {Private}}",
+      "askSubject": "{who} - {level, select, view {can read comments} comment {can comment} edit {can edit} use {can use} other {can read}}",
       "note": "Note: {note}",
       "review": "Review data change",
-      "someone": "Someone",
-      "state": "{status, select, approved {Approved} declined {Declined} other {{reason, select, replaced {Replaced by a newer request} page_changed {Closed - the page's data changed} owner_changed {Closed - the owner changed} archived {Closed - the page was archived} superseded {Replaced by a newer version} other {Closed}}}}",
-      "title": "Requests",
+      "approve": "Approve",
+      "decline": "Decline",
+      "approved": "Request approved",
+      "declined": "Request declined",
+      "consentRequired": "Confirm the page's data before sharing it",
+      "consentRequiredOwner": "The page's owner has to confirm its data before it can be shared",
+      "approveFrom": "Approve the request from {name}",
+      "declineFrom": "Decline the request from {name}",
+      "confirmData": "Confirm data",
       "versionNotice": "{name} changed the data v{version} shows. Others see the earlier version until you decide.",
       "waiting": "{count, plural, =1 {1 request waiting for you} other {# requests waiting for you}}"
     },
@@ -16278,11 +16509,7 @@
     "bettyDashboard": {
       "description": "Open the built-in Betty dashboard.",
       "title": "Betty"
-    },
-    "formSending": "Sending to the form: {values}",
-    "formSent": "Sent to the form: {values}",
-    "formNotSent": "Not sent: {values}",
-    "formClose": "Close"
+    }
   },
   "tables": {
     "cells": {
@@ -16612,6 +16839,7 @@
     },
     "grid": {
       "selectAll": "Select every row on this page",
+      "cards": "Cards",
       "selectRow": "Select row",
       "openRecord": "Open record",
       "rowNumber": "Row",
@@ -20045,77 +20273,91 @@
     "vivid": "Vivid"
   },
   "appearance": {
-    "accent": "Accent colour",
-    "accents": {
-      "amber": "Amber",
-      "blue": "Blue",
-      "default": "Neutral",
-      "green": "Green",
-      "rose": "Rose",
-      "violet": "Violet"
+    "description": "Choose your appearance, preview it, then apply it to your account on every device. This browser remembers your shades and reply font.",
+    "palette": "Shades",
+    "chatFont": "Reply font",
+    "chatFonts": {
+      "sans": "Inter",
+      "serif": "Serif",
+      "mono": "Mono"
     },
-    "apply": "Apply",
-    "colour": "In colour",
-    "description": "Choose your appearance, preview it, then apply it to your account on every device.",
-    "discard": "Discard preview",
+    "paletteHint": "Soft is the default. In Standard, shades also change the background and panels. Choose Classic for the original colors.",
+    "palettes": {
+      "deep": "Deep",
+      "soft": "Soft",
+      "contrast": "Contrast",
+      "classic": "Classic"
+    },
+    "theme": "Theme",
+    "voiceGlowHint": "How the chat box reacts to your voice while dictating",
+    "motion": "Motion",
+    "system": "System",
+    "reduce": "Reduce",
     "full": "Full",
-    "loadError": "Your saved appearance could not be loaded.",
-    "loading": "Loading your appearance…",
+    "motionHint": "System follows your operating system's setting. Reduce turns off the voice glow and slide animations.",
+    "workflowNodes": "Workflow steps",
+    "colour": "In colour",
+    "simple": "Simple",
+    "workflowNodesHint": "In colour draws each step by its family. Simple keeps the tiles neutral and the minimap grey.",
     "look": "Style",
     "lookHint": "Each style has a light and a dark side; the theme above picks which. In the desktop app Glass is see-through to your desktop.",
     "looks": {
+      "standard": {
+        "name": "Standard",
+        "hint": "Neutral, the default"
+      },
       "glass": {
-        "hint": "Translucent layers",
-        "name": "Glass"
+        "name": "Glass",
+        "hint": "Translucent layers"
       },
       "graphite": {
-        "hint": "Warm grey",
-        "name": "Graphite"
+        "name": "Graphite",
+        "hint": "Warm grey"
       },
       "midnight": {
-        "hint": "Deep blue-black",
-        "name": "Midnight"
+        "name": "Midnight",
+        "hint": "Deep blue-black"
       },
       "paper": {
-        "hint": "Warm, for reading",
-        "name": "Paper"
-      },
-      "standard": {
-        "hint": "Neutral, the default",
-        "name": "Standard"
+        "name": "Paper",
+        "hint": "Warm, for reading"
       }
     },
-    "motion": "Motion",
-    "motionHint": "System follows your operating system's setting. Reduce turns off the voice glow and slide animations.",
-    "preview": "Live preview",
-    "previewAction": "Example action",
-    "previewHint": "Only this preview changes until you choose Apply. Reset restores the defaults on your account.",
-    "previewText": "A sample of your chosen colours, corners and text size.",
-    "previewTitle": "Your workspace",
+    "accent": "Accent colour",
+    "radius": "Corners",
+    "textSize": "Text size",
+    "accents": {
+      "default": "Neutral",
+      "blue": "Blue",
+      "violet": "Violet",
+      "green": "Green",
+      "amber": "Amber",
+      "rose": "Rose"
+    },
     "radii": {
       "default": "Standard",
-      "rounded": "Rounded",
-      "square": "Subtle"
+      "square": "Subtle",
+      "rounded": "Rounded"
     },
-    "radius": "Corners",
-    "reduce": "Reduce",
-    "reset": "Reset to defaults",
-    "resetDone": "Appearance reset",
-    "retry": "Try again",
-    "advancedTitle": "Interface details",
-    "advancedHint": "Motion, voice glow and the appearance of workflow steps.",
-    "saved": "Appearance saved",
-    "simple": "Simple",
-    "system": "System",
-    "textSize": "Text size",
     "textSizes": {
       "default": "Standard",
       "large": "Large"
     },
-    "theme": "Theme",
-    "voiceGlowHint": "How the chat box reacts to your voice while dictating",
-    "workflowNodes": "Workflow steps",
-    "workflowNodesHint": "In colour draws each step by its family. Simple keeps the tiles neutral and the minimap grey."
+    "preview": "Live preview",
+    "previewTitle": "Your workspace",
+    "previewText": "A sample of your chosen colours, corners and text size.",
+    "previewAction": "Example action",
+    "previewHint": "Only this preview changes until you choose Apply. Reset restores the defaults on your account.",
+    "apply": "Apply",
+    "discard": "Discard preview",
+    "reset": "Reset to defaults",
+    "saved": "Appearance saved",
+    "resetDone": "Appearance reset",
+    "loading": "Loading your appearance…",
+    "loadError": "Your saved appearance could not be loaded.",
+    "retry": "Try again",
+    "advancedTitle": "Interface details",
+    "advancedHint": "Motion, voice glow and the appearance of workflow steps."
   },
   "answerFormat": {
     "title": "Answer format",
