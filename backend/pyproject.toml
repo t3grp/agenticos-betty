@@ -3368,4 +3368,9 @@ override-dependencies = [
     "pydantic[email]>=2.14.4",
     "packaging>=26.3",
     "fastmcp-slim[client,server]>=4.2.10",
+    # e2b caps wcmatch below 12, which holds GHSA-5fhc-4v76-7q52 (globstar
+    # ReDoS, fixed in wcmatch 13.0) in the lock. wcmatch is used for glob
+    # matching by e2b and pydantic-ai-backend; the override lifts only that
+    # cap. Drop this once e2b allows wcmatch 13.
+    "wcmatch>=13.0",
 ]
