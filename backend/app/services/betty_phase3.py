@@ -405,11 +405,9 @@ def _reconciliation_summaries(recs: list[Any]) -> list[dict[str, Any]]:
     return summaries
 
 
-def reconciliations_synthetic() -> Phase3Envelope:
-    _require_enabled()
-    module = _load("demand_translation_reconciliations")
-    # The module's own synthetic shape: one planted unmatched skill line,
-    # one unofficial ATP draft line that must not count.
+def _synthetic_reconciliations(module: ModuleType) -> list[Any]:
+    """The module's own synthetic shape: one planted unmatched skill line,
+    one unofficial ATP draft line that must not count."""
     ambition = [
         module.AmbitionLine("acct_alpha", "rp_sap", "skill_sap_abap", "2027-02", 12),
         module.AmbitionLine("acct_beta", "rp_oracle", "skill_oracle_fusion", "2027-02", 8),
@@ -435,7 +433,13 @@ def reconciliations_synthetic() -> Phase3Envelope:
         ("rp_sap", "skill_sap_abap", "2027-02"): 10,
         ("rp_oracle", "skill_oracle_fusion", "2027-02"): 8,
     }
-    recs = _call(module.run_all, ambition, atp, affordable, skill_demand)
+    return _call(module.run_all, ambition, atp, affordable, skill_demand)
+
+
+def reconciliations_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("demand_translation_reconciliations")
+    recs = _synthetic_reconciliations(module)
     return _envelope(
         {"reconciliations": _reconciliation_summaries(recs)},
         "demand_translation_reconciliations",
@@ -537,10 +541,8 @@ def _affordability_answer(module: ModuleType, request: AffordabilityRequest) -> 
     }
 
 
-def affordability_synthetic() -> Phase3Envelope:
-    _require_enabled()
-    module = _load("affordability")
-    request = AffordabilityRequest(
+def _synthetic_affordability_request() -> AffordabilityRequest:
+    return AffordabilityRequest(
         data_classification="synthetic",
         rp="RP-A",
         month="2027-02",
@@ -567,6 +569,12 @@ def affordability_synthetic() -> Phase3Envelope:
             },
         ],
     )
+
+
+def affordability_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("affordability")
+    request = _synthetic_affordability_request()
     return _envelope(_affordability_answer(module, request), "affordability")
 
 
@@ -615,13 +623,11 @@ def _channel_routing_answer(module: ModuleType, request: ChannelRoutingRequest) 
     return {"decisions": decisions, "aggregate": aggregate}
 
 
-def channel_routing_synthetic() -> Phase3Envelope:
-    _require_enabled()
-    module = _load("channel_routing_reskilling")
+def _synthetic_channel_routing_request() -> ChannelRoutingRequest:
     # The module's synthetic batch: one role per channel outcome.
     from app.schemas.betty_phase3 import BenchEntry, HeadroomEntry, OpenRoleInput
 
-    request = ChannelRoutingRequest(
+    return ChannelRoutingRequest(
         data_classification="synthetic",
         roles=[
             OpenRoleInput(
@@ -680,6 +686,12 @@ def channel_routing_synthetic() -> Phase3Envelope:
             HeadroomEntry(rp="rp_oracle", month="2027-02", headroom_fte=1),
         ],
     )
+
+
+def channel_routing_synthetic() -> Phase3Envelope:
+    _require_enabled()
+    module = _load("channel_routing_reskilling")
+    request = _synthetic_channel_routing_request()
     return _envelope(_channel_routing_answer(module, request), "channel_routing_reskilling")
 
 
@@ -850,6 +862,381 @@ def sign_off_preview(request: SignOffPreviewRequest, ctx: AuthContext) -> Phase3
             "decision_log": submission.log,
         },
         "atp_signoff",
+    )
+
+
+# Core tabs aggregate (issue #387)
+# The seven core views (spine, reconciliations, affordability, routing,
+# briefs, sign-off, agents) as one payload in the shape the console's
+# Phase3Data contract renders, computed from the same module synthetic
+# runs the per-module routes expose - never a second fixture. Fields no
+# module computes (booked FTE, a placeholder RP's ambition/ATP) are
+# null, not invented. Same gate, same default-off flag, same envelope.
+
+
+_CORE_EXTRACT_DATE = "2027-01-08"
+_CORE_GENERATED_AT = "2027-01-10T00:00:00Z"
+_CORE_OWNER_ROLE = "TP&O mapping owner (synthetic)"
+
+_CORE_RECONCILIATIONS = {
+    "revenue_to_official_atp": ("revenueToAtp", "revenue"),
+    "account_ambition_to_rp_line": ("ambitionToRp", "ap27"),
+    "skill_demand_to_rp_line": ("capabilityToRp", "scheduling"),
+}
+
+_CORE_CHANNELS = {
+    "reskill": ("reskill", "adjacentBench"),
+    "internal": ("internal", "exactBench"),
+    "contractor": ("contractor", "spike"),
+    "external_hire": ("externalHire", "headroom"),
+    "unrouted": ("unrouted", "blocked"),
+}
+
+_CORE_AUDIENCES = {
+    "rp_leads": "rpLeads",
+    "engine_leads": "engineLeads",
+    "tsc_finance": "tscFinance",
+    "cg_leads": "cgLeads",
+    "scouts_connectors": "scouts",
+    "planning_lead": "planningLead",
+}
+
+_CORE_SIGN_OFF_ROLES = {
+    "rp_lead": "rpLead",
+    "engine_lead": "engineLead",
+    "tsc_finance": "tscFinance",
+    "cg_lead": "cgLead",
+}
+
+_CORE_SIGN_OFF_STATES = {
+    "DRAFT": "draft",
+    "IN_REVIEW": "inReview",
+    "SIGNED_OFF": "signedOff",
+    "CHANGES_REQUESTED": "changesRequested",
+}
+
+
+def _core_provenance(source: str, owner_role: str = _CORE_OWNER_ROLE) -> dict[str, Any]:
+    return {"source": source, "extractDate": _CORE_EXTRACT_DATE, "ownerRole": owner_role}
+
+
+def _core_spine() -> tuple[dict[str, Any], list[dict[str, Any]], int]:
+    spine_module = _load("talent_spine_data_loading")
+    join_module = _load("workshop_join_key")
+    reports = _call(spine_module.synthetic_harness)
+    received = sum(report.rows_received for report in reports.values())
+    accepted = sum(report.rows_accepted for report in reports.values())
+    quarantined = sum(report.rows_quarantined for report in reports.values())
+    # Same definition as the loader: share of received rows quarantined
+    # for an unmatched account/skill join.
+    unmatched = sum(
+        round(report.unmatched_join_pct * report.rows_received / 100) for report in reports.values()
+    )
+    load_report = {
+        "received": received,
+        "accepted": accepted,
+        "quarantined": quarantined,
+        "unmatchedJoinPct": round(100 * unmatched / received, 2) if received else 0.0,
+    }
+
+    ambition, atp, roles = _call(join_module.synthetic_example)
+    joined = _call(join_module.join_lines, ambition, atp, roles)
+    matched_atp = {line.ambition_line_id: hit for line, hit in joined.matched}
+    exception_ids = {item.source_id for item in joined.exceptions}
+    open_roles = Counter(line.ambition_line_id for line, _role in joined.roles_matched)
+    lines = []
+    for line in ambition:
+        keyed = join_module.assign_spine_line_id(line)
+        hit = matched_atp.get(line.ambition_line_id)
+        if hit is not None:
+            join_state = "matched"
+        elif line.ambition_line_id in exception_ids:
+            join_state = "unmatched"
+        else:
+            join_state = "quarantined"
+        lines.append(
+            {
+                **_core_provenance("spine"),
+                "spineLineId": keyed.spine_line_id,
+                "account": line.account_id,
+                "rp": line.rp,
+                "skill": line.skill_id,
+                "month": line.month,
+                "ambitionFte": line.demand_fte,
+                "atpFte": hit.atp_fte if hit is not None else 0,
+                "openRoles": open_roles.get(line.ambition_line_id, 0),
+                # No synthetic module computes booked FTE per spine line;
+                # null renders as "not computed", never as a figure.
+                "bookedFte": None,
+                "joinState": join_state,
+            }
+        )
+    return load_report, lines, len(joined.exceptions)
+
+
+def _core_reconciliations() -> tuple[list[dict[str, Any]], int]:
+    module = _load("demand_translation_reconciliations")
+    recs = _synthetic_reconciliations(module)
+    rows = []
+    exception_total = 0
+    for rec in recs:
+        rec_id, source = _CORE_RECONCILIATIONS[rec.name]
+        # Left/right totals from the module's own matched total plus the
+        # signed exception deltas; nothing is re-derived from raw lines.
+        left = rec.matched_total + sum(max(item["delta"], 0.0) for item in rec.exceptions)
+        right = rec.matched_total + sum(max(-item["delta"], 0.0) for item in rec.exceptions)
+        rps = sorted({str(item["key"][0]) for item in rec.exceptions})
+        months = sorted({str(item["key"][-1]) for item in rec.exceptions})
+        owners = sorted({str(item["owner"]) for item in rec.exceptions})
+        exception_total += len(rec.exceptions)
+        rows.append(
+            {
+                **_core_provenance(source, owners[0] if owners else _CORE_OWNER_ROLE),
+                "id": rec_id,
+                "rp": "/".join(rps) if rps else "all",
+                "month": "/".join(months) if months else "2027-02",
+                "leftFte": round(left, 4),
+                "rightFte": round(right, 4),
+                "unmatchedFte": round(rec.unmatched_total, 4),
+                "exceptions": len(rec.exceptions),
+            }
+        )
+    return rows, exception_total
+
+
+def _core_affordability() -> tuple[list[dict[str, Any]], bool]:
+    module = _load("affordability")
+    request = _synthetic_affordability_request()
+    answer = _affordability_answer(module, request)
+    line = answer["affordable_line"]
+    accepted_growth = next(
+        (
+            float(row["revenue_growth_rate"]) * 100
+            for row in request.rows
+            if row.get("rp") == request.rp and row.get("month") == request.month
+        ),
+        None,
+    )
+    rows = [
+        {
+            **_core_provenance("revenue", "TSC Lead + Finance (synthetic)"),
+            "rp": line.rp,
+            "month": line.month,
+            "revenueGrowthPct": accepted_growth,
+            "affordableFte": line.affordable_fte,
+            "ambitionFte": request.ambition_fte,
+            "atpFte": request.atp_fte,
+            "placeholder": line.quality.value == "placeholder",
+        }
+    ]
+    # Every other known RP has no revenue line in the synthetic extract:
+    # the module's placeholder path, flagged, with no invented ambition.
+    placeholder = rows[0]["placeholder"]
+    for rp in request.known_rps:
+        if rp == request.rp:
+            continue
+        missing = _call(
+            module.affordable_line,
+            None,
+            rp=rp,
+            month=request.month,
+            today=request.as_of,
+        )
+        placeholder = True
+        rows.append(
+            {
+                **_core_provenance("revenue", "TSC Lead + Finance (synthetic)"),
+                "rp": missing.rp,
+                "month": missing.month,
+                "revenueGrowthPct": None,
+                "affordableFte": missing.affordable_fte,
+                "ambitionFte": None,
+                "atpFte": None,
+                "placeholder": missing.quality.value == "placeholder",
+            }
+        )
+    return rows, placeholder
+
+
+def _core_routing() -> tuple[list[dict[str, Any]], int]:
+    module = _load("channel_routing_reskilling")
+    request = _synthetic_channel_routing_request()
+    answer = _channel_routing_answer(module, request)
+    inputs = {role.role_id: role for role in request.roles}
+    rows = []
+    unrouted = 0
+    for decision in answer["decisions"]:
+        role = inputs[decision.role_id]
+        channel, rationale = _CORE_CHANNELS[decision.channel]
+        if channel == "unrouted":
+            unrouted += 1
+        rows.append(
+            {
+                **_core_provenance("scheduling", decision.owner),
+                "roleId": decision.role_id,
+                "account": role.account_id,
+                "rp": decision.rp,
+                "skill": decision.skill_id,
+                "channel": channel,
+                "ageingDays": role.ageing_days,
+                "rationale": rationale,
+            }
+        )
+    return rows, unrouted
+
+
+def _core_briefs() -> tuple[list[dict[str, Any]], int, str]:
+    module = _load("briefs_all_audiences")
+    facts = _synthetic_facts(module)
+    rendered = _call(module.render_all, facts)
+    failures = module.check_consistency(rendered, facts)
+    placeholder = any("PLACEHOLDER" in warning for warning in facts.warnings())
+    rows = []
+    for audience, body in rendered.items():
+        pending = 0
+        in_pending = False
+        rule_set_version = ""
+        for text_line in body.splitlines():
+            if text_line.startswith("Pending sign-offs:"):
+                in_pending = True
+                continue
+            if in_pending:
+                if text_line.startswith("  - ") and "none" not in text_line:
+                    pending += 1
+                elif text_line.strip():
+                    in_pending = False
+            if "rules=" in text_line:
+                rule_set_version = text_line.split("rules=", 1)[1].split()[0]
+        rows.append(
+            {
+                "audience": _CORE_AUDIENCES.get(audience, audience),
+                "state": "draft",
+                "placeholderAffordability": placeholder,
+                "pendingSignOffs": pending,
+                "ruleSetVersion": rule_set_version,
+            }
+        )
+    return rows, len(failures), facts.load_id
+
+
+def _core_sign_off_queue() -> list[dict[str, Any]]:
+    queue = sign_off_queue().data["queue"]
+    rows = []
+    for item in queue:
+        if item.get("kind") != "atp_sign_off":
+            continue
+        submission = item["submission"]
+        rows.append(
+            {
+                "submissionId": submission["id"],
+                "rp": submission["rp"],
+                "cycle": submission["cycle"],
+                "revision": submission["revision"],
+                "state": _CORE_SIGN_OFF_STATES.get(submission["state"], "draft"),
+                "totalAtpFte": submission["total_atp_fte"],
+                "missingRoles": [
+                    _CORE_SIGN_OFF_ROLES[role]
+                    for role in submission["missing"]
+                    if role in _CORE_SIGN_OFF_ROLES
+                ],
+                "snapshotHash": submission["hash"],
+            }
+        )
+    return rows
+
+
+def core_synthetic() -> Phase3Envelope:
+    """All seven core views from one synthetic run of the modules.
+
+    The console's core tabs render this instead of a frontend fixture
+    whenever the synthetic API is enabled; while it is default-off the
+    route refuses like every other Phase 3 route and the console falls
+    back to its labelled fixture.
+    """
+    _require_enabled()
+    load_report, spine, spine_exceptions = _core_spine()
+    reconciliations, reconciliation_exceptions = _core_reconciliations()
+    affordability, affordability_placeholder = _core_affordability()
+    routing, unrouted = _core_routing()
+    briefs, brief_failures, load_id = _core_briefs()
+    sign_off = _core_sign_off_queue()
+    orchestrator = orchestrator_synthetic().data["brief"]
+    orchestrator_exceptions = len(orchestrator["exceptions"])
+
+    def agent(name: str, state: str, exceptions: int, owner_role: str) -> dict[str, Any]:
+        return {
+            "agent": name,
+            "state": state,
+            "lastRun": _CORE_GENERATED_AT,
+            "exceptions": exceptions,
+            "ownerRole": owner_role,
+        }
+
+    agents = [
+        agent(
+            "orchestrator",
+            "exceptions" if orchestrator_exceptions else "ok",
+            orchestrator_exceptions,
+            _CORE_OWNER_ROLE,
+        ),
+        agent(
+            "talentPlanning",
+            "exceptions" if spine_exceptions else "ok",
+            spine_exceptions,
+            _CORE_OWNER_ROLE,
+        ),
+        agent(
+            "affordability",
+            "placeholder" if affordability_placeholder else "ok",
+            1 if affordability_placeholder else 0,
+            "TSC Lead + Finance (synthetic)",
+        ),
+        agent(
+            "channelRouting",
+            "exceptions" if unrouted else "ok",
+            unrouted,
+            "rp_lead_role",
+        ),
+        agent(
+            "briefs",
+            "exceptions" if brief_failures else "ok",
+            brief_failures,
+            _CORE_OWNER_ROLE,
+        ),
+        agent(
+            "reconciliation",
+            "exceptions" if reconciliation_exceptions else "ok",
+            reconciliation_exceptions,
+            _CORE_OWNER_ROLE,
+        ),
+    ]
+
+    return _envelope(
+        {
+            "dataSource": {
+                "type": "synthetic",
+                "origin": "backend",
+                "label": "Synthetic backend payload — Phase 3 modules, default-off flag on",
+            },
+            "generatedAt": _CORE_GENERATED_AT,
+            "loadId": load_id,
+            "loadReport": load_report,
+            "spine": spine,
+            "reconciliations": reconciliations,
+            "affordability": affordability,
+            "routing": routing,
+            "briefs": briefs,
+            "signOffQueue": sign_off,
+            "agents": agents,
+        },
+        "talent_spine_data_loading",
+        "workshop_join_key",
+        "demand_translation_reconciliations",
+        "affordability",
+        "channel_routing_reskilling",
+        "briefs_all_audiences",
+        "atp_signoff",
+        "orchestrator",
     )
 
 

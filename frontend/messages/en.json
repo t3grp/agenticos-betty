@@ -40821,7 +40821,8 @@
         "title": "Talent spine"
       },
       "synthetic": {
-        "body": "Every figure on this page is invented fixture data ({loadId}, generated {generatedAt}). No live extract is connected, and nothing here commits headcount, budget or hires.",
+        "backendBody": "Every figure in the core tabs is computed by the Phase 3 modules from invented synthetic inputs ({loadId}, generated {generatedAt}). No live extract is connected, and nothing here commits headcount, budget or hires.",
+        "body": "Every figure in the core tabs is invented fixture data ({loadId}, generated {generatedAt}) because the backend synthetic API is unavailable or switched off. No live extract is connected, and nothing here commits headcount, budget or hires.",
         "title": "Synthetic data — not a commitment"
       },
       "tabs": {
