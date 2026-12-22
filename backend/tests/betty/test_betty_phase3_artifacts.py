@@ -155,6 +155,37 @@ def test_ordinary_field_names_are_not_refused(key: str):
     assert build_artifact("orchestrator", {key: 1})["slug"] == "orchestrator"
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        "eMail",
+        "e-mail",
+        "bonuses",
+        "nric1",
+        "contact_no",
+        "ctc",
+        "reviewer_name",
+        "approver_name",
+        "user_name",
+    ],
+)
+def test_phase3_issue_430_sensitive_field_examples_are_refused(key: str):
+    assert forbidden_columns_in({"rows": [{key: "synthetic"}]}) == [key.lower()]
+
+
+@pytest.mark.parametrize("key", ["net_income", "email_template", "phone_system", "wage_gap_report"])
+def test_phase3_issue_430_valid_report_fields_are_not_refused(key: str):
+    assert forbidden_columns_in({key: "ordinary synthetic output"}) == []
+    assert (
+        build_artifact("orchestrator", {key: "ordinary synthetic output"})["slug"] == "orchestrator"
+    )
+
+
+def test_phase3_field_guard_does_not_scan_values():
+    # Value scanning is outside this synthetic-only schema guard's boundary.
+    assert forbidden_columns_in({"summary": "salary email phone nric"}) == []
+
+
 async def test_artifact_routes_refuse_until_enabled(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv(ENABLED_ENV, raising=False)
     for open_client in _client_for(OrgRoleName.ADMIN):
