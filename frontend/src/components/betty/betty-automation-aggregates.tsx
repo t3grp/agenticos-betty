@@ -247,15 +247,15 @@ function LeverOwnersPanel({
               key={lever}
               className="grid gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(8rem,1fr)_minmax(8rem,1fr)] sm:items-center"
             >
-              <div className="flex min-w-0 items-center justify-between gap-3 sm:block">
+              <div className="flex min-w-0 items-center justify-between gap-3 sm:flex-col sm:items-start sm:gap-1">
                 <strong className="break-words">{t("labels." + lever)}</strong>
                 <span className="text-sm text-[var(--betty-text-muted)]">{t("unavailable")}</span>
               </div>
-              <div className="flex justify-between gap-3 text-sm sm:block">
+              <div className="flex justify-between gap-3 text-sm sm:flex-col sm:items-start sm:gap-1">
                 <span className="text-[var(--betty-text-muted)]">{t("panels.leverMix")}</span>
                 <span className="tabular-nums">{share ?? t("missing")}</span>
               </div>
-              <div className="flex justify-between gap-3 text-sm sm:block">
+              <div className="flex justify-between gap-3 text-sm sm:flex-col sm:items-start sm:gap-1">
                 <span className="text-[var(--betty-text-muted)]">{t("panels.inflow")}</span>
                 <span className="tabular-nums">{countLabel}</span>
               </div>
