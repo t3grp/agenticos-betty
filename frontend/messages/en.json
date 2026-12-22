@@ -40845,6 +40845,7 @@
         "securityReview": "Security review",
         "uat": "UAT & handover",
         "kbIngestion": "KB ingestion",
+        "integrations": "Integrations",
         "artifacts": "Artifacts"
       },
       "tabsLabel": "Phase 3 views",
@@ -40853,6 +40854,10 @@
         "draftBadge": "Draft — commits nothing",
         "empty": "The backend returned no summary figures for this feature yet.",
         "features": {
+          "integrations": {
+            "body": "Bedrock, Firecrawl, KB ingestion and BEE: configuration shape, honest not-running and refused states, and the exact live check each one still needs. Nothing here enables a provider or bypasses terms.",
+            "title": "Integrations"
+          },
           "agentTuning": {
             "body": "Bundle versions, scenario scores and regression flags per agent. Promotion stays owner-approved outside this page.",
             "title": "Agent tuning"

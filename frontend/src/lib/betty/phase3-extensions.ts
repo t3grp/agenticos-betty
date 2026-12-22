@@ -1,7 +1,7 @@
 import { ApiError, apiClient } from "@/lib/api-client";
 
 /**
- * Betty Phase 3 — the remaining twelve features (issue #387, plan #415):
+ * Betty Phase 3 — the remaining features (issue #387, plan #415):
  * deployment, pilot review, scheduled refresh, reconciliation rules,
  * scale-out, care hooks, agent tuning, production UAT, connectors,
  * quarterly 5B, security review and the learning loop.
@@ -33,6 +33,7 @@ export type Phase3Envelope<T = unknown> = {
 };
 
 export type Phase3ExtensionFeatureId =
+  | "integrations"
   | "deployment"
   | "pilotSupport"
   | "scheduledRefresh"
@@ -47,6 +48,7 @@ export type Phase3ExtensionFeatureId =
   | "learningLoop";
 
 export type Phase3ExtensionTab =
+  | "integrations"
   | "deployment"
   | "pilotReview"
   | "refresh"
@@ -77,6 +79,12 @@ export type Phase3ExtensionFeature = {
  * this table is the only frontend place that changes.
  */
 export const PHASE3_EXTENSION_FEATURES: readonly Phase3ExtensionFeature[] = [
+  {
+    id: "integrations",
+    tab: "integrations",
+    endpoint: "/betty/phase3/integrations/synthetic",
+    moduleSlug: "integrations",
+  },
   {
     id: "connectorsSecurity",
     tab: "connectors",
