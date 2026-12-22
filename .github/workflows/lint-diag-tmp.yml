@@ -1,0 +1,32 @@
+name: Lint diag (temporary)
+on:
+  push:
+    branches: [fix/wcmatch-security]
+    paths: [.github/workflows/lint-diag-tmp.yml]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+          enable-cache: true
+      - run: uv python install 3.15
+      - run: uv sync --directory backend --dev
+      - name: Run backend lint with annotations
+        run: |
+          set +e
+          out=$(make lint-backend 2>&1)
+          code=$?
+          echo "$out" | tail -50
+          if [ $code -ne 0 ]; then
+            msg=$(echo "$out" | tail -30 | head -c 3000 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=lint-backend::$msg"
+          fi
+          exit $code
