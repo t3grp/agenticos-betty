@@ -55,17 +55,25 @@ export function renderBettyAutomationPanel(
 }
 
 function BettyAutomationAggregatePanel({ panel, rows, data, simulator }: AggregatePanelProps) {
+  const flow = data.slices.joinerFlow ?? [];
+  const mix =
+    flow.length === LEVERS.length &&
+    flow.every(
+      (row, index) => !row.withheld && row.key === LEVERS[index] && planningMetric(row) !== null,
+    )
+      ? simulator.mix
+      : null;
   switch (panel.id as AggregatePanelId) {
     case "bridge":
       return <BridgePanel />;
     case "inflow":
-      return <FlowBars panelId="inflow" rows={rows} />;
+      return <FlowBars panelId="inflow" rows={mix ? rows : []} />;
     case "outflow":
       return <FlowBars panelId="outflow" rows={rows} />;
     case "leverMix":
-      return <LeverMixPanel mix={simulator.mix} />;
+      return <LeverMixPanel mix={mix} />;
     case "leverOwners":
-      return <LeverOwnersPanel data={data} mix={simulator.mix} />;
+      return <LeverOwnersPanel data={data} mix={mix} />;
     default:
       return null;
   }
@@ -123,11 +131,17 @@ function FlowBars({ panelId, rows }: { panelId: "inflow" | "outflow"; rows: Mark
     value: marketNumber(row, isCount ? "count" : "value", isCount),
     display: planningMetric(row),
   }));
+  // Suppress the entire chart, including geometry, for a partial or masked split.
+  const complete =
+    measures.length === (isCount ? LEVERS.length : 2) &&
+    measures.every(
+      ({ row, value, display }) => !row.withheld && value !== null && value > 0 && display !== null,
+    );
   const maximum = Math.max(0, ...measures.map((entry) => entry.value ?? 0));
 
   return (
     <PanelFrame id={panelId}>
-      {measures.length === 0 ? (
+      {!complete ? (
         <EmptyPanelValue />
       ) : (
         <ul className="grid gap-3">
@@ -229,7 +243,7 @@ function LeverOwnersPanel({
     maximumFractionDigits: 1,
   });
   const countByLever = new Map<Lever, MarketRow>();
-  for (const row of data.slices.joinerFlow ?? []) {
+  for (const row of mix ? (data.slices.joinerFlow ?? []) : []) {
     const lever = leverKey(row.values.label);
     if (lever) countByLever.set(lever, row);
   }

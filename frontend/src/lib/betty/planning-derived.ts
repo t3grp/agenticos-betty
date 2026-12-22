@@ -1,6 +1,12 @@
 import { marketNumber, type MarketRow } from "./market";
 import { readinessNumber, readinessWithheld } from "./readiness";
-import { allocateJoiners, privateEstimates, type LeverMix, type PlanningData } from "./planning";
+import {
+  planningAllocation,
+  planningCount,
+  privateEstimates,
+  type LeverMix,
+  type PlanningData,
+} from "./planning";
 import { computeScenarioOutcomes, type ScenarioAssumptions } from "./planning-simulator";
 
 const cell = (key: string, label: string, count: number, metric?: string): MarketRow => ({
@@ -9,11 +15,7 @@ const cell = (key: string, label: string, count: number, metric?: string): Marke
   values: { label, count, unit: "count", metric },
 });
 export function planningJoiners(data: PlanningData): number | null {
-  const row = data.slices.atpKpis?.find(
-    // i18n-exempt: Imported ATP metric key, not UI copy.
-    (row) => row.values.metric === "Total Joiners" && row.values.period === "FY27",
-  );
-  return row ? marketNumber(row, "count", true) : null;
+  return planningAllocation(data)?.target ?? null;
 }
 
 /** Withheld inputs never enter arithmetic or become a partial country total. */
@@ -24,18 +26,12 @@ export function derivedPlanning(
   assumptions: ScenarioAssumptions,
 ): PlanningData {
   const result = { ...data, slices: { ...data.slices } };
-  result.slices.joinerFlow = mix && joiners !== null ? allocateJoiners(mix, joiners) : [];
-  const kpi = (metric: string) =>
-    data.slices.atpKpis?.find(
-      (row) => row.values.metric === metric && row.values.period === "FY27",
-    );
-  // i18n-exempt: Imported ATP metric key, not UI copy.
-  // i18n-exempt: Imported ATP metric key, not UI copy.
-  const totalExit = kpi("Total Attrition");
-  // i18n-exempt: Imported ATP metric key, not UI copy.
-  const voluntaryExit = kpi("Voluntary Attrition");
-  const totalCount = totalExit ? marketNumber(totalExit, "count", true) : null;
-  const voluntaryCount = voluntaryExit ? marketNumber(voluntaryExit, "count", true) : null;
+  const plan = mix && joiners !== null ? planningAllocation(data, joiners) : null;
+  result.slices.joinerFlow = plan?.allocations ?? [];
+  // i18n-exempt: Imported ATP metric key.
+  const totalCount = planningCount(data, "Total Attrition");
+  // i18n-exempt: Imported ATP metric key.
+  const voluntaryCount = planningCount(data, "Voluntary Attrition");
   result.slices.exitMix =
     totalCount !== null && voluntaryCount !== null && totalCount - voluntaryCount >= 5
       ? [
@@ -59,17 +55,9 @@ export function derivedPlanning(
           },
         ]
       : [];
-  // i18n-exempt: Imported ATP metric key, not UI copy.
-  const ending = kpi("Ending FTE");
-  const endCount = ending ? marketNumber(ending, "count", true) : null;
-  const approvedJoiners = planningJoiners(data);
-  result.slices.bridge =
-    endCount !== null && approvedJoiners !== null
-      ? privateEstimates([
-          cell("carried", "carried", Math.max(0, endCount - approvedJoiners)),
-          cell("new", "new", approvedJoiners),
-        ])
-      : [];
+  result.slices.bridge = plan
+    ? [cell("carried", "carried", plan.ending - plan.target), cell("new", "new", plan.target)]
+    : [];
   result.slices.skillsNeeded = [
     ...new Map(
       data.skills.slices.dashboard_skills_readiness_rollup.map((row) => [

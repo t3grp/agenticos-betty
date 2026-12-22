@@ -8,7 +8,7 @@ import { marketFixtureRows } from "./market-fixtures";
 
 // i18n-exempt: synthetic data labels, never production copy.
 export const PLANNING_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]> = {
-  atpKpis: [
+  atpKpisV2: [
     { label: "Ending FTE", metric: "Ending FTE", period: "FY27", count: 1200, unit: "count" },
     { label: "Ending FTE", metric: "Ending FTE", period: "FY26", count: 1100, unit: "count" },
     { label: "Total Joiners", metric: "Total Joiners", period: "FY27", count: 240, unit: "count" },
@@ -56,7 +56,7 @@ export const PLANNING_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]>
       unit: "ratio",
     },
   ],
-  levers: [
+  leversV2: [
     { label: "Build", value: 40, unit: "percent" },
     { label: "Buy", value: 30, unit: "percent" },
     { label: "Borrow", value: 15, unit: "percent" },
@@ -138,6 +138,24 @@ export function planningFixtureRows(country = "SG"): BettyRow[] {
     ),
   ];
 }
+/** Synthetic rejected import: 37 joiners would leave Rent and Bot below five.
+ * Include a retained legacy share to exercise the pre-parse filter too. */
+export function withheldPlanningFixtureRows(country = "SG"): BettyRow[] {
+  const rows = planningFixtureRows(country);
+  const legacy = rows.find((row) => row.slice_key === "leversV2")!;
+  return [
+    ...rows.map((row) => {
+      if (row.slice_key !== "atpKpisV2") return row;
+      const payload = JSON.parse(String(row.payload));
+      // i18n-exempt: Synthetic ATP metric key.
+      return payload.metric === "Total Joiners"
+        ? { ...row, payload: JSON.stringify({ ...payload, count: 37 }) }
+        : row;
+    }),
+    { ...legacy, slice_key: "levers", row_key: "old-share" },
+  ];
+}
+
 export function planningFixtureData(country = "SG"): PlanningData {
   return {
     ...buildPlanningData(planningFixtureRows(country), country),

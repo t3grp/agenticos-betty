@@ -4,13 +4,13 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyPlanning } from "@/hooks/use-betty-planning";
 import { marketNumber, type MarketRow } from "@/lib/betty/market";
-import { planningMix, type PlanningData, type PlanningModule } from "@/lib/betty/planning";
+import { planningAllocation, type PlanningData, type PlanningModule } from "@/lib/betty/planning";
 import { PLANNING_PANELS, PLANNING_TABS } from "@/lib/betty/planning-panels";
 import { parseBettyScope } from "@/lib/betty/scope";
 import { BettyPlanningMetrics } from "./betty-planning-metrics";
 import { BettyPlanningPanel } from "./betty-planning-panel";
 import { BettyPlanningInputs } from "./betty-planning-inputs";
-import { derivedPlanning, planningJoiners } from "@/lib/betty/planning-derived";
+import { derivedPlanning } from "@/lib/betty/planning-derived";
 import type { LeverMix } from "@/lib/betty/planning";
 import type { ScenarioAssumptions } from "@/lib/betty/planning-simulator";
 
@@ -59,8 +59,8 @@ export function BettyPlanning({
   const [mix, setMix] = useState<LeverMix | null>(null);
   const [joiners, setJoiners] = useState<number | null>(null);
   const [assumptions, setAssumptions] = useState<ScenarioAssumptions | null>(null);
-  const [lastScope, setLastScope] = useState(`${moduleId}/${scope.country}/${scope.sector}`);
-  const scopeKey = `${moduleId}/${scope.country}/${scope.sector}`;
+  const scopeKey = `${moduleId}/${scope.country}/${scope.sector}/${query.data?.snapshot ?? ""}`;
+  const [lastScope, setLastScope] = useState(scopeKey);
   if (lastScope !== scopeKey) {
     setLastScope(scopeKey);
     setMix(null);
@@ -82,11 +82,9 @@ export function BettyPlanning({
   if (query.isPending) return <p role="status">{t("loading")}</p>;
   if (query.isError) return <p role="alert">{t("loadError")}</p>;
   if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
-  const currentMix = mix ?? planningMix(query.data);
-  const targetJoiners = planningJoiners(query.data);
-  const ceiling =
-    targetJoiners !== null && targetJoiners > 0 ? Math.round(targetJoiners * 1.25) : 1000;
-  const currentJoiners = joiners ?? targetJoiners;
+  const plan = planningAllocation(query.data, moduleId === "automation" ? joiners : null);
+  const currentMix = plan ? (moduleId === "scenario" ? mix ?? plan.mix : plan.mix) : null;
+  const currentJoiners = plan?.joiners ?? null;
   const rate = query.data.slices.atpRates?.find((row) => row.values.period === "FY27");
   const rateValue = rate ? marketNumber(rate, "value") : null;
   const effectiveAssumptions: ScenarioAssumptions = assumptions ?? {
@@ -153,7 +151,7 @@ export function BettyPlanning({
           onMix={setMix}
           joiners={currentJoiners}
           onJoiners={setJoiners}
-          ceiling={ceiling}
+          range={plan?.range ?? null}
           assumptions={effectiveAssumptions}
           onAssumptions={setAssumptions}
           scenario={moduleId === "scenario"}

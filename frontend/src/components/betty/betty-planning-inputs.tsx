@@ -4,6 +4,7 @@ import {
   rebalanceScenarioLevers,
   SCENARIO_PRESETS,
   LEVERS,
+  type JoinerRange,
   type LeverMix,
 } from "@/lib/betty/planning";
 import type { ScenarioAssumptions } from "@/lib/betty/planning-simulator";
@@ -13,7 +14,7 @@ export function BettyPlanningInputs({
   onMix,
   joiners,
   onJoiners,
-  ceiling,
+  range,
   assumptions,
   onAssumptions,
   scenario,
@@ -22,7 +23,7 @@ export function BettyPlanningInputs({
   onMix: (mix: LeverMix) => void;
   joiners: number | null;
   onJoiners: (n: number) => void;
-  ceiling: number;
+  range: JoinerRange | null;
   assumptions: ScenarioAssumptions;
   onAssumptions: (value: ScenarioAssumptions) => void;
   scenario: boolean;
@@ -32,20 +33,26 @@ export function BettyPlanningInputs({
     <section className="space-y-4 rounded-xl border border-[var(--betty-border)] p-5">
       <h2 className="font-semibold">{t(scenario ? "cockpit" : "joinerInput")}</h2>
       <p className="text-xs text-[var(--betty-text-muted)]">{t("localOnly")}</p>
-      {!scenario && (
-        <label className="grid gap-2 text-sm">
-          {t("joiners")}
-          <input
-            aria-label={t("joiners")}
-            type="range"
-            min={1}
-            max={ceiling}
-            value={joiners ?? 1}
-            onChange={(e) => onJoiners(Number(e.target.value))}
-          />
-          <output>{joiners ?? t("missing")}</output>
-        </label>
-      )}
+      {!scenario &&
+        (range && joiners !== null ? (
+          <label className="grid gap-2 text-sm">
+            {t("joiners")}
+            {range.min < range.max && (
+              <input
+                aria-label={t("joiners")}
+                type="range"
+                min={range.min}
+                max={range.max}
+                step={range.step}
+                value={joiners}
+                onChange={(e) => onJoiners(Number(e.target.value))}
+              />
+            )}
+            <output>{joiners}</output>
+          </label>
+        ) : (
+          <p>{t("mixUnavailable")}</p>
+        ))}
       {scenario &&
         (mix ? (
           <div className="grid gap-4 sm:grid-cols-2">
