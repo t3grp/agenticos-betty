@@ -1,0 +1,32 @@
+name: Lock update (temporary)
+on:
+  push:
+    branches: [fix/es-toolkit-audit]
+    paths: [.github/workflows/lock-update-tmp.yml, frontend/package.json]
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "latest"
+          enable-cache: true
+      - run: bun install
+        working-directory: frontend
+      - run: make licenses
+      - run: make audit-frontend
+      - name: Commit lock and notices
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/bun.lock THIRD_PARTY_NOTICES.md
+          if git diff --cached --quiet; then echo "no lock change"; exit 0; fi
+          git commit -m "chore(frontend): update lock for es-toolkit override"
+          git push origin HEAD:fix/es-toolkit-audit
