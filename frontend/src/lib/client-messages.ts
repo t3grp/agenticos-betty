@@ -53,8 +53,8 @@ export const PUBLIC_ROUTE_NAMESPACES = {
   ],
   e: [
     "agents",
-    "appWorkspace",
     "approvalFeedback",
+    "appWorkspace",
     "artifacts",
     "browse",
     "browserContinuation",
