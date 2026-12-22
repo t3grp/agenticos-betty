@@ -15,8 +15,10 @@ headcount, budget or hire - it is a record that named owners reviewed
 a draft. Agents draft; only named owner roles sign off.
 
 Payroll/compensation/person columns are refused anywhere in the
-payload, at any depth, before an artifact is built - field names only
-in the refusal, never values.
+payload, at any depth, before an artifact is built. This guard scans
+field names only; values are intentionally not scanned or classified.
+It is a synthetic-feature schema guard, not general DLP or a client-data
+screen, so value scanning requires separately agreed scope.
 """
 
 import hashlib
@@ -47,6 +49,7 @@ FORBIDDEN_TOKENS = frozenset(
         "wage",
         "wages",
         "bonus",
+        "bonuses",
         "income",
         "pay",
         "ssn",
@@ -56,10 +59,17 @@ FORBIDDEN_TOKENS = frozenset(
         "birthdate",
         "birthday",
         "email",
+        "mail",
         "phone",
         "telephone",
     }
 )
+# These are report/template/system labels, not person or payroll fields.
+# Keep this allowlist exact: broader prefix exceptions can hide real fields.
+SAFE_FIELD_NAMES = frozenset({"net_income", "email_template", "phone_system", "wage_gap_report"})
+SAFE_FIELD_COMPACT = frozenset(name.replace("_", "") for name in SAFE_FIELD_NAMES)
+PERSON_NUMBER_QUALIFIERS = frozenset({"no", "num", "number", "id"})
+PERSON_NUMBER_FIELDS = frozenset({"contact", "reviewer", "approver", "user"})
 # Substrings of the compacted key, for stems no ordinary word contains.
 FORBIDDEN_STEMS = (
     "salary",
@@ -99,6 +109,9 @@ PERSON_NAME_QUALIFIERS = frozenset(
         "spouse",
         "guardian",
         "kin",
+        "reviewer",
+        "approver",
+        "user",
         "emergency",
     }
 )
@@ -344,6 +357,19 @@ def _is_forbidden_key(key: Any) -> bool:
         return False
     compact = "".join(tokens)
     token_set = set(tokens)
+    if raw.lower() in SAFE_FIELD_NAMES or compact in SAFE_FIELD_COMPACT:
+        return False
+    # Numeric suffixes are common in imported identifiers (for example nric1).
+    if any(
+        re.fullmatch(rf"{re.escape(token)}\d+", part)
+        for token in FORBIDDEN_TOKENS
+        for part in tokens
+    ):
+        return True
+    if token_set & PERSON_NUMBER_FIELDS and token_set & PERSON_NUMBER_QUALIFIERS:
+        return True
+    if "ctc" in token_set or compact == "ctc":
+        return True
     if raw.lower() in FORBIDDEN_COLUMNS or compact in FORBIDDEN_EXACT:
         return True
     if token_set & FORBIDDEN_TOKENS or any(stem in compact for stem in FORBIDDEN_STEMS):
@@ -361,7 +387,8 @@ def forbidden_columns_in(payload: Any) -> list[str]:
     """Payroll/compensation/person field names anywhere in a payload.
 
     Keys only, at any depth (dicts inside lists included); values are
-    never inspected or returned. Returns the offending field names,
+    never inspected or returned. This is deliberately not value scanning
+    or general DLP. Returns the offending field names,
     lower-cased and sorted.
     """
     found: set[str] = set()
