@@ -1,19 +1,26 @@
+import { apiClient } from "@/lib/api-client";
+
+import { parsePhase3Envelope } from "./phase3-extensions";
+
 /**
  * Betty Phase 3 — talent spine, reconciliations, affordability, channel
  * routing, briefs, sign-off queue and agent status (issue #387).
  *
- * SYNTHETIC ONLY. There is no Phase 3 backend or Tables source yet, so
- * `fetchBettyPhase3` serves the invented fixture below and the page labels
- * it as synthetic in a banner that cannot be dismissed. Every account,
- * skill and figure here is made up; person references are pseudonymised
- * role titles, and there are no payroll or compensation fields.
+ * SYNTHETIC ONLY. `fetchBettyPhase3` reads the backend synthetic
+ * aggregate (`GET /betty/phase3/core/synthetic` through the platform
+ * proxy), which computes all seven core views from the Phase 3 modules
+ * behind the default-off `BETTY_PHASE3_SYNTHETIC_ENABLED` flag and the
+ * `betty:view` gate. While that flag is off, the route is not wired, or
+ * the answer is not the labelled synthetic envelope in the expected
+ * shape, it falls back to the invented fixture below — and the page
+ * banner says which of the two it is showing (`dataSource.origin`), in
+ * a banner that cannot be dismissed. Either way every account, skill
+ * and figure is made up; person references are pseudonymised role
+ * titles, and there are no payroll or compensation fields.
  *
- * When a real source lands, replace the body of `fetchBettyPhase3` with a
- * Tables/backend read (see ./tables-source.ts and ./api.ts for the existing
- * pattern) and flip `dataSource` — the component already renders the
- * provenance (`source`, `extractDate`, `ownerRole`) carried on every row,
- * and the placeholder flag on affordability lines whose revenue extract
- * has not landed.
+ * Fields no module computes (booked FTE per spine line, a placeholder
+ * RP's ambition/ATP/growth) arrive as null and render as "not
+ * computed", never as an invented figure.
  */
 
 export type Phase3Provenance = {
@@ -33,7 +40,8 @@ export type Phase3SpineLine = Phase3Provenance & {
   ambitionFte: number;
   atpFte: number;
   openRoles: number;
-  bookedFte: number;
+  /** Null until a module computes booked FTE per spine line. */
+  bookedFte: number | null;
   joinState: "matched" | "unmatched" | "quarantined";
 };
 
@@ -52,10 +60,12 @@ export type Phase3Reconciliation = Phase3Provenance & {
 export type Phase3AffordabilityLine = Phase3Provenance & {
   rp: string;
   month: string;
-  revenueGrowthPct: number;
+  /** Null on a placeholder line: no revenue extract, no growth figure. */
+  revenueGrowthPct: number | null;
   affordableFte: number;
-  ambitionFte: number;
-  atpFte: number;
+  /** Null where no ambition/ATP line exists for the RP yet. */
+  ambitionFte: number | null;
+  atpFte: number | null;
   /** True until the Finance-owned revenue extract lands; flagged in the UI. */
   placeholder: boolean;
 };
@@ -108,7 +118,12 @@ export type Phase3AgentStatus = {
 };
 
 export type Phase3Data = {
-  dataSource: { type: "synthetic"; label: string };
+  dataSource: {
+    type: "synthetic";
+    /** Backend module payload, or the labelled frontend fixture fallback. */
+    origin: "backend" | "fixture";
+    label: string;
+  };
   generatedAt: string;
   loadId: string;
   loadReport: { received: number; accepted: number; quarantined: number; unmatchedJoinPct: number };
@@ -133,9 +148,10 @@ export function phase3WithinTolerance(row: Phase3Reconciliation): boolean {
   return Math.abs(phase3VariancePct(row.leftFte, row.rightFte)) <= PHASE3_TOLERANCE_PCT;
 }
 
-/** Affordable headroom against ambition; negative is a shortfall. */
-export function phase3HeadroomFte(row: Phase3AffordabilityLine): number {
-  return row.affordableFte - row.ambitionFte;
+/** Affordable headroom against ambition; negative is a shortfall.
+ * Null where the RP has no ambition line to measure against. */
+export function phase3HeadroomFte(row: Phase3AffordabilityLine): number | null {
+  return row.ambitionFte === null ? null : row.affordableFte - row.ambitionFte;
 }
 
 /** Share of routed roles that took a build/internal channel before buy. */
@@ -160,7 +176,11 @@ const PROVENANCE = {
  */
 export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
   // i18n-exempt: synthetic fixture label; the banner copy itself is in the catalog
-  dataSource: { type: "synthetic", label: "Synthetic fixture — no live source connected" },
+  dataSource: {
+    type: "synthetic",
+    origin: "fixture",
+    label: "Synthetic fixture — backend synthetic API unavailable", // i18n-exempt: synthetic fixture label
+  },
   generatedAt: "2026-12-17T00:00:00+08:00",
   loadId: "synthetic-load-001",
   loadReport: { received: 128, accepted: 119, quarantined: 9, unmatchedJoinPct: 4.7 },
@@ -449,11 +469,321 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
   ],
 };
 
+/* ------------------------------------------------------------------ */
+/* Backend payload parsing                                             */
+/*                                                                     */
+/* The core aggregate is module-computed, but it still crosses the     */
+/* wire as unknown JSON. Anything that is not the labelled synthetic   */
+/* envelope carrying exactly this shape is refused and the labelled    */
+/* fixture renders instead, so unlabelled or half-shaped data can      */
+/* never reach the page wearing a synthetic banner.                    */
+/* ------------------------------------------------------------------ */
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isNumberOrNull(value: unknown): value is number | null {
+  return value === null || isNumber(value);
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value);
+}
+
+const SOURCES = ["ap27", "atp", "scheduling", "mms", "revenue", "spine"] as const;
+
+function provenance(row: Record<string, unknown>): Phase3Provenance | null {
+  if (!oneOf(row.source, SOURCES) || !isString(row.extractDate) || !isString(row.ownerRole)) {
+    return null;
+  }
+  return { source: row.source, extractDate: row.extractDate, ownerRole: row.ownerRole };
+}
+
+function rows<T>(value: unknown, parse: (row: Record<string, unknown>) => T | null): T[] | null {
+  if (!Array.isArray(value)) return null;
+  const parsed: T[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) return null;
+    const row = parse(item);
+    if (row === null) return null;
+    parsed.push(row);
+  }
+  return parsed;
+}
+
+/** The core aggregate payload, or null if it is not exactly Phase3Data. */
+export function parsePhase3CoreData(payload: unknown): Phase3Data | null {
+  if (!isRecord(payload)) return null;
+  const dataSource = payload.dataSource;
+  if (
+    !isRecord(dataSource) ||
+    dataSource.type !== "synthetic" ||
+    dataSource.origin !== "backend" ||
+    !isString(dataSource.label) ||
+    !isString(payload.generatedAt) ||
+    !isString(payload.loadId) ||
+    !isRecord(payload.loadReport) ||
+    !isNumber(payload.loadReport.received) ||
+    !isNumber(payload.loadReport.accepted) ||
+    !isNumber(payload.loadReport.quarantined) ||
+    !isNumber(payload.loadReport.unmatchedJoinPct)
+  ) {
+    return null;
+  }
+
+  const spine = rows(payload.spine, (row) => {
+    const base = provenance(row);
+    if (
+      base === null ||
+      !isString(row.spineLineId) ||
+      !isString(row.account) ||
+      !isString(row.rp) ||
+      !isString(row.skill) ||
+      !isString(row.month) ||
+      !isNumber(row.ambitionFte) ||
+      !isNumber(row.atpFte) ||
+      !isNumber(row.openRoles) ||
+      !isNumberOrNull(row.bookedFte) ||
+      !oneOf(row.joinState, ["matched", "unmatched", "quarantined"] as const)
+    ) {
+      return null;
+    }
+    return {
+      ...base,
+      spineLineId: row.spineLineId,
+      account: row.account,
+      rp: row.rp,
+      skill: row.skill,
+      month: row.month,
+      ambitionFte: row.ambitionFte,
+      atpFte: row.atpFte,
+      openRoles: row.openRoles,
+      bookedFte: row.bookedFte,
+      joinState: row.joinState,
+    };
+  });
+  const reconciliations = rows(payload.reconciliations, (row) => {
+    const base = provenance(row);
+    if (
+      base === null ||
+      !oneOf(row.id, ["revenueToAtp", "ambitionToRp", "capabilityToRp"] as const) ||
+      !isString(row.rp) ||
+      !isString(row.month) ||
+      !isNumber(row.leftFte) ||
+      !isNumber(row.rightFte) ||
+      !isNumber(row.unmatchedFte) ||
+      !isNumber(row.exceptions)
+    ) {
+      return null;
+    }
+    return {
+      ...base,
+      id: row.id,
+      rp: row.rp,
+      month: row.month,
+      leftFte: row.leftFte,
+      rightFte: row.rightFte,
+      unmatchedFte: row.unmatchedFte,
+      exceptions: row.exceptions,
+    };
+  });
+  const affordability = rows(payload.affordability, (row) => {
+    const base = provenance(row);
+    if (
+      base === null ||
+      !isString(row.rp) ||
+      !isString(row.month) ||
+      !isNumberOrNull(row.revenueGrowthPct) ||
+      !isNumber(row.affordableFte) ||
+      !isNumberOrNull(row.ambitionFte) ||
+      !isNumberOrNull(row.atpFte) ||
+      !isBoolean(row.placeholder)
+    ) {
+      return null;
+    }
+    return {
+      ...base,
+      rp: row.rp,
+      month: row.month,
+      revenueGrowthPct: row.revenueGrowthPct,
+      affordableFte: row.affordableFte,
+      ambitionFte: row.ambitionFte,
+      atpFte: row.atpFte,
+      placeholder: row.placeholder,
+    };
+  });
+  const routing = rows(payload.routing, (row) => {
+    const base = provenance(row);
+    if (
+      base === null ||
+      !isString(row.roleId) ||
+      !isString(row.account) ||
+      !isString(row.rp) ||
+      !isString(row.skill) ||
+      !oneOf(row.channel, [
+        "reskill",
+        "internal",
+        "contractor",
+        "externalHire",
+        "unrouted",
+      ] as const) ||
+      !isNumber(row.ageingDays) ||
+      !oneOf(row.rationale, [
+        "adjacentBench",
+        "exactBench",
+        "spike",
+        "headroom",
+        "blocked",
+      ] as const)
+    ) {
+      return null;
+    }
+    return {
+      ...base,
+      roleId: row.roleId,
+      account: row.account,
+      rp: row.rp,
+      skill: row.skill,
+      channel: row.channel,
+      ageingDays: row.ageingDays,
+      rationale: row.rationale,
+    };
+  });
+  const briefs = rows(payload.briefs, (row) => {
+    if (
+      !oneOf(row.audience, [
+        "rpLeads",
+        "engineLeads",
+        "tscFinance",
+        "cgLeads",
+        "scouts",
+        "planningLead",
+      ] as const) ||
+      !oneOf(row.state, ["draft", "issued"] as const) ||
+      !isBoolean(row.placeholderAffordability) ||
+      !isNumber(row.pendingSignOffs) ||
+      !isString(row.ruleSetVersion)
+    ) {
+      return null;
+    }
+    return {
+      audience: row.audience,
+      state: row.state,
+      placeholderAffordability: row.placeholderAffordability,
+      pendingSignOffs: row.pendingSignOffs,
+      ruleSetVersion: row.ruleSetVersion,
+    };
+  });
+  const signOffQueue = rows(payload.signOffQueue, (row) => {
+    if (
+      !isString(row.submissionId) ||
+      !isString(row.rp) ||
+      !isString(row.cycle) ||
+      !isNumber(row.revision) ||
+      !oneOf(row.state, ["draft", "inReview", "signedOff", "changesRequested"] as const) ||
+      !isNumber(row.totalAtpFte) ||
+      !Array.isArray(row.missingRoles) ||
+      !row.missingRoles.every((role) =>
+        oneOf(role, ["rpLead", "engineLead", "tscFinance", "cgLead"] as const),
+      ) ||
+      !isString(row.snapshotHash)
+    ) {
+      return null;
+    }
+    return {
+      submissionId: row.submissionId,
+      rp: row.rp,
+      cycle: row.cycle,
+      revision: row.revision,
+      state: row.state,
+      totalAtpFte: row.totalAtpFte,
+      missingRoles: row.missingRoles as Phase3SignOffItem["missingRoles"],
+      snapshotHash: row.snapshotHash,
+    };
+  });
+  const agents = rows(payload.agents, (row) => {
+    if (
+      !oneOf(row.agent, [
+        "orchestrator",
+        "talentPlanning",
+        "affordability",
+        "channelRouting",
+        "briefs",
+        "reconciliation",
+      ] as const) ||
+      !oneOf(row.state, ["ok", "exceptions", "placeholder", "notRun"] as const) ||
+      !(row.lastRun === null || isString(row.lastRun)) ||
+      !isNumber(row.exceptions) ||
+      !isString(row.ownerRole)
+    ) {
+      return null;
+    }
+    return {
+      agent: row.agent,
+      state: row.state,
+      lastRun: row.lastRun,
+      exceptions: row.exceptions,
+      ownerRole: row.ownerRole,
+    };
+  });
+
+  if (
+    spine === null ||
+    reconciliations === null ||
+    affordability === null ||
+    routing === null ||
+    briefs === null ||
+    signOffQueue === null ||
+    agents === null
+  ) {
+    return null;
+  }
+  return {
+    dataSource: { type: "synthetic", origin: "backend", label: dataSource.label },
+    generatedAt: payload.generatedAt,
+    loadId: payload.loadId,
+    loadReport: {
+      received: payload.loadReport.received,
+      accepted: payload.loadReport.accepted,
+      quarantined: payload.loadReport.quarantined,
+      unmatchedJoinPct: payload.loadReport.unmatchedJoinPct,
+    },
+    spine,
+    reconciliations,
+    affordability,
+    routing,
+    briefs,
+    signOffQueue,
+    agents,
+  };
+}
+
 /**
- * Phase 3 data for the page. Synthetic fixture until a spine source is
- * wired; async so the hook and component keep the same shape as every
- * other Betty module (Tables-backed fetchers in ./api.ts, ./planning.ts).
+ * Phase 3 data for the page: the backend synthetic aggregate when the
+ * default-off API is enabled and answers in shape, otherwise the
+ * labelled fixture. The fallback is deliberate and visible
+ * (`dataSource.origin`), never silent: while the flag is off the core
+ * tabs must not present fixture figures as module output.
  */
 export async function fetchBettyPhase3(): Promise<Phase3Data> {
-  return PHASE3_SYNTHETIC_FIXTURE;
+  try {
+    const payload = await apiClient.get<unknown>("/betty/phase3/core/synthetic");
+    const envelope = parsePhase3Envelope(payload);
+    return parsePhase3CoreData(envelope.data) ?? PHASE3_SYNTHETIC_FIXTURE;
+  } catch {
+    return PHASE3_SYNTHETIC_FIXTURE;
+  }
 }

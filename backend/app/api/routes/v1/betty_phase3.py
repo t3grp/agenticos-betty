@@ -65,6 +65,16 @@ async def phase3_status(ctx: Auth) -> Any:
     return service.status()
 
 
+@router.get("/core/synthetic", response_model=Phase3Envelope)
+async def core_synthetic(ctx: Auth) -> Any:
+    """The seven core views (spine, reconciliations, affordability,
+    routing, briefs, sign-off queue, agents) as one payload computed
+    from the modules' synthetic runs, in the shape the console renders.
+    Refuses while default-off, like every other synthetic route here;
+    the console then falls back to its labelled fixture."""
+    return service.core_synthetic()
+
+
 @router.get("/orchestrator/synthetic", response_model=Phase3Envelope)
 async def orchestrator_synthetic(ctx: Auth) -> Any:
     """The orchestrator's synthetic draft brief and its evidence pack."""

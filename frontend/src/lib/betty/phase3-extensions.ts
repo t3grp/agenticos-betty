@@ -12,9 +12,9 @@ import { ApiError, apiClient } from "@/lib/api-client";
  * fixture fallback for these twelve — if the backend is default-off
  * (`BETTY_PHASE3_SYNTHETIC_ENABLED` unset), not wired yet, or refuses the
  * caller, the panel renders an unavailable state instead of invented
- * figures. The first seven Phase 3 views still read the labelled fixture
- * in ./phase3.ts; migrating them onto the same envelope is a follow-up,
- * not something this module silently does for them.
+ * figures. The core views read the backend core aggregate on the same
+ * envelope (./phase3.ts), falling back to a labelled fixture while the
+ * API is default-off; these twelve deliberately have no such fallback.
  *
  * Every answer must carry the Phase3Envelope label (synthetic, draft,
  * persisted nothing, commits nothing). An answer without it is refused
