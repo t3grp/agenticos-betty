@@ -39,7 +39,7 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import AuthorizationError
 from app.core.field_errors import refused_field
-from app.core.permissions import AuthContext, Perm, role_has
+from app.core.permissions import AuthContext, Perm
 from app.core.retention import (
     AUDIT,
     DEFAULT_AUDIT_FLOOR_DAYS,
@@ -60,7 +60,9 @@ from app.repositories import (
     retention_repo,
 )
 from app.repositories import rag_document_picture as document_picture_repo
+from app.repositories import rag_model_call as rag_call_repo
 from app.schemas.retention import RetentionRead, RetentionUpdate
+from app.services.authz import PrincipalService
 from app.services.sandbox_workspace import SandboxWorkspaceService
 
 if TYPE_CHECKING:
@@ -189,7 +191,13 @@ class RetentionService:
         self.db = db
         self.remove_vectors = remove_vectors
 
-    async def read(self, organization_id: UUID, *, requester_id: UUID) -> RetentionRead:
+    async def read(
+        self,
+        organization_id: UUID,
+        *,
+        requester_id: UUID,
+        authority: AuthContext | None = None,
+    ) -> RetentionRead:
         """The requested, effective and allowed periods for one organization.
 
         Gated on `org:settings` like the rest of the organization's settings, and
@@ -197,11 +205,18 @@ class RetentionService:
         what its people said is a statement about the tenant, not a fact every
         member needs.
         """
-        organization = await self._settings_access(organization_id, requester_id)
+        organization = await self._settings_access(
+            organization_id, requester_id, authority=authority
+        )
         return await self._read_for(organization)
 
     async def update(
-        self, organization_id: UUID, data: RetentionUpdate, *, actor_user_id: UUID
+        self,
+        organization_id: UUID,
+        data: RetentionUpdate,
+        *,
+        actor_user_id: UUID,
+        authority: AuthContext | None = None,
     ) -> RetentionRead:
         """Set what this organization asks to keep, within what the deployment allows.
 
@@ -214,7 +229,9 @@ class RetentionService:
                 can shorten is not a trail - and silently keeping entries longer
                 than the number on the screen is its own kind of wrong.
         """
-        organization = await self._settings_access(organization_id, actor_user_id)
+        organization = await self._settings_access(
+            organization_id, actor_user_id, authority=authority
+        )
         floor = await self._audit_floor()
         asked = data.retention_days.get(AUDIT)
         if asked is not None and asked < floor:
@@ -291,9 +308,7 @@ class RetentionService:
         ):
             if commit_each:
                 # The organization catalog supplied this scope, not a job caller.
-                await bind_table_access(
-                    self.db, AuthContext(user_id=None, organization_id=organization_id, role="")
-                )
+                await bind_table_access(self.db, AuthContext.anonymous(organization_id))
             policy = effective_policy(
                 organization=requested,
                 defaults=defaults,
@@ -314,7 +329,10 @@ class RetentionService:
         result = SweepResult(organization_id=organization_id)
         for name in RETENTION_CLASSES:
             days = policy[name]
-            if days is None or name == AUDIT:
+            # `table_files` sweeps with the table data below: a column's own
+            # period expires files even where the organization set none, so
+            # it cannot be skipped on a missing org period like other classes.
+            if days is None or name == AUDIT or name == "table_files":
                 continue
             cutoff = moment - timedelta(days=days)
             try:
@@ -328,11 +346,15 @@ class RetentionService:
                     extra={"organization_id": str(organization_id), "retention_class": name},
                 )
                 result.failed.append(name)
-        await self._sweep_table_data(organization_id, moment, result)
+        await self._sweep_table_data(organization_id, moment, result, policy)
         return result
 
     async def _sweep_table_data(
-        self, organization_id: UUID, moment: datetime, result: SweepResult
+        self,
+        organization_id: UUID,
+        moment: datetime,
+        result: SweepResult,
+        policy: dict[RetentionClass, int | None],
     ) -> None:
         """Virtual Tables' receipts, dispatched outbox rows and history, and staged BEE batches, on the
         deployment's terms. A staged BEE batch expires at its own `expires_at` and is deleted once it has.
@@ -399,6 +421,60 @@ class RetentionService:
                     extra={"organization_id": str(organization_id), "retention_class": name},
                 )
                 result.failed.append(name)
+        await self._sweep_expired_record_files(
+            organization_id, moment, result, max_batches, policy["table_files"]
+        )
+
+    async def _sweep_expired_record_files(
+        self,
+        organization_id: UUID,
+        moment: datetime,
+        result: SweepResult,
+        max_batches: int,
+        org_days: int | None,
+    ) -> None:
+        """Record files past the retention their column or organization set (#472).
+
+        `expires_at` was stamped at upload with the shorter period then in
+        force; `org_days` is the organization's resolved `table_files`
+        period now, applied by age so shortening it reaches older files.
+        The sweep removes the row, its cell reference and - through the
+        durable cleanup job queued in this transaction - the stored object.
+        Counted as `table_files`, never named. A file under no stated
+        period is kept until its record is deleted.
+        """
+        from app.repositories import virtual_table_repo
+        from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
+
+        try:
+            for _ in range(max_batches):
+                async with self.db.begin_nested():
+                    removed = await virtual_table_repo.delete_expired_record_files(
+                        self.db,
+                        organization_id=organization_id,
+                        cutoff=moment,
+                        limit=BATCH,
+                        created_before=(
+                            moment - timedelta(days=org_days) if org_days is not None else None
+                        ),
+                    )
+                    if removed:
+                        await queue_external_state_cleanup(
+                            self.db,
+                            [],
+                            [],
+                            required_paths=removed,
+                            organization_id=organization_id,
+                        )
+                self._count(result, "table_files", len(removed))
+                if len(removed) < BATCH:
+                    break
+        except Exception:
+            logger.exception(
+                "retention_class_failed",
+                extra={"organization_id": str(organization_id), "retention_class": "table_files"},
+            )
+            result.failed.append("table_files")
 
     @staticmethod
     def _count(result: SweepResult, name: str, removed: int) -> None:
@@ -434,6 +510,14 @@ class RetentionService:
         if name == "runs":
             for _ in range(MAX_BATCHES):
                 async with self.db.begin_nested():
+                    deleted = await rag_call_repo.delete_expired(
+                        self.db, organization_id=result.organization_id, cutoff=cutoff, limit=BATCH
+                    )
+                self._count(result, "rag_model_calls", deleted)
+                if deleted < BATCH:
+                    break
+            for _ in range(MAX_BATCHES):
+                async with self.db.begin_nested():
                     took = await retention_repo.delete_finished_device_waits(
                         self.db, organization_id=result.organization_id, cutoff=cutoff, limit=BATCH
                     )
@@ -457,7 +541,7 @@ class RetentionService:
                 self.db, organization_id=organization_id, storage_paths=paths
             )
             workspaces = SandboxWorkspaceService(self.db)
-            ctx = AuthContext(user_id=None, organization_id=organization_id, role="")
+            ctx = AuthContext.anonymous(organization_id)
             for conversation_id in expiring:
                 await workspaces.purge_for_conversation(ctx, conversation_id=conversation_id)
             return await retention_repo.delete_conversations(
@@ -480,7 +564,7 @@ class RetentionService:
             coding = await retention_repo.lock_expiring_coding_workspaces(self.db, **scope)
             if coding:
                 workspaces = SandboxWorkspaceService(self.db)
-                ctx = AuthContext(user_id=None, organization_id=organization_id, role="")
+                ctx = AuthContext.anonymous(organization_id)
                 for row in coding:
                     await workspaces.discard_personal_coding(ctx, row)
             return len(coding) + await retention_repo.delete_workspaces(
@@ -597,18 +681,43 @@ class RetentionService:
         floor = getattr(settings_row, "audit_retention_floor_days", None)
         return floor if floor is not None else DEFAULT_AUDIT_FLOOR_DAYS
 
-    async def _settings_access(self, organization_id: UUID, requester_id: UUID) -> Organization:
+    async def _settings_access(
+        self,
+        organization_id: UUID,
+        requester_id: UUID,
+        *,
+        authority: AuthContext | None = None,
+    ) -> Organization:
         """The organization, if this member may see and set its settings.
 
         `get_for_user` answers membership and non-existence together, which is
         what keeps a non-member from learning that an organization exists by the
-        shape of the refusal.
+        shape of the refusal. Gate via `PrincipalService.holds` so route
+        admission and nested checks share app-admin bypass.
         """
+        from dataclasses import replace
+
         from app.services.organization import OrganizationService
 
         organization, membership = await OrganizationService(self.db).get_for_user(
             organization_id, requester_id
         )
-        if not role_has(membership.role, Perm.ORG_SETTINGS):
+        if authority is not None:
+            bag = replace(
+                authority,
+                role=membership.role,
+                role_perms=membership.role_perms,
+                custom_role_id=membership.custom_role_id,
+                organization_id=organization_id,
+            )
+        else:
+            bag = PrincipalService(self.db).for_membership_role(
+                user_id=requester_id,
+                organization_id=organization_id,
+                role=membership.role,
+                role_perms=membership.role_perms,
+                custom_role_id=membership.custom_role_id,
+            )
+        if not PrincipalService.holds(bag, Perm.ORG_SETTINGS):
             raise AuthorizationError(message="Only Owner or Admin can read or change retention")
         return organization

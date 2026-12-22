@@ -53,6 +53,10 @@ MAKEFILE = REPO_ROOT / "Makefile"
 # tag, and `test_images_workflow.py` is what reads that file.
 GATING_JOBS = (
     "lint",
+    # The shards are where `make test` and `make db-check` actually run in CI;
+    # the aggregate `test` job only combines their reports. Omitting the shard
+    # job made parity claim CI runs neither target.
+    "test-shard",
     "test",
     "lint-frontend",
     "frontend-shards",
@@ -60,6 +64,9 @@ GATING_JOBS = (
     "test-frontend",
     "docs",
     "security",
+    "parsing-eval",
+    "smb-broker",
+    "smb-broker-samba",
 )
 
 # Commands that prepare a runner rather than check anything. They have no place in
@@ -101,6 +108,15 @@ CI_ONLY_TARGETS = {
     "ci-browser-runtime-check",
     # Creates a root-owned fixture at a fixed absolute path on a disposable runner.
     "ci-whatsapp-ownership",
+    # Distribution and aggregation transport the same suite/gate as `make test`
+    # locally: shard success, coverage-data presence, the partition proof, the
+    # combined coverage gate, and the per-file timing profile CI keeps as an
+    # artifact for the next run's shard balancing.
+    "test-backend-jobs-check",
+    "test-backend-reports-check",
+    "test-backend-partition-check",
+    "backend-file-times",
+    "test-backend-merge",
     # Distribution and aggregation transport the same suite/gate as test-frontend-cov.
     "test-frontend-jobs-check",
     "test-frontend-reports-check",
@@ -128,6 +144,16 @@ CI_ONLY_TARGETS = {
     # `tests/test_security_marker.py`, which `make test` already runs, so the
     # report itself gates nothing.
     "security-report",
+    # The bridge's mocked-socket suite. Shard 1 installs the bridge's own
+    # dependencies first; `make install` does not, so `check` cannot run it
+    # in a fresh checkout.
+    "test-whatsapp-bridge",
+    # The broker's Go suite/vet and its disposable-Samba adapter test. Both
+    # need the pinned Go 1.27.5 toolchain (and the Samba one Docker), which
+    # `make install` does not provide; CI's smb-broker jobs gate them on
+    # broker-path changes instead.
+    "test-smb-broker",
+    "test-smb-broker-samba",
 }
 
 _MAKE_INVOCATION = re.compile(r"^make\s+([a-z][a-z0-9-]*)((?:\s+[A-Z_]+=\S+)*)$")

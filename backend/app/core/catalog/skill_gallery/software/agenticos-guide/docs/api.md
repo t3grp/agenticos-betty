@@ -168,6 +168,14 @@ lost. Switching it off, or replacing the recovery codes, takes a code from
 the account, so a session left open on a shared screen cannot strip the
 factor that protects the next sign-in.
 
+Replace them at `POST /api/v1/auth/mfa/totp/recovery-codes/rotate` with your
+current password and a fresh TOTP code or an unused recovery code. Each response
+returns ten new codes once with `Cache-Control: no-store` and invalidates every
+previous code. The shorter codes carried over by migration
+`0402_mfa_totp_carryover` work through 2 June 2027 UTC. From 3 June 2027 at
+00:00 UTC, only the 32-character format is accepted; rotate migrated codes before
+then.
+
 A password, directory, or magic-link sign-in for an account with it enabled
 stops at a challenge instead of a session: the response carries
 `mfa_required`, a `mfa_token` and `expires_in` (five minutes), and no
@@ -395,7 +403,9 @@ A run asked in the console's web chat is continued by the server too, when a
 person decides its last pending approval, and its progress reaches the chat as
 a live turn. A proxy timeout on the approval request does not interrupt the
 worker once the decision commits. The chat starter can stop the continued run while following it. Other readers can close their live view.
-A call an MCP app asked for is still left to the app.
+A call an MCP app asked for is still left to the app. A key's decision on such a
+run continues nothing either; unless the person resumes it, the run is ended 15
+minutes after that decision.
 
 `continues_in_chat` says so: it is on `ApprovalRead`, on `AgentRunRead` (the single
 read) and on the result of a resume and of an answer. It is always false on
@@ -808,7 +818,8 @@ in `$BASE`. Create the key under **Settings → API** with the permissions the
 example names; the console shows the key once.
 
 **Put a document into a knowledge base and search it** — a key with
-`collections:view` and `collections:edit` (the *Knowledge ingest* preset).
+`collections:view`, `collections:edit` and `collections:create` (the *Knowledge ingest*
+preset).
 Ingestion runs in the background, so a search right after the upload may not find
 the document yet; `GET /api/v1/kb/$KB_ID/documents` shows its status, and
 `GET /api/v1/kb/$KB_ID/ingestion` answers `complete` once none is still processing.
@@ -896,6 +907,11 @@ Two WebSocket endpoints, for two audiences.
 Both stream tokens as they arrive (an agent with an output guardrail streams a step
 at a time, see [Guardrails](https://os.t3.group/help/reference/capabilities/#guardrails)) and both produce
 an ordinary run, with the same books as everything else.
+
+When a later attempt replaces the response being streamed, both send
+`response_replaced`: discard what the request streamed since
+`model_request_start`. The frames are listed under
+[the socket's frames](https://os.t3.group/help/channels/#the-raw-websocket).
 
 A third, **`/api/v1/ws/events`**, only listens. It is how an open console
 [keeps up with changes made elsewhere](https://os.t3.group/help/console/#changes-made-elsewhere):

@@ -379,7 +379,7 @@ it.each([en])("translates the new composer and builder summaries without fallbac
   const messages = new Map(entries(catalog));
   for (const key of [
     "chat.hints.shortcuts",
-    "chat.homeInbox.openInbox",
+    "chat.homeInbox.position",
     "agents.buildSummary.variables",
     "agents.buildSummary.voice",
     "agents.buildSummary.starters",
@@ -393,6 +393,18 @@ describe.each([["en", en]])("%s protected-source copy", (_locale, catalog) => {
     const messages = new Map(entries(catalog));
     for (const key of ["datasets.maskedConversation", "datasets.scoring.maskedConversation"]) {
       expect(messages.get(key), key).toBeTruthy();
+    }
+  });
+});
+
+describe.each([["en", en]])("%s native Odoo node descriptions", (_locale, catalog) => {
+  it("renders payload field names as literal copy without ICU arguments", () => {
+    const descriptions = Object.entries(catalog.workflowNodes.node)
+      .filter(([key]) => key.startsWith("integration_odoo_"))
+      .map(([, entry]) => entry.description);
+    expect(descriptions.length).toBeGreaterThan(0);
+    for (const description of descriptions) {
+      expect(icuContract(description).arguments).toEqual([]);
     }
   });
 });

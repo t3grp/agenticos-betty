@@ -141,9 +141,7 @@ async def verify(
     await enforce_auth_limit(
         request, surface="auth_mfa_verify_account", identifier=str(proof.user_id)
     )
-    user, factor = await mfa.finish_sign_in(
-        body.challenge, proof, body.code.get_secret_value()
-    )
+    user, factor = await mfa.finish_sign_in(body.challenge, proof, body.code.get_secret_value())
     tokens = await mfa.tokens(
         user,
         ip_address=request.client.host if request.client else None,

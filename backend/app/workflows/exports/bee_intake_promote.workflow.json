@@ -3,13 +3,18 @@
   "name": "BEE intake and promote",
   "slug": "bee-intake-promote",
   "notes": [],
-  "entry_node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+  "entry_node_id": "6b1bdd7e-895f-58d3-9920-2775de4d4aa2",
   "nodes": [
     {
-      "id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
-      "definition_id": "core.input",
+      "id": "6b1bdd7e-895f-58d3-9920-2775de4d4aa2",
+      "definition_id": "trigger.schedule",
       "definition_version": 1,
-      "config": {},
+      "config": {
+        "schedule_kind": "cron",
+        "interval_seconds": null,
+        "cron_expression": "30 6,18 * * *",
+        "input": {}
+      },
       "policy": null,
       "layout": {
         "x": 0.0,
@@ -20,10 +25,11 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     },
     {
-      "id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+      "id": "502ed3a9-ad0c-5a78-8214-5e0f5fbec84d",
       "definition_id": "bee.read_pointer",
       "definition_version": 1,
       "config": {
@@ -44,10 +50,11 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     },
     {
-      "id": "59481928-4707-497c-8227-89d4325bbeef",
+      "id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
       "definition_id": "bee.intake",
       "definition_version": 1,
       "config": {},
@@ -61,10 +68,11 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     },
     {
-      "id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+      "id": "fe80cb76-321f-5e06-b460-612d8a0f3205",
       "definition_id": "bee.read_pointer",
       "definition_version": 1,
       "config": {
@@ -85,10 +93,11 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     },
     {
-      "id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
       "definition_id": "bee.promote",
       "definition_version": 1,
       "config": {},
@@ -102,10 +111,11 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     },
     {
-      "id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "id": "ce836f77-3e1d-5e5b-a1d6-916224bbcb08",
       "definition_id": "bee.write_table",
       "definition_version": 1,
       "config": {
@@ -127,10 +137,11 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     },
     {
-      "id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "id": "91c49d1b-0928-5def-95c3-d5119920933e",
       "definition_id": "bee.write_table",
       "definition_version": 1,
       "config": {
@@ -152,10 +163,11 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     },
     {
-      "id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "id": "f4e3920a-d746-5744-a403-ea419603ea80",
       "definition_id": "bee.write_table",
       "definition_version": 1,
       "config": {
@@ -177,10 +189,11 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     },
     {
-      "id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "id": "ce58c437-9404-5782-93f9-7e0c941e6620",
       "definition_id": "bee.write_pointer",
       "definition_version": 1,
       "config": {
@@ -201,10 +214,11 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     },
     {
-      "id": "0982e541-b68a-4ca9-8d81-186532e02a18",
+      "id": "2c905a48-9944-5e1c-9d41-26f5523f4286",
       "definition_id": "core.output",
       "definition_version": 1,
       "config": {},
@@ -218,120 +232,110 @@
       "scope_id": null,
       "disabled": false,
       "pinned_output": null,
+      "pin_digest": null,
       "quick_log": null
     }
   ],
   "edges": [
     {
-      "id": "9f18e93a-b265-4d6e-a057-db156d1a3774",
-      "source_node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+      "id": "f14006a4-4bed-560b-9325-8853bff10345",
+      "source_node_id": "6b1bdd7e-895f-58d3-9920-2775de4d4aa2",
       "source_port": "out",
-      "target_node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+      "target_node_id": "502ed3a9-ad0c-5a78-8214-5e0f5fbec84d",
       "target_port": "in"
     },
     {
-      "id": "391063b5-4d5f-4b90-a612-bee5078a2eb1",
-      "source_node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+      "id": "4edd5fcf-189d-5684-b232-8e932ac018bb",
+      "source_node_id": "502ed3a9-ad0c-5a78-8214-5e0f5fbec84d",
       "source_port": "out",
-      "target_node_id": "59481928-4707-497c-8227-89d4325bbeef",
+      "target_node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
       "target_port": "in"
     },
     {
-      "id": "601e7f94-30d3-4e41-aa87-64210bac44df",
-      "source_node_id": "59481928-4707-497c-8227-89d4325bbeef",
+      "id": "39d05ce5-8c5c-5272-bd42-a3df1f5713f1",
+      "source_node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
       "source_port": "out",
-      "target_node_id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+      "target_node_id": "fe80cb76-321f-5e06-b460-612d8a0f3205",
       "target_port": "in"
     },
     {
-      "id": "f771fab6-89c5-4503-9788-d99a3590ba45",
-      "source_node_id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+      "id": "a73d6148-7554-57ac-99d4-73a2bdd00ace",
+      "source_node_id": "fe80cb76-321f-5e06-b460-612d8a0f3205",
       "source_port": "out",
-      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
       "target_port": "in"
     },
     {
-      "id": "9d3ee785-afcc-4dc8-8b21-4211a388bc7e",
-      "source_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "id": "ed3a3100-26e5-5f97-ba00-3d4fe9eebf68",
+      "source_node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
       "source_port": "out",
-      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_node_id": "ce836f77-3e1d-5e5b-a1d6-916224bbcb08",
       "target_port": "in"
     },
     {
-      "id": "fc109f60-d160-43e3-b395-7c7fe9925999",
-      "source_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "id": "13bbd31f-d35c-5040-a93d-b6f4cf0ce044",
+      "source_node_id": "ce836f77-3e1d-5e5b-a1d6-916224bbcb08",
       "source_port": "out",
-      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_node_id": "91c49d1b-0928-5def-95c3-d5119920933e",
       "target_port": "in"
     },
     {
-      "id": "b5e19fbf-bb69-4f40-8b40-d697fcf462f4",
-      "source_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "id": "fab3b143-f746-5836-994d-70f73594c46b",
+      "source_node_id": "91c49d1b-0928-5def-95c3-d5119920933e",
       "source_port": "out",
-      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_node_id": "f4e3920a-d746-5744-a403-ea419603ea80",
       "target_port": "in"
     },
     {
-      "id": "e3f2f2d9-5e9f-41a6-a5c2-d8751331dee0",
-      "source_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "id": "4de2df0f-26ae-52f8-8ccf-aeb4deaea231",
+      "source_node_id": "f4e3920a-d746-5744-a403-ea419603ea80",
       "source_port": "out",
-      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_node_id": "ce58c437-9404-5782-93f9-7e0c941e6620",
       "target_port": "in"
     },
     {
-      "id": "3a686b43-6d56-4d2b-9c3b-6e567b4782e8",
-      "source_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "id": "26c55012-8ba9-515f-a269-ef9afb4c93f3",
+      "source_node_id": "ce58c437-9404-5782-93f9-7e0c941e6620",
       "source_port": "out",
-      "target_node_id": "0982e541-b68a-4ca9-8d81-186532e02a18",
+      "target_node_id": "2c905a48-9944-5e1c-9d41-26f5523f4286",
       "target_port": "in"
     }
   ],
   "bindings": [
     {
-      "target_node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+      "target_node_id": "502ed3a9-ad0c-5a78-8214-5e0f5fbec84d",
       "target_field": "after",
       "source": {
-        "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
-        "port": "out",
-        "field_path": [
-          "payload",
-          "payload_ref"
-        ]
+        "kind": "literal",
+        "value": "schedule"
       }
     },
     {
-      "target_node_id": "59481928-4707-497c-8227-89d4325bbeef",
+      "target_node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
       "target_field": "payload_ref",
       "source": {
-        "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
-        "port": "out",
-        "field_path": [
-          "payload",
-          "payload_ref"
-        ]
+        "kind": "literal",
+        "value": "latest"
       }
     },
     {
-      "target_node_id": "59481928-4707-497c-8227-89d4325bbeef",
+      "target_node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
       "target_field": "checked_at",
       "source": {
         "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "node_id": "6b1bdd7e-895f-58d3-9920-2775de4d4aa2",
         "port": "out",
         "field_path": [
-          "payload",
-          "checked_at"
+          "fired_at"
         ]
       }
     },
     {
-      "target_node_id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+      "target_node_id": "fe80cb76-321f-5e06-b460-612d8a0f3205",
       "target_field": "after",
       "source": {
         "kind": "node_output",
-        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
         "port": "out",
         "field_path": [
           "revision"
@@ -339,21 +343,21 @@
       }
     },
     {
-      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
       "target_field": "intake",
       "source": {
         "kind": "node_output",
-        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
         "port": "out",
         "field_path": []
       }
     },
     {
-      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
       "target_field": "planned_against",
       "source": {
         "kind": "node_output",
-        "node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+        "node_id": "502ed3a9-ad0c-5a78-8214-5e0f5fbec84d",
         "port": "out",
         "field_path": [
           "revision"
@@ -361,11 +365,11 @@
       }
     },
     {
-      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
       "target_field": "active_revision",
       "source": {
         "kind": "node_output",
-        "node_id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+        "node_id": "fe80cb76-321f-5e06-b460-612d8a0f3205",
         "port": "out",
         "field_path": [
           "revision"
@@ -373,37 +377,23 @@
       }
     },
     {
-      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
-      "target_field": "run_id",
-      "source": {
-        "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
-        "port": "out",
-        "field_path": [
-          "payload",
-          "run_id"
-        ]
-      }
-    },
-    {
-      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
       "target_field": "now",
       "source": {
         "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "node_id": "6b1bdd7e-895f-58d3-9920-2775de4d4aa2",
         "port": "out",
         "field_path": [
-          "payload",
-          "checked_at"
+          "fired_at"
         ]
       }
     },
     {
-      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_node_id": "ce836f77-3e1d-5e5b-a1d6-916224bbcb08",
       "target_field": "plan_status",
       "source": {
         "kind": "node_output",
-        "node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+        "node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
         "port": "out",
         "field_path": [
           "status"
@@ -411,11 +401,11 @@
       }
     },
     {
-      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_node_id": "ce836f77-3e1d-5e5b-a1d6-916224bbcb08",
       "target_field": "stage_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
         "port": "out",
         "field_path": [
           "stage_refs",
@@ -424,11 +414,11 @@
       }
     },
     {
-      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_node_id": "ce836f77-3e1d-5e5b-a1d6-916224bbcb08",
       "target_field": "revision",
       "source": {
         "kind": "node_output",
-        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
         "port": "out",
         "field_path": [
           "revision"
@@ -436,24 +426,23 @@
       }
     },
     {
-      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_node_id": "ce836f77-3e1d-5e5b-a1d6-916224bbcb08",
       "target_field": "checked_at",
       "source": {
         "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "node_id": "6b1bdd7e-895f-58d3-9920-2775de4d4aa2",
         "port": "out",
         "field_path": [
-          "payload",
-          "checked_at"
+          "fired_at"
         ]
       }
     },
     {
-      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_node_id": "91c49d1b-0928-5def-95c3-d5119920933e",
       "target_field": "plan_status",
       "source": {
         "kind": "node_output",
-        "node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+        "node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
         "port": "out",
         "field_path": [
           "status"
@@ -461,11 +450,11 @@
       }
     },
     {
-      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_node_id": "91c49d1b-0928-5def-95c3-d5119920933e",
       "target_field": "stage_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
         "port": "out",
         "field_path": [
           "stage_refs",
@@ -474,11 +463,11 @@
       }
     },
     {
-      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_node_id": "91c49d1b-0928-5def-95c3-d5119920933e",
       "target_field": "revision",
       "source": {
         "kind": "node_output",
-        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
         "port": "out",
         "field_path": [
           "revision"
@@ -486,24 +475,23 @@
       }
     },
     {
-      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_node_id": "91c49d1b-0928-5def-95c3-d5119920933e",
       "target_field": "checked_at",
       "source": {
         "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "node_id": "6b1bdd7e-895f-58d3-9920-2775de4d4aa2",
         "port": "out",
         "field_path": [
-          "payload",
-          "checked_at"
+          "fired_at"
         ]
       }
     },
     {
-      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_node_id": "f4e3920a-d746-5744-a403-ea419603ea80",
       "target_field": "plan_status",
       "source": {
         "kind": "node_output",
-        "node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+        "node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
         "port": "out",
         "field_path": [
           "status"
@@ -511,11 +499,11 @@
       }
     },
     {
-      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_node_id": "f4e3920a-d746-5744-a403-ea419603ea80",
       "target_field": "stage_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
         "port": "out",
         "field_path": [
           "stage_refs",
@@ -524,11 +512,11 @@
       }
     },
     {
-      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_node_id": "f4e3920a-d746-5744-a403-ea419603ea80",
       "target_field": "revision",
       "source": {
         "kind": "node_output",
-        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
         "port": "out",
         "field_path": [
           "revision"
@@ -536,24 +524,23 @@
       }
     },
     {
-      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_node_id": "f4e3920a-d746-5744-a403-ea419603ea80",
       "target_field": "checked_at",
       "source": {
         "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "node_id": "6b1bdd7e-895f-58d3-9920-2775de4d4aa2",
         "port": "out",
         "field_path": [
-          "payload",
-          "checked_at"
+          "fired_at"
         ]
       }
     },
     {
-      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_node_id": "ce58c437-9404-5782-93f9-7e0c941e6620",
       "target_field": "plan_status",
       "source": {
         "kind": "node_output",
-        "node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+        "node_id": "2bd269a4-5a9d-57e6-b7fa-cdbc6e945ff1",
         "port": "out",
         "field_path": [
           "status"
@@ -561,11 +548,11 @@
       }
     },
     {
-      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_node_id": "ce58c437-9404-5782-93f9-7e0c941e6620",
       "target_field": "planned_against",
       "source": {
         "kind": "node_output",
-        "node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+        "node_id": "502ed3a9-ad0c-5a78-8214-5e0f5fbec84d",
         "port": "out",
         "field_path": [
           "revision"
@@ -573,47 +560,33 @@
       }
     },
     {
-      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_node_id": "ce58c437-9404-5782-93f9-7e0c941e6620",
       "target_field": "intake",
       "source": {
         "kind": "node_output",
-        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
         "port": "out",
         "field_path": []
       }
     },
     {
-      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
-      "target_field": "run_id",
-      "source": {
-        "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
-        "port": "out",
-        "field_path": [
-          "payload",
-          "run_id"
-        ]
-      }
-    },
-    {
-      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_node_id": "ce58c437-9404-5782-93f9-7e0c941e6620",
       "target_field": "now",
       "source": {
         "kind": "node_output",
-        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "node_id": "6b1bdd7e-895f-58d3-9920-2775de4d4aa2",
         "port": "out",
         "field_path": [
-          "payload",
-          "checked_at"
+          "fired_at"
         ]
       }
     },
     {
-      "target_node_id": "0982e541-b68a-4ca9-8d81-186532e02a18",
+      "target_node_id": "2c905a48-9944-5e1c-9d41-26f5523f4286",
       "target_field": "structured",
       "source": {
         "kind": "node_output",
-        "node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+        "node_id": "ce58c437-9404-5782-93f9-7e0c941e6620",
         "port": "out",
         "field_path": []
       }

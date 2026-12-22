@@ -5,10 +5,12 @@ import type {
   ConsoleRoleDefaults,
   ConsoleNotices,
 } from "@/lib/console-experience-api";
-// Mirrors OrgRoleName in the backend permission catalog - the roles a member
-// can hold. What each role may actually do lives in ROLE_PERMS server-side and
-// reaches the UI via /me/permissions, never hardcoded here.
-export type OrgRole = "owner" | "admin" | "builder" | "operator" | "member" | "viewer";
+// Mirrors OrgRoleName in the backend permission catalog - the built-in roles -
+// plus `custom`, which a membership carries while it holds one of the
+// organization's custom roles (named by `custom_role_id`). What each role may
+// actually do lives server-side and reaches the UI via /me/permissions and the
+// role catalog, never hardcoded here.
+export type OrgRole = "owner" | "admin" | "builder" | "operator" | "member" | "viewer" | "custom";
 
 export interface MemberSetupPolicy {
   hide_models: boolean;
@@ -63,9 +65,29 @@ export interface ProactivityChanges {
 }
 
 /** What the welcome-message settings send. */
+/** What the table-file limits settings send: named fields change, null removes a cap. */
+export interface TableFileLimitChanges {
+  table_file_max_bytes?: number | null;
+  table_file_max_per_cell?: number | null;
+  table_file_allowed_extensions?: string[] | null;
+}
+
 export interface WelcomeDmChanges {
   welcome_dm_enabled?: boolean;
   welcome_dm_text?: string | null;
+}
+
+/** Malware-scan parameters an Owner or Admin sets for the organization (#471). */
+export interface OrganizationMalwareScan {
+  enabled: boolean;
+  /** The organization's own clamd host, inside the deployment allowlist ceiling. */
+  host: string | null;
+  port: number;
+  max_bytes: number;
+  timeout_seconds: number;
+  max_signature_age_hours: number;
+  /** Sniffed media types allowed to be scanned; empty allows any. */
+  allowed_content_types: string[];
 }
 
 export interface OrganizationTextToSpeech {
@@ -78,6 +100,15 @@ export interface OrganizationTextToSpeech {
 
 export interface TextToSpeechSettingsUpdate {
   text_to_speech: OrganizationTextToSpeech | null;
+}
+
+/** Whose key the managed Bifrost model runs on in an organization (#550). */
+export type BifrostKeySource = "organization" | "deployment" | "none";
+
+/** The organization Bifrost key's source, and its hint when it is their own. Never a value. */
+export interface BifrostKeyStatus {
+  key_source: BifrostKeySource;
+  hint: string | null;
 }
 
 export interface Organization {
@@ -136,7 +167,7 @@ export interface Organization {
   welcome_dm_text?: string | null;
   /**
    * Whether a chat session here may grant standing consent to gated tool calls -
-   * `approve_all` in the composer's approval control. Off unless somebody who
+   * `approve_everything` in the composer's approval control. Off unless somebody who
    * holds `approvals:decide` turned it on: without a ceiling a Builder's
    * deliberate gate is one click from nothing in every conversation.
    *
@@ -154,6 +185,19 @@ export interface Organization {
   public_agenticos_attribution?: boolean;
   /** Whether a page's data may reach anonymous visitors of its public link or embeds. */
   public_live_data: boolean;
+  /** Whether workflow steps may poll a Microsoft Graph mailbox here, read-only. Absent on older servers: off. */
+  graph_mailbox_enabled?: boolean;
+  /** Whether members here may enroll and use Tailscale network connections. Absent on older servers: off. */
+  tailscale_enabled?: boolean;
+  /** Whether the managed Bifrost model is available here. Absent on older servers: on. */
+  bifrost_model_enabled?: boolean;
+  /** Whose key the managed Bifrost model runs on here. Absent on older servers: none. */
+  bifrost_key_source?: BifrostKeySource;
+  /**
+   * This organization's malware-scan parameters (#471). Absent on older
+   * servers: off. The clamd host is null for members without `org:settings`.
+   */
+  malware_scan?: OrganizationMalwareScan;
   /**
    * A provider from the speech-to-text catalog: the default agents and channel
    * bots inherit when they transcribe with a provider.
@@ -177,6 +221,12 @@ export interface Organization {
    * and those brought in with `@`. Absent on older servers, which allow one.
    */
   max_agents_per_chat?: number;
+  /** Cap on one table record file, in bytes; null/absent is no organization cap. */
+  table_file_max_bytes?: number | null;
+  /** Cap on files in one table cell; null/absent is no organization cap. */
+  table_file_max_per_cell?: number | null;
+  /** Record-file extensions this organization accepts; null/absent is the platform list. */
+  table_file_allowed_extensions?: string[] | null;
   /**
    * What reads the documents attached to the organization's chats: the built-in
    * reader, a document parser connection, or nothing (an agent gets the file
@@ -218,6 +268,9 @@ export interface OrganizationMember {
   organization_id: string;
   user_id: string;
   role: OrgRole;
+  /** The custom role held when `role` is `custom`. */
+  custom_role_id?: string | null;
+  custom_role_name?: string | null;
   is_app_admin: boolean;
   email: string;
   full_name: string | null;
@@ -250,6 +303,8 @@ export interface Invitation {
   /** Null makes this a shareable link rather than an invitation to one address. */
   email: string | null;
   role: OrgRole;
+  custom_role_id?: string | null;
+  custom_role_name?: string | null;
   status: "pending" | "accepted" | "expired" | "revoked";
   /** Links only: how many people it admits, null being unlimited. */
   max_uses?: number | null;
@@ -272,6 +327,8 @@ export interface Invitation {
 /** What an administrator asks for when minting a link. */
 export interface NewInviteLink {
   role: OrgRole;
+  /** The custom role, when `role` is `custom`. */
+  custom_role_id?: string | null;
   max_uses?: number | null;
   email_domain?: string | null;
 }
@@ -282,6 +339,7 @@ export interface StagedInvitationPreview {
   organization_name: string;
   organization_avatar_color?: number | null;
   role: string;
+  custom_role_name?: string | null;
   /** The address it was sent to; null for a shareable link. */
   email: string | null;
   /** Whether that address has an account; null for a link, which names none. */
@@ -322,6 +380,8 @@ export interface CreateOrganizationInput {
 export interface InviteMemberInput {
   email: string;
   role: OrgRole;
+  /** The custom role, when `role` is `custom`. */
+  custom_role_id?: string | null;
 }
 
 /** What reads a chat attachment's text: the built-in reader, a parser connection, or nothing. */

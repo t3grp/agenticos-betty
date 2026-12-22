@@ -124,9 +124,7 @@ class VirtualTableTrigger(Base, TimestampMixin):
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     @hybrid_method
-    def is_fenced_for_preconfirmation(
-        self, user_id: uuid.UUID, cutoff: datetime
-    ) -> bool:
+    def is_fenced_for_preconfirmation(self, user_id: uuid.UUID, cutoff: datetime) -> bool:
         """Whether this trigger belongs to the account review's exact fence."""
         return (
             self.execution_principal_user_id == user_id
@@ -136,10 +134,11 @@ class VirtualTableTrigger(Base, TimestampMixin):
 
     @is_fenced_for_preconfirmation.expression
     def is_fenced_for_preconfirmation(cls, user_id: uuid.UUID, cutoff: datetime):
+        table = cls.__table__
         return (
-            (cls.execution_principal_user_id == user_id)
-            & (cls.created_at < cutoff)
-            & (cls.activated_at.is_(None) | (cls.activated_at <= cutoff))
+            (table.c.execution_principal_user_id == user_id)
+            & (table.c.created_at < cutoff)
+            & (table.c.activated_at.is_(None) | (table.c.activated_at <= cutoff))
         )
 
     __table_args__ = (

@@ -102,7 +102,7 @@ describe("Landscape charts", () => {
           ],
           hasDemand: true,
         }}
-        mapped={{ count: 2, change: "+1 vs 20 Oct" }}
+        mapped={{ count: 2, change: { amount: "+1", date: "20 Oct" } }}
       />,
     );
     expect(screen.getByRole("heading", { name: "comparison.title" })).toBeInTheDocument();

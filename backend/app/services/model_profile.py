@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 from uuid import UUID
 
-from pydantic import TypeAdapter
+from pydantic import SecretStr, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.model_resolver import (
@@ -20,6 +20,7 @@ from app.agents.model_resolver import (
     ModelApi,
     ModelRegion,
     ModelRequestSpec,
+    ProfileFallback,
     ProviderSpec,
     ResolvedCredential,
     api_for_model,
@@ -50,6 +51,7 @@ from app.core.permissions import AuthContext, Perm
 from app.core.secret_kinds import (
     NOT_STORED_FOR_ADDRESS,
     NOT_STORED_FOR_ADDRESS_REASON,
+    ApiKeySecret,
     AwsCredentialsSecret,
     AzureOpenAISecret,
     GcpServiceAccountSecret,
@@ -82,11 +84,16 @@ from app.schemas.model_profile import (
 )
 from app.schemas.token_pricing import TokenPricing
 from app.services.access import AGENT, SECRET, accessible_ids, resolve_access
+from app.services.authz import PrincipalService
+from app.services.bifrost_model import deployment_key as bifrost_deployment_key
+from app.services.bifrost_model import is_managed as is_bifrost_managed
+from app.services.bifrost_model import profile_keyed as bifrost_profile_keyed
+from app.services.bifrost_model import valid_org_secret as valid_bifrost_org_secret
 from app.services.claude_subscription import ClaudeSubscriptionService, subscription_owner
 from app.services.currency import CurrencyService
 from app.services.model_catalog import CUSTOM_LISTINGS, CatalogModel, models_for
 from app.services.model_outputs import model_outputs, not_chat_refusal
-from app.services.openai_codex import VaultCodexCredentials
+from app.services.openai_codex import VaultCodexCredentials, organization_codex_sign_in
 from app.services.organization_secret import OrganizationSecretService
 from app.services.subscription_accounts import bind_to_person
 
@@ -200,6 +207,7 @@ def usable_for_agents(profile: ModelProfile) -> bool:
         secret_id=profile.secret_id,
         base_url=profile.base_url,
         runs_without_key=profile.runs_without_key,
+        params=profile.params if isinstance(profile.params, dict) else None,
     )
 
 
@@ -377,7 +385,18 @@ class ModelProfileService:
 
     async def list_profiles(self, ctx: AuthContext) -> list[ModelProfile]:
         profiles = await credential_repo.list_profiles(self.db, organization_id=ctx.organization_id)
-        return [profile for profile in profiles if _profile_accessible(profile, ctx)]
+        visible = [profile for profile in profiles if _profile_accessible(profile, ctx)]
+        managed = [profile for profile in visible if is_bifrost_managed(profile)]
+        if managed and not (
+            any(bifrost_profile_keyed(profile) for profile in managed)
+            and await self._bifrost_enabled(ctx.organization_id)
+        ):
+            visible = [profile for profile in visible if not is_bifrost_managed(profile)]
+        return visible
+
+    async def _bifrost_enabled(self, organization_id: UUID) -> bool:
+        org = await organization_repo.get_by_id(self.db, organization_id)
+        return org is not None and org.bifrost_model_enabled is True
 
     async def list_profile_views(self, ctx: AuthContext) -> list[ModelProfileRead]:
         """Picker views with one native-state read for this caller's own profiles."""
@@ -470,7 +489,7 @@ class ModelProfileService:
                 by this name, so a duplicate is an agent nobody can point at
                 the model they meant.
         """
-        if custom_pricing is not None and not ctx.has(Perm.BUDGETS_MANAGE):
+        if custom_pricing is not None and not PrincipalService.holds(ctx, Perm.BUDGETS_MANAGE):
             raise AuthorizationError(
                 message="Changing model prices requires budgets:manage",
                 details={"permission": Perm.BUDGETS_MANAGE.value},
@@ -719,13 +738,17 @@ class ModelProfileService:
                 prices is moved to a different key, endpoint or raw request settings,
                 without budgets:manage.
         """
-        can_manage_budgets = ctx.has(Perm.BUDGETS_MANAGE)
+        can_manage_budgets = PrincipalService.holds(ctx, Perm.BUDGETS_MANAGE)
         if "custom_pricing" in changes.model_fields_set and not can_manage_budgets:
             raise AuthorizationError(
                 message="Changing model prices requires budgets:manage",
                 details={"permission": Perm.BUDGETS_MANAGE.value},
             )
         profile = await self._get_profile(ctx, profile_id)
+        if is_bifrost_managed(profile):
+            raise AuthorizationError(
+                message="The Bifrost model is managed in organization settings and cannot be edited"
+            )
         if changes.custom_pricing is not None:
             await CurrencyService(self.db).validate_pricing(changes.custom_pricing)
         spec = get_provider(profile.provider)
@@ -887,6 +910,11 @@ class ModelProfileService:
         # delete are then one step as far as those writes can see (#2478).
         await hold_subject(self.db, LockScope.MODEL_PROFILE_REFERENCES, ctx.organization_id)
         profile = await self._get_profile(ctx, profile_id)
+        if is_bifrost_managed(profile):
+            raise AuthorizationError(
+                message="The Bifrost model is managed in organization settings; "
+                "opt out in organization settings instead"
+            )
         users = await agent_repo.naming_model_profile(
             self.db, organization_id=ctx.organization_id, profile_id=profile_id
         )
@@ -1029,6 +1057,69 @@ class ModelProfileService:
         exchange_rates = await CurrencyService(self.db).rates_for(
             pricing, include_provider_rates=profile.provider == "stav"
         )
+        if is_bifrost_managed(profile):
+            if not await self._bifrost_enabled(organization_id):
+                raise AuthorizationError(
+                    message="The Bifrost model is turned off for this organization",
+                    details={"profile_id": str(profile.id)},
+                )
+            if not settings.BIFROST_MODEL:
+                raise ConfigurationError(
+                    message="Bifrost is not configured on this deployment (BIFROST_MODEL)"
+                )
+            # The organization's own key first (#550), validated before it is
+            # unsealed; a binding that no longer names a valid organization
+            # key refuses rather than silently spending the deployment's.
+            # Unbound, the deployment key is the fallback; neither is a
+            # configuration error. The endpoint is fixed either way.
+            credential_id = None
+            authorization_generation = None
+            if profile.secret_id is not None:
+                secret = await organization_secret_repo.get(
+                    self.db, profile.secret_id, organization_id=organization_id
+                )
+                if secret is None or not valid_bifrost_org_secret(secret, organization_id):
+                    raise BadRequestError(
+                        message=(
+                            "The organization Bifrost key is not usable - set or remove "
+                            "it in organization settings"
+                        ),
+                        details={"profile_id": str(profile.id)},
+                    )
+                value = unseal_secret(
+                    secret.sealed_secret,
+                    kind=SecretKind.API_KEY,
+                    scope=VaultScope.organization(organization_id),
+                    key_version=secret.key_version,
+                )
+                if not isinstance(value, ApiKeySecret):
+                    raise BadRequestError(
+                        message="The organization Bifrost key is not an API key",
+                        details={"profile_id": str(profile.id)},
+                    )
+                api_key = value.api_key
+                credential_id = secret.id
+                authorization_generation = secret.authorization_generation
+            elif (fallback := bifrost_deployment_key()) is not None:
+                api_key = SecretStr(fallback)
+            else:
+                raise ConfigurationError(
+                    message=(
+                        "Bifrost has no key for this organization - set one in "
+                        "organization settings or configure BIFROST_API_KEY"
+                    )
+                )
+            return ResolvedCredential(
+                provider="bifrost",
+                custom_pricing=pricing,
+                exchange_rates=dict(exchange_rates),
+                profile_id=profile.id,
+                secret=ApiKeySecret(api_key=api_key),
+                base_url=settings.BIFROST_BASE_URL,
+                api="chat",
+                credential_id=credential_id,
+                authorization_generation=authorization_generation,
+            )
         if profile.secret_id is None:
             if not lacks_key(
                 profile.provider,
@@ -1121,7 +1212,11 @@ class ModelProfileService:
                 else None
             ),
             credential_source=(
-                VaultCodexCredentials(organization_id=organization_id, secret_id=secret.id)
+                VaultCodexCredentials(
+                    organization_id=organization_id,
+                    secret_id=secret.id,
+                    organization_shared=organization_codex_sign_in(secret, organization_id),
+                )
                 if isinstance(value, OpenAICodexSecret)
                 else None
             ),
@@ -1144,7 +1239,7 @@ class ModelProfileService:
     ) -> ModelRequestSpec:
         """Resolve the model a run should use, credentials included.
 
-        A ChatGPT sign-in is one person's subscription, so a run reaches it only
+        A personal ChatGPT sign-in is one person's subscription, so a run reaches it only
         for somebody who may see it in the vault - a model shared with the whole
         organization does not lend everybody that person's plan. A fallback on
         one is left out of the chain rather than failing the run.
@@ -1165,10 +1260,10 @@ class ModelProfileService:
                 ),
                 details={"profile_id": str(spec.profile_id)},
             )
-        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], person)]
+        usable = [entry for entry in spec.fallbacks if await _may_spend(entry.credential, person)]
         if person is None or not any(
             _personal_gateway(credential)
-            for credential in (spec.credential, *(entry[0] for entry in usable))
+            for credential in (spec.credential, *(entry.credential for entry in usable))
         ):
             return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
         # Subscription accounts are the runner's own: bound only now, to the
@@ -1177,8 +1272,12 @@ class ModelProfileService:
             spec,
             credential=await bind_to_person(self.db, spec.credential, ctx.organization_id, person),
             fallbacks=[
-                (await bind_to_person(self.db, credential, ctx.organization_id, person), model)
-                for credential, model in usable
+                entry._replace(
+                    credential=await bind_to_person(
+                        self.db, entry.credential, ctx.organization_id, person
+                    )
+                )
+                for entry in usable
             ],
         )
 
@@ -1190,13 +1289,11 @@ class ModelProfileService:
     ) -> ModelRequestSpec:
         """The same resolution, for work that has an organization but no caller.
 
-        Not on somebody's ChatGPT sign-in: work with no person behind it -
-        ingestion describing a document's images, long after the upload - is
-        nobody's run, and a subscription is spent only in its owner's. A
-        fallback on one is left out of the chain.
+        An ownerless Codex secret shared with this organization works here.
+        A personal sign-in cannot be spent and is omitted from fallbacks.
 
         Raises:
-            BadRequestError: If the model itself runs on a ChatGPT sign-in.
+            BadRequestError: If the model itself needs a personal sign-in.
         """
         try:
             spec = await self._resolve_in(organization_id, profile_id=profile_id)
@@ -1213,7 +1310,7 @@ class ModelProfileService:
                 ),
                 details={"profile_id": str(spec.profile_id)},
             )
-        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], None)]
+        usable = [entry for entry in spec.fallbacks if await _may_spend(entry.credential, None)]
         return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
 
     async def profile_for_organization(
@@ -1286,7 +1383,7 @@ class ModelProfileService:
             )
         credential = await self.resolve_credential(organization_id, profile, ctx=ctx)
 
-        fallbacks: list[tuple[ResolvedCredential, str]] = []
+        fallbacks: list[ProfileFallback] = []
         fallback_ids = [UUID(pid) for pid in profile.fallback_profile_ids[:MAX_FALLBACK_DEPTH]]
         if native_decision and fallback_ids:
             raise BadRequestError(
@@ -1322,9 +1419,10 @@ class ModelProfileService:
                     continue
                 try:
                     fallbacks.append(
-                        (
+                        ProfileFallback(
                             await self.resolve_credential(organization_id, fallback, ctx=ctx),
                             fallback.model,
+                            dict(fallback.params),
                         )
                     )
                 except BadRequestError, AuthorizationError:
@@ -1356,7 +1454,7 @@ def _personal_gateway(credential: ResolvedCredential) -> bool:
 async def _may_spend(credential: ResolvedCredential, user_id: UUID | None) -> bool:
     """Whether this person's run may use the credential - only a sign-in is anyone's own.
 
-    A caller with no person behind it reaches nobody's sign-in.
+    An organization-wide Codex model can also run without a signed-in person.
     """
     if credential.personal_owner_user_id is not None:
         return user_id is not None and credential.personal_owner_user_id == user_id
@@ -1371,7 +1469,7 @@ async def _may_spend(credential: ResolvedCredential, user_id: UUID | None) -> bo
     source = credential.credential_source
     if not isinstance(source, VaultCodexCredentials):
         return True
-    return user_id is not None and await source.visible_to(user_id)
+    return source.organization_shared or (user_id is not None and await source.visible_to(user_id))
 
 
 def sign_in_person(ctx: AuthContext) -> UUID | None:

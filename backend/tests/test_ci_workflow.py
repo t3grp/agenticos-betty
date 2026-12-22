@@ -72,21 +72,21 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestPullRequestsRunOnlyTheQuickCheck:
-    """CI runs only when someone starts it by hand (user rule, 2026-11-17, #149).
+    """PRs to betty auto-run quick-check only; full suite is manual dispatch.
 
-    The quick-check and full-suite jobs keep their pull-request guards, so a
-    trigger added back later still starts the quick check alone on a pull request.
+    Public repository: GitHub-hosted runners are free. Fork PRs get no
+    auto-run, and every other job keeps its pull-request refusal.
     """
 
-    def test_ci_starts_only_by_hand(self, triggers: dict[str, Any]) -> None:
-        assert set(triggers) == {"workflow_dispatch"}, (
-            "No CI unless someone asks for it: ci.yml runs on manual dispatch only (#149)."
-        )
+    def test_ci_triggers_are_pr_quick_check_and_manual(self, triggers: dict[str, Any]) -> None:
+        assert set(triggers) == {"pull_request", "workflow_dispatch"}
+        assert triggers["pull_request"]["branches"] == ["betty"]
 
-    def test_the_quick_check_is_gated_on_its_label(self, workflow: dict[str, Any]) -> None:
+    def test_the_quick_check_is_same_repo_pr_only(self, workflow: dict[str, Any]) -> None:
         condition = str(workflow["jobs"]["quick-check"]["if"])
         assert "github.event_name == 'pull_request'" in condition
-        assert "contains(github.event.pull_request.labels.*.name, 'quick-check')" in condition
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
+        assert workflow["jobs"]["quick-check"]["runs-on"] == "ubuntu-24.04"
 
     def test_every_other_job_refuses_a_pull_request(self, workflow: dict[str, Any]) -> None:
         """The quick check is the only job a pull request runs, and each other job says so in its `if`."""
@@ -97,6 +97,47 @@ class TestPullRequestsRunOnlyTheQuickCheck:
             and "github.event_name != 'pull_request'" not in str(job.get("if", ""))
         )
         assert not offenders, f"these jobs can start on a pull request: {offenders}"
+
+    def test_matrix_shards_fail_fast(self, workflow: dict[str, Any]) -> None:
+        """A failed shard cancels its siblings instead of holding the queue (#572)."""
+        matrices = {
+            name: job["strategy"]
+            for name, job in workflow["jobs"].items()
+            if "matrix" in job.get("strategy", {})
+        }
+        assert set(matrices) == {"test-shard", "frontend-shards", "e2e-shards"}
+        for name, strategy in matrices.items():
+            assert strategy.get("fail-fast") is True, name
+
+    def test_aggregators_refuse_failed_shards_before_installing(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        """A failed shard is refused before install time can mask it (#572).
+
+        Refusal must also end the aggregator: a later step carrying
+        `!cancelled()` would still install and run diagnostics after the
+        refusal. Full-suite CI stays manual-only; this only orders the steps
+        inside a dispatched run.
+        """
+        for job_name in ("test", "test-frontend"):
+            steps = workflow["jobs"][job_name]["steps"]
+            names = [step.get("name", "") for step in steps]
+            refuse = min(i for i, name in enumerate(names) if name.startswith("Require every"))
+            install = min(
+                i
+                for i, name in enumerate(names)
+                if name.startswith(("Install", "Setup Bun", "Set up"))
+            )
+            assert refuse < install, f"{job_name} installs before refusing a failed shard"
+            guarded = [
+                step.get("name", "")
+                for step in steps[refuse:]
+                if "!cancelled()" in step.get("if", "")
+            ]
+            assert not guarded, f"{job_name} keeps running after refusal: {guarded}"
+        e2e_steps = workflow["jobs"]["e2e"]["steps"]
+        assert len(e2e_steps) == 1
+        assert e2e_steps[0]["name"].startswith("Require every")
 
     def test_no_trigger_is_filtered_by_path(self, triggers: dict[str, Any]) -> None:
         """A manual run is a full run; a path filter would let it skip suites silently."""
@@ -202,7 +243,11 @@ ORIGINAL_CONDITIONS = {
     "e2e": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false'",
     "security": "github.event_name != 'pull_request'",
     "docs": "!cancelled() && github.event_name != 'pull_request'",
+    "test-shard": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
+    "parsing-eval": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
     "checked-source": "github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success'",
+    "smb-broker": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.smb_broker != 'false'",
+    "smb-broker-samba": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.smb_broker != 'false'",
 }
 
 
@@ -282,8 +327,12 @@ def _runs(
     )
 
 
-CHANGES_RUN = {"changes": {"backend": "true", "frontend": "true", "e2e": "true"}}
-CHANGES_SKIP = {"changes": {"backend": "false", "frontend": "false", "e2e": "false"}}
+CHANGES_RUN = {
+    "changes": {"backend": "true", "frontend": "true", "e2e": "true", "smb_broker": "true"}
+}
+CHANGES_SKIP = {
+    "changes": {"backend": "false", "frontend": "false", "e2e": "false", "smb_broker": "false"}
+}
 
 
 class TestOnlyJobSelectsOneJob:
@@ -322,12 +371,12 @@ class TestOnlyJobSelectsOneJob:
             assert parts[0] == ALL_CHECK, name
             assert _unwrap(parts[1]) == ORIGINAL_CONDITIONS[name], name
 
-    def test_the_quick_check_still_runs_only_on_its_label_under_all(
+    def test_the_quick_check_still_runs_only_on_same_repo_pr_under_all(
         self, workflow: dict[str, Any]
     ) -> None:
         condition = _body(workflow["jobs"]["quick-check"]["if"])
         assert _split(condition, "&&")[0] == ALL_CHECK
-        assert "contains(github.event.pull_request.labels.*.name, 'quick-check')" in condition
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
 
     def test_changes_is_not_gated(self, workflow: dict[str, Any]) -> None:
         assert "only_job" not in str(workflow["jobs"]["changes"]["if"])

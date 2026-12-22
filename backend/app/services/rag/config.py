@@ -13,17 +13,24 @@ class DocumentExtensions(StrEnum):
     DOCX = ".docx"
     MD = ".md"
     TXT = ".txt"
+    CSV = ".csv"
+    XLSX = ".xlsx"
 
 
 # Extensions read by the built-in text reader, whichever parser is configured:
 # `TextDocumentParser` handles these and the parser choice never enters into it.
 TEXT_FORMATS: set[str] = {".txt", ".md"}
 
+# Spreadsheets the built-in reader chunks itself, so every chunk keeps its
+# sheet label and header row whichever parser the collection chose.
+SPREADSHEET_FORMATS: set[str] = {".csv", ".xlsx"}
+
 # Everything a built-in reader can take, so every parser accepts it: the text
-# formats always, and `.docx` when the chosen parser does not claim it -
-# `DocxDocumentParser` reads it then, tables as markdown. A parser that claims
+# formats always, `.docx` when the chosen parser does not claim it -
+# `DocxDocumentParser` reads it then, tables as markdown - and spreadsheets,
+# which `SpreadsheetDocumentParser` always reads. A parser that claims
 # `.docx` (LiteParse, LlamaParse, Docling) reads it itself.
-NATIVE_FORMATS: set[str] = TEXT_FORMATS | {".docx"}
+NATIVE_FORMATS: set[str] = TEXT_FORMATS | {".docx"} | SPREADSHEET_FORMATS
 
 # Extensions each parser is routed for, *in addition* to the native ones.
 #

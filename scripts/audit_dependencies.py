@@ -61,6 +61,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -188,6 +189,11 @@ def report_findings(report: dict[str, Any]) -> int:
             fixes = ", ".join(vuln["fix_versions"]) or "none"
             aliases = " ".join(vuln.get("aliases", []))
             print(f"  {dep['name']} {dep['version']}  {vuln['id']}  fix: {fixes}  {aliases}")
+            if os.environ.get("GITHUB_ACTIONS"):
+                print(
+                    f"::error title=Dependency audit::{dep['name']} {dep['version']} "
+                    f"{vuln['id']} fix: {fixes} {aliases}"
+                )
     announce(
         "VULNERABLE",
         f"{count} known {plural} in {len(vulnerable)} of {audited} locked dependencies",
@@ -243,7 +249,43 @@ def audit(requirements: Path, attempts: int, timeout: int, backoff: int, extra: 
             time.sleep(delay)
 
 
+def mirage_exceptions(lock: Path) -> list[str]:
+    """Expire #4029 on any change to the reviewed Mirage or orjson versions."""
+    with lock.open("rb") as source:
+        packages = tomllib.load(source)["package"]
+    serializers = [package["version"] for package in packages if package["name"] == "orjson"]
+    mirage = [package for package in packages if package["name"] == "mirage-ai"]
+    if serializers != ["3.13.0"] or len(mirage) != 1 or mirage[0]["version"] != "0.1.0":
+        return []
+    if not any(dep["name"] == "orjson" for dep in mirage[0].get("dependencies", [])):
+        return []
+    return ["PYSEC-2026-4403", "PYSEC-2026-4404", "PYSEC-2026-4405", "PYSEC-2026-4406"]
+
+
+def pillow_exceptions(lock: Path) -> list[str]:
+    """Expire the GHSA-rr9w-vmjp-9cg9 exception on any pillow version change.
+
+    CVE-2026-137940 is an ImageMath crash in pillow 13.0.0; the fix is in
+    13.1.0, unreleased when Sherman approved this exception on 2026-12-22.
+    ImageMath is not used anywhere in backend/app. The exception applies only
+    while the lock pins exactly pillow 13.0.0, so upgrading the lock removes
+    it and the advisory is audited again.
+    """
+    with lock.open("rb") as source:
+        packages = tomllib.load(source)["package"]
+    versions = [package["version"] for package in packages if package["name"] == "pillow"]
+    if versions != ["13.0.0"]:
+        return []
+    return ["GHSA-rr9w-vmjp-9cg9", "CVE-2026-137940", "GHSA-fmhg-jj2c-g77v"]
+
+
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--mirage-exceptions":
+        print(*mirage_exceptions(Path(sys.argv[2])))
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--pillow-exceptions":
+        print(*pillow_exceptions(Path(sys.argv[2])))
+        return 0
     parser = argparse.ArgumentParser(
         description="Audit the locked dependency set for known vulnerabilities."
     )

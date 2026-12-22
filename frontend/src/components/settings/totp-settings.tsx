@@ -6,7 +6,7 @@ import { ArrowRight, ShieldCheck } from "lucide-react";
 import { MfaCodeField } from "@/components/auth/mfa-code-field";
 import { useBranding } from "@/components/branding/branding-provider";
 import { QrCode } from "@/components/mobile/qr-code";
-import { Button, Input, Label, NativeDisclosure, Skeleton } from "@/components/ui";
+import { Badge, Button, Input, Label, NativeDisclosure, Skeleton } from "@/components/ui";
 import { useMfaSettings } from "@/hooks/use-mfa-settings";
 import { useAuthStore } from "@/stores";
 import { ApiError, getErrorMessage } from "@/lib/api-error";
@@ -113,8 +113,7 @@ export function TotpSettings({
       setError(
         deadline.aborted && failure === deadline.reason
           ? t("timedOut")
-          : reason === "mfa_factor_locked" &&
-              (step.kind === "disable" || step.kind === "rotate")
+          : reason === "mfa_factor_locked" && (step.kind === "disable" || step.kind === "rotate")
             ? t("factorLocked", {
                 factor:
                   failure instanceof ApiError && typeof failure.details?.factor === "string"
@@ -150,6 +149,14 @@ export function TotpSettings({
           titleId={titleId}
           title={t("title")}
           description={t("description")}
+          status={
+            !required &&
+            status.data && (
+              <Badge variant={enabled ? "success" : "warning"}>
+                {t(enabled ? "totpStatus" : "unconfiguredStatus")}
+              </Badge>
+            )
+          }
           className={cn("basis-52", required && "sr-only")}
         />
         {!step && status.data && (
@@ -160,7 +167,7 @@ export function TotpSettings({
               "h-auto min-h-10 max-w-full whitespace-normal",
               required && "w-full justify-between text-start",
             )}
-            variant={enrollmentOnly || required ? "default" : "outline"}
+            variant={enrollmentOnly || required || !enabled ? "default" : "outline"}
             onClick={() => setStep({ kind: enabled ? "disable" : "password" })}
           >
             {t(enabled ? "disable" : "enable")}

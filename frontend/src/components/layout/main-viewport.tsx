@@ -2,8 +2,10 @@
 
 import { useRef, type ReactNode } from "react";
 import { useConsoleTitle } from "@/hooks/use-console-title";
+import { usePhoneRowReturn } from "@/hooks/use-phone-row-return";
 import { usePathname } from "next/navigation";
 import { stripLocale } from "@/lib/active-route";
+import { isBettyPath } from "@/lib/betty/modules";
 import { cn } from "@/lib/utils";
 
 /** The frame owns page insets; chat uses its own draggable header and full area. */
@@ -11,15 +13,17 @@ export function MainViewport({ children }: { children: ReactNode }) {
   const main = useRef<HTMLElement>(null);
   useConsoleTitle(main);
   const pathname = stripLocale(usePathname());
-  const betty = pathname === "/betty" || pathname.startsWith("/betty/");
+  const betty = isBettyPath(pathname);
+  const rememberRow = usePhoneRowReturn(main, pathname);
   const chat = pathname === "/chat";
   const settings = /^\/(?:settings|admin)(?:\/|$)|^\/orgs\/[^/]+\//.test(pathname);
   return (
-    <div className="bg-background border-border relative flex min-h-0 min-w-0 flex-1 flex-col md:my-2 md:me-2 md:rounded-2xl md:border">
+    <div className="bg-background border-border relative flex min-h-0 min-w-0 flex-1 flex-col md:border-s">
       {chat && <div aria-hidden className="chat-window-drag-region" data-tauri-drag-region />}
       {!chat && <div aria-hidden className="window-drag-strip" data-tauri-drag-region />}
       <main
         ref={main}
+        onClickCapture={rememberRow}
         id="main"
         tabIndex={-1}
         className={cn(
@@ -28,7 +32,7 @@ export function MainViewport({ children }: { children: ReactNode }) {
             ? "overflow-auto p-0"
             : chat
               ? "overflow-hidden p-0"
-              : "overflow-auto px-3 pt-(--page-inset-top) [--page-inset-top:0.5rem] sm:px-(--page-gutter) sm:[--page-inset-top:1.25rem]",
+              : "overflow-auto px-3 pt-(--page-inset-top) [--page-inset-top:0.5rem] sm:px-(--page-gutter) sm:[--page-inset-top:1.25rem] md:[--field-height:2rem]",
           !betty && (settings ? "[--page-gutter:1rem]" : "[--page-gutter:1.5rem]"),
         )}
       >

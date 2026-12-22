@@ -20,7 +20,13 @@ const serverShortcutHint = (): null => null;
 const openSearch = () => window.dispatchEvent(new Event("command-palette:open"));
 
 /** Native frame follows the frozen workspace. The existing access gate owns authorization. */
-export function BettyShell({ children }: { children: ReactNode }) {
+export function BettyShell({
+  children,
+  researchEnabled = false,
+}: {
+  children: ReactNode;
+  researchEnabled?: boolean;
+}) {
   const t = useTranslations("betty");
   const shortcutHint = useSyncExternalStore(
     subscribeToPlatform,
@@ -28,13 +34,7 @@ export function BettyShell({ children }: { children: ReactNode }) {
     serverShortcutHint,
   );
   const pathname = usePathname();
-  // /betty/settings is a static route under /betty, but bettyModulePath maps
-  // "settings" to its platform app route (/settings), so bettyModuleForPath
-  // does not resolve it. Resolve this page explicitly so its header (title,
-  // profile menu) still renders. Whether "settings" should map to
-  // /betty/settings is an owner decision for the betty branch, not this PR.
-  const currentModule =
-    bettyModuleForPath(pathname) ?? (pathname === "/betty/settings" ? "settings" : null);
+  const currentModule = bettyModuleForPath(pathname);
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
@@ -130,7 +130,7 @@ export function BettyShell({ children }: { children: ReactNode }) {
               </label>
             </div>
             <Suspense fallback={null}>
-              <BettyModuleNav />
+              <BettyModuleNav researchEnabled={researchEnabled} />
             </Suspense>
             <div className="betty-navigation-footer">
               <button type="button" disabled className="betty-nav-entry">

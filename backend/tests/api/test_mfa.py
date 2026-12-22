@@ -136,9 +136,7 @@ async def test_recovery_codes_rotate_after_password_and_factor_confirmation(clie
     member.audit.reset_mock()
     path = f"{_AUTH}/mfa/totp/recovery-codes/rotate"
 
-    refused = await client.post(
-        path, json={"password": "wrong-password", "code": recovery[0]}
-    )
+    refused = await client.post(path, json={"password": "wrong-password", "code": recovery[0]})
     assert refused.status_code == 401
     assert set(member.user.totp_recovery_hashes) == old_hashes
 

@@ -15,9 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   resolve:
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.release.outputs.tag }}
@@ -52,7 +50,7 @@ jobs:
           - {os: macos-15-intel, target: x86_64-apple-darwin}
           - {os: ubuntu-latest, target: x86_64-unknown-linux-gnu}
           - {os: windows-latest, target: x86_64-pc-windows-msvc}
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'boat' || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions: {contents: write}
     steps:
@@ -203,9 +201,7 @@ jobs:
 
   updater:
     needs: [resolve, desktop]
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {contents: write}
     steps:
@@ -227,9 +223,7 @@ jobs:
     needs: resolve
     if: vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'
     environment: apps-release
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions: {contents: write}
     steps:

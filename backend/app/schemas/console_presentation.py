@@ -12,10 +12,13 @@ from app.schemas.console_dashboard import OrganizationDashboardUpdate, StoredOrg
 NavigationEntry = Literal[
     "dashboard",
     "chat",
+    "today",
     "inbox",
     "agentMessages",
     "allApps",
     "marketplace",
+    "betty",
+    "explore",
     "agents",
     "workflows",
     "routines",

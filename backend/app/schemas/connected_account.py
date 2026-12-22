@@ -10,17 +10,33 @@ from uuid import UUID
 
 from pydantic import Field, SecretStr
 
+from app.core.business_central_credential import (
+    BusinessCentralCredential,
+    BusinessCentralSettings,
+)
 from app.core.mail_credential import ImapCredential
 from app.core.odoo_credential import OdooCredential
 from app.db.models.mcp_connection import McpConnection
 from app.schemas.base import BaseSchema
 
 
+class BusinessCentralParameters(BaseSchema):
+    """Non-secret connection parameters, as the console edits them."""
+
+    tenant_id: UUID
+    environment: str
+    company_id: UUID
+    client_id: UUID
+    write: bool
+    is_enabled: bool
+    settings: BusinessCentralSettings
+
+
 class ConnectedAccountRead(BaseSchema):
     """One connected account, as its owner and an agent's editor see it."""
 
     id: UUID
-    provider: Literal["google", "microsoft", "slack", "imap", "odoo"]
+    provider: Literal["google", "microsoft", "slack", "imap", "odoo", "business_central"]
     email: str
     name: str = ""
     label: str | None = None
@@ -29,7 +45,10 @@ class ConnectedAccountRead(BaseSchema):
     needs_reconnect: bool
     """Its grant expired, was revoked, or lost its source credential and must be reconnected."""
     auth_type: str = "oauth"
+    business_central: BusinessCentralParameters | None = None
     credentials_source: Literal["own", "agenticos"] = "own"
+    can_manage: bool | None = None
+    """On the organization account list, whether this caller may reconnect or disconnect it."""
     polling_failed: bool = False
     created_at: datetime
 
@@ -39,10 +58,12 @@ class ConnectedAccountRead(BaseSchema):
         account: McpConnection,
         *,
         needs_reconnect: bool = False,
+        can_manage: bool | None = None,
         credentials_source: Literal["own", "agenticos"] = "own",
     ) -> ConnectedAccountRead:
         return cls(
             id=account.id,
+            can_manage=can_manage,
             credentials_source=credentials_source,
             auth_type=account.auth_type or "oauth",
             polling_failed=account.last_status == "error",
@@ -54,6 +75,8 @@ class ConnectedAccountRead(BaseSchema):
             if account.catalog_key == "slack"
             else "imap"
             if account.catalog_key == "imap"
+            else "business_central"
+            if account.catalog_key == "business_central"
             else "odoo"
             if account.catalog_key == "odoo"
             else "google",
@@ -129,3 +152,29 @@ class ConnectedOdooAccount(BaseSchema):
     credential: OdooCredential
     label: str = Field(default="", max_length=64)
     write: bool = False
+
+
+class ConnectedBusinessCentralAccount(BaseSchema):
+    """Organization-only: tenant, environment and company are pinned on the credential.
+
+    `write` enables unposted-draft creation and is off by default; read
+    operations work without it.
+    """
+
+    connection_id: UUID | None = Field(
+        default=None,
+        description="Reconnect this organization account in place, preserving its ID.",
+    )
+    credential: BusinessCentralCredential
+    label: str = Field(default="", max_length=64)
+    write: bool = False
+    settings: BusinessCentralSettings = Field(default_factory=BusinessCentralSettings)
+
+
+class ConnectedBusinessCentralUpdate(BaseSchema):
+    """Edit parameters without re-entering the client secret."""
+
+    write: bool | None = None
+    is_enabled: bool | None = None
+    label: str | None = Field(default=None, max_length=64)
+    settings: BusinessCentralSettings | None = None

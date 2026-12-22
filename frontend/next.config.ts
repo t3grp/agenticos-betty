@@ -92,6 +92,18 @@ const MOVED_ROUTES: readonly {
     has: [{ type: "query", key: "tab", value: "early-insights" }],
   },
   { from: "/betty/workforce-strategy", to: "/betty/account-vision" },
+  // The same retired page under the dashboard's app address.
+  {
+    from: "/apps/betty/workforce-strategy",
+    to: "/apps/betty/insights-to-be-tested",
+    has: [{ type: "query", key: "tab", value: "summary" }],
+  },
+  {
+    from: "/apps/betty/workforce-strategy",
+    to: "/apps/betty/insights-to-be-tested",
+    has: [{ type: "query", key: "tab", value: "early-insights" }],
+  },
+  { from: "/apps/betty/workforce-strategy", to: "/apps/betty/account-vision" },
 ];
 
 export const nextConfig: NextConfig = {
@@ -141,6 +153,10 @@ export const nextConfig: NextConfig = {
       // Betty pages are permission-gated and should stay out of public search results.
       {
         source: `/:locale(${locales.join("|")})?/betty/:path*`,
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: `/:locale(${locales.join("|")})?/apps/betty/:path*`,
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {

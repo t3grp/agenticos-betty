@@ -29,7 +29,11 @@ export function useMfaSettings(userId: string, available: boolean) {
     if (user?.id === userId) setUser({ ...user, mfa_verified: false });
   }
 
-  async function rotateRecoveryCodes(password: string, code: string, lockWaitDeadline?: AbortSignal) {
+  async function rotateRecoveryCodes(
+    password: string,
+    code: string,
+    lockWaitDeadline?: AbortSignal,
+  ) {
     const result = await mfaApi.rotateRecoveryCodes(password, code, lockWaitDeadline);
     queryClient.setQueryData<MfaStatus>(key, (current) =>
       current ? { ...current, legacy_recovery_codes: false } : current,

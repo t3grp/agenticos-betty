@@ -4,9 +4,9 @@ A workflow whose trigger node is `trigger.table_record` is subscribed to its
 table when a version is published (`app.services.workflow_triggers`): the
 trigger runs that version as the member who published it, and nobody can name
 someone else. A later publish moves it to the new version. Pausing from the
-table needs `tables:edit`; resuming it there also needs `workflows:edit` and
-`workflows:run` on the workflow, the same as the workflow's own switch, because
-the trigger runs the workflow as its publisher.
+table needs `tables:edit` and view access to its workflow. Resuming it there also
+needs `workflows:edit` and `workflows:run` on the workflow, the same as the
+workflow's own switch, because the trigger runs the workflow as its publisher.
 
 Switching a trigger on takes the table's schema lock, the one record writes
 wait on, before stamping `activated_at`. A write that started before the switch
@@ -47,7 +47,7 @@ from app.db.models.virtual_table_trigger import (
 )
 from app.db.models.workflow import Workflow, WorkflowStatus, WorkflowVersion
 from app.db.models.workflow_run import WorkflowRun, WorkflowRunTrigger
-from app.db.table_rls import bind_table_access, require_table_connection_role
+from app.db.table_rls import bind_table_access, require_table_connection_role, table_rls_state
 from app.repositories import member_repo, virtual_table_repo
 from app.repositories import user as user_repo
 from app.repositories import virtual_table_trigger as trigger_repo
@@ -63,11 +63,12 @@ from app.schemas.virtual_table_trigger import (
     TableTriggerUpdate,
 )
 from app.services.access import TABLE, WORKFLOW, resolve_access
+from app.services.authz import PrincipalService
 from app.services.virtual_tables._base import Operations
 from app.services.virtual_tables.computed import visible_link_ids
 from app.services.virtual_tables.exceptions import InvalidRowPolicyError
 from app.services.virtual_tables.presentation import readable
-from app.services.virtual_tables.row_policy import may_view_row
+from app.services.virtual_tables.row_policy import may_view_row, view_expression
 from app.services.virtual_tables.types import COLUMN_TYPES, CellProblem, validate_filter
 from app.services.workflow_authority import require_human_publisher
 from app.services.workflow_execution.exceptions import (
@@ -154,11 +155,17 @@ class TableTriggerService(Operations):
     """Create, change, remove and read a table's triggers and what they decided."""
 
     async def list_for_table(self, ctx: AuthContext, table_id: UUID) -> TableTriggerList:
+        """List only triggers whose workflow the caller may currently view."""
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
         triggers = await trigger_repo.list_for_table(
             self.db, table_id=table.id, organization_id=ctx.organization_id
         )
-        return TableTriggerList(items=[await self._trigger_read(trigger) for trigger in triggers])
+        items: list[TableTriggerRead] = []
+        for trigger in triggers:
+            workflow = await self._viewable_workflow(ctx, trigger)
+            if workflow is not None:
+                items.append(await self._trigger_read(trigger, workflow))
+        return TableTriggerList(items=items)
 
     async def switch_on(
         self,
@@ -250,13 +257,14 @@ class TableTriggerService(Operations):
         """Pause or resume a trigger; it keeps running as whoever published it.
 
         Resuming stamps a new `activated_at`, so the records added while it was
-        paused never start it. Pausing needs only `tables:edit`; resuming starts
-        the workflow as its publisher again, so it also needs what the workflow's
+        paused never start it. Pausing needs `tables:edit` and view access to the
+        workflow whose metadata is returned. Resuming starts the workflow as its
+        publisher again, so it also needs what the workflow's
         own switch needs: `workflows:edit` and `workflows:run` on that workflow.
 
         Raises:
-            NotFoundError: The table or the trigger is out of reach, or resuming and
-                the caller may not edit the workflow.
+            NotFoundError: The table or trigger is out of reach, the workflow is
+                not viewable, or resuming and the caller may not edit the workflow.
             AuthorizationError: Resuming, and the caller may edit the workflow but
                 not run it.
             WorkflowArchivedError: Resuming, and the workflow is archived.
@@ -274,8 +282,6 @@ class TableTriggerService(Operations):
         created while the review was open from replaying.
         """
         require_human_publisher(ctx)
-        if ctx.subject_id is None:
-            raise NotFoundError(message="Trigger not found")
         user = await user_repo.get_by_id_for_update(self.db, ctx.subject_id, fresh=True)
         if user is None or user.pre_confirmation_cutoff != cutoff:
             raise NotFoundError(message="Trigger not found")
@@ -344,6 +350,9 @@ class TableTriggerService(Operations):
             and (trigger.activated_at is None or trigger.activated_at <= review_cutoff)
         ):
             raise NotFoundError(message="Trigger not found")
+        workflow = await self._viewable_workflow(ctx, trigger)
+        if workflow is None:
+            raise NotFoundError(message="Trigger not found", details={"trigger_id": trigger_id})
         changes: dict[str, Any] = {"is_active": data.is_active}
         if data.is_active and (reset_activation or not trigger.is_active):
             changes["activated_at"] = trigger_repo.activation_time()
@@ -351,7 +360,7 @@ class TableTriggerService(Operations):
         await self._audit(
             ctx, trigger, "table.trigger_resumed" if data.is_active else "table.trigger_paused"
         )
-        return await self._trigger_read(trigger)
+        return await self._trigger_read(trigger, workflow)
 
     async def _may_resume(self, ctx: AuthContext, trigger: VirtualTableTrigger) -> None:
         """Lock the trigger's workflow and refuse resuming what the workflow's switch would.
@@ -422,9 +431,20 @@ class TableTriggerService(Operations):
     async def admissions(
         self, ctx: AuthContext, table_id: UUID, trigger_id: UUID, *, skip: int, limit: int
     ) -> TableTriggerAdmissionList:
-        """What the trigger decided about each added record, newest first."""
+        """Read history only with workflow access and unfiltered table-row access.
+
+        The history includes counts and activity for filtered and deleted records,
+        so a caller restricted to some rows cannot safely read this whole-table log.
+        """
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
         trigger = await self._trigger(ctx, table.id, trigger_id)
+        if await self._viewable_workflow(ctx, trigger) is None:
+            raise NotFoundError(message="Trigger not found", details={"trigger_id": trigger_id})
+        if await view_expression(self.db, ctx, table, await self._columns(table)) is not None:
+            raise AuthorizationError(
+                message="Viewing trigger history requires access to every row in this table",
+                details={"table_id": table.id},
+            )
         rows, total = await trigger_repo.list_admissions(
             self.db, trigger_id=trigger.id, skip=skip, limit=limit
         )
@@ -448,10 +468,22 @@ class TableTriggerService(Operations):
         await self._audit(ctx, trigger, "table.trigger_deleted")
         await trigger_repo.delete(self.db, trigger=trigger)
 
-    async def _trigger_read(self, trigger: VirtualTableTrigger) -> TableTriggerRead:
+    async def _viewable_workflow(
+        self, ctx: AuthContext, trigger: VirtualTableTrigger
+    ) -> Workflow | None:
+        """Resolve current workflow sharing before exposing trigger metadata or history."""
         workflow = await workflow_repo.get(
-            self.db, trigger.workflow_id, organization_id=trigger.organization_id
+            self.db, trigger.workflow_id, organization_id=ctx.organization_id
         )
+        if workflow is None or not await resolve_access(
+            self.db, ctx, workflow, Perm.WORKFLOWS_VIEW, resource_type=WORKFLOW
+        ):
+            return None
+        return workflow
+
+    async def _trigger_read(
+        self, trigger: VirtualTableTrigger, workflow: Workflow
+    ) -> TableTriggerRead:
         version = await workflow_repo.get_version(
             self.db, trigger.workflow_version_id, organization_id=trigger.organization_id
         )
@@ -459,7 +491,7 @@ class TableTriggerService(Operations):
             id=trigger.id,
             table_id=trigger.table_id,
             workflow_id=trigger.workflow_id,
-            workflow_name=workflow.name if workflow is not None else "",
+            workflow_name=workflow.name,
             workflow_version_id=trigger.workflow_version_id,
             version_number=version.version if version is not None else 0,
             node_instance_id=trigger.node_instance_id,
@@ -742,8 +774,10 @@ class TableTriggerConsumer:
             await record(AdmissionStatus.BLOCKED, AdmissionReason.PERMISSION_DENIED)
             return None
         cutoff = principal_user.pre_confirmation_cutoff if principal_user is not None else None
-        if cutoff is not None and trigger.is_fenced_for_preconfirmation(
-            locked_principal_user_id, cutoff
+        if (
+            cutoff is not None
+            and locked_principal_user_id is not None
+            and trigger.is_fenced_for_preconfirmation(locked_principal_user_id, cutoff)
         ):
             await record(AdmissionStatus.BLOCKED, AdmissionReason.PERMISSION_DENIED)
             return None
@@ -773,18 +807,56 @@ class TableTriggerConsumer:
             await record(AdmissionStatus.FAILED, AdmissionReason.PERMISSION_DENIED)
             return None
         ctx, workflow, version = fire
-        # The publisher's visibility is row-level too: a trigger must not hand
-        # a workflow run a record its publisher cannot see, and the run input
-        # would disclose it even though later node reads are filtered.
-        try:
-            visible = await may_view_row(
-                self.db, ctx, table, list(columns.values()), values, record_id=event.record_id
+        current_record = await virtual_table_repo.get_record(
+            self.db,
+            event.record_id,
+            table_id=trigger.table_id,
+            organization_id=trigger.organization_id,
+            refresh=True,
+        )
+        if current_record is None:
+            # A deleted row has no current values against which to check a row
+            # policy. Preserve its snapshot only for a caller whose effective
+            # table-row view is unrestricted; restricted publishers fail closed.
+            try:
+                unrestricted = (
+                    await view_expression(self.db, ctx, table, list(columns.values())) is None
+                )
+            except InvalidRowPolicyError:
+                unrestricted = False
+            if not unrestricted:
+                await record(AdmissionStatus.FILTERED, AdmissionReason.ROW_POLICY)
+                return None
+            current_visible = False
+        else:
+            current_visible = await self._publisher_can_view(
+                ctx, table, list(columns.values()), current_record.values, event.record_id
             )
-        except InvalidRowPolicyError:
-            visible = False
+            if not current_visible:
+                await record(AdmissionStatus.FILTERED, AdmissionReason.ROW_POLICY)
+                return None
+        # The publisher's visibility is row-level too: a trigger must not hand
+        # the workflow run a historical event snapshot its publisher cannot see.
+        visible = (
+            current_visible
+            if current_record is not None and values == current_record.values
+            else await self._publisher_can_view(
+                ctx, table, list(columns.values()), values, event.record_id
+            )
+        )
         if not visible:
             await record(AdmissionStatus.FILTERED, AdmissionReason.ROW_POLICY)
             return None
+        if snapshot.before is None:
+            before_visible = True
+        elif snapshot.before == values:
+            before_visible = visible
+        elif current_record is not None and snapshot.before == current_record.values:
+            before_visible = current_visible
+        else:
+            before_visible = await self._publisher_can_view(
+                ctx, table, list(columns.values()), snapshot.before, event.record_id
+            )
         snapshot = await self._publisher_snapshot(ctx, list(columns.values()), snapshot)
         values = snapshot.values
         link_keys = {str(column.id) for column in columns.values() if column.type == "link"}
@@ -835,7 +907,7 @@ class TableTriggerConsumer:
                 for column in columns.values()
                 if not column.archived and str(column.id) in values
             },
-            before=snapshot.before,
+            before=snapshot.before if before_visible else None,
             changed=[
                 column.label
                 for column in columns.values()
@@ -886,6 +958,20 @@ class TableTriggerConsumer:
         await record(AdmissionStatus.QUEUED, None, run.id)
         return run.id, entry_node_run_id
 
+    async def _publisher_can_view(
+        self,
+        ctx: AuthContext,
+        table: VirtualTable,
+        columns: list[ColumnDef],
+        values: dict[str, Any],
+        record_id: UUID,
+    ) -> bool:
+        """Whether the trigger's publisher may currently see one row snapshot."""
+        try:
+            return await may_view_row(self.db, ctx, table, columns, values, record_id=record_id)
+        except InvalidRowPolicyError:
+            return False
+
     async def _columns(self, table: VirtualTable) -> dict[UUID, ColumnDef]:
         version = await virtual_table_repo.get_schema_version(
             self.db, table_id=table.id, version=table.schema_version
@@ -911,12 +997,16 @@ class TableTriggerConsumer:
             return None
         if user.id != trigger.execution_principal_user_id or not user.is_active:
             return None
-        ctx = AuthContext(
-            user_id=trigger.execution_principal_user_id,
+        fresh_user = await user_repo.get_by_id(self.db, trigger.execution_principal_user_id)
+        if fresh_user is None or not fresh_user.is_active:
+            return None
+        # Deferred fire: for_deferred_member never carries app-admin bypass (F-107).
+        ctx = await PrincipalService(self.db).for_deferred_member(
             organization_id=trigger.organization_id,
-            role=membership.role,
-            is_app_admin=user.is_app_admin,
+            user_id=trigger.execution_principal_user_id,
         )
+        if ctx is None:
+            return None
         workflow = await workflow_repo.get(
             self.db, trigger.workflow_id, organization_id=trigger.organization_id
         )

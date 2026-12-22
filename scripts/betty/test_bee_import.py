@@ -154,7 +154,11 @@ class SyntheticBee:
             signals = [signal_record(b, p) for b in mine for p in periods]
             signals.append({**signal_record(mine[0], "2090"), "signal_type": "job_posting"})
             self._add("signals", market, signals)
-            self._add("job_postings", market, [{"record_key": f"job:{market}:1", "title": "x"}])
+            self._add(
+                "job_postings",
+                market,
+                [{"record_key": f"job:{market}:1", "title": "x"}],
+            )
         self.catalog["datasets"] = [
             {
                 "name": ds,
@@ -411,7 +415,11 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
                     {"id": f"{tid}-c{i}", "label": c["label"], "type": c["type"]}
                     for i, c in enumerate(body["columns"])
                 ]
-                state.tables[tid] = {"name": body["name"], "columns": columns, "records": {}}
+                state.tables[tid] = {
+                    "name": body["name"],
+                    "columns": columns,
+                    "records": {},
+                }
                 self._send(201, {"id": tid, "name": body["name"], "columns": columns})
                 return
             parts = self.path.strip("/").split("/")  # api, v1, tables, <id>, records, batch
@@ -534,7 +542,12 @@ class BeeImportTests(unittest.TestCase):
     def test_yaml_requesting_a_job_dataset_is_refused(self) -> None:
         raw = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8"))
         raw["tables"].append(
-            {"name": "bee_jobs", "dataset": "job_postings", "key": ["record_key"], "fields": []}
+            {
+                "name": "bee_jobs",
+                "dataset": "job_postings",
+                "key": ["record_key"],
+                "fields": [],
+            }
         )
         path = Path(self._tmp.name) / "bad.yaml"
         path.write_text(yaml.safe_dump(raw), encoding="utf-8")
@@ -610,7 +623,13 @@ class BeeImportTests(unittest.TestCase):
         ):
             bi.main(
                 now=NOW,
-                argv=["--live", "--no-dry-run", "--bee-222-suppression-live", "--yaml", str(path)],
+                argv=[
+                    "--live",
+                    "--no-dry-run",
+                    "--bee-222-suppression-live",
+                    "--yaml",
+                    str(path),
+                ],
             )
 
     def yaml_variant(self, mutate: Callable[[list[dict[str, Any]]], None]) -> Path:
@@ -675,7 +694,11 @@ class BeeImportTests(unittest.TestCase):
                 full_env,
                 "fixtures is dry run only",
             ),
-            "live without no-dry-run": (["--live", *ack], full_env, "--live needs --no-dry-run"),
+            "live without no-dry-run": (
+                ["--live", *ack],
+                full_env,
+                "--live needs --no-dry-run",
+            ),
             "live with no guards": (
                 ["--live", "--no-dry-run", *ack],
                 {},
@@ -729,7 +752,9 @@ class BeeImportTests(unittest.TestCase):
         self.assertEqual(match, {"name": label, "id": "found"})
         self.assertEqual(len(calls), 2)  # page 0 misses, page 1 hits: no further pages
 
-    def test_an_archived_table_with_the_import_name_is_refused_not_recreated(self) -> None:
+    def test_an_archived_table_with_the_import_name_is_refused_not_recreated(
+        self,
+    ) -> None:
         label = "Betty · bee_obs"
         calls: list[tuple[str, str]] = []
 
@@ -741,7 +766,11 @@ class BeeImportTests(unittest.TestCase):
             self.assertEqual(query.get("include_archived"), ["true"])
             return {
                 "items": [
-                    {"name": label, "id": "archived", "archived_at": "2026-12-01T00:00:00Z"}
+                    {
+                        "name": label,
+                        "id": "archived",
+                        "archived_at": "2026-12-01T00:00:00Z",
+                    }
                 ]
             }
 
@@ -825,12 +854,20 @@ class BeeImportTests(unittest.TestCase):
         writer = FakeWriter()
         self.run_import(writer)
         blob = json.dumps({t: writer.rows(t) for t in DATA_TABLES}, default=str)
-        for leaked in ("leaked free text", "mycareersfuture", "jobstreet", "job:", "title"):
+        for leaked in (
+            "leaked free text",
+            "mycareersfuture",
+            "jobstreet",
+            "job:",
+            "title",
+        ):
             self.assertNotIn(leaked, blob)
         self.assertEqual(len(writer.rows("bee_sources")), 17)
         self.assertEqual(len(writer.rows("bee_observations")), 17 * 50)  # job signal filtered
 
-    def test_a_job_board_binding_in_a_sources_page_is_filtered_not_imported(self) -> None:
+    def test_a_job_board_binding_in_a_sources_page_is_filtered_not_imported(
+        self,
+    ) -> None:
         bee = SyntheticBee()
         body = bee.pages[("sources", "SG")][0]["body"]
         body["records"].append({**source_record("SG:jobstreet"), "record_key": "src:jobstreet"})
@@ -889,7 +926,10 @@ class BeeImportTests(unittest.TestCase):
     def test_catalog_checks_refuse_a_stale_export_and_expired_permission(self) -> None:
         cases = {
             "inventory_stale": ("exported_at", "2026-11-28T03:59:00+00:00"),
-            "permission_expired": ("permission_observed_at", "2026-11-29T03:00:00+00:00"),
+            "permission_expired": (
+                "permission_observed_at",
+                "2026-11-29T03:00:00+00:00",
+            ),
         }
         for code, (field_name, value) in cases.items():
             with self.subTest(code=code):
@@ -1013,7 +1053,10 @@ class BeeImportTests(unittest.TestCase):
     def test_a_409_on_a_later_page_discards_everything(self) -> None:
         writer = FakeWriter()
         self.seed_pointer(writer, "content-0")
-        self.bee.pages[("signals", "TH")][1] = {"status": 409, "error": "permission_changed"}
+        self.bee.pages[("signals", "TH")][1] = {
+            "status": 409,
+            "error": "permission_changed",
+        }
         outcome = self.run_import(writer)
         self.assertEqual((outcome.status, outcome.code), ("discarded", "permission_changed"))
         self.assertEqual(writer.data_upserts(), [])
@@ -1114,7 +1157,10 @@ class HttpTests(unittest.TestCase):
     def setUp(self) -> None:
         self.bee = SyntheticBee()
         self.cfg = bi.load_config(YAML_PATH)
-        no_proxy = {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+        no_proxy = {
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+        }
         env = mock.patch.dict(os.environ, no_proxy)
         env.start()
         self.addCleanup(env.stop)

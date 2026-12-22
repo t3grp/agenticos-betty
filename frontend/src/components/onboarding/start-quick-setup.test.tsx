@@ -83,14 +83,14 @@ vi.mock("@/lib/locales", () => ({
   defaultLocale: "en",
   retiredLocales: [],
   hasLocaleChoice: true,
+  getLocaleLabel: (locale: string) =>
+    ({ en: "English", de: "Deutsch" })[locale as "en" | "de"] ?? locale,
+  getLocaleFlag: (locale: string) => ({ en: "🇬🇧", de: "🇩🇪" })[locale as "en" | "de"] ?? "",
 }));
 vi.mock("@/i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/i18n")>();
   return {
     ...actual,
-    getLocaleLabel: (locale: string) =>
-      ({ en: "English", de: "Deutsch" })[locale as "en" | "de"] ?? locale,
-    getLocaleFlag: (locale: string) => ({ en: "🇬🇧", de: "🇩🇪" })[locale as "en" | "de"] ?? "",
   };
 });
 const warmed = vi.hoisted(() => ({ providers: vi.fn(), tools: vi.fn() }));
@@ -388,6 +388,14 @@ it("names each language in its own words and the page's, and takes one by its nu
   ).toHaveAttribute("aria-pressed", "true");
   const languages = screen.getByRole("list", { name: "Languages" });
   const german = within(languages).getByRole("button", { name: /Deutsch/ });
+  // Upstream lists eleven locales, so German is third and the Chinese pair
+  // sits past the nine number keys. The fork ships English only, with German
+  // stood in above as the second locale, so German takes key 2 and the
+  // retired Chinese locales are not offered at all.
+  expect(german).toHaveAttribute("aria-keyshortcuts", "2");
+  for (const name of [/简体中文/, /繁體中文/]) {
+    expect(within(languages).queryByRole("button", { name })).toBeNull();
+  }
   expect(german).toHaveTextContent("German");
   // The page's own language is not named twice.
   expect(within(languages).getByRole("button", { name: /English/ })).not.toHaveTextContent(

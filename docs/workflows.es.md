@@ -1,5 +1,5 @@
 ---
-source_sha: "259e6737639b"
+source_sha: "f4436d9115c8"
 ---
 
 ---
@@ -23,7 +23,7 @@ sí no tiene recorrido.
 
 ## Crear y duplicar un workflow { #creating-and-duplicating-a-workflow }
 
-**New workflow** solicita un nombre y quién puede usarlo, con el mismo selector que al crear un agente: todos, solo tú o personas y departamentos elegidos. Elige el disparador, añade opcionalmente descripción y etiquetas y pulsa **Create**. Elegir un disparador no crea el flujo. **Workflow templates** abre una galería de categorías separada; elegir una plantilla abre el formulario con su nombre y descripción completos.
+**New workflow** solicita un nombre y quién puede usarlo, con el mismo selector que al crear un agente: todos, solo tú o personas y departamentos elegidos. Elige el disparador, añade opcionalmente descripción y etiquetas y pulsa **Create**. Elegir un disparador no crea el flujo. **Workflow templates**, en el menú **More actions** de la página junto a **Import** y **Runs**, abre una galería de categorías separada; elegir una plantilla abre el formulario con su nombre y descripción completos. Una lista vacía ofrece **Start from a template** junto a **New workflow**.
 
 Para cambiar el acceso a un workflow existente, ábrelo y elige **More → Settings → Access**. En **General access**, selecciona **Only people with access** o **Everyone in the organization**. Si puedes editar el workflow, también puedes conceder o revocar el acceso a personas y grupos desde aquí. Al cambiarlo a privado, se mantienen los permisos explícitos. Los roles limitados a workflows compartidos pueden perder el acceso; los que abarcan todos los workflows lo conservan. El acceso también se aplica a los runs anteriores; no pausa las programaciones ni desactiva los webhooks.
 
@@ -48,6 +48,10 @@ versión publicada.
 
 ### Plantillas, exportar e importar { #templates-exporting-and-importing }
 
+La exportación conserva los filtros de tabla y los identificadores de columna. Si eliges
+otra tabla al importar, comprueba las columnas de cada filtro antes de publicar. Si una
+referencia a un recurso es incorrecta, el aviso indica la posición y el tipo de paso.
+
 Las plantillas con tabla son **Public API → table** y **Markdown notebook**. El servidor prepara una tabla y un borrador completamente configurado en una transacción. Ambos son privados por defecto; una audiencia elegida explícitamente se aplica al flujo y a su tabla. No hace falta elegir cuenta, clave API ni tabla. El primer ejemplo obtiene una publicación de [JSONPlaceholder](https://jsonplaceholder.typicode.com/) y guarda su título y contenido; el segundo escribe una nota Markdown. Los runs siguientes reutilizan la tabla y actualizan el mismo registro de ejemplo. Crearlos requiere permisos para crear y editar tablas. **Starter** y **Two-step sequence** siguen siendo pequeños ejemplos locales.
 
 **Esperar respuesta** crea un workflow manual privado para el buzón Gmail u Outlook
@@ -68,6 +72,8 @@ de coincidencia, pausa, corrección, cancelación y plazo.
 El historial ocupa automáticamente el espacio disponible de la página, sin un control para ampliarlo. El catálogo ocupa el espacio disponible. Solo muestra paginación si hay más páginas. La importación ofrece una zona etiquetada para seleccionar o soltar un archivo JSON.
 
 La paginación del historial está al pie del panel. Los detalles de un run tienen un resumen compacto, una canvas que ocupa el espacio de trabajo y un panel lateral con Steps, Output y archivos disponibles. Pulsa un paso para consultar sus datos guardados. Importar un archivo y pegar JSON tienen pestañas separadas; el campo de código JSON ofrece formato y conserva el contenido si no es válido.
+
+En ambos historiales, elige **Cancelar run** en la fila de un run activo. Quien puede editar el workflow puede cancelar cualquiera de sus runs. Quien inició el run puede cancelarlo mientras conserve el permiso para ejecutar el workflow. En el editor, abre **Runs activos** para ver el ID y el origen de cada run que puedes cancelar antes de seleccionar **Cancelar run**. Esto también funciona con runs iniciados fuera del editor y después de cerrar la vista superpuesta en la canvas.
 
 **Exportar workflow**, en **Más**, abre un paquete de recursos seleccionable. Elige las definiciones vinculadas y usa ZIP para incluir originales o texto procesado de bases de conocimiento. **Importar** en la lista revisa las dependencias antes de crear borradores privados. Los vínculos omitidos aparecen antes de importar y en el resultado; las versiones publicadas de delegados se eligen bajo su agente de destino.
 
@@ -422,18 +428,36 @@ En un paso apagado, conectado o no, no se comprueban ni las entradas ni los ajus
 no lee ni unas ni otros. Volver a encenderlo es un cambio que hay que publicar, y la
 publicación los comprueba entonces.
 
-Un paso apagado sin ninguna conexión queda apartado: puede estar junto al workflow o
-dentro de un bucle - un **Combine lists** con datos de prueba, por ejemplo - sin ser
-alcanzable. Un run lo ignora y no cuenta para el límite de pasos del run. Si lo
-conectas a algo, vuelve a tener que ser alcanzable. Cualquier
-paso puede quedar apartado, incluso uno que decide el camino, como **If**: sin
-conexiones no tiene entre qué elegir. Solo el trigger y el **Loop item** y el
-**Loop result** de un bucle siguen siempre encendidos.
+Puedes apartar un paso o un grupo de pasos, incluso dentro de un bucle.
+Apaga todos los pasos del grupo y desconéctalo de los pasos activos.
+Puedes conservar las conexiones internas y los enlaces guardados.
+**Test draft** y las ejecuciones del workflow publicado omiten estos pasos,
+incluidos **If** y **Combine lists**. No cuentan para el límite de pasos.
+Al conectar el grupo a un paso activo, todos sus pasos deben volver a ser
+accesibles desde el disparador. Los disparadores, **Loop item** y
+**Loop result** deben permanecer activos.
 
 
 Un paso apagado puede conservar su política de errores y sus enlaces a archivos o tablas, aunque el recurso ya no sea accesible. No los lee; al volver a encenderlo se comprueban de nuevo. Un paso apartado aparece como **Apagado** en la pestaña de pasos del run, sin un registro de ejecución. Conéctalo a un trigger antes de usar **Test step**.
 
 ### Los datos de un paso, datos de prueba y probar un paso { #a-steps-data-pinning-and-testing-one-step }
+
+Busca por nombre de campo o ruta en ambos paneles. En **Record** puedes pasar de una fila a
+otra para leer los valores completos. Arrastra el control del encabezado para usar toda la
+salida o suelta un campo en el punto de inserción del texto. En **Data** y en los
+marcadores, `records.0.fields.number` elige una columna de la primera fila.
+
+Para calcular un valor, elige **Expression** junto a **Data**, selecciona el paso de origen
+y escribe `records[0].fields.number + 1`. La ruta parte de la salida elegida. El editor
+comprueba la sintaxis mientras escribes. En **List records**, elige una columna para ordenar
+o escribe su etiqueta única. Si la dejas en blanco se usa `created_at`.
+
+**Test draft** comprueba la rama del disparador elegido. **Test step** comprueba la parte
+necesaria para la prueba. Al publicar se sigue comprobando todo el flujo. Si un resultado
+supera los 64 000 bytes o el conjunto superaría los 262 144 bytes, revisa los pasos
+indicados antes de confirmar. Pueden volver a ejecutarse, incluidas las escrituras. Los
+cambios de datos fijados y la desactivación de pasos durante la prueba se aplican en la
+próxima ejecución.
 
 Al editar, el diálogo pone los parámetros de un paso entre dos paneles. **Input** muestra
 lo que entregó un paso anterior, el más cercano primero; cuando hay más, su encabezado
@@ -449,10 +473,14 @@ y también se pueden arrastrar; un paso al que nada lleva dice **Not connected y
 tabla muestra sus primeras 50 filas hasta que **Show more** despliega el resto, y una
 celda recortada a su columna muestra el valor entero al pasar el ratón.
 
-Una columna o un campo de **Input** se puede arrastrar sobre un parámetro, que entonces
-lo lee de ese paso, como si se hubiera elegido en **Data** - en un texto, como marcador.
-Un campo que no encaja se rechaza con el motivo: un tipo que el parámetro no acepta, o
-un paso que no siempre se ejecuta antes que este.
+En **Input** y **Output** puedes arrastrar un campo o usar el botón de copia
+para copiar una referencia como `{{Manual trigger.payload.thread_id}}`. Pégala
+en un parámetro compatible, como el valor de un filtro `eq`. El paso lee el
+valor actual en cada ejecución. Puedes usar **Output** en un paso posterior.
+Un paso no puede leer su propio resultado. En una lista, copia o arrastra
+la celda que quieras. `{{Lookup.records.1.fields.name}}` lee la segunda fila
+en el orden actual. Si falta la fila, el valor es `null`. Un campo obligatorio
+puede rechazarlo.
 
 Dentro de un valor sin forma
 declarada, como los `values` de un mapeo o el `payload` de un trigger, el tipo es el que
@@ -1086,9 +1114,10 @@ La lista recoge los pasos que empezaron, en el orden en que empezaron. Los fallo
 siguen visibles aunque un paso fallara antes de empezar. Los demás pasos que no
 empezaron solo se ven en el lienzo; los omitidos aparecen atenuados. Al hacer clic
 en la fila de un paso de un bucle se ven su entrada y su salida en esa iteración.
-Un run en curso se actualiza cada par de segundos, y **Cancel run** lo
-detiene y retira los temporizadores que sus pasos en espera habían puesto en cola. Sus **Files** listan lo que guardaron sus pasos - una descarga, una página
-renderizada, la salida de un script -, cada uno descargable.
+
+Un run en curso se actualiza cada pocos segundos. **Cancelar run** impide que se ejecuten más pasos y retira el trabajo en cola, como los temporizadores. El trabajo externo ya iniciado puede continuar, incluidos los trabajos en la sandbox. Los detalles del run cancelado muestran los pasos con un resultado pendiente y se actualizan mientras haya un intento en curso. Los pasos cuyo resultado sea incierto siguen visibles.
+
+En **Archivos** puedes descargar lo que guardó el run, como una página renderizada o la salida de un script.
 
 Cuando un agente de workflow te haga una pregunta, elige **Answer** en
 **Todo** o **Urgente** en la [bandeja de entrada](console.md#the-inbox). El
@@ -1403,6 +1432,21 @@ se señalan en la página y no inician nada, un campo oculto atrapa los scripts,
 formulario admite como mucho `RATE_LIMIT_FORM_SUBMISSIONS_PER_MINUTE` respuestas por
 minuto. Ver [trigger.form](reference/workflow-nodes.md#trigger-form).
 
+En el trigger Form, **From the form's link** lee el parámetro de la URL que
+tiene el nombre del campo. **Filled in from the link** permite que el visitante
+edite el valor. **From the link, without a box** lo envía sin mostrar el campo.
+Un campo oculto debe ser opcional. El formulario omite los valores ocultos
+que no son válidos.
+
+Por ejemplo, `/f/<link>?offer=review&utm_source=newsletter` pasa una oferta
+y una etiqueta de campaña. Cualquiera puede editar el enlace. Trata estos
+valores como las demás respuestas del visitante.
+
+Una [página publicada](artifacts.md#public-form) puede declarar el formulario y enviarle
+valores desde su enlace público o un embed. Sus valores pasan las mismas comprobaciones y
+cuentan contra la misma cuota, el run empieza como el mismo miembro y su `source` nombra
+la página.
+
 ### Desde GitHub { #from-github }
 
 Un trigger **GitHub** inicia el workflow cuando ocurre algo en un repositorio: un
@@ -1435,6 +1479,8 @@ mayúsculas, y **Label**, exacto - inicia una ejecución como el miembro que pub
 workflow.
 
 **Check for new mail every**, en el bloque del buzón del paso, cambia ese ritmo (1, 5, 15, 30 o 60 minutos). Es un ajuste del buzón y vale para todos los triggers de ese buzón.
+
+**Use another account**, en el mismo bloque, vuelve a conectar el buzón con otra cuenta, tras una confirmación. Úselo cuando la cuenta conectada no puede abrir el buzón que leen los triggers, por ejemplo una cuenta de invitado. La cuenta nueva sustituye a la anterior para todos los triggers y pasos de ese portal. Requiere el permiso para gestionar conexiones. Google le pide que elija una cuenta aunque solo tenga una sesión abierta.
 
 **Sender contains** lee la dirección del remitente, nunca el nombre visible:
 `@acme.com` coincide exactamente con ese dominio y no con sus subdominios, una
@@ -1615,6 +1661,14 @@ La página de runs dice que un run así lo inició **A page**, y **Started by** 
 API su `triggered_by` es `app`. El run también registra la página y la versión que miraba el
 miembro, y un reintento las conserva. La página lee de vuelta solo el estado del run, su respuesta
 y la primera línea de un error.
+
+Los pasos leen esa página como `source`, junto a `payload` en la salida del trigger:
+`{"kind": "page", "page_id": "...", "version": 3}`, así que un paso la nombra como
+`{{Manual.source.page_id}}`. El servidor la escribe a partir de lo que registró el run,
+nunca de la entrada de la página, así que una página no puede hacerse pasar por otra. Un run
+que no inició ninguna página no tiene `source` (`null`). Un run que una
+[página pública envió a su formulario](artifacts.md#public-form) registra su página del
+mismo modo.
 
 ### Cuando otro workflow falla { #when-another-workflow-fails }
 

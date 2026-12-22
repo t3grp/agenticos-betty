@@ -27,7 +27,7 @@ cost a second place for every change to sit, so it was removed.
 | Rule | Enforced by |
 |---|---|
 | No direct push to `main` | Ruleset — a pull request is required |
-| CI green before merge | Required status checks: `lint`, `test`, `test-frontend`, `e2e`, `docs`, `Security Scan` |
+| CI green before merge | Required status checks: `lint`, `lint-frontend`, `test`, `test-frontend`, `e2e`, `docs`, `Security Scan` |
 | No new code-scanning alert merged | Code-scanning merge protection on the ruleset. **Not** the `analyze` jobs' own status, which is green whatever the analysis found — see [CodeQL](#codeql-runs-on-the-pull-request) below |
 | Squash on merge | Ruleset — the only allowed merge method |
 | Conversations resolved | Ruleset |
@@ -107,6 +107,15 @@ first version of this got wrong:
 
 What a change set skips is printed in the `changes` job's log. Locally nothing is
 skipped: `make check` runs the whole set.
+
+Scoping is a pull-request economy only. The merge queue (`merge_group`) and
+manual dispatches leave the scope outputs unset, and unset means run, so the
+queue always runs the full gate on the exact merge commit — including when
+`changes` itself fails before setting outputs. Shard matrices fail fast: the
+first failed shard cancels its siblings, and the aggregating required checks
+(`test`, `test-frontend`, `e2e`) refuse a failed shard before installing
+anything, so a red suite ejects its queue entry without waiting for the
+slowest shard or an install.
 
 ### A stacked pull request runs CI too
 
@@ -274,8 +283,11 @@ weekly, and a release path nobody can describe.
 ## Dependency updates
 
 The backend runs weekly, with the agent frameworks grouped apart from everything
-else — they move fast and this codebase is meant to track them. The frontend
-runs monthly, after a seven-day cooldown.
+else — they move fast and this codebase is meant to track them. `fastmcp` and
+`fastmcp-slim` are a group of their own: `fastmcp` holds no code and pins
+`fastmcp-slim` to its own release, a pin the backend's uv override replaces, so
+the two are proposed together, and `tests/test_fastmcp_override.py` fails if
+they part. The frontend runs monthly, after a seven-day cooldown.
 
 Dependabot proposes updates for **direct** dependencies. Everything under them
 moves only when a direct one drags it along, which is why
@@ -284,6 +296,27 @@ entire lock — transitive packages included — runs the whole suite against it
 and opens an issue if that breaks. Nothing is committed; the upgrade is thrown
 away with the runner. `make deps-upgrade-all` is the same thing locally, and is
 how a red issue from it reproduces.
+
+The agent frameworks get a narrower check of their own. `pydantic-ai-slim` pins
+`pydantic-graph` exactly and `pydantic-ai-harness` pins slim exactly, so the three
+move as one tuple, with `pydantic-ai-skills` riding on both, and the
+`agent-frameworks` group holds all four. `.github/workflows/agent-frameworks.yml`
+runs `make test-agent-frameworks` (Code Mode and its checkpoints, guardrails and
+reviewers, Skills, nested delegation) on two legs: the tuple the lock pins, and
+the newest one the rest of the lock allows. `pydantic-monty` stays at its pin on
+both, because a Monty move has to account for paused Code Mode checkpoints.
+
+It runs weekly and by hand, as `dependency-freshness.yml` does, and also on a pull request
+or a push to `main` that changes `backend/pyproject.toml` or `backend/uv.lock`, a
+Dependabot framework bump included. Changes to the Code Mode checkpoint adapter,
+input guardrails or loop guard also run both checks.
+
+The job summary names the tested tuple beside
+the newest release, and a failure names it in its annotation. When the newest
+release does not resolve, the `next` leg warns and the summary carries the
+resolver's reason. To reproduce that leg, run `uv lock --upgrade-package` for the
+four grouped packages and `uv sync --dev` in `backend/`, then
+`make test-agent-frameworks`.
 
 Two things about it are not obvious, and both cost time before they were
 understood:

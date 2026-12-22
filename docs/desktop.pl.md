@@ -1,5 +1,5 @@
 ---
-source_sha: "858eb18f25bc"
+source_sha: "0759c1debf16"
 ---
 
 # Aplikacja desktopowa { #the-desktop-app }
@@ -86,7 +86,7 @@ App readiness lub przy użyciu, a nie wymagany krok przed wyborem połączenia.
 
 Przy łączeniu aplikacji desktopowej możesz wkleić oryginalny link zaproszenia zamiast samego adresu serwera. Aplikacja połączy się z serwerem z tego linku i otworzy zaproszenie, zachowując cel podczas logowania. Nie zaakceptuje go automatycznie ani nie zapisze tokenu w ustawieniach natywnych. Opcjonalny przegląd połączenia poczeka na zakończenie zaproszenia.
 
-Natywny start obsługuje angielski, polski, niemiecki, turecki, niderlandzki, portugalski w odmianie brazylijskiej ukraiński i wietnamski. Konsola obsługuje też
+Natywny start obsługuje angielski, polski, niemiecki, turecki, niderlandzki, portugalski w odmianie brazylijskiej ukraiński, wietnamski, chiński uproszczony i chiński tradycyjny. Konsola obsługuje też
 francuski. Wybór
 z instalatora trafia do konsoli; zapisany język istniejącego konta nadal ma
 pierwszeństwo. Konfiguracja lokalna pyta o jedną nazwę przestrzeni; oddzielna
@@ -306,7 +306,9 @@ Czat wypełnia obszar treści od samej góry, bez osobnego paska przeciągania i
 marginesu strony. Okno można przeciągać za nagłówek listy czatów; jego przyciski
 pozostają klikalne.
 
-**Wygląd** w menu konta pozwala wybrać tryb jasny/ciemny oraz Standard, Glass,
+W menu konta wybierz **Wygląd → Odcienie**. W trybie jasnym i ciemnym
+domyślne są **Łagodne**. Opcja **Klasyczne** przywraca pierwotne kolory.
+Aplikacja pamięta wybór na tym urządzeniu. Dostępne style to Standard, Glass,
 Graphite, Midnight i Paper z podglądami. Wiersz menu pokazuje aktualny styl. To te
 same ustawienia co **Ustawienia → Profil → Wygląd**; zmiana stylu zachowuje tryb
 kolorów, a wybór pozostaje po ponownym uruchomieniu aplikacji.
@@ -521,7 +523,8 @@ Co się dzieje, po kolei:
    przeczytać ciasteczko httpOnly z przygotowanym zaproszeniem i je dołączyć.
 2. Okno widzi wtedy nawigację do `/api/v1/oauth/<provider>/login` _wdrożenia_,
    przekazuje ją systemowej przeglądarce z dopisanymi `client=desktop` i świeżo
-   wybitym `desktop_nonce` i nie idzie za nią.
+   wybitym `desktop_nonce` i nie idzie za nią. Gdy API i konsola działają pod
+   różnymi adresami, aplikacja desktopowa pobiera z konsoli adres publicznego API wdrożenia.
 3. Logujesz się tam, w prawdziwej przeglądarce z własnymi hasłami, własnymi
    rozszerzeniami i jakimkolwiek drugim składnikiem.
 4. Callback wdrożenia widzi, że ta próba była desktopowa - zapisane w sesji na

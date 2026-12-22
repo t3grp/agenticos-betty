@@ -143,7 +143,7 @@ async def test_a_parser_this_service_does_not_offer_is_refused_on_the_field() ->
 
 async def test_a_file_type_the_chosen_parser_cannot_read_is_refused() -> None:
     with pytest.raises(BadRequestError) as caught:
-        await parsing.analyze(b"", "sheet.xlsx", parser="pymupdf")
+        await parsing.analyze(b"", "sheet.xls", parser="pymupdf")
 
     assert caught.value.details is not None
     assert caught.value.details["fields"][0]["field"] == "file"
@@ -775,6 +775,7 @@ async def test_a_slot_is_given_back_when_a_parse_fails() -> None:
             pass
 
 
+@pytest.mark.security
 async def test_the_parser_child_starts_with_hard_limits_and_its_own_session() -> None:
     """The native parser must be killable and isolated from the API process."""
     child = object()
@@ -783,7 +784,20 @@ async def test_the_parser_child_starts_with_hard_limits_and_its_own_session() ->
 
     with (
         patch("app.services.ml.parsing.asyncio.create_subprocess_exec", spawned),
-        patch.dict("os.environ", {"TOKIO_WORKER_THREADS": "64"}),
+        patch.dict(
+            "os.environ",
+            {
+                "TOKIO_WORKER_THREADS": "64",
+                "SECRET_KEY": "must-not-cross",
+                "VAULT_MASTER_KEY": "must-not-cross",
+                "DATABASE_URL": "must-not-cross",
+                "POSTGRES_PASSWORD": "must-not-cross",
+                "OPENAI_API_KEY": "must-not-cross",
+                "ENVIRONMENT": "must-not-cross",
+                "PATH": "parser-tools:/usr/bin",
+                "LANG": "en_GB.UTF-8",
+            },
+        ),
     ):
         result = await parsing._spawn_parse_child(Path("document.pdf"), loop.time() + 1)
 
@@ -794,7 +808,18 @@ async def test_the_parser_child_starts_with_hard_limits_and_its_own_session() ->
     assert int(args[4]) == parsing.PARSE_MEMORY_LIMIT_BYTES
     assert spawned.await_args.kwargs["start_new_session"] is True
     environment = spawned.await_args.kwargs["env"]
+    assert "must-not-cross" not in environment.values()
+    assert {
+        "SECRET_KEY",
+        "VAULT_MASTER_KEY",
+        "DATABASE_URL",
+        "POSTGRES_PASSWORD",
+        "OPENAI_API_KEY",
+        "ENVIRONMENT",
+    }.isdisjoint(environment)
     assert environment["TOKIO_WORKER_THREADS"] == "1"
+    assert environment["PATH"] == "parser-tools:/usr/bin"
+    assert environment["LANG"] == "en_GB.UTF-8"
     assert environment["TMPDIR"] == str(Path("document.pdf").parent)
 
 

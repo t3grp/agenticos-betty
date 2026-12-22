@@ -32,6 +32,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -47,7 +48,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.orm import Mapped, deferred, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.resource_icons import ResourceIconName
 from app.db.base import Base, TimestampMixin
@@ -143,8 +144,11 @@ class VirtualTableSchemaVersion(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # When the version was written - after its transaction took the table's lock - not
+    # when that transaction began: a conversion that waited on an edit must read as
+    # later than the edit when an old revision is restored (#3959 review).
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=text("now()"), nullable=False
+        DateTime(timezone=True), server_default=text("clock_timestamp()"), nullable=False
     )
 
     __table_args__ = (
@@ -154,6 +158,27 @@ class VirtualTableSchemaVersion(Base):
 
     def __repr__(self) -> str:
         return f"<VirtualTableSchemaVersion(table={self.table_id}, version={self.version})>"
+
+
+class VirtualTableCounter(Base):
+    """The last number an automatic number column of a table gave out.
+
+    One row per column, made by its first number. Taken with an upsert that
+    returns the new value, so two inserts never share a number, and never
+    lowered: a deleted record's number is not given again.
+    """
+
+    __tablename__ = "virtual_table_counters"
+
+    table_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("virtual_tables.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    column_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    last_value: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    __table_args__ = (CheckConstraint("last_value >= 1", name="last_value"),)
 
 
 class VirtualTableRecord(Base, TimestampMixin):
@@ -207,6 +232,10 @@ class VirtualTableRecord(Base, TimestampMixin):
     updated_source: Mapped[dict[str, str | int | bool | None] | None] = mapped_column(
         JSONB, nullable=True
     )
+    # Where each agent-filled cell came from, by column id: the fill, the run, its
+    # sources and whether it needs a person's look (#3900). Apart from `values`, so
+    # filters, sorts and formulas never see it; a person's edit of a cell drops its entry.
+    cell_meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -227,6 +256,12 @@ class VirtualTableRecord(Base, TimestampMixin):
         ),
         # The default order of a listing, so a page is an index range scan.
         Index("virtual_table_records_table_created_idx", "table_id", "created_at", "id"),
+        # A table's latest change, which the Tables home lists and orders tables by.
+        Index(
+            "virtual_table_records_table_changed_idx",
+            "table_id",
+            text("COALESCE(updated_at, created_at) DESC"),
+        ),
         CheckConstraint("revision >= 1", name="revision"),
         CheckConstraint("body_revision >= 0", name="body_revision"),
         CheckConstraint("char_length(body_markdown) <= 100000", name="body_markdown_length"),
@@ -271,8 +306,16 @@ class VirtualTableRecordHistory(Base):
     )
     before: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     after: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    source: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        comment="Who or what made the change, as `RecordSource.stored()`; empty on rows "
+        "written before 0433_record_history_source, which name only their member",
+    )
+    # When the row was written, as a schema version is stamped, so an edit and a
+    # conversion that waited on it keep their real order (#3959 review).
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=text("now()"), nullable=False
+        DateTime(timezone=True), server_default=text("clock_timestamp()"), nullable=False
     )
 
     __table_args__ = (
@@ -286,7 +329,9 @@ class VirtualTableRecordHistory(Base):
         # What the retention sweep scans: one organization's rows older than a cutoff.
         Index("virtual_table_record_history_org_created_idx", "organization_id", "created_at"),
         CheckConstraint(
-            "operation IN ('create', 'update', 'delete')",
+            # `retype`: a column's type change rewrote the cell, so its `before` is
+            # in the old type and a restore must not replay it.
+            "operation IN ('create', 'update', 'delete', 'retype')",
             name="operation",
         ),
     )
@@ -450,3 +495,86 @@ class VirtualTableMedia(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<VirtualTableMedia(id={self.id}, table={self.table_id})>"
+
+
+class VirtualTableRecordFile(Base, TimestampMixin):
+    """One binary attached to one record: a file column's file, or a page attachment.
+
+    The shared record-binary store (#472): `column_id` names the file column
+    whose cell lists this file's id; NULL is a record-page attachment (#388
+    slice 3, #449), which rebases onto this table rather than keeping its own.
+    Bytes live in general file storage, never inline; this row is the
+    authority record - organization, table and record are bound by composite
+    foreign key, so a download is decided by the record's own access, never
+    by holding the URL or guessing the id. The row dies with its record
+    (cascade); stored objects are removed by the durable cleanup job the
+    delete queues under the record's prefix. `sha256` binds downstream
+    verdicts (for example a malware scan) to the exact bytes; replacing a
+    file uploads a new row with a new hash, never mutates this one.
+    `expires_at` is stamped at upload from the column's retention; the
+    retention sweep removes row, object and cell reference together.
+    """
+
+    __tablename__ = "virtual_table_record_files"
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    record_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    column_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "table_id", "record_id"],
+            [
+                "virtual_table_records.organization_id",
+                "virtual_table_records.table_id",
+                "virtual_table_records.id",
+            ],
+            ondelete="CASCADE",
+            name="virtual_table_record_files_record_fkey",
+        ),
+        Index(
+            "virtual_table_record_files_record_idx",
+            "organization_id",
+            "table_id",
+            "record_id",
+            "column_id",
+        ),
+        Index(
+            "virtual_table_record_files_expiry_idx",
+            "organization_id",
+            "expires_at",
+            postgresql_where=text("expires_at IS NOT NULL"),
+        ),
+        CheckConstraint("size BETWEEN 1 AND 52428800", name="record_file_size"),
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="record_file_sha256"),
+        CheckConstraint(
+            "mime_type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', "
+            "'video/mp4', 'video/webm', 'audio/mpeg', 'audio/wav', 'audio/mp4', "
+            "'audio/ogg', 'application/pdf', 'text/plain', 'text/markdown', "
+            "'text/csv', 'application/msword', 'application/vnd.ms-excel', "
+            "'application/vnd.ms-powerpoint', "
+            "'application/vnd.openxmlformats-officedocument.wordprocessingml.document', "
+            "'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', "
+            "'application/vnd.openxmlformats-officedocument.presentationml.presentation', "
+            "'application/vnd.oasis.opendocument.text', "
+            "'application/vnd.oasis.opendocument.spreadsheet', "
+            "'application/vnd.oasis.opendocument.presentation', 'application/zip')",
+            name="record_file_type",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return f"<VirtualTableRecordFile(id={self.id}, record={self.record_id})>"

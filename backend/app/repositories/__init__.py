@@ -15,6 +15,8 @@ from app.repositories import chat_file as chat_file_repo
 
 from app.repositories import conversation_share as conversation_share_repo
 from app.repositories import message_rating as message_rating_repo
+from app.repositories import message_reaction as message_reaction_repo
+from app.repositories import run_outcome as run_outcome_repo
 
 from app.repositories import knowledge_base as knowledge_base_repo
 from app.repositories import service_connection as service_connection_repo
@@ -78,6 +80,8 @@ from app.repositories import improvement as improvement_repo
 from app.repositories import knowledge_gap as knowledge_gap_repo
 from app.repositories import promotion_gate as promotion_gate_repo
 from app.repositories import virtual_table as virtual_table_repo
+from app.repositories import table_column_fill as table_column_fill_repo
+from app.repositories import table_import as table_import_repo
 from app.repositories import table_view as table_view_repo
 from app.repositories import memory as memory_repo
 from app.repositories import outcome as outcome_repo
@@ -85,6 +89,7 @@ from app.repositories import primary_conversation as primary_conversation_repo
 from app.repositories import system_agent as system_agent_repo
 
 from app.repositories import invitation as invitation_repo
+from app.repositories import custom_role as custom_role_repo
 from app.repositories import member as member_repo
 from app.repositories import organization as organization_repo
 from app.repositories import channel_prompt as channel_prompt_repo
@@ -104,6 +109,7 @@ from app.repositories import dashboard_preset as dashboard_preset_repo
 
 from app.repositories import mcp_connection as mcp_connection_repo
 from app.repositories import network_connection as network_connection_repo
+from app.repositories import network_target as network_target_repo
 from app.repositories import mcp_registry_server as mcp_registry_server_repo
 from app.repositories import mcp_server_check as mcp_server_check_repo
 from app.repositories import organization_secret as organization_secret_repo
@@ -127,6 +133,8 @@ __all__ = [
     "chat_file_repo",
     "conversation_share_repo",
     "message_rating_repo",
+    "message_reaction_repo",
+    "run_outcome_repo",
     "knowledge_base_repo",
     "service_connection_repo",
     "ml_service_call_repo",
@@ -144,6 +152,7 @@ __all__ = [
     "teams_conversation_repo",
     "organization_assistant_repo",
     "member_repo",
+    "custom_role_repo",
     "invitation_repo",
     "user_slash_command_repo",
     "dashboard_layout_repo",
@@ -152,6 +161,7 @@ __all__ = [
     "dashboard_preset_repo",
     "mcp_connection_repo",
     "network_connection_repo",
+    "network_target_repo",
     "mcp_registry_server_repo",
     "mcp_server_check_repo",
     "organization_secret_repo",
@@ -208,6 +218,8 @@ __all__ = [
     "skill_check_repo",
     "skill_merge_repo",
     "virtual_table_repo",
+    "table_column_fill_repo",
+    "table_import_repo",
     "table_view_repo",
     "memory_repo",
     "outcome_repo",

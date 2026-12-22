@@ -294,7 +294,7 @@ def test_codeql_reuse_needs_all_languages(
     assert not scope.checked_source("owner/repo", "codeql.yml", head)
 
 
-def test_cut_cli_uses_fresh_main_and_leaves_the_checkout_untouched(
+def test_cut_cli_uses_fresh_betty_and_leaves_the_checkout_untouched(
     repository: tuple[str, str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -303,7 +303,7 @@ def test_cut_cli_uses_fresh_main_and_leaves_the_checkout_untouched(
     import os
 
     base, original = repository
-    git("branch", "main", base)
+    git("branch", "betty", base)
     remote = tmp_path.parent / "remote.git"
     git("clone", "--bare", ".", str(remote))
     git("remote", "add", "origin", str(remote))
@@ -333,7 +333,7 @@ esac
         result = original_run(*args, cwd=cwd)
         if args[:2] == ("git", "show") and not moved:
             # Another worktree can fetch while release preparation reads files.
-            git("update-ref", "refs/remotes/origin/main", original)
+            git("update-ref", "refs/remotes/origin/betty", original)
             moved = True
         return result
 

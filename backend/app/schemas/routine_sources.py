@@ -16,6 +16,19 @@ from app.schemas.routine_tool_keys import (
 )
 
 Fingerprint = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+type RoutineSourceMode = Literal["restricted", "follow_agent"]
+"""Creation-time source choice, as the fork's callers still spell it.
+
+Both map onto the approved-sources model's `reviewed` mode (see
+`RoutineAccessService.initial`): the sources captured at creation are the
+ceiling, and any expansion beyond it blocks the routine pending a new
+review. Neither maps to `trust_agent`, which follows future access and is
+gated separately. `restricted` is the default freeze; `follow_agent` asks
+for that same reviewed capture to be taken automatically within the
+creator's current authority.
+"""
+
 ToolName = Annotated[
     str, StringConstraints(min_length=1, max_length=1000, pattern=r"^[^\x00-\x1f\x7f]+$")
 ]

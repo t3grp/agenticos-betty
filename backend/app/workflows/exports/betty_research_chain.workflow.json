@@ -3,10 +3,10 @@
   "name": "Betty research chain",
   "slug": "betty-research-chain",
   "notes": [],
-  "entry_node_id": "1a1cbb6d-b48c-4782-a008-fcc044f71344",
+  "entry_node_id": "00000000-0000-0000-0000-00000001b808",
   "nodes": [
     {
-      "id": "1a1cbb6d-b48c-4782-a008-fcc044f71344",
+      "id": "00000000-0000-0000-0000-00000001b808",
       "definition_id": "core.input",
       "definition_version": 1,
       "config": {},
@@ -23,7 +23,7 @@
       "quick_log": null
     },
     {
-      "id": "44c13c81-b509-4d68-af19-bf97a153a5e7",
+      "id": "00000000-0000-0000-0000-00000001d6f7",
       "definition_id": "research.intake",
       "definition_version": 1,
       "config": {},
@@ -40,7 +40,7 @@
       "quick_log": null
     },
     {
-      "id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+      "id": "00000000-0000-0000-0000-00000001f5e6",
       "definition_id": "research.guard",
       "definition_version": 1,
       "config": {},
@@ -57,7 +57,7 @@
       "quick_log": null
     },
     {
-      "id": "eda731dd-11d0-462a-baa0-a843e215d238",
+      "id": "00000000-0000-0000-0000-0000000214d5",
       "definition_id": "research.analyse",
       "definition_version": 1,
       "config": {
@@ -76,7 +76,7 @@
       "quick_log": null
     },
     {
-      "id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+      "id": "00000000-0000-0000-0000-0000000233c4",
       "definition_id": "research.cross_check",
       "definition_version": 1,
       "config": {
@@ -95,7 +95,7 @@
       "quick_log": null
     },
     {
-      "id": "49040230-eba6-47b8-89db-05a3826fe5ba",
+      "id": "00000000-0000-0000-0000-0000000252b3",
       "definition_id": "research.privacy_review",
       "definition_version": 1,
       "config": {},
@@ -112,7 +112,7 @@
       "quick_log": null
     },
     {
-      "id": "5920d719-d94c-45d9-9905-0b1cc49806ee",
+      "id": "00000000-0000-0000-0000-0000000271a2",
       "definition_id": "research.brief",
       "definition_version": 1,
       "config": {},
@@ -129,7 +129,26 @@
       "quick_log": null
     },
     {
-      "id": "a27e33c2-2553-472d-bbb0-fed37278d1f8",
+      "id": "00000000-0000-0000-0000-000000034a2b",
+      "definition_id": "logic.if",
+      "definition_version": 1,
+      "config": {
+        "condition": "value.status == 'ok'"
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Staged brief released?",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000003691a",
       "definition_id": "core.output",
       "definition_version": 1,
       "config": {},
@@ -138,7 +157,383 @@
         "x": 0.0,
         "y": 0.0
       },
-      "label": null,
+      "label": "Hold refused brief",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000038809",
+      "definition_id": "betty.research.publish",
+      "definition_version": 1,
+      "config": {
+        "mode": "findings",
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        },
+        "findings_table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        }
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Recompute guarded findings",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000003a6f8",
+      "definition_id": "data.map",
+      "definition_version": 1,
+      "config": {
+        "mappings": [
+          {
+            "target_field": "reviewed_finding_ids",
+            "source_path": "source[?status=='verified' && check_status=='verified' && privacy_status=='pass' && figure_status=='value'].row_id",
+            "coerce_to": "json",
+            "default": []
+          }
+        ]
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "List publishable finding ids",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000003c5e7",
+      "definition_id": "human.approval",
+      "definition_version": 1,
+      "config": {
+        "title": "Approve research publication",
+        "approvers": [
+          "00000000-0000-0000-0000-000000000003"
+        ],
+        "timeout_hours": 72
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Reviewer approves publication",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000003e4d6",
+      "definition_id": "core.output",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Hold rejected publication",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000403c5",
+      "definition_id": "betty.research.review_gate",
+      "definition_version": 1,
+      "config": {
+        "reviewer": "privacy_reviewer"
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Require complete review",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000422b4",
+      "definition_id": "logic.if",
+      "definition_version": 1,
+      "config": {
+        "condition": "value.approved == `true`"
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Review gate passed?",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000441a3",
+      "definition_id": "core.output",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Hold publication at review gate",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000046092",
+      "definition_id": "control.foreach",
+      "definition_version": 1,
+      "config": {
+        "item_error_policy": "stop"
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "For each finding row",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000047f81",
+      "definition_id": "loop.item",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "finding row",
+      "notes": null,
+      "scope_id": "00000000-0000-0000-0000-000000046092",
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000049e70",
+      "definition_id": "table.record.upsert",
+      "definition_version": 1,
+      "config": {
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        }
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Write finding row",
+      "notes": null,
+      "scope_id": "00000000-0000-0000-0000-000000046092",
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000004fb3d",
+      "definition_id": "loop.yield",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Yield finding row",
+      "notes": null,
+      "scope_id": "00000000-0000-0000-0000-000000046092",
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000005391b",
+      "definition_id": "betty.research.publish",
+      "definition_version": 1,
+      "config": {
+        "mode": "briefs",
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        },
+        "findings_table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        }
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Recompute guarded brief",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000005580a",
+      "definition_id": "control.foreach",
+      "definition_version": 1,
+      "config": {
+        "item_error_policy": "stop"
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "For each brief row",
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000576f9",
+      "definition_id": "loop.item",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "brief row",
+      "notes": null,
+      "scope_id": "00000000-0000-0000-0000-00000005580a",
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000595e8",
+      "definition_id": "table.record.upsert",
+      "definition_version": 1,
+      "config": {
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        }
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Write brief row",
+      "notes": null,
+      "scope_id": "00000000-0000-0000-0000-00000005580a",
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000005f2b5",
+      "definition_id": "notification.send",
+      "definition_version": 1,
+      "config": {
+        "recipients": [
+          "00000000-0000-0000-0000-000000000003"
+        ],
+        "subject": "Daily research brief"
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Notify reviewer of published brief",
+      "notes": null,
+      "scope_id": "00000000-0000-0000-0000-00000005580a",
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000063093",
+      "definition_id": "loop.yield",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Yield brief row",
+      "notes": null,
+      "scope_id": "00000000-0000-0000-0000-00000005580a",
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000066e71",
+      "definition_id": "core.output",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": "Published research brief",
       "notes": null,
       "scope_id": null,
       "disabled": false,
@@ -148,62 +543,181 @@
   ],
   "edges": [
     {
-      "id": "a7414336-c508-4e17-b6e4-cfd09be596f6",
-      "source_node_id": "1a1cbb6d-b48c-4782-a008-fcc044f71344",
+      "id": "00000000-0000-0000-0000-000000029091",
+      "source_node_id": "00000000-0000-0000-0000-00000001b808",
       "source_port": "out",
-      "target_node_id": "44c13c81-b509-4d68-af19-bf97a153a5e7",
+      "target_node_id": "00000000-0000-0000-0000-00000001d6f7",
       "target_port": "in"
     },
     {
-      "id": "4a919e0b-d463-4dfa-9abb-1b887cba8f2f",
-      "source_node_id": "44c13c81-b509-4d68-af19-bf97a153a5e7",
+      "id": "00000000-0000-0000-0000-00000002af80",
+      "source_node_id": "00000000-0000-0000-0000-00000001d6f7",
       "source_port": "out",
-      "target_node_id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+      "target_node_id": "00000000-0000-0000-0000-00000001f5e6",
       "target_port": "in"
     },
     {
-      "id": "9169b3a3-df90-4579-bdb2-3f8c824e9f72",
-      "source_node_id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+      "id": "00000000-0000-0000-0000-00000002ce6f",
+      "source_node_id": "00000000-0000-0000-0000-00000001f5e6",
       "source_port": "out",
-      "target_node_id": "eda731dd-11d0-462a-baa0-a843e215d238",
+      "target_node_id": "00000000-0000-0000-0000-0000000214d5",
       "target_port": "in"
     },
     {
-      "id": "8601f8b9-61e3-4263-a0be-79999e8ff869",
-      "source_node_id": "eda731dd-11d0-462a-baa0-a843e215d238",
+      "id": "00000000-0000-0000-0000-00000002ed5e",
+      "source_node_id": "00000000-0000-0000-0000-0000000214d5",
       "source_port": "out",
-      "target_node_id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+      "target_node_id": "00000000-0000-0000-0000-0000000233c4",
       "target_port": "in"
     },
     {
-      "id": "a6b50431-5372-471a-b325-6bbe23909f1b",
-      "source_node_id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+      "id": "00000000-0000-0000-0000-000000030c4d",
+      "source_node_id": "00000000-0000-0000-0000-0000000233c4",
       "source_port": "out",
-      "target_node_id": "49040230-eba6-47b8-89db-05a3826fe5ba",
+      "target_node_id": "00000000-0000-0000-0000-0000000252b3",
       "target_port": "in"
     },
     {
-      "id": "9a93f491-479b-4d6d-a07f-ab6d73b5e4ea",
-      "source_node_id": "49040230-eba6-47b8-89db-05a3826fe5ba",
+      "id": "00000000-0000-0000-0000-000000032b3c",
+      "source_node_id": "00000000-0000-0000-0000-0000000252b3",
       "source_port": "out",
-      "target_node_id": "5920d719-d94c-45d9-9905-0b1cc49806ee",
+      "target_node_id": "00000000-0000-0000-0000-0000000271a2",
       "target_port": "in"
     },
     {
-      "id": "3035c16a-faf1-454d-a34a-9d63367eb61c",
-      "source_node_id": "5920d719-d94c-45d9-9905-0b1cc49806ee",
+      "id": "00000000-0000-0000-0000-00000004bd5f",
+      "source_node_id": "00000000-0000-0000-0000-0000000422b4",
+      "source_port": "true",
+      "target_node_id": "00000000-0000-0000-0000-000000046092",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000004dc4e",
+      "source_node_id": "00000000-0000-0000-0000-000000047f81",
       "source_port": "out",
-      "target_node_id": "a27e33c2-2553-472d-bbb0-fed37278d1f8",
+      "target_node_id": "00000000-0000-0000-0000-000000049e70",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000051a2c",
+      "source_node_id": "00000000-0000-0000-0000-000000049e70",
+      "source_port": "out",
+      "target_node_id": "00000000-0000-0000-0000-00000004fb3d",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000005b4d7",
+      "source_node_id": "00000000-0000-0000-0000-00000005391b",
+      "source_port": "out",
+      "target_node_id": "00000000-0000-0000-0000-00000005580a",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000005d3c6",
+      "source_node_id": "00000000-0000-0000-0000-0000000576f9",
+      "source_port": "out",
+      "target_node_id": "00000000-0000-0000-0000-0000000595e8",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000611a4",
+      "source_node_id": "00000000-0000-0000-0000-0000000595e8",
+      "source_port": "out",
+      "target_node_id": "00000000-0000-0000-0000-00000005f2b5",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000064f82",
+      "source_node_id": "00000000-0000-0000-0000-00000005f2b5",
+      "source_port": "out",
+      "target_node_id": "00000000-0000-0000-0000-000000063093",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000068d60",
+      "source_node_id": "00000000-0000-0000-0000-0000000271a2",
+      "source_port": "out",
+      "target_node_id": "00000000-0000-0000-0000-000000034a2b",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000006ac4f",
+      "source_node_id": "00000000-0000-0000-0000-000000034a2b",
+      "source_port": "false",
+      "target_node_id": "00000000-0000-0000-0000-00000003691a",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000006cb3e",
+      "source_node_id": "00000000-0000-0000-0000-000000034a2b",
+      "source_port": "true",
+      "target_node_id": "00000000-0000-0000-0000-000000038809",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000006ea2d",
+      "source_node_id": "00000000-0000-0000-0000-000000038809",
+      "source_port": "out",
+      "target_node_id": "00000000-0000-0000-0000-00000003a6f8",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000007091c",
+      "source_node_id": "00000000-0000-0000-0000-00000003a6f8",
+      "source_port": "out",
+      "target_node_id": "00000000-0000-0000-0000-00000003c5e7",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000007280b",
+      "source_node_id": "00000000-0000-0000-0000-00000003c5e7",
+      "source_port": "rejected",
+      "target_node_id": "00000000-0000-0000-0000-00000003e4d6",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000746fa",
+      "source_node_id": "00000000-0000-0000-0000-00000003c5e7",
+      "source_port": "approved",
+      "target_node_id": "00000000-0000-0000-0000-0000000403c5",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000765e9",
+      "source_node_id": "00000000-0000-0000-0000-0000000403c5",
+      "source_port": "out",
+      "target_node_id": "00000000-0000-0000-0000-0000000422b4",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000784d8",
+      "source_node_id": "00000000-0000-0000-0000-0000000422b4",
+      "source_port": "false",
+      "target_node_id": "00000000-0000-0000-0000-0000000441a3",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000007a3c7",
+      "source_node_id": "00000000-0000-0000-0000-000000046092",
+      "source_port": "done",
+      "target_node_id": "00000000-0000-0000-0000-00000005391b",
+      "target_port": "in"
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000007c2b6",
+      "source_node_id": "00000000-0000-0000-0000-00000005580a",
+      "source_port": "done",
+      "target_node_id": "00000000-0000-0000-0000-000000066e71",
       "target_port": "in"
     }
   ],
   "bindings": [
     {
-      "target_node_id": "44c13c81-b509-4d68-af19-bf97a153a5e7",
+      "target_node_id": "00000000-0000-0000-0000-00000001d6f7",
       "target_field": "payload_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "1a1cbb6d-b48c-4782-a008-fcc044f71344",
+        "node_id": "00000000-0000-0000-0000-00000001b808",
         "port": "out",
         "field_path": [
           "payload",
@@ -212,11 +726,11 @@
       }
     },
     {
-      "target_node_id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+      "target_node_id": "00000000-0000-0000-0000-00000001f5e6",
       "target_field": "upstream_status",
       "source": {
         "kind": "node_output",
-        "node_id": "44c13c81-b509-4d68-af19-bf97a153a5e7",
+        "node_id": "00000000-0000-0000-0000-00000001d6f7",
         "port": "out",
         "field_path": [
           "status"
@@ -224,11 +738,11 @@
       }
     },
     {
-      "target_node_id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+      "target_node_id": "00000000-0000-0000-0000-00000001f5e6",
       "target_field": "upstream_code",
       "source": {
         "kind": "node_output",
-        "node_id": "44c13c81-b509-4d68-af19-bf97a153a5e7",
+        "node_id": "00000000-0000-0000-0000-00000001d6f7",
         "port": "out",
         "field_path": [
           "code"
@@ -236,11 +750,11 @@
       }
     },
     {
-      "target_node_id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+      "target_node_id": "00000000-0000-0000-0000-00000001f5e6",
       "target_field": "stage_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "44c13c81-b509-4d68-af19-bf97a153a5e7",
+        "node_id": "00000000-0000-0000-0000-00000001d6f7",
         "port": "out",
         "field_path": [
           "stage_ref"
@@ -248,11 +762,11 @@
       }
     },
     {
-      "target_node_id": "eda731dd-11d0-462a-baa0-a843e215d238",
+      "target_node_id": "00000000-0000-0000-0000-0000000214d5",
       "target_field": "upstream_status",
       "source": {
         "kind": "node_output",
-        "node_id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+        "node_id": "00000000-0000-0000-0000-00000001f5e6",
         "port": "out",
         "field_path": [
           "status"
@@ -260,11 +774,11 @@
       }
     },
     {
-      "target_node_id": "eda731dd-11d0-462a-baa0-a843e215d238",
+      "target_node_id": "00000000-0000-0000-0000-0000000214d5",
       "target_field": "upstream_code",
       "source": {
         "kind": "node_output",
-        "node_id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+        "node_id": "00000000-0000-0000-0000-00000001f5e6",
         "port": "out",
         "field_path": [
           "code"
@@ -272,11 +786,11 @@
       }
     },
     {
-      "target_node_id": "eda731dd-11d0-462a-baa0-a843e215d238",
+      "target_node_id": "00000000-0000-0000-0000-0000000214d5",
       "target_field": "stage_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+        "node_id": "00000000-0000-0000-0000-00000001f5e6",
         "port": "out",
         "field_path": [
           "stage_ref"
@@ -284,11 +798,11 @@
       }
     },
     {
-      "target_node_id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+      "target_node_id": "00000000-0000-0000-0000-0000000233c4",
       "target_field": "upstream_status",
       "source": {
         "kind": "node_output",
-        "node_id": "eda731dd-11d0-462a-baa0-a843e215d238",
+        "node_id": "00000000-0000-0000-0000-0000000214d5",
         "port": "out",
         "field_path": [
           "status"
@@ -296,11 +810,11 @@
       }
     },
     {
-      "target_node_id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+      "target_node_id": "00000000-0000-0000-0000-0000000233c4",
       "target_field": "upstream_code",
       "source": {
         "kind": "node_output",
-        "node_id": "eda731dd-11d0-462a-baa0-a843e215d238",
+        "node_id": "00000000-0000-0000-0000-0000000214d5",
         "port": "out",
         "field_path": [
           "code"
@@ -308,11 +822,11 @@
       }
     },
     {
-      "target_node_id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+      "target_node_id": "00000000-0000-0000-0000-0000000233c4",
       "target_field": "findings_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "eda731dd-11d0-462a-baa0-a843e215d238",
+        "node_id": "00000000-0000-0000-0000-0000000214d5",
         "port": "out",
         "field_path": [
           "stage_ref"
@@ -320,11 +834,11 @@
       }
     },
     {
-      "target_node_id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+      "target_node_id": "00000000-0000-0000-0000-0000000233c4",
       "target_field": "observations_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "370f3ef1-14f0-4a28-b4f3-81f2704d6148",
+        "node_id": "00000000-0000-0000-0000-00000001f5e6",
         "port": "out",
         "field_path": [
           "stage_ref"
@@ -332,11 +846,11 @@
       }
     },
     {
-      "target_node_id": "49040230-eba6-47b8-89db-05a3826fe5ba",
+      "target_node_id": "00000000-0000-0000-0000-0000000252b3",
       "target_field": "upstream_status",
       "source": {
         "kind": "node_output",
-        "node_id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+        "node_id": "00000000-0000-0000-0000-0000000233c4",
         "port": "out",
         "field_path": [
           "status"
@@ -344,11 +858,11 @@
       }
     },
     {
-      "target_node_id": "49040230-eba6-47b8-89db-05a3826fe5ba",
+      "target_node_id": "00000000-0000-0000-0000-0000000252b3",
       "target_field": "upstream_code",
       "source": {
         "kind": "node_output",
-        "node_id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+        "node_id": "00000000-0000-0000-0000-0000000233c4",
         "port": "out",
         "field_path": [
           "code"
@@ -356,11 +870,11 @@
       }
     },
     {
-      "target_node_id": "49040230-eba6-47b8-89db-05a3826fe5ba",
+      "target_node_id": "00000000-0000-0000-0000-0000000252b3",
       "target_field": "stage_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "d6d5f9e3-2dc1-4af1-9b37-e75bcfeb540b",
+        "node_id": "00000000-0000-0000-0000-0000000233c4",
         "port": "out",
         "field_path": [
           "stage_ref"
@@ -368,11 +882,11 @@
       }
     },
     {
-      "target_node_id": "5920d719-d94c-45d9-9905-0b1cc49806ee",
+      "target_node_id": "00000000-0000-0000-0000-0000000271a2",
       "target_field": "upstream_status",
       "source": {
         "kind": "node_output",
-        "node_id": "49040230-eba6-47b8-89db-05a3826fe5ba",
+        "node_id": "00000000-0000-0000-0000-0000000252b3",
         "port": "out",
         "field_path": [
           "status"
@@ -380,11 +894,11 @@
       }
     },
     {
-      "target_node_id": "5920d719-d94c-45d9-9905-0b1cc49806ee",
+      "target_node_id": "00000000-0000-0000-0000-0000000271a2",
       "target_field": "upstream_code",
       "source": {
         "kind": "node_output",
-        "node_id": "49040230-eba6-47b8-89db-05a3826fe5ba",
+        "node_id": "00000000-0000-0000-0000-0000000252b3",
         "port": "out",
         "field_path": [
           "code"
@@ -392,11 +906,11 @@
       }
     },
     {
-      "target_node_id": "5920d719-d94c-45d9-9905-0b1cc49806ee",
+      "target_node_id": "00000000-0000-0000-0000-0000000271a2",
       "target_field": "stage_ref",
       "source": {
         "kind": "node_output",
-        "node_id": "49040230-eba6-47b8-89db-05a3826fe5ba",
+        "node_id": "00000000-0000-0000-0000-0000000252b3",
         "port": "out",
         "field_path": [
           "stage_ref"
@@ -404,11 +918,233 @@
       }
     },
     {
-      "target_node_id": "a27e33c2-2553-472d-bbb0-fed37278d1f8",
+      "target_node_id": "00000000-0000-0000-0000-000000046092",
+      "target_field": "items",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-000000038809",
+        "port": "out",
+        "field_path": [
+          "rows"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-000000049e70",
+      "target_field": "external_id",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-000000047f81",
+        "port": "out",
+        "field_path": [
+          "item",
+          "row_id"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-000000049e70",
+      "target_field": "values",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-000000047f81",
+        "port": "out",
+        "field_path": [
+          "item"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-00000005580a",
+      "target_field": "items",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-00000005391b",
+        "port": "out",
+        "field_path": [
+          "rows"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-0000000595e8",
+      "target_field": "external_id",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-0000000576f9",
+        "port": "out",
+        "field_path": [
+          "item",
+          "row_id"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-0000000595e8",
+      "target_field": "values",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-0000000576f9",
+        "port": "out",
+        "field_path": [
+          "item"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-00000005f2b5",
+      "target_field": "message",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-0000000576f9",
+        "port": "out",
+        "field_path": [
+          "item",
+          "summary"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-000000034a2b",
+      "target_field": "value",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-0000000271a2",
+        "port": "out",
+        "field_path": []
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-00000003691a",
       "target_field": "structured",
       "source": {
         "kind": "node_output",
-        "node_id": "5920d719-d94c-45d9-9905-0b1cc49806ee",
+        "node_id": "00000000-0000-0000-0000-0000000271a2",
+        "port": "out",
+        "field_path": []
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-00000003a6f8",
+      "target_field": "source",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-000000038809",
+        "port": "out",
+        "field_path": [
+          "rows"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-00000003c5e7",
+      "target_field": "details",
+      "source": {
+        "kind": "template",
+        "parts": [
+          "Approve publication of the guarded research findings and brief. Reviewed snapshot fingerprint: ",
+          {
+            "kind": "node_output",
+            "node_id": "00000000-0000-0000-0000-000000038809",
+            "port": "out",
+            "field_path": [
+              "review_fingerprint"
+            ]
+          },
+          ". Staged brief counts: ",
+          {
+            "kind": "node_output",
+            "node_id": "00000000-0000-0000-0000-0000000271a2",
+            "port": "out",
+            "field_path": [
+              "counts"
+            ]
+          },
+          ". Rejecting, or letting this expire, publishes nothing."
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-00000003e4d6",
+      "target_field": "structured",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-00000003c5e7",
+        "port": "rejected",
+        "field_path": []
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-0000000403c5",
+      "target_field": "findings",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-000000038809",
+        "port": "out",
+        "field_path": [
+          "rows"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-0000000403c5",
+      "target_field": "reviewed_finding_ids",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-00000003a6f8",
+        "port": "out",
+        "field_path": [
+          "values",
+          "reviewed_finding_ids"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-0000000403c5",
+      "target_field": "approved",
+      "source": {
+        "kind": "literal",
+        "value": true
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-0000000422b4",
+      "target_field": "value",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-0000000403c5",
+        "port": "out",
+        "field_path": []
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-0000000441a3",
+      "target_field": "structured",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-0000000403c5",
+        "port": "out",
+        "field_path": []
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-00000005391b",
+      "target_field": "review_fingerprint",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-000000038809",
+        "port": "out",
+        "field_path": [
+          "review_fingerprint"
+        ]
+      }
+    },
+    {
+      "target_node_id": "00000000-0000-0000-0000-000000066e71",
+      "target_field": "structured",
+      "source": {
+        "kind": "node_output",
+        "node_id": "00000000-0000-0000-0000-00000005391b",
         "port": "out",
         "field_path": []
       }

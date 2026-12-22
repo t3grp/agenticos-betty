@@ -56,8 +56,18 @@ PULLING_COMPOSE_FILES = (
 )
 
 _IMAGE_LINE = re.compile(
-    r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-[a-z-]+)(:\S+)?\s*$", re.MULTILINE
+    r"^\s+image:\s*(?:\$\{AGENTICOS_IMAGE_PREFIX:-(ghcr\.io/t3grp/agenticos-betty)\}"
+    r"|(ghcr\.io/t3grp/agenticos-betty))(-(?:backend|frontend|browser))(:\S+)?\s*$",
+    re.MULTILINE,
 )
+
+
+def _pulled_images(text: str) -> list[tuple[str, str]]:
+    """Published image and tag per compose `image:` line, prefix default resolved."""
+    return [
+        ((default or direct) + suffix, tag or "")
+        for default, direct, suffix, tag in _IMAGE_LINE.findall(text)
+    ]
 
 
 @pytest.fixture(scope="module")
@@ -192,7 +202,7 @@ class TestEveryPackagePageHasADescription:
 
 
 _ALLOWED_REFERENCE = re.compile(
-    r"ghcr\.io/(?:t3grp/agenticos-betty(?:-(?:backend|frontend|browser)|-\{[a-z,]+\})?|vstorm-co/sandboxd)"
+    r"ghcr\.io/(?:t3grp/agenticos-betty(?:\}?-(?:backend|frontend|browser)|\}|-\{[a-z,]+\})?|vstorm-co/sandboxd)"
     r"(?:[:@]\S*)?"
 )
 
@@ -260,7 +270,7 @@ class TestTheComposeFilesPullWhatTheWorkflowPublishes:
     @pytest.mark.parametrize("name", PULLING_COMPOSE_FILES)
     def test_every_pulled_application_image_is_a_published_one(self, name: str) -> None:
         text = (REPO_ROOT / name).read_text()
-        pulled = _IMAGE_LINE.findall(text)
+        pulled = _pulled_images(text)
         assert pulled, f"{name} pulls no agenticos image at all"
         for image, tag in pulled:
             assert image in PUBLISHED, f"{name} pulls {image}, which images.yml does not publish"
@@ -272,7 +282,7 @@ class TestTheComposeFilesPullWhatTheWorkflowPublishes:
     def test_the_base_file_pulls_both_halves_of_the_product(self) -> None:
         """`docker compose up` on the one file has to be the whole product, console included (#1545)."""
         text = (REPO_ROOT / "docker-compose.yml").read_text()
-        assert {image for image, _ in _IMAGE_LINE.findall(text)} == PUBLISHED
+        assert {image for image, _ in _pulled_images(text)} == PUBLISHED
 
     def test_the_override_builds_rather_than_pulls(self) -> None:
         override = yaml.safe_load((REPO_ROOT / "docker-compose.override.yml").read_text())
@@ -379,13 +389,15 @@ def test_frontend_container_omits_tests_that_require_the_monorepo() -> None:
     assert not any(fnmatchcase("src/components/desktop/desktop-bridge.tsx", p) for p in patterns)
 
 
-class TestGoogleCloudBuildContract:
-    def test_only_cloud_build_compiles_images(self, workflow: dict[str, Any]) -> None:
+class TestRunnerBuildContract:
+    def test_only_the_build_job_compiles_images(self, workflow: dict[str, Any]) -> None:
         jobs = workflow["jobs"]
         assert "matrix" not in jobs["build"].get("strategy", {})
         scripts = "\n".join(step.get("run", "") for job in jobs.values() for step in job["steps"])
-        assert scripts.count("gcloud builds submit") == 1
-        assert "docker buildx build" not in scripts
+        # Cloud Build log storage is not accessible to the builder identity, so
+        # the build runs on the runner where its failing step is named.
+        assert scripts.count("gcloud builds submit") == 0
+        assert scripts.count("docker buildx build") == 1
         assert "docker build " not in scripts
         assert not any(
             "docker/build-push-action" in step.get("uses", "")
@@ -393,7 +405,7 @@ class TestGoogleCloudBuildContract:
             for step in job["steps"]
         )
 
-    def test_wif_is_limited_to_submit_and_copy(self, workflow: dict[str, Any]) -> None:
+    def test_wif_is_limited_to_build_and_copy(self, workflow: dict[str, Any]) -> None:
         jobs = workflow["jobs"]
         assert {
             name
@@ -413,42 +425,31 @@ class TestGoogleCloudBuildContract:
             assert auth["with"]["service_account"] == "${{ vars.GCP_BUILD_SA }}"
             assert "credentials_json" not in auth["with"]
 
-    def test_submit_uses_the_approved_project_identity_and_bucket(
-        self, workflow: dict[str, Any]
-    ) -> None:
-        submit = next(
+    def test_build_pushes_only_to_artifact_registry(self, workflow: dict[str, Any]) -> None:
+        build = next(
             step
             for step in workflow["jobs"]["build"]["steps"]
-            if "gcloud builds submit" in step.get("run", "")
+            if "docker buildx build" in step.get("run", "")
         )
-        for key in (
-            "GCP_PROJECT_ID",
-            "GCP_REGION",
-            "GCP_BUILD_SA",
-            "GCP_SOURCE_BUCKET",
-            "AR_IMAGE_PREFIX",
+        assert build["env"]["AR_IMAGE_PREFIX"] == "${{ vars.AR_IMAGE_PREFIX }}"
+        assert build["env"]["BUILD_IMAGES"] == "${{ needs.resolve.outputs.build_images }}"
+        script = build["run"]
+        for needle in (
+            "gcloud auth print-access-token | docker login -u oauth2accesstoken",
+            "docker buildx create --name release --driver docker-container --use",
+            "--platform linux/amd64",
+            '--tag "$AR_IMAGE_PREFIX/agenticos-$image:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-amd64"',
+            '--push "$context"',
         ):
-            assert submit["env"][key] == "${{ vars." + key + " }}"
-        script = submit["run"]
-        for flag in (
-            '--project "$GCP_PROJECT_ID"',
-            '--region "$GCP_REGION"',
-            '--service-account "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_BUILD_SA"',
-            '--gcs-source-staging-dir "$GCP_SOURCE_BUCKET/source"',
-            "--config cloudbuild.yaml",
-        ):
-            assert flag in script
-        # An archive contains tracked source only, never auth's generated key file.
-        assert 'git archive --format=tar.gz --output="$RUNNER_TEMP/source.tar.gz" "$SHA"' in script
-        assert 'gcloud builds submit "$RUNNER_TEMP/source.tar.gz"' in script
+            assert needle in script
+        assert "ghcr.io" not in script
 
     def test_copy_preserves_every_manifest_and_records_only_success(
         self, workflow: dict[str, Any]
     ) -> None:
         job = workflow["jobs"]["copy"]
         assert "strategy" not in job
-        # Orchestration jobs run on the isolated boat runner (Infra decision, 3 Dec 2026).
-        assert job["runs-on"] == "boat"
+        assert job["runs-on"] == "ubuntu-latest"
         # Digests reach publish as a job output, not an Actions artifact (#184).
         assert job["outputs"]["digests"] == "${{ steps.copy.outputs.digests }}"
         step = next(step for step in job["steps"] if "skopeo copy" in step.get("run", ""))
@@ -495,7 +496,7 @@ class TestGoogleCloudBuildContract:
         config = yaml.safe_load((REPO_ROOT / "cloudbuild.yaml").read_text())
         assert len(config["steps"]) == 1, "the qemu/binfmt step existed only for arm64"
         assert all(step["name"] == "docker:28.5.2-cli" for step in config["steps"])
-        assert config["options"]["logging"] == "CLOUD_LOGGING_ONLY"
+        assert config["options"]["logging"] == "NONE"
         assert int(config["timeout"].removesuffix("s")) < 125 * 60
         script = config["steps"][0]["args"][1]
         assert "arm64" not in str(config["steps"])
@@ -523,15 +524,16 @@ class TestGoogleCloudBuildContract:
         assert re.search(r"--cache-to \"[^\"]*ignore-error=true\"", script)
         assert ":buildcache-amd64" not in script
         workflow_text = WORKFLOW.read_text()
-        assert "buildcache" not in workflow_text
+        assert workflow_text.count(":buildcache") == 1
+        assert ":buildcache-amd64" not in workflow_text
 
 
-class TestBoatAndPrivateConfigs:
-    """Fable checkpoint fixes: orchestration on Boat, private Docker and gcloud config, and a
-    release upload that fails closed on any gh error other than a confirmed missing release."""
+class TestHostedRunnerAndPrivateConfigs:
+    """Private Docker and gcloud config, and a release upload that fails closed
+    on any gh error other than a confirmed missing release."""
 
-    def test_every_job_runs_on_boat(self, workflow: dict[str, Any]) -> None:
-        assert {job["runs-on"] for job in workflow["jobs"].values()} == {"boat"}
+    def test_every_job_runs_on_a_hosted_runner(self, workflow: dict[str, Any]) -> None:
+        assert {job["runs-on"] for job in workflow["jobs"].values()} == {"ubuntu-latest"}
 
     def test_every_ghcr_sign_in_follows_a_private_docker_config(
         self, workflow: dict[str, Any]

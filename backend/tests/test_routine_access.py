@@ -17,13 +17,14 @@ from app.agents.capabilities import get as capability
 from app.agents.spec import AgentSpec, CapabilityBindingSpec, PlatformMcpServerRef
 from app.core.audit import set_impersonator
 from app.core.permissions import AuthContext
+from app.db.models.agent_trigger import AgentTrigger
 from app.schemas.routine_access import (
     RoutineAccessUpdate,
     RoutineCapabilityToolOption,
     RoutineMcpToolOption,
     RoutinePlatformToolOption,
 )
-from app.schemas.routine_sources import RoutineSourcePolicy
+from app.schemas.routine_sources import RoutineSourceMode, RoutineSourcePolicy
 from app.schemas.routine_tool_keys import (
     MAX_ROUTINE_TOOLS,
     RoutineCapabilityToolKey,
@@ -428,7 +429,14 @@ async def test_allowing_an_effect_needs_approvals_decide_and_the_organizations_c
 async def test_a_creators_allow_holds_at_call_time_only_while_they_still_may(
     monkeypatch: pytest.MonkeyPatch, member: object, holds: bool
 ) -> None:
-    monkeypatch.setattr(routine_access.member_repo, "get_active", AsyncMock(return_value=member))
+    from app.services.authz import principals
+
+    monkeypatch.setattr(principals.member_repo, "get_active", AsyncMock(return_value=member))
+    monkeypatch.setattr(
+        principals.user_repo,
+        "get_by_id",
+        AsyncMock(return_value=SimpleNamespace(is_active=True, is_app_admin=False)),
+    )
     monkeypatch.setattr(
         routine_access.organization_repo,
         "get_by_id",
@@ -448,3 +456,28 @@ def test_a_review_names_at_most_the_supported_number_of_tools() -> None:
         RoutineAccessUpdate(review_token="c" * 64, tools=[setting] * (MAX_ROUTINE_TOOLS + 1))
     with pytest.raises(ValidationError):
         RoutineAccessUpdate(review_token="c" * 64, mode="follow_agent")
+
+
+@pytest.mark.parametrize("source_mode", ["restricted", "follow_agent"])
+async def test_creation_source_modes_store_a_reviewed_ceiling(
+    monkeypatch: pytest.MonkeyPatch, source_mode: RoutineSourceMode
+) -> None:
+    """Neither legacy creation mode becomes `trust_agent`.
+
+    Both store the approved-sources `reviewed` mode with the captured
+    sources as the ceiling, so an expansion beyond them blocks pending a
+    new review rather than being followed silently.
+    """
+    service = routine_access.RoutineAccessService(AsyncMock())
+    snapshot = SimpleNamespace(policy=_policy())
+    monkeypatch.setattr(service.sources, "initial", AsyncMock(return_value=snapshot))
+    monkeypatch.setattr(service, "offered", AsyncMock(return_value=([], [], False)))
+    monkeypatch.setattr(routine_access, "allow_blocked", AsyncMock(return_value="permission"))
+    monkeypatch.setattr(routine_access, "routine_intent", lambda trigger: "c" * 64)
+
+    policy = await service.initial(_ctx(), AgentTrigger(), source_mode=source_mode)
+
+    assert policy.mode == "reviewed"
+    assert policy.approved_ceiling is not None
+    assert policy.approved_ceiling.mode == "reviewed"
+    assert policy.intent_hash == "c" * 64

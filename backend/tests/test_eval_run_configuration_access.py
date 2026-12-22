@@ -21,6 +21,25 @@ from app.services.eval_run import EvalRunService
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
 
+@pytest.fixture(autouse=True)
+def _no_agent_is_the_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No agent here is the organization's Architect.
+
+    Fork divergence (#359): `resolve_access` refuses non-operators the
+    Architect, reading the `organization_assistants` row to tell - a query
+    upstream's mocked database never had to answer. Stubbed to "none
+    installed", so the upstream access rules below are what is tested.
+    """
+    monkeypatch.setattr(
+        "app.services.access.organization_assistant_repo.get",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        "app.services.agent_registry.organization_assistant_repo.for_agent",
+        AsyncMock(return_value=None),
+    )
+
+
 @pytest.fixture
 def caller() -> AuthContext:
     return AuthContext(user_id=uuid4(), organization_id=uuid4(), role=OrgRoleName.OPERATOR)
@@ -341,6 +360,10 @@ async def test_configuration_reader_can_still_discover_an_archived_agent(
     agent.owner_user_id = caller.user_id
     agent.avatar_url = "private/avatar.png"
     agent.categories, agent.tags = [], []
+    monkeypatch.setattr(
+        "app.services.agent_registry.organization_assistant_repo.for_agent",
+        AsyncMock(return_value=None),
+    )
     monkeypatch.setattr(agent_repo, "published_starters", AsyncMock(return_value={}))
     storage = MagicMock()
     storage.exists = AsyncMock(return_value=True)

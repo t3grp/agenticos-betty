@@ -18,11 +18,12 @@ from pydantic import SecretStr
 
 from app.agents.mcp_oauth import McpOAuthPayload
 from app.core.exceptions import AuthorizationError, NotFoundError
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import CUSTOM_ROLE, AuthContext, Perm, Scope
 from app.core.secret_kinds import GoogleOAuthAppSecret
 from app.core.vault import seal
 from app.db.models.mcp_connection import McpConnection
 from app.services import mcp_connection as service_module
+from app.services.authz import PrincipalService
 from app.services.mcp_connection import McpConnectionService, connection_scope
 from app.services.portals import google_oauth, microsoft_oauth
 
@@ -40,8 +41,8 @@ def live_source(monkeypatch):
     from app.repositories import member_repo, organization_secret_repo
 
     monkeypatch.setattr(
-        service_module,
-        "decider_context",
+        PrincipalService,
+        "for_continuation",
         AsyncMock(
             return_value=AuthContext(user_id=INITIATOR, organization_id=SOURCE_ORG, role="owner")
         ),
@@ -56,6 +57,10 @@ def live_source(monkeypatch):
         "app.services.agent_trigger.AgentTriggerService.release_polled_connection", AsyncMock()
     )
     monkeypatch.setattr(member_repo, "get_active", AsyncMock(return_value=MagicMock(role="owner")))
+    monkeypatch.setattr(
+        "app.services.authz.principals.user_repo.get_by_id",
+        AsyncMock(return_value=MagicMock(is_active=True, is_app_admin=False)),
+    )
 
 
 @pytest.fixture
@@ -307,8 +312,9 @@ async def test_an_unreadable_new_grant_leaves_the_earlier_one_as_it_was(repo, mo
     fresh = _account(user_id=None, scope="org", organization_id=org, oauth_payload="garbage")
     repo.list_accounts = AsyncMock(return_value=[earlier, fresh])
 
+    owner = AuthContext(user_id=INITIATOR, organization_id=org, role="owner")
     with pytest.raises(service_module.OAuthError, match="cannot be read"):
-        await McpConnectionService(AsyncMock())._name_account(fresh, "AT")
+        await McpConnectionService(AsyncMock())._name_account(fresh, "AT", authority=owner)
 
     repo.update.assert_not_awaited()
     assert repo.list_accounts.await_args.kwargs["organization_id"] == org
@@ -377,6 +383,116 @@ async def test_the_owner_lists_their_accounts_and_nobody_elses(ctx, repo, for_or
         assert asked["organization_id"] == ctx.organization_id and asked["user_id"] is None
     else:
         assert asked["user_id"] == ctx.subject_id and asked["organization_id"] is None
+
+
+@pytest.fixture
+def own_manager() -> AuthContext:
+    return AuthContext(
+        user_id=INITIATOR,
+        organization_id=SOURCE_ORG,
+        role=CUSTOM_ROLE,
+        custom_role_id=uuid4(),
+        role_perms=((Perm.MCP_MANAGE, Scope.OWN), (Perm.CONNECTIONS_VIEW, Scope.ALL)),
+    )
+
+
+@pytest.mark.security
+async def test_disconnect_checks_the_listed_accounts_scope_before_releasing_pollers(
+    own_manager: AuthContext,
+    repo: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.db.models.resource_grant import GrantLevel
+    from app.repositories import resource_grant_repo
+
+    service = McpConnectionService(AsyncMock())
+    mine = _account(
+        scope="org",
+        organization_id=SOURCE_ORG,
+        user_id=None,
+        created_by_user_id=INITIATOR,
+        visibility="org",
+    )
+    other = _account(
+        scope="org",
+        organization_id=SOURCE_ORG,
+        user_id=None,
+        created_by_user_id=uuid4(),
+        visibility="org",
+    )
+    repo.get_account.return_value = other
+    monkeypatch.setattr(resource_grant_repo, "list_shared_ids", AsyncMock(return_value=[]))
+    level = AsyncMock(return_value=None)
+    monkeypatch.setattr(resource_grant_repo, "get_level", level)
+    release = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.agent_trigger.AgentTriggerService.release_polled_connection", release
+    )
+
+    assert await service.manageable_connection_ids(own_manager, [mine, other]) == {mine.id}
+    with pytest.raises(NotFoundError):
+        await service.delete_account(own_manager, other.id, for_organization=True)
+    release.assert_not_awaited()
+    repo.delete.assert_not_awaited()
+
+    # Administering a connection needs an EDIT grant; a USE grant only binds it.
+    level.return_value = GrantLevel.EDIT
+    await service.delete_account(own_manager, other.id, for_organization=True)
+    release.assert_awaited_once_with(organization_id=SOURCE_ORG, connection_id=other.id)
+    repo.delete.assert_awaited_once_with(service.db, db_connection=other)
+
+
+@pytest.mark.security
+async def test_start_keeps_another_managers_pending_consent(
+    own_manager: AuthContext,
+    repo: MagicMock,
+    client: GoogleOAuthAppSecret,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.repositories import resource_grant_repo
+
+    repo.get_pending_account.return_value = _account(
+        scope="org", user_id=None, organization_id=SOURCE_ORG, created_by_user_id=uuid4()
+    )
+    monkeypatch.setattr(resource_grant_repo, "get_level", AsyncMock(return_value=None))
+    await McpConnectionService(AsyncMock()).account_start(
+        own_manager, for_organization=True, browser_nonce=NONCE
+    )
+    repo.update.assert_not_awaited()
+    assert repo.create_org_scoped.await_args.kwargs["created_by_user_id"] == INITIATOR
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("access", ["missing", "other", "own"])
+async def test_repeat_org_consent_checks_the_account_it_would_replace(
+    own_manager: AuthContext, repo: MagicMock, monkeypatch: pytest.MonkeyPatch, access: str
+) -> None:
+    from app.repositories import resource_grant_repo
+
+    earlier = _account(
+        scope="org",
+        user_id=None,
+        organization_id=SOURCE_ORG,
+        account_email="ana@acme.com",
+        created_by_user_id=INITIATOR if access == "own" else uuid4(),
+    )
+    fresh = _account(
+        scope="org", user_id=None, organization_id=SOURCE_ORG, created_by_user_id=INITIATOR
+    )
+    fresh.oauth_payload = _sealed(fresh, _payload())
+    repo.list_accounts.return_value = [earlier, fresh]
+    monkeypatch.setattr(google_oauth, "account_email", AsyncMock(return_value="ana@acme.com"))
+    monkeypatch.setattr(resource_grant_repo, "get_level", AsyncMock(return_value=None))
+    service = McpConnectionService(AsyncMock())
+    if access == "own":
+        assert await service._name_account(fresh, "AT", authority=own_manager) is earlier
+    else:
+        with pytest.raises(service_module.OAuthError, match="cannot reconnect"):
+            await service._name_account(
+                fresh, "AT", authority=None if access == "missing" else own_manager
+            )
+        repo.update.assert_not_awaited()
+    repo.delete.assert_awaited_once_with(service.db, db_connection=fresh)
 
 
 async def test_an_account_is_disconnected_only_by_its_owner(ctx, repo):
@@ -625,7 +741,7 @@ async def test_org_consent_rechecks_current_authority_before_exchanging_a_code(
         None if role is None else AuthContext(user_id=INITIATOR, organization_id=org, role=role)
     )
     authority = AsyncMock(return_value=context)
-    monkeypatch.setattr(service_module, "decider_context", authority)
+    monkeypatch.setattr(PrincipalService, "for_continuation", authority)
     exchange = AsyncMock(
         return_value=(_payload(account_source_organization_id=org), [google_oauth.DRIVE])
     )
@@ -2329,7 +2445,7 @@ async def test_bridge_source_still_requires_the_original_tenant_and_owner_member
         account_source_generation=None,
     )
     if change == "left_org":
-        monkeypatch.setattr(service_module, "decider_context", AsyncMock(return_value=None))
+        monkeypatch.setattr(PrincipalService, "for_deferred_member", AsyncMock(return_value=None))
     assert await McpConnectionService(AsyncMock())._account_source_current(
         row, payload, uuid4() if change == "wrong_org" else SOURCE_ORG
     ) is (change == "valid")
@@ -2476,3 +2592,174 @@ async def test_local_source_without_credential_identity_is_refused():
     assert not await McpConnectionService(AsyncMock())._account_source_current(
         row, _payload(account_source_secret_id=None), SOURCE_ORG
     )
+
+
+def _business_central_credential():
+    from app.core.business_central_credential import BusinessCentralCredential
+
+    return BusinessCentralCredential(
+        tenant_id=uuid4(),
+        environment="Sandbox",
+        company_id=uuid4(),
+        client_id=uuid4(),
+        client_secret="<redacted>",
+    )
+
+
+async def _connected_business_central(ctx, repo, monkeypatch, *, write=True):
+    from app.services.integrations import business_central
+
+    identify = AsyncMock()
+    monkeypatch.setattr(business_central, "identify", identify)
+
+    async def create(*args, **kwargs):
+        values = dict(kwargs)
+        values.pop("sealed_token", None)
+        return McpConnection(id=uuid4(), scope="org", is_enabled=True, **values)
+
+    repo.create_org_scoped.side_effect = create
+
+    async def update(db, *, db_connection, update_data):
+        for key, value in update_data.items():
+            setattr(db_connection, key, value)
+        return db_connection
+
+    repo.update.side_effect = update
+    credential = _business_central_credential()
+    service = McpConnectionService(MagicMock())
+    account = await service.connect_business_central_account(
+        ctx, credential=credential, label="", write=write
+    )
+    return service, account, credential, identify
+
+
+async def test_business_central_accounts_seal_the_secret_and_pin_the_company(
+    ctx, repo, monkeypatch
+):
+    from app.core.business_central_credential import BusinessCentralSettings
+
+    service, account, credential, identify = await _connected_business_central(
+        ctx, repo, monkeypatch
+    )
+
+    identify.assert_awaited_once_with(credential, settings=BusinessCentralSettings())
+    assert account.scope == "org" and account.organization_id == ctx.organization_id
+    assert account.label == "Sandbox"
+    assert account.granted_scopes == ["business_central:read", "business_central:write"]
+    assert account.account_email == f"Sandbox/{credential.company_id}"
+    assert "bc-private-secret" not in account.oauth_payload
+    assert service_module.record_audit.await_count == 1
+
+    read_back, settings = service.integration_business_central_credential(
+        account, organization_id=ctx.organization_id
+    )
+    assert read_back == credential
+    assert settings == BusinessCentralSettings()
+    parameters = service.business_central_parameters(account)
+    assert parameters is not None
+    assert parameters["tenant_id"] == credential.tenant_id
+    assert parameters["environment"] == "Sandbox"
+    assert parameters["company_id"] == credential.company_id
+    assert parameters["client_id"] == credential.client_id
+    assert parameters["write"] is True and parameters["is_enabled"] is True
+    assert "bc-private-secret" not in str(parameters)
+
+
+async def test_business_central_connection_requires_live_membership(ctx, monkeypatch):
+    from app.repositories import member_repo
+    from app.services.integrations import business_central
+
+    monkeypatch.setattr(member_repo, "get_active", AsyncMock(return_value=None))
+    identify = AsyncMock()
+    monkeypatch.setattr(business_central, "identify", identify)
+    with pytest.raises(AuthorizationError, match="current organization membership"):
+        await McpConnectionService(MagicMock()).connect_business_central_account(
+            ctx,
+            credential=_business_central_credential(),
+            label="Books",
+            write=False,
+        )
+    identify.assert_not_awaited()
+
+
+async def test_business_central_credential_is_only_for_its_own_organization(ctx, repo, monkeypatch):
+    service, account, _credential, _identify = await _connected_business_central(
+        ctx, repo, monkeypatch, write=False
+    )
+    assert account.granted_scopes == ["business_central:read"]
+
+    with pytest.raises(AuthorizationError):
+        service.integration_business_central_credential(account, organization_id=uuid4())
+    account.is_enabled = False
+    with pytest.raises(AuthorizationError):
+        service.integration_business_central_credential(
+            account, organization_id=ctx.organization_id
+        )
+    account.is_enabled = True
+    account.oauth_payload = None
+    with pytest.raises(AuthorizationError, match="connected again"):
+        service.integration_business_central_credential(
+            account, organization_id=ctx.organization_id
+        )
+    assert service.business_central_parameters(account) is None
+    account.catalog_key = "odoo"
+    assert service.business_central_parameters(account) is None
+
+
+async def test_business_central_account_edits_write_settings_and_enablement(ctx, repo, monkeypatch):
+    from app.core.business_central_credential import BusinessCentralSettings
+
+    service, account, credential, _identify = await _connected_business_central(
+        ctx, repo, monkeypatch, write=False
+    )
+    repo.get_account = AsyncMock(return_value=account)
+    settings = BusinessCentralSettings(max_lines=25, read_retries=2)
+
+    updated = await service.update_business_central_account(
+        ctx,
+        account.id,
+        write=True,
+        is_enabled=False,
+        label="Books (sandbox)",
+        settings=settings,
+    )
+
+    assert updated is account
+    assert account.is_enabled is False and account.label == "Books (sandbox)"
+    assert account.granted_scopes == ["business_central:read", "business_central:write"]
+    assert "bc-private-secret" not in account.oauth_payload
+    account.is_enabled = True
+    read_back, read_settings = service.integration_business_central_credential(
+        account, organization_id=ctx.organization_id
+    )
+    assert read_back == credential
+    assert read_settings == settings
+    parameters = service.business_central_parameters(account)
+    assert parameters is not None and parameters["settings"] == settings
+
+    # Leaving every field alone keeps the sealed write opt-in as it stands.
+    await service.update_business_central_account(
+        ctx, account.id, write=None, is_enabled=None, label=None, settings=None
+    )
+    assert account.granted_scopes == ["business_central:read", "business_central:write"]
+
+
+async def test_business_central_update_refuses_other_accounts_and_lost_payloads(
+    ctx, repo, monkeypatch
+):
+    service, account, _credential, _identify = await _connected_business_central(
+        ctx, repo, monkeypatch
+    )
+    repo.get_account = AsyncMock(return_value=account)
+
+    account.catalog_key = "odoo"
+    with pytest.raises(AuthorizationError, match="not a Business Central account"):
+        await service.update_business_central_account(
+            ctx, account.id, write=False, is_enabled=None, label=None, settings=None
+        )
+    account.catalog_key = "business_central"
+    account.oauth_payload = None
+    with pytest.raises(AuthorizationError, match="connected again"):
+        await service.update_business_central_account(
+            ctx, account.id, write=False, is_enabled=None, label=None, settings=None
+        )

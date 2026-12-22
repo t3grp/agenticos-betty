@@ -203,7 +203,7 @@ describe("skills-gap quadrant", () => {
     expect(displayed).toHaveLength(5);
     expect(displayed.map((point) => point.demand)).toEqual([100, 90, 80, 70, 60]);
     expect(displayed[0]?.demandIndex).toBe(100);
-    expect(displayed[0]?.decision).toBe("Defend");
+    expect(displayed[0]?.decision).toBe("defend");
   });
   it("indexes supply and demand against the maxima within the ranked 8", () => {
     const data = buildReadinessData(READINESS_TABLE_FIXTURES);
@@ -215,7 +215,7 @@ describe("skills-gap quadrant", () => {
     ]);
     expect(displayed[0]).toMatchObject({ supplyIndex: 100, demandIndex: 100 });
     expect(displayed[1]).toMatchObject({ supplyIndex: 75, demandIndex: 56 });
-    expect(displayed[1]?.decision).toBe("Monitor");
+    expect(displayed[1]?.decision).toBe("monitor");
   });
   it("never ranks pooled totals, out-of-scope rows, or zero-demand capabilities", () => {
     const { ranked } = buildSkillsGapQuadrant([
@@ -410,7 +410,7 @@ describe("readiness edge cases", () => {
     // withheld too: neither is ranked, plotted or decided.
     expect(ranked.map((point) => [point.capability, point.supply, point.decision])).toEqual([
       // Alone among the ranked rows, Known indexes to 100 on both axes: the decision is Defend.
-      ["Known", 10, "Defend"],
+      ["Known", 10, "defend"],
     ]);
     // Both are counted, not dropped silently.
     expect(unplotted).toBe(1);

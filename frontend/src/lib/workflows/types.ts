@@ -107,6 +107,7 @@ export interface TableIORef {
  * `NodeOutputRef`. `field_path` empty means "the whole port value".
  */
 export interface NodeOutputRef {
+  expression?: string | null;
   kind: "node_output";
   node_id: Uuid;
   port: string;
@@ -899,7 +900,7 @@ export interface WorkflowRunStart {
 export interface RunHistoryQuery {
   /** One workflow's runs; every workflow the caller may see when unset. */
   workflowId?: Uuid;
-  status?: WorkflowRunStatus;
+  status?: WorkflowRunStatus | readonly WorkflowRunStatus[];
   mode?: "real" | "test";
   /** Only step tests when true; leaves them out when false. */
   stepTest?: boolean;

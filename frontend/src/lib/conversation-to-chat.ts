@@ -1,4 +1,5 @@
 import type { McpAppData } from "./mcp-apps-api";
+import { settleText } from "./turn-timeline";
 import { storedUsage } from "./message-usage";
 import type { MentionKind, Mentionable } from "@/types/mention";
 import type {
@@ -9,10 +10,11 @@ import type {
   MessageReply,
   RoomMessageMention,
   RoomThreadSummary,
+  ReactionGroup,
   ToolCall,
+  ToolUIVisibilityStamp,
   TurnFileSource,
 } from "@/types";
-import type { RoomMessageReactionSummary } from "@/types/room-message-reaction";
 
 /**
  * Shape of a persisted message as returned by the backend (MessageRead).
@@ -23,11 +25,15 @@ export interface RawToolCall {
   tool_name: string;
   tool_id?: string | null;
   presentation_kind?: "draft" | "generic" | "platform" | null;
+  ui_visibility?: ToolUIVisibilityStamp | null;
   args: Record<string, unknown>;
   result?: unknown;
   status: string;
   mcp_app?: McpAppData | null;
   duration_ms?: number | null;
+  approval_id?: string | null;
+  decided_via?: ToolCall["decided_via"];
+  plan_approval_id?: string | null;
 }
 
 /** One entry of a stored timeline - see `MessagePart` in the backend schemas. */
@@ -68,7 +74,6 @@ export interface RawMessage {
   thread_summary?: RoomThreadSummary | null;
   /** Structured room recipients, separate from resource mention parts. */
   room_mentions?: RoomMessageMention[] | null;
-  reactions?: RoomMessageReactionSummary[] | null;
   id: string;
   conversation_id: string;
   ordinal?: number | null;
@@ -79,8 +84,10 @@ export interface RawMessage {
   agent_id?: string | null;
   /** The run that produced this turn. Null for a turn written outside one. */
   run_id?: string | null;
+  run_step_names?: string[];
   run_status?: string | null;
   run_error?: string | null;
+  run_waiting_reason?: string | null;
   run_duration_ms?: number | null;
   run_started_at?: string | null;
   /** The version number of the frozen spec that produced it. */
@@ -99,6 +106,7 @@ export interface RawMessage {
   /** Reader-scoped status on authenticated transcript pages; absent elsewhere. */
   is_pinned?: boolean | null;
   rating_count?: { likes: number; dislikes: number } | null;
+  reactions?: ReactionGroup[] | null;
   files?: ChatMessageFile[] | null;
   sender?: ChatPerson | null;
   sender_gone?: boolean;
@@ -222,12 +230,8 @@ export function buildAssistantParts(
  *
  * `failed` is this repository's word for the state the chat calls `error`.
  *
- * A call still marked *running* is the interesting one. Nothing on this screen can
- * finish it: the frames that would have are long gone, and some rows never get an
- * outcome at all - a run that broke while a tool was in flight. Left as `running`
- * the step pulsed forever under a conversation that ended days ago, in the present
- * tense, promising a result that was never coming. So a replayed call in flight is
- * `unfinished`: not an error, not a success, just the outcome nobody wrote down.
+ * Only an explicitly live run can still finish a running step. A missing
+ * result on a historical row does not establish that the call was stopped.
  *
  * A stored *awaiting_approval* passes through unchanged, and must (#601): the run
  * parked on that call and a person can still decide it, so it is a present-tense
@@ -235,9 +239,10 @@ export function buildAssistantParts(
  * a resume settles the row with what the call returned, an expiry settles it with
  * the timeout notice.
  */
-function replayedStatus(stored: string): ToolCall["status"] {
+function replayedStatus(stored: string, runStatus: RawMessage["run_status"]): ToolCall["status"] {
   if (stored === "failed") return "error";
-  if (stored === "running" || stored === "pending") return "unfinished";
+  if (stored === "running" || stored === "pending")
+    return runStatus === "running" ? stored : "unfinished";
   return stored as ToolCall["status"];
 }
 
@@ -247,11 +252,15 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     name: tc.tool_name,
     tool_id: tc.tool_id,
     presentation_kind: tc.presentation_kind,
+    ui_visibility: tc.ui_visibility ?? null,
     args: tc.args,
     result: tc.result,
-    status: replayedStatus(tc.status),
+    status: replayedStatus(tc.status, msg.run_status),
     mcp_app: tc.mcp_app ?? null,
     durationMs: tc.duration_ms ?? undefined,
+    approval_id: tc.approval_id ?? null,
+    decided_via: tc.decided_via ?? null,
+    plan_approval_id: tc.plan_approval_id ?? null,
   }));
 
   const parts: MessagePart[] | undefined =
@@ -277,7 +286,6 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     threadLastActivityAt: msg.thread_last_activity_at,
     threadSummary: msg.thread_summary ?? undefined,
     roomMentions: msg.room_mentions ?? undefined,
-    reactions: msg.reactions ?? undefined,
     role: msg.role,
     content: msg.content,
     thinking: msg.thinking ?? undefined,
@@ -304,16 +312,23 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     runFailed: ["failed", "budget_exceeded", "guardrail_blocked", "loop_stopped"].includes(
       msg.run_status ?? "",
     ),
+    runStepNames: msg.run_step_names?.length ? msg.run_step_names : undefined,
     runError: msg.run_status === "failed" ? (msg.run_error ?? undefined) : undefined,
+    runWaitingReason:
+      msg.run_status === "awaiting_approval" ? (msg.run_waiting_reason ?? undefined) : undefined,
     turnId: msg.turn_id ?? undefined,
     interrupted: msg.interrupted === true || undefined,
     runDurationMs: msg.run_duration_ms ?? undefined,
     usage: storedUsage(msg) ?? undefined,
     toolCalls,
-    parts,
+    parts:
+      parts && msg.run_status === "completed" && !msg.interrupted
+        ? settleText(parts, msg.content, "completed", msg.id)
+        : parts,
     user_rating: msg.user_rating ?? undefined,
     ...(typeof msg.is_pinned === "boolean" ? { isPinned: msg.is_pinned } : {}),
     rating_count: msg.rating_count ?? undefined,
+    reactions: msg.reactions?.length ? msg.reactions : undefined,
     files,
     fileIds: files?.map((f) => f.id),
     mentions: mentions.length > 0 ? mentions : undefined,

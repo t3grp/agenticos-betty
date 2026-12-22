@@ -201,9 +201,9 @@ describe("BettyAccountVision", () => {
     const nav = screen.getByRole("navigation", { name: copy.deck.label });
     const asiaOceania = within(nav).getByRole("link", { name: copy.deck.asiaOceania });
     const singapore = within(nav).getByRole("link", { name: copy.deck.singapore });
-    expect(asiaOceania.getAttribute("href")).toBe("/betty/account-vision");
+    expect(asiaOceania.getAttribute("href")).toBe("/apps/betty/account-vision");
     expect(asiaOceania.getAttribute("aria-current")).toBe("page");
-    expect(singapore.getAttribute("href")).toBe("/betty/account-vision?deck=singapore");
+    expect(singapore.getAttribute("href")).toBe("/apps/betty/account-vision?deck=singapore");
     expect(singapore.getAttribute("aria-current")).toBeNull();
   });
 

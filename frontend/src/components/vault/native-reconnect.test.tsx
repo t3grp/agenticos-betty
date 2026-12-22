@@ -32,10 +32,15 @@ vi.mock("@/hooks/use-connected-accounts", () => ({
   useConnectedAccounts: (...args: unknown[]) => hook(...args),
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/en/vault" }));
-vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ can: () => false }) }));
+vi.mock("@/hooks/use-permissions", () => ({
+  usePermissions: () => ({ can: (key: string) => key === "secrets:view" }),
+}));
 vi.mock("@/hooks/use-secrets", () => ({
   useSecrets: () => ({
-    secrets: [{ id: "new-key", name: "Replacement key", kind: "gcp_service_account" }],
+    secrets: [
+      { id: "new-key", name: "Replacement key", kind: "gcp_service_account", can_edit: true },
+      { id: "view-only", name: "Read-only key", kind: "gcp_service_account", can_edit: false },
+    ],
     kinds: [],
     create: { isPending: false },
   }),
@@ -78,11 +83,14 @@ beforeEach(() => {
     connectToken: { mutate: token, isPending: false },
     connectImap: { mutate: imap, isPending: false },
     connectOdoo: { mutate: odoo, isPending: false },
+    connectBusinessCentral: { mutate: vi.fn(), isPending: false },
+    updateBusinessCentral: { mutate: vi.fn(), isPending: false },
   });
 });
 
 async function submitApplication() {
   await userEvent.click(screen.getByRole("combobox", { name: "Vault credential" }));
+  expect(screen.queryByRole("option", { name: "Read-only key" })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("option", { name: "Replacement key" }));
   await userEvent.click(screen.getByRole("checkbox", { name: "Gmail" }));
   await userEvent.click(screen.getByRole("button", { name: "Continue to account consent" }));
@@ -281,4 +289,19 @@ it("repairs the selected Odoo database account", async () => {
     },
     expect.any(Object),
   );
+});
+
+it("repairs a Business Central account on its own dialog, keeping its label", () => {
+  render(
+    <ConnectedAccountSetup
+      target={{
+        owner: "organization",
+        provider: "business_central",
+        account: { ...account, provider: "business_central" },
+      }}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByLabelText("Account label")).toHaveValue("Work");
+  expect(screen.getByLabelText("Tenant ID")).toHaveValue("");
 });

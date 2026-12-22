@@ -1,5 +1,5 @@
 ---
-source_sha: "eccbee21b4d0"
+source_sha: "054471e2a9cf"
 ---
 
 # Konfiguration { #configuration }
@@ -61,11 +61,12 @@ Die Konfiguration lehnt einen nicht gesetzten `VAULT_MASTER_KEY` außerhalb von 
 | `TIMEZONE` | `UTC` | IANA-Zeitzone (z. B. `UTC`, `Europe/Warsaw`, `America/New_York`) |
 | `MODELS_CACHE_DIR` | `./models_cache` | Verzeichnis für zwischengespeicherte ML-Modelle |
 | `MEDIA_DIR` | `./media` | Verzeichnis für hochgeladene Dateien |
-| `MAX_UPLOAD_SIZE_MB` | `50` | Obergrenze für Dokumente der Knowledge Base und die Zahl, aus der sich die Obergrenze für die gesamte Anfrage weiter unten ableitet. Ein Dokument dieser Größe wird in Chunks zerlegt und embedded, nicht am Stück gehalten |
+| `MAX_UPLOAD_SIZE_MB` | `100` | Je Datei in Projekten und Wissensdatenbanken in MiB |
 | `APP_TASK_SCRATCH_DAYS` | `0` | Tage, die eine [App-Aufgabe](artifacts.md#app-tasks) unberührt bleiben darf, bevor ihre eigenen Kopien der Eingabedateien entfernt werden. `0` behält sie, bis die Aufgabe gelöscht wird. Antworten, Verlauf und gelieferte Dateien bleiben; die Dateien eines Projekts werden nie angefasst |
-| `CHAT_MAX_UPLOAD_SIZE_MB` | `10` | Was im Chat angehängt werden darf. Eine eigene Einstellung statt der obigen, weil ein Anhang an einen Agent ohne Workspace vollständig in den Prompt eingesetzt wird — die beiden Oberflächen scheitern bei derselben Größe also unterschiedlich. War fest verdrahtete 10 MiB, die kein Betreiber anheben konnte ([#498](https://github.com/vstorm-co/agenticos/issues/498)); der Frontend-Container liest dasselbe `CHAT_MAX_UPLOAD_SIZE_MB` zur Laufzeit, geben Sie also beiden Containern einen Wert, sonst lehnt der Composer eine Datei ab, die der Server annehmen würde |
+| `CHAT_MAX_UPLOAD_SIZE_MB` | `100` | MiB pro Chat-Anhang. Verwende für API und Frontend denselben Wert |
 | `EMBED_MAX_UPLOAD_SIZE_MB` | `5` | Was eine **fremde Person** auf eine Hosted Page hochladen darf. Eine Obergrenze über `CHAT_MAX_UPLOAD_SIZE_MB`, nie ein Weg daran vorbei |
-| `ML_MAX_UPLOAD_SIZE_MB` | `25` | Was ein Aufruf der [ML-Dienste](ml-services.md) einreichen darf — ein Dokument zum Parsen, einen Scan zum Erkennen, eine Aufnahme zum Transkribieren. Eine eigene Einstellung, weil die Bytes innerhalb einer Anfrage geparst oder an eine Engine geschickt statt abgelegt werden, die Grenze also davon handelt, was ein einzelner synchroner Aufruf belegen darf. Sie liegt bei den 25 MB des Transkriptionsclients, der kleinsten Engine-Grenze hinter dieser Oberfläche |
+| `EMBED_MAX_PENDING_UPLOAD_MB` | `100` | Gesamtgröße in MiB der ausstehenden Dateien aller Besucher einer öffentlichen Seite. Pro Seite sind höchstens 100 solcher Dateien erlaubt. |
+| `ML_MAX_UPLOAD_SIZE_MB` | `100` | MiB pro Upload an einen [ML-Dienst](ml-services.md). Die Engine kann eine niedrigere Grenze haben |
 | `ML_MAX_CONCURRENT_PARSES` | `4` | Wie viele Dokumente ein Worker für die [ML-Dienste](ml-services.md) gleichzeitig parst. Ein Ratenlimit zählt Starts und sieht nicht, was noch läuft - ohne dies wäre das Minutenkontingent an OCR-Aufrufen ebenso viele Erkennungen gleichzeitig. Darüber wird ein Aufrufer mit `Retry-After` abgelehnt statt eingereiht |
 | `DOCLING_MAX_RESULT_MB` | `256` | Das größte Docling-Ergebnis, das ein Worker liest, mindestens `1`. Bei eingeschalteter Bildbeschreibung kommen Bilder im Ergebnis mit, und es wird ganz im Speicher geparst, mit etwa der doppelten Größe; ein 40-seitiges Dokument mit 30 Bildern sind etwa 90 MB. Ein größeres Ergebnis lehnt das Dokument ab und nennt diese Einstellung. Siehe [Bildbeschreibung](file-processing.md#image-description) |
 | `BROWSER_CDP_ALLOWED_HOSTS` | `[]` (empty) | Hostnamen, an denen ein browsender Agent ein Chromium steuern darf. Eine `cdp_url` kommt aus dem Spec eines Agents, den jeder mit `edit`-Recht darauf schreibt - die Adresse ist also mandantenkontrolliert und die Anfrage gehört diesem Deployment. Der Grund, warum hier eine Allowlist steht und nicht der SSRF-Schutz, durch den jede andere mandantengelieferte URL geht: Der lässt nur _öffentliche_ Adressen zu, lehnt damit den isolierten Browser-Dienst im eigenen Netz des Deployments ab, den [die Capability](reference/capabilities.md#browser-automation) zu betreiben verlangt, und akzeptiert einen ins Internet gestellten CDP-Debugger, was schlechter ist. Der Abgleich ist exakt und ohne Rücksicht auf Groß- und Kleinschreibung, ohne Globs. Leer lehnt Browser-Automatisierung vollständig ab |
@@ -80,6 +81,7 @@ Die Konfiguration lehnt einen nicht gesetzten `VAULT_MASTER_KEY` außerhalb von 
 | `VISUAL_RENDER_CDP_URL` | `""` (leer) | Der Browser, mit dem ein [Visual](reference/capabilities.md#visuals) zu einem Bild gezeichnet wird, wo kein Rahmen es ausführen kann - eine Antwort in Slack, Telegram oder Mattermost und das Dashboard-Vorschaubild einer Seite. Der compose-Dienst `browser` ist `http://browser:9222`; sein Host muss in `BROWSER_CDP_ALLOWED_HOSTS` stehen. Die Zeichnung erreicht von dort nichts: Jede ihrer Anfragen beantwortet das Deployment oder lehnt sie ab. Leer schickt einer Chat-App die Antwort ohne Bild |
 | `BROWSER_EGRESS_PROXY` | `""` (empty); compose setzt `http://browser-egress:3128` | Der Proxy, über den der Browser der Installation jede Website erreicht. Der compose-Dienst `browser-egress` ist `http://browser-egress:3128` (`docker compose --profile browser up -d browser-egress`): Er löst jeden Host selbst auf, lehnt private, Loopback-, Link-Local- und Metadaten-Adressen ab und verbindet sich mit der geprüften Adresse, sodass weder eine Weiterleitung noch DNS-Rebinding eine Seite ins Netz bringt. Genutzt von jedem Durchlauf ohne Proxy der Organisation und nicht auf einem gehosteten Browser. Ein internes Werkzeug, das ein Agent besuchen soll, braucht eine Ausnahme in `docker/browser-egress/squid.conf`. Leer schickt den Browser direkt hinaus: Setze `BROWSER_EGRESS_PROXY=` in der Root-`.env` nur für einen Browser außerhalb von compose, der den Proxy nicht erreicht. Ohne Proxy wird jede Website bei ihrer ersten Anfrage in einem Tab geprüft, danach löst der Browser ihren Namen selbst auf; ein Name, der später im selben Tab auf eine private Adresse zeigt, wird also nicht erkannt |
 | `OUTBOUND_PRIVATE_ALLOWLIST` | `[]` (empty) | Hosts und Netze im eigenen Netzwerk, die eine Anfrage erreichen darf, obwohl sie auf eine private Adresse auflösen, etwa ein Wiki, ein Git-Server oder ein MCP-Server: `["wiki", ".corp.example", "10.1.2.0/24"]`. Ein Eintrag ist ein exakter Host (`wiki`, Groß- und Kleinschreibung egal), ein Suffix mit führendem Punkt (`.corp.example` trifft `mcp.corp.example` und `a.b.corp.example`, nicht `corp.example` selbst), eine IP-Adresse (`10.0.0.5`, `fd00::1`) oder ein CIDR-Bereich (`10.1.2.0/24`). Ein abschließender Punkt wird entfernt, `wiki.` ist also `wiki`. Gelesen wird sie von den Workflow-Schritten `http.request`, `http.download` und `http.upload`, den Konnektoren `git`, `web` und `s3`, dem A2A-Client und MCP-Connections. Eine Anfragekette bekommt die Liste nur, wenn ihre erste URL, die ein Mensch eingegeben oder gebunden hat, sie braucht: Eine Kette, die bei einem öffentlichen Host beginnt, bekommt sie nie, sodass die Weiterleitung, die OAuth-Metadaten, die A2A-Karte oder der Crawl einer öffentlichen Seite keinen gelisteten Host erreichen. Jedes Konto jeder Organisation erreicht jeden Port eines zugelassenen Hosts, listen Sie also nur Dienste, die ihre eigenen Zugangsdaten prüfen: Eine URL, die aus einem öffentlichen Trigger (Webhook, Formular, E-Mail) oder aus den Tool-Argumenten eines Agenten gebunden wird, kann jeden gelisteten Host nennen. Loopback-, Link-Local-, Multicast- und Cloud-Metadaten-Adressen werden unabhängig von der Liste abgelehnt: Ein gelisteter Name, der auf eine solche Adresse antwortet, wird überall abgelehnt, wo der Name aufgelöst wird (Workflow-HTTP-Schritte, git, web, S3, A2A, der MCP-OAuth-Ablauf und die eigene URL einer MCP-Connection; ein gelisteter Name, der noch nicht aufgelöst wird, kann trotzdem gespeichert werden), ebenso ein Name mit einer ungelisteten privaten Antwort, wobei die Adresse genannt wird. Der Start lehnt einen Eintrag ab, der fehlerhaft ist, diese Adressen erreicht (`localhost`, `.internal`, `169.254.169.254`, `127.0.0.0/8`, oder dieselben Adressen über das bekannte NAT64-Präfix oder 6to4 geschrieben, etwa `64:ff9b::/96` und `2002::/16`; das eigene NAT64-Präfix eines anderen Netzes lässt sich nicht erkennen, trage es also nicht ein, wenn es auf diese Adressen übersetzt) oder den Datenbank-Host, den Redis-Host oder den Host der API selbst per Namen oder Adresse benennt (ein Suffix, das den Namen der API abdeckt, ist erlaubt; einen Bereich, der die aufgelöste Adresse eines Speichers abdeckt, findet `doctor`). `agenticos cmd doctor` meldet sie als `private network`: eine Warnung bei einem Bereich, der größer ist als /16 (IPv4) oder /48 (IPv6), einen Fehler, wenn ein Bereich die Datenbank oder Redis abdeckt. Das [HIPAA-Blatt](security.md#the-sheet) führt sie als `private-network`. Leer lehnt jede private Adresse ab. Siehe [Dienste im eigenen Netzwerk](deploy.md#services-on-your-own-network) und [eine Connection](mcp.md#a-connection) |
+| `MCP_SERVER_POLICY_FILE` | — | [Optionale JSON-Datei für den Zugriff auf externe MCP-Server in der gesamten Installation und pro Organisation.](mcp.md#enforce-server-access) |
 | `MCP_ALLOWED_HOSTS` | `[]` (empty) | Hosts, die allein die URL einer MCP-Connection nennen darf, obwohl sie auf eine private Adresse auflösen, zum Beispiel ein Compose-Dienst: `["postgres-mcp"]`. Die Einstellung stammt aus der Zeit vor `OUTBOUND_PRIVATE_ALLOWLIST`, das auch MCP abdeckt, und ist kein Alias dafür: Ein Host, der nur hier steht, ist für Workflow-HTTP-Schritte, Konnektoren und A2A nicht erreichbar. Nutzen Sie sie, wenn nur MCP den Host erreichen soll. Sie wird vom selben Parser gelesen und nimmt daher dieselben Formen an (ein Suffix wie `.corp.example`, eine IP-Adresse, einen CIDR-Bereich), ein abschließender Punkt wird entfernt (`name.` ist `name`), und ein gelisteter Name, der auf eine Loopback-, Link-Local- oder Cloud-Metadaten-Adresse antwortet, wird überall abgelehnt, wo er aufgelöst wird, auch bei der eigenen URL einer MCP-Connection; ein gelisteter Name, der noch nicht aufgelöst wird, kann trotzdem gespeichert werden. Ein gelisteter Host darf auf eine private Adresse auflösen, eine Loopback-, Link-Local- oder Metadaten-Antwort wird aber weiterhin abgelehnt: Die URL braucht weiterhin `http` oder `https`. Bei einem gelisteten Server kann man sich per OAuth anmelden: Seine Discovery, Registrierung und Token-Anfragen dürfen die gelisteten Hosts erreichen, gepinnt, und die Anmeldung bei einem öffentlichen Server erreicht keinen davon. Jedes Konto des Deployments erreicht jeden Port eines gelisteten Hosts, listen Sie also nur einen Server, der ein Token prüft. Ein Eintrag, der Cloud-Metadaten, Link-Local- oder Loopback-Adressen wie `169.254.169.254` oder `localhost`, die Datenbank, Redis oder die API selbst per Namen oder Adresse benennt, wird beim Start abgelehnt. Leer lehnt jede interne Adresse ab. Siehe [eine Connection](mcp.md#a-connection) Entfernte MCP-HTTP/SSE-Anfragen und Neuverbindungen wählen die geprüfte Adresse; das Speichern eines nicht auflösbaren gelisteten Namens erlaubt keine ungeprüfte Verbindung. |
 | `FILE_IO_MAX_WORKERS` | `8` | Größe des eigenen Thread-Pools, der blockierende Dateiarbeit ausführt — das Parsen eines Uploads und das Lesen oder Schreiben seiner Bytes. Bewusst außerhalb des gemeinsamen Default-Executors von `asyncio`, der auch `bcrypt` und DNS für gepinnte Hosts ausführt, damit eine Welle von Uploads Anmeldung und ausgehende Anfragen nicht dahinter warten lässt ([#1108](https://github.com/vstorm-co/agenticos/issues/1108)). Heben Sie ihn auf einem Host an, der viele Uploads gleichzeitig parst. Muss eine positive ganze Zahl sein — eine `0` oder ein negativer Wert wird beim Start abgelehnt |
 | `CHAT_CONVERT_TIMEOUT_SECONDS` | `60` | Wie lange eine einzelne DOC-zu-Text-Konvertierung durch LibreOffice laufen darf, bevor sie gekillt wird. Weit unter den 600s der Wissensdatenbank, weil dies ein interaktiver Upload ist |
@@ -88,13 +90,13 @@ Die Konfiguration lehnt einen nicht gesetzten `VAULT_MASTER_KEY` außerhalb von 
 | `CHAT_CONVERT_OUTPUT_MAX_BYTES` | `20971520` (20 MiB) | Obergrenze für die Ausgabedatei einer Konvertierung, geprüft bevor sie zurückgelesen wird |
 | `CHAT_TIFF_MAX_INLINE_PAGES` | `10` | Wie viele Seiten eines mehrseitigen TIFF in PNG umgewandelt und dem Modell gezeigt werden |
 | `CHAT_IMAGE_MAX_PIXELS` | `40000000` (~40 MP) | Pixel-Obergrenze pro Bild, geprüft bevor eine TIFF-Seite dekodiert wird — ein Schutz gegen Dekompressionsbomben |
-| `CHAT_ARCHIVE_MEMBER_MAX_BYTES` | `52428800` (50 MiB) | Obergrenze der entpackten Größe pro Member einer ZIP-basierten Office-Datei (ODF, PPTX) |
+| `CHAT_ARCHIVE_MEMBER_MAX_BYTES` | `104857600` (100 MiB) | Obergrenze der entpackten Größe pro Member einer ZIP-basierten Office-Datei (ODF, PPTX) |
 | `CHAT_ARCHIVE_TOTAL_MAX_BYTES` | `104857600` (100 MiB) | Obergrenze der gesamten entpackten Größe einer ZIP-basierten Office-Datei |
 | `CHAT_ARCHIVE_MAX_MEMBERS` | `2000` | Obergrenze der Member-Anzahl einer ZIP-basierten Office-Datei |
 | `WORKSPACE_ARCHIVE_MAX_ENTRIES` | `5000` | Höchstzahl an Dateien und Ordnern in einem angehängten `.zip`/`.tar.gz` und an Dateien im Zip eines Workspace-Ordners |
 | `WORKSPACE_ARCHIVE_MAX_BYTES` | `209715200` (200 MiB) | Höchstens so viel darf ein angehängtes Archiv entpackt ergeben und das Zip eines Workspace-Ordners tragen |
 | `WORKSPACE_ARCHIVE_MAX_RATIO` | `100` | Höchstens so viel darf ein angehängtes Archiv entpackt ergeben, als Vielfaches seiner komprimierten Größe — darüber wird es als Dekompressionsbombe abgelehnt |
-| `WORKSPACE_ARCHIVE_MAX_MEMBER_BYTES` | `52428800` (50 MiB) | Höchstens so viel darf eine Datei in einem angehängten Archiv entpackt ergeben — so viel hält das Entpacken auf einmal im Speicher |
+| `WORKSPACE_ARCHIVE_MAX_MEMBER_BYTES` | `104857600` (100 MiB) | Höchstens so viel darf eine Datei in einem angehängten Archiv entpackt ergeben — so viel hält das Entpacken auf einmal im Speicher |
 | `CHAT_PARSED_TEXT_MAX_CHARS` | `1000000` | Obergrenze für gespeicherten extrahierten Text, damit ein kleines ZIP/OLE die Zeile nicht aufbläht |
 | `CHAT_PROMPT_TEXT_MAX_CHARS` | `200000` | Obergrenze pro Datei für den in einen Prompt ohne Workspace eingefügten geparsten Text |
 | `CHAT_ATTACHMENT_READ_WAIT_SECONDS` | `120` | Wie lange ein Zug auf einen Anhang wartet, den eine Dokumentparser-Verbindung noch liest, von 0 bis 900. Danach geht der Zug weiter, und der Agent erfährt, dass der Text noch gelesen wird. Kurz gehalten, weil der Zug beim Warten seine Datenbanktransaktion hält; die Konsole hält Senden zurück, bis das Lesen fertig ist, also gilt dieses Warten für die API, Kanäle und Widgets |
@@ -141,7 +143,7 @@ haben daher dieselbe Grenze. Sie folgt den Upload-Einstellungen automatisch.
 Setzen Sie als zusätzliche Absicherung eine Body-Grenze im Reverse Proxy. Bei
 Nginx ist das auch nötig, um Uploads über dem Standard von 1 MiB zu erlauben: Die
 Vorlage setzt
-`client_max_body_size 55m;` auf dem API-Host und für Multipart-Upload-Locations
+`client_max_body_size 105m;` auf dem API-Host und für Multipart-Upload-Locations
 der Konsole. Konsolenseiten, Authentifizierung und gewöhnliches JSON behalten
 die Grenze von 1 MiB. Erhöhen Sie die Proxy-Grenze zusammen mit dem größten
 Upload-Limit. Siehe [Nginx-Deployment](deploy.md#option-b-nginx). Die
@@ -1070,7 +1072,7 @@ Die Testfälle, über die Evals laufen. Siehe [Datasets](datasets.md).
 | Variable | Standard | Beschreibung |
 | --- | --- | --- |
 | `DATASET_MAX_VERSION_ROWS_PER_ORG` | `5000000` | Wie viele Fallrevisionen die Datasets einer Organisation zusammen speichern dürfen. Jeder hinzugefügte Fall und jede Bearbeitung ist eine Revision, gespeichert für die Versionen, die sie enthalten; eine Version speichert nur, was sie geändert hat, ein Dataset mit 10.000 Fällen, 500-mal bearbeitet, speichert also 10.500, nicht 5 Millionen. Ein Hinzufügen oder Bearbeiten über das Limit wird abgelehnt und nennt, wie viele gespeichert sind; einen Fall zu entfernen speichert nichts und ist immer erlaubt, und das Löschen nicht mehr benötigter Datasets gibt ihre Revisionen frei. Der Name ist älter als diese Bedeutung: Er zählte jeden Fall jeder Version, solange Versionen ihre Fälle kopierten. Das Limit ist ungefähr: Jede Änderung wird für sich geprüft, daher können gleichzeitige Änderungen an verschiedenen Datasets es leicht überschreiten. Es schützt den Speicher und dient nicht der Abrechnung |
-| `DATASET_IMPORT_MAX_BYTES` | `10485760` | Die größte Datei, die ein Dataset-Import liest (10 MB). Eine größere Datei wird nur ein Byte über das Limit hinaus gelesen und als zu groß abgelehnt, mit dem Dateifeld benannt; teilen Sie sie auf mehrere Importe auf |
+| `DATASET_IMPORT_MAX_BYTES` | `104857600` | Die größte Datei, die ein Dataset-Import liest (100 MiB). Eine größere Datei wird nur ein Byte über das Limit hinaus gelesen und als zu groß abgelehnt, mit dem Dateifeld benannt; teilen Sie sie auf mehrere Importe auf |
 | `DATASET_IMPORT_MAX_ROWS` | `10000` | Wie viele Zeilen ein Dataset-Import enthalten darf. Die Datei wird Zeile für Zeile gelesen und bei der ersten Zeile über dem Limit abgelehnt, sodass eine Datei mit vielen winzigen Zeilen nicht mehr kostet als eine am Limit. Die eigene Obergrenze eines Datasets von 10.000 Fällen gilt weiterhin für das, was ein Import hinzufügt |
 
 ## Agent-Workspaces { #agent-workspaces }
@@ -1081,8 +1083,10 @@ bekommt — die Einstellungen unten gelten also nur für einen containergestütz
 
 | Variable | Standard | Hinweise |
 | --- | --- | --- |
-| `SANDBOX_STATE_MAX_BYTES` | 32 MiB | Pro **gespeichertem** Workspace. Darüber hinaus wird ein Schreibvorgang mit einer Nachricht abgelehnt, die das Modell liest |
+| `SANDBOXD_MAX_READ_BYTES` | `104857600` | Bytes pro Lese- oder Schreibvorgang auf dem sandboxd-Host in den mitgelieferten Compose-Dateien. Prüfe entfernte Hosts separat |
+| `SANDBOX_STATE_MAX_BYTES` | 160 MiB | Pro **gespeichertem** Workspace. Darüber hinaus wird ein Schreibvorgang mit einer Nachricht abgelehnt, die das Modell liest |
 | `SANDBOX_INLINE_IMAGE_MAX_BYTES` | 5 MiB | Darüber wird ein angehängtes Bild in den Workspace geschrieben und nicht zusätzlich inline gesendet |
+| `PROJECT_STALE_FILE_NOTICES` | `false` | Prüft vor jeder Modellanfrage die Projektdateien, die der Run gelesen hat, und nennt die, die ein anderes Mitglied geändert hat ([Projekte](projects.md#when-a-shared-file-changes-during-a-run)). Die Prüfung endet nach zwei Sekunden. Standardmäßig aus: Jede Prüfung verlängert eine Modellanfrage um 20-400 ms ([Messung](projects.md#what-a-check-costs)) |
 
 **Der Prozentsatz im Chat sind zwei verschiedene Obergrenzen, und er sagt,
 welche.** Ein gespeicherter Workspace füllt sich gegen
@@ -1550,7 +1554,7 @@ diese.
 | `RATE_LIMIT_EMBED_VOICE_PER_LINK_PER_MINUTE` | `6` | Dasselbe, pro Seite oder Widget, von allen Besuchenden zusammen, erst verbraucht, wenn ein Besucher zugelassen ist. Zusammen mit `VOICE_MAX_CALLS_PER_EMBED` oben die Obergrenze dessen, was ein geleakter Link kostet |
 | `RATE_LIMIT_ARTIFACT_PUBLIC_DATA_PER_MINUTE` | `60` | Wie oft die Daten einer Seite für Besucher ihres öffentlichen Links oder ihrer Embeds aus ihren Tabellen gelesen werden dürfen, **je Seite über alle Besucher**. Ein Laden, das aus den Tabellen lesen muss, zählt einmal, eines aus dem 30-Sekunden-[Cache](artifacts.md#the-cache-and-the-cap) nicht; darüber hinaus lädt die Seite ohne diese Daten |
 | `RATE_LIMIT_ARTIFACT_ACTIONS_PER_MINUTE` | `10` | Runs, die ein Mitglied pro Minute aus den [Aktionen](artifacts.md#actions) einer Seite starten darf, **je Mitglied, Organisation und Seite**. Jeden Run bestätigt das Mitglied zuvor; das begrenzt eine Seite, die in einer Schleife fragt. Darüber hinaus wird der Aufruf der Seite als `rate_limited` abgewiesen |
-| `RATE_LIMIT_TABLE_WRITES_PER_MINUTE` | `300` | Schreibzugriffe auf [Virtual Tables](virtual-tables.md), **je Mitglied und Organisation**: Create, Update, Upsert oder Delete eines Datensatzes, Create, Umbenennen, Archivieren oder Schemaänderung einer Tabelle sowie Speichern, Ändern oder Löschen einer gespeicherten Ansicht. Gilt für die Konsole ebenso wie für ein Skript. Lesezugriffe werden nicht gezählt |
+| `RATE_LIMIT_TABLE_WRITES_PER_MINUTE` | `300` | Schreibzugriffe auf [Virtual Tables](virtual-tables.md), **je Mitglied und Organisation**: Create, Update, Upsert oder Delete eines Datensatzes, Create, Umbenennen, Archivieren oder Schemaänderung einer Tabelle Speichern, Ändern oder Löschen einer gespeicherten Ansicht sowie Starten oder Stoppen einer Spaltenbefüllung. Gilt für die Konsole ebenso wie für ein Skript. Lesezugriffe werden nicht gezählt |
 | `RATE_LIMIT_TRUST_FORWARDED_FOR` | `false` | Ob `X-Forwarded-For` die aufrufende Seite benennt |
 
 **Was eine abgelehnte aufrufende Seite bekommt**, ist der eigene Fehlerumschlag
@@ -1688,8 +1692,10 @@ einem Audit-Eintrag abgelehnt, der das Limit nennt, nie den Inhalt.
 | --- | --- | --- |
 | `TABLES_MAX_PER_ORGANIZATION` | `200` | Tabellen je Organisation. Archivierte zählen mit, weil nichts eine Tabelle löscht |
 | `TABLES_MAX_RECORDS_PER_TABLE` | `100000` | Datensätze in einer Tabelle |
+| `TABLES_MAX_IMPORT_BYTES` | `5368709120` | Größe einer im Hintergrund in eine Tabelle importierten CSV-Datei, in Bytes |
+| `TABLES_MAX_STAGED_IMPORT_BYTES_PER_ORGANIZATION` | `10737418240` | Dateispeicher, den die Hintergrundimporte einer Organisation gleichzeitig belegen dürfen, in Bytes: ein unfertiger Import reserviert seine ganze Datei, ein beendeter das Empfangene, bis seine Teile entfernt sind |
 | `TABLES_MAX_RECORD_BYTES` | `1000000` | Serialisierte Größe der Werte eines Datensatzes in Bytes. Minimum `1`. Begrenzt auch, was die History-Zeile eines Create und eines Delete und ein Receipt enthalten; ein bereits über dem Limit liegender Datensatz wird trotzdem gelöscht und behält nur eine Größenmarkierung statt der Werte |
-| `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` | `1073741824` | Gespeicherte PostgreSQL-JSONB-Nutzdaten je Organisation über Datensätze, Historie, Quittungen und Outbox; Tabellen- und Index-Overhead zählt separat |
+| `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` | `1073741824` | Gespeicherte PostgreSQL-JSONB-Nutzdaten je Organisation über Datensätze (ihre Werte und was eine Agentenfüllung zu jeder Zelle festhielt), Historie, Quittungen, Outbox und Datensatzkommentare; Tabellen- und Index-Overhead zählt separat |
 | `TABLES_RECEIPT_TTL_HOURS` | `24` | Wie lange ein Idempotenz-Receipt eine Wiederholung beantwortet. Danach ist derselbe Schlüssel ein neuer Schreibzugriff |
 | `TABLES_OUTBOX_RETENTION_DAYS` | `3` | Wie lange eine zugestellte Outbox-Zeile aufbewahrt wird |
 | `TABLES_OUTBOX_UNDISPATCHED_RETENTION_DAYS` | `30` | Wie lange eine nicht zugestellte Outbox-Zeile aufbewahrt wird. Der Heartbeat der [Tabellen-Trigger](virtual-tables.md#triggers) markiert jede Zeile, die er prüft, also heißt eine so alte Zeile, dass der Worker so lange ausgefallen war. Dies ist eine Dead-Letter-Frist, keine Behauptung, das Ereignis sei zugestellt worden - danach ist die Zeile weg und für diesen Datensatz startet kein Trigger |
@@ -1858,6 +1864,13 @@ Wiederherstellung. Updates sind optional: Installieren Sie den Host-Helfer auf
 einem einzelnen Linux/systemd-Host mit Compose und verbinden Sie API und Worker
 über das Updater-Overlay. Siehe [Einrichtung und Wiederherstellung](https://github.com/vstorm-co/agenticos/tree/main/deploy/updater).
 
+Setzen Sie nach der Installation `UPDATE_STATE_DIR=/run/agenticos-updater` in
+`backend/.env`: `make prod` und `scripts/deploy.sh` behalten das Overlay dann bei
+jedem Deployment, sodass ein Pipeline-Deployment das Panel nicht trennt. Einen
+Workspace, den die [Desktop-App](desktop.md) auf einem Computer betreibt,
+aktualisieren Sie über das Menü der App (**Update local workspace…**); das Panel
+weist darauf hin, statt den Server-Helfer anzubieten.
+
 Die Vorbereitung prüft Konfiguration und Speicherplatz, lädt veröffentlichte
 Images, fixiert deren Digests und erstellt ein vorläufiges Backup ohne Neustart.
 Starten Sie sofort oder planen Sie innerhalb von sieben Tagen. Der Helfer sperrt
@@ -1872,6 +1885,69 @@ bleiben bis zur manuellen Entfernung auf dem Host und ersetzen keine externen
 Sicherungen. Testen Sie die Wiederherstellung zunächst auf einer Wegwerf-Installation.
 Mehrere Hosts, eigene Compose-Overlays und externer Dateispeicher benötigen Ihre
 Pipeline: `UPDATE_PIPELINE_URL` zeigt nur deren HTTPS-Link und startet kein Deployment.
+
+## React-Artefakt-Builder { #react-artifact-builder }
+
+Er baut von Agents eingereichte React-Artefaktprojekte (TSX) mit Bun und
+Tailwind auf Basis der festgelegten Vorlage unter
+`integrations/artifact-builder/` zu einem HTML-Dokument und veröffentlicht
+dieses als React-Artefaktversion unter der üblichen Sandbox-Policy. Standardmäßig
+ist er ausgeschaltet. Nicht vertrauenswürdiger Quellcode wird geparst und
+gebündelt, niemals ausgeführt; Zeit, CPU, Speicher und Ausgabe sind begrenzt,
+die Umgebung wird bereinigt. Jedes Tool startet über einen vertrauenswürdigen
+Python-Launcher, der vor `exec` einen Linux-Seccomp-Filter installiert, der
+ausgewählte Socket-, io_uring- und `process-FD`-Systemaufrufe verweigert. Kann
+der Filter nicht eingerichtet werden, wird der Prozess nicht gestartet.
+
+Der Syscall-Filter ist eine zusätzliche Schutzschicht, aber weder ein eigener
+Netzwerk-Namespace noch eine vollständige Grenze für ausgehenden Verkehr: API
+und Worker behalten ihre normale Netzwerk- und Dateisystemsicht. Lassen Sie
+die Option ausgeschaltet, bis Builds in einem eigenen Dienst mit
+`network_mode: none` laufen. Alle Aktivierungsbedingungen müssen erfüllt sein:
+Die Vorlage ist schreibgeschützt eingebunden (`docker-compose.artifact-builder.yml`,
+Profil `artifact-builder`, kopiert die festgelegte Vorlage und Bun aus einem
+netzwerkfreien Init-Dienst in ein gemeinsames Volume); der eigene netzwerkfreie
+Builder-Dienst ist bereitgestellt; und die Migration für den React-Medientyp
+ist ausgeführt. Bis dahin lehnt `publish_artifact` React-Projekte mit dem
+Fehler `builder_disabled` ab; HTML/Markdown-Veröffentlichungen bleiben
+unverändert.
+
+| Variable | Bedeutung |
+|---|---|
+| `ARTIFACT_REACT_BUILDER_ENABLED` | Schaltet den Builder ein. Standard `false`. |
+| `ARTIFACT_BUILDER_TEMPLATE_DIR` | Installiertes Verzeichnis der festgelegten Vorlage. Bei Aktivierung erforderlich. |
+| `ARTIFACT_BUILDER_BUN_PATH` | Bun-Programmdatei. Standard `bun`. |
+| `ARTIFACT_BUILDER_TIMEOUT_SECONDS` | Zeitlimit für den gesamten Build. Standard 30. |
+
+Aktivierungscheckliste für Lead/Betreiber, in dieser Reihenfolge. Durch das
+Ausliefern des Codes wird keiner dieser Punkte erledigt; die Option bleibt für
+das jeweilige Deployment ausgeschaltet, bis alle erfüllt sind:
+
+1. Die Migration für den React-Medientyp ist ausgeführt, und API und Worker
+   laufen mit einem Image, das den Builder-Code enthält.
+2. Das Vorlagen-Volume ist aus dem festgelegten Image
+   `integrations/artifact-builder/` befüllt und in API und Worker
+   schreibgeschützt eingebunden (`docker-compose.artifact-builder.yml`, Profil
+   `artifact-builder`); `ARTIFACT_BUILDER_TEMPLATE_DIR` und
+   `ARTIFACT_BUILDER_BUN_PATH` verweisen darauf.
+3. Ein eigener Builder-Dienst mit `network_mode: none` ist bereitgestellt
+   (Entwurf: `docs/design/artifact-react-apps.md`). Der Seccomp-Filter des
+   Kindprozesses ist nur eine zusätzliche Schutzschicht; er ersetzt diesen
+   Dienst nicht als Netzwerkgrenze für API und Worker.
+4. Ressourcenreserven sind vorhanden: Ein Build ist begrenzt (30 s, CPU,
+   Speicher und Ausgabe) und wurde für eine App in Vorlagengröße mit etwa
+   250–450 ms und 273 KB gemessen. Bemessen Sie API-/Worker-Container für
+   gleichzeitige Veröffentlichungen.
+5. Setzen Sie `ARTIFACT_REACT_BUILDER_ENABLED=true` in `backend/.env` (API und
+   Worker lesen den Wert), starten Sie neu und prüfen Sie mit einem
+   synthetischen Projekt: veröffentlichen Sie es, prüfen Sie die Vorschau auf
+   Desktop und Telefon in hellem und dunklem Modus, bestätigen Sie, dass eine
+   neue HTML-Veröffentlichung ohne `format: html` zu React geleitet wird und
+   ein vorhandenes HTML-Artefakt weiterhin als HTML aktualisiert wird.
+6. Für den Rollback setzen Sie die Option wieder auf `false` und starten neu:
+   bereits veröffentlichte React-Versionen liefern ihr gebautes Dokument
+   weiterhin aus, neue React-Veröffentlichungen werden abgelehnt und
+   HTML-Veröffentlichungen bleiben unverändert.
 
 ## Abonnement-Konten { #subscription-accounts }
 

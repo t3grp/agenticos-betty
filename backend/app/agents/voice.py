@@ -20,20 +20,33 @@ the spike (`.dev-agent/54/spike-findings.md` §2-3):
 """
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from typing import Any, Literal
+from dataclasses import dataclass, replace
+from typing import Any, Literal, Protocol
 
-from pydantic_ai.capabilities import AbstractCapability, Capability, CapabilityOrdering, ToolSearch
+from pydantic_ai.capabilities import (
+    AbstractCapability,
+    Capability,
+    CapabilityOrdering,
+    ToolSearch,
+    WrapToolExecuteHandler,
+)
 from pydantic_ai.capabilities.abstract import RawToolArgs
 from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.settings import ThinkingEffort
 from pydantic_ai.tools import DeferredToolRequests, DeferredToolResults, RunContext, ToolDefinition
-from pydantic_ai.toolsets import AbstractToolset, WrapperToolset
+from pydantic_ai.toolsets import (
+    AbstractToolset,
+    CombinedToolset,
+    FunctionToolset,
+    PrefixedToolset,
+    WrapperToolset,
+)
 from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import SchemaValidator, core_schema
 
 from app.agents.capabilities import get as capability_def
+from app.agents.capabilities.approval import ApprovalGate
 from app.agents.capabilities.skills import Skills
 from app.agents.capabilities.thinking import ThinkingConfig
 from app.agents.deps import AgentDeps
@@ -73,6 +86,32 @@ UNAVAILABLE_TOOL = (
 )
 """What a call's model is told when it calls a tool the session does not have."""
 
+WITHDRAWN_TOOL = (
+    "The tool {name!r} was withdrawn during this call and can no longer be used. Do not try it "
+    "again; tell the person plainly that you cannot do that any more."
+)
+"""What a call's model is told when it calls a tool taken away since the call connected."""
+
+ToolVerdict = Literal["allowed", "withdrawn", "ask"]
+"""Whether a call's tool may still run: as it was offered, not at all, or only once a person approves."""
+
+
+class ToolAuthority(Protocol):
+    """Decides, at the moment a call's tool is called, whether it may still run.
+
+    A realtime session is shown its tools when it connects and keeps showing
+    them, so access that narrowed since - a capability switched off, an MCP
+    connection disabled, a tool that now needs approval - is enforced here, when
+    the tool is called, rather than by what the model is shown.
+    """
+
+    async def verdict(self, call: ToolCallPart, tool_def: ToolDefinition) -> ToolVerdict: ...
+
+    def for_delegate(self) -> ToolAuthority:
+        """The authority another agent the call delegates to answers to."""
+        ...
+
+
 CALL_BRIEFING = (
     "About this call: the person you are speaking with is calling from a web page, and the notes "
     "below came with the call. They are about that person, so when they ask for something the "
@@ -100,6 +139,7 @@ class VoiceOptions:
     tools are left out of the session entirely (the issue's rule). `briefing` is
     what a text turn on that embed would prepend to the visitor's words - the
     operator's placement context and the page's supplied variables.
+    `tool_authority` re-checks each tool as it is called, for the whole call.
     """
 
     on_deferred: DeferredHandler
@@ -107,6 +147,13 @@ class VoiceOptions:
     voice_note: str | None = None
     language: str | None = None
     briefing: str | None = None
+    tool_authority: ToolAuthority | None = None
+
+    def for_delegate(self) -> VoiceOptions:
+        """These options for another agent the call delegates to, which keeps its own tools."""
+        if self.tool_authority is None:
+            return self
+        return replace(self, tool_authority=self.tool_authority.for_delegate())
 
 
 def voice_instructions(instructions: str, options: VoiceOptions) -> str:
@@ -194,6 +241,47 @@ _NO_ARGUMENTS = SchemaValidator(core_schema.dict_schema())
 """Never run: a stand-in is refused before its arguments are validated."""
 
 
+def _function_tool_names(toolset: AbstractToolset[AgentDeps]) -> set[str]:
+    """The names a toolset declares without entering it.
+
+    Only the shapes that carry their names in memory: entering a deferred
+    capability's toolset to list it would undo the deferral, so a toolset
+    that must connect or compute to answer (an MCP server, a dynamic one)
+    names nothing here and its tools get no loader route.
+    """
+    if isinstance(toolset, FunctionToolset):
+        return set(toolset.tools)
+    if isinstance(toolset, CombinedToolset):
+        names: set[str] = set()
+        for child in toolset.toolsets:
+            names |= _function_tool_names(child)
+        return names
+    if isinstance(toolset, PrefixedToolset):
+        return {f"{toolset.prefix}_{name}" for name in _function_tool_names(toolset.wrapped)}
+    if isinstance(toolset, WrapperToolset):
+        return _function_tool_names(toolset.wrapped)
+    return set()
+
+
+def _deferred_owner(ctx: RunContext[AgentDeps], name: str) -> str | None:
+    """The unloaded deferred capability that declares `name`, if one does.
+
+    Since pydantic-ai 2.82 a deferred capability's tools are absent from the
+    step's tool dict until it loads, so the stand-in for a gated name cannot
+    read its owner off a registered tool the way it could before; the
+    capability registry on the context is where the owner still stands.
+    """
+    for capability_id, capability in ctx.capabilities.items():
+        if capability.defer_loading is not True or capability_id in ctx.active_capability_ids:
+            continue
+        toolset = capability.get_toolset()
+        # A callable toolset factory is not entered either: calling it is
+        # the setup the deferral exists to postpone.
+        if isinstance(toolset, AbstractToolset) and name in _function_tool_names(toolset):
+            return capability_id
+    return None
+
+
 class _ToolsOrUnavailable(dict[str, ToolsetTool[AgentDeps]]):
     """A session's tools that answer any other name with a stand-in that `AnswerUnknownTools` refuses.
 
@@ -225,23 +313,33 @@ class _ToolsOrUnavailable(dict[str, ToolsetTool[AgentDeps]]):
         ):
             return tool
         metadata: dict[str, bool | str] = {_UNAVAILABLE: True}
-        if tool is not None:
-            capability = tool.tool_def.capability_id
-            loader = super().get("load_capability")
-            search = super().get("search_tools")
-            if (
-                capability is not None
-                and capability not in self._ctx.active_capability_ids
-                and loader is not None
-                and self._ctx.is_tool_available(loader.tool_def)
-            ):
-                metadata[_UNAVAILABLE_ROUTE] = (
-                    f"Load capability {capability!r} with `load_capability`, then invoke the tool."
-                )
-            elif search is not None and self._ctx.is_tool_available(search.tool_def):
-                metadata[_UNAVAILABLE_ROUTE] = (
-                    "Discover this tool with `search_tools` before invoking it."
-                )
+        loader = super().get("load_capability")
+        search = super().get("search_tools")
+        capability = tool.tool_def.capability_id if tool is not None else None
+        if capability is not None and capability in self._ctx.active_capability_ids:
+            capability = None
+        if (
+            capability is None
+            and tool is None
+            and self._structured
+            and loader is not None
+            and self._ctx.is_tool_available(loader.tool_def)
+        ):
+            capability = _deferred_owner(self._ctx, str(key))
+        if (
+            capability is not None
+            and loader is not None
+            and self._ctx.is_tool_available(loader.tool_def)
+        ):
+            metadata[_UNAVAILABLE_ROUTE] = (
+                f"Load capability {capability!r} with `load_capability`, then invoke the tool."
+            )
+        elif (
+            tool is not None and search is not None and self._ctx.is_tool_available(search.tool_def)
+        ):
+            metadata[_UNAVAILABLE_ROUTE] = (
+                "Discover this tool with `search_tools` before invoking it."
+            )
         return ToolsetTool(
             toolset=self._toolset,
             tool_def=ToolDefinition(name=str(key), metadata=metadata),
@@ -310,6 +408,52 @@ class AnswerUnknownTools(AbstractCapability[AgentDeps]):
                 )
             raise ToolFailed(UNAVAILABLE_TOOL.format(name=call.tool_name))
         return args
+
+
+async def asks_now(authority: ToolAuthority, call: ToolCallPart, tool_def: ToolDefinition) -> bool:
+    """Whether a call's tool needs a person's approval now that it did not need at connect."""
+    return await authority.verdict(call, tool_def) == "ask"
+
+
+@dataclass
+class RefuseWithdrawnTools(AbstractCapability[AgentDeps]):
+    """Refuses a call's tool that its authority withdrew since the call connected.
+
+    Refused before validation, as an unknown name is, so no approval is asked
+    about a tool that may not run, and the model is answered rather than the
+    call ended. Asked again inside the approval gate, right before the tool runs:
+    access withdrawn while a person was deciding is not lifted by their answer.
+    """
+
+    tools: ToolAuthority
+
+    def get_ordering(self) -> CapabilityOrdering:
+        return CapabilityOrdering(wrapped_by=[ApprovalGate])
+
+    async def before_tool_validate(
+        self,
+        ctx: RunContext[AgentDeps],
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,
+        args: RawToolArgs,
+    ) -> RawToolArgs:
+        if await self.tools.verdict(call, tool_def) == "withdrawn":
+            raise ToolFailed(WITHDRAWN_TOOL.format(name=call.tool_name))
+        return args
+
+    async def wrap_tool_execute(
+        self,
+        ctx: RunContext[AgentDeps],
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,
+        args: dict[str, Any],
+        handler: WrapToolExecuteHandler,
+    ) -> Any:
+        if await self.tools.verdict(call, tool_def) == "withdrawn":
+            raise ToolFailed(WITHDRAWN_TOOL.format(name=call.tool_name))
+        return await handler(args)
 
 
 def voice_configured(configured: list[AbstractCapability[Any]]) -> list[AbstractCapability[Any]]:

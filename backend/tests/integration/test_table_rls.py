@@ -71,6 +71,13 @@ async def test_no_context_is_closed_and_the_complete_family_is_tenant_scoped(rls
             "virtual_table_link_evidence": 1,
             "virtual_table_schema_versions": 2,
             "virtual_table_trigger_revisions": 1,
+            "virtual_table_record_files": 1,
+            "record_comments": 1,
+            "record_comment_answers": 1,
+            "table_column_fills": 1,
+            "table_fill_attempts": 1,
+            "table_imports": 1,
+            "virtual_table_counters": 1,
             "resource_grants": 4,
         }
         assert set(expected_counts) == set(table_rls.TABLE_OBJECTS)
@@ -86,6 +93,8 @@ async def test_no_context_is_closed_and_the_complete_family_is_tenant_scoped(rls
                 }
             elif name == "virtual_table_trigger_revisions":
                 assert set(await db.scalars(select(table.c.trigger_id))) == {first.trigger_id}
+            elif name == "virtual_table_counters":
+                assert set(await db.scalars(select(table.c.table_id))) == {first.source.id}
             elif name == "resource_grants":
                 assert set(
                     await db.scalars(
@@ -258,9 +267,14 @@ async def test_trigger_consumer_and_worker_fanout_do_not_claim_another_tenant(
 
 
 async def test_preconfirmation_table_triggers_are_fenced_reviewed_and_paused_per_tenant(
-    rls_world,
+    rls_world, monkeypatch
 ):
     world = rls_world
+    monkeypatch.setattr(
+        settings,
+        "POSTGRES_MAINTENANCE_URL",
+        SecretStr(world.maintenance_engine.url.render_as_string(hide_password=False)),
+    )
     first, second = world.tenants
     principal_id = first.owner.id
     tenants = (first, second)
@@ -327,8 +341,7 @@ async def test_preconfirmation_table_triggers_are_fenced_reviewed_and_paused_per
         table_items = {item.id: item for item in listed.items if item.kind == "table_trigger"}
         assert set(table_items) == {tenant.trigger_id for tenant in tenants}
         assert all(
-            item.actions == ["resume"] and not item.is_active
-            for item in table_items.values()
+            item.actions == ["resume"] and not item.is_active for item in table_items.values()
         )
         await review.act(
             principal_id,
@@ -571,12 +584,8 @@ async def test_preconfirmation_dismiss_keeps_cutoff_if_rls_changes_mid_operation
         "app.services.pre_confirmation.table_rls_state",
         AsyncMock(
             side_effect=(
-                table_rls.TableRlsState(
-                    present=enabled, enabled=enabled, forced=enabled
-                ),
-                table_rls.TableRlsState(
-                    present=enabled, enabled=frozenset(), forced=frozenset()
-                ),
+                table_rls.TableRlsState(present=enabled, enabled=enabled, forced=enabled),
+                table_rls.TableRlsState(present=enabled, enabled=frozenset(), forced=frozenset()),
             )
         ),
     )

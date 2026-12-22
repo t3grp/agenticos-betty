@@ -10,7 +10,7 @@ import { BettyFutureAction } from "@/components/betty/betty-future-action";
 import { BettyPlanning } from "@/components/betty/betty-planning";
 import { BettyMarket } from "@/components/betty/betty-market";
 import { BettySynthesis } from "@/components/betty/betty-synthesis";
-import { defaultLocale, type Locale } from "@/lib/locales";
+import type { Locale } from "@/lib/locales";
 import { loadHeldCopy } from "@/lib/betty/account-vision-held-copy";
 import { enforceBetty } from "@/lib/betty-enforce";
 import { loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
@@ -25,7 +25,7 @@ export default async function BettyModulePage({
 }) {
   const gate = await enforceBetty();
   if (gate) return gate;
-  const { locale, module } = await params;
+  const { module } = await params;
   // The Executive module lives at /betty; every other built-in module gets its own page as it lands.
   if (module === "exec" || !isBettyModuleId(module) || BETTY_HIDDEN_MODULES.has(module)) notFound();
   if (module === "readiness" || module === "skills-gap" || module === "reskilling")

@@ -41,13 +41,33 @@ export interface MirageMountSpec {
 
 /** A connected account: an OAuth grant a mount signs in as. */
 export interface ConnectedAccount {
+  can_manage?: boolean | null;
   credentials_source?: "own" | "agenticos";
   auth_type?: string;
   polling_failed?: boolean;
   name?: string;
   label?: string | null;
   id: string;
-  provider: "google" | "microsoft" | "slack" | "imap" | "odoo";
+  provider: "google" | "microsoft" | "slack" | "imap" | "odoo" | "business_central";
+  business_central?: {
+    tenant_id: string;
+    environment: string;
+    company_id: string;
+    client_id: string;
+    write: boolean;
+    is_enabled: boolean;
+    settings: {
+      request_timeout_seconds: number;
+      read_retries: number;
+      max_response_bytes: number;
+      max_attachment_bytes: number;
+      max_lines: number;
+      max_dimensions: number;
+      reference_top: number;
+      max_reference_rows: number;
+      reference_fields: Record<string, string[]>;
+    };
+  } | null;
   email: string;
   scopes: string[];
   owner: "personal" | "organization";

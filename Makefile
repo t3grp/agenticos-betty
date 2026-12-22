@@ -1,4 +1,4 @@
-.PHONY: ci-diagnostics ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio ci-minio-up ci-minio-down install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom ci-media-inspector ci-browser-runtime-check test-backend-jobs-check test-backend-reports-check test-backend-merge test-backend-partition-check backend-file-times test-deployment build-frontend-unpack frontend-help test-backend-shard subscription-gateway-token
+.PHONY: ci-test-db-configure ci-test-db-diagnostics ci-media-inspector ci-browser-runtime-check test-backend-jobs-check test-backend-reports-check test-backend-merge test-backend-partition-check backend-file-times test-deployment test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack build-frontend-unpack frontend-help docker-test-db docker-test-db-down docker-minio install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom test-backend-shard subscription-gateway-token eval-parsing eval-parsing-check ci-diagnostics ci-minio-up ci-minio-down
 
 # === Environments ===========================================================
 # Three. The images are published to GHCR by `.github/workflows/images.yml`
@@ -210,7 +210,10 @@ stage-down: dev-server-down
 # them - `nginx/nginx.conf` is that template. With it, the containers join an
 # existing Traefik's network and carry the labels it discovers them by, which is
 # the shorter path where Traefik is already running. See docs/deploy.md.
-PROD_FILES := -f docker-compose-prod.yml $(if $(filter traefik,$(PROXY)),-f docker-compose-prod.traefik.yml)
+# The optional host updater's overlay, kept whenever backend/.env names its
+# runtime directory - a restart without it disconnects the console's update panel.
+UPDATER_FILES := $(if $(shell grep -s '^UPDATE_STATE_DIR=.' backend/.env),-f docker-compose-prod.updater.yml)
+PROD_FILES := -f docker-compose-prod.yml $(if $(filter traefik,$(PROXY)),-f docker-compose-prod.traefik.yml) $(UPDATER_FILES)
 # A project of its own, and this one is not tidiness. Compose derives the project
 # name from the directory, so both invocations were `agenticos` - and the
 # frontend one then reported the five backend containers as **orphans**, with
@@ -473,6 +476,13 @@ format:
 # when a test failed, and the recipe then fails with the suite's status.
 COV_REPORT ?= term-missing
 PLATFORM_COVERAGE = $(shell uv run --quiet --directory backend python -c 'import tomllib; print(",".join(tomllib.load(open("pyproject.toml", "rb"))["tool"]["coverage"]["run"]["include"]))')
+# The platform gate over whatever `backend/.coverage` holds: one run's data, or
+# the shards' data once `test-backend-merge` has combined it. Expects `status` to
+# hold the suite's exit code and leaves it non-zero if the gate fails. (Restored:
+# the 1.127 sync left `$(TEST_GATE)` referenced by `test`/`test-backend-merge`
+# with no definition, so the gate silently never ran.)
+TEST_GATE = $(if $(findstring xml,$(COV_REPORT)),uv run --directory backend coverage xml --fail-under=0 --include="$(PLATFORM_COVERAGE)" || echo "coverage xml failed; terminal gate still applies";) \
+	uv run --directory backend coverage report --include="$(PLATFORM_COVERAGE)" || [ $$status -ne 0 ] || status=2;
 
 # The backend suite runs against a throwaway Postgres (docker-compose.test.yml)
 # rather than the development one. The integration reset TRUNCATEs the tables
@@ -501,24 +511,57 @@ TEST_DB_ENV :=
 endif
 
 # Only the workflow's ephemeral service containers may use reduced durability.
-# A published port refuses connections on localhost on these runners, so the job
-# reaches each service through the Docker bridge gateway and the port Docker chose.
-# The gateway and port go to GITHUB_ENV, where every later step reads them.
+# Which host reaches a published service port depends on the runner: GitHub-hosted
+# runners publish it on loopback only (the Docker bridge gateway refuses), while
+# container jobs on self-hosted runners need the gateway. Probe both and write the
+# reachable host and the port Docker chose to GITHUB_ENV for every later step.
+ci-media-inspector:
+	@test "$(CI)" = true && test -n "$(GITHUB_PATH)"
+	bash scripts/ci_install_media_inspector.sh
+
+ci-browser-runtime-check:
+	@test "$(CI)" = true && test -n "$(GITHUB_ENV)"
+	@binary="$$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)"; \
+	test -n "$$binary" || { echo "No runner Chromium found for the acceptance tests"; exit 1; }; \
+	"$$binary" --version; \
+	echo "T3OS_TEST_CHROMIUM_EXECUTABLE=$$binary" >> "$(GITHUB_ENV)"
+
 ci-test-db-configure:
 	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)" && test -n "$(POSTGRES_PUBLISHED_PORT)"
 	@test -n "$(REDIS_CONTAINER)" && test -n "$(REDIS_PUBLISHED_PORT)" && test -n "$(GITHUB_ENV)"
+	# Parallel workers each run whole migration chains in one transaction and hold a
+	# lock per table and index; Postgres's default of 64 locks per transaction ran the
+	# shared lock table out ("out of shared memory", #232). The setting only applies at
+	# server start, so the workflow sets it through POSTGRES_INITDB_ARGS when the
+	# service container initializes; restarting Postgres here would kill the
+	# container (its PID 1) and a Docker restart drops the published-port proxy.
+	@# The readback below still asserts the setting took effect.
 	@for setting in fsync synchronous_commit full_page_writes; do \
 	  docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c "ALTER SYSTEM SET $$setting = off" || exit 1; \
 	done
 	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SELECT pg_reload_conf()'
-	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SHOW fsync' -c 'SHOW synchronous_commit' -c 'SHOW full_page_writes'
-	pg=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(POSTGRES_CONTAINER)") && \
-	  rd=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(REDIS_CONTAINER)") && \
-	  test -n "$$pg" && test -n "$$rd" && \
-	  echo "POSTGRES_HOST=$$pg" >> "$(GITHUB_ENV)" && \
-	  echo "POSTGRES_PORT=$(POSTGRES_PUBLISHED_PORT)" >> "$(GITHUB_ENV)" && \
-	  echo "REDIS_HOST=$$rd" >> "$(GITHUB_ENV)" && \
+	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SHOW fsync' -c 'SHOW synchronous_commit' -c 'SHOW full_page_writes' -c 'SHOW max_locks_per_transaction'
+	@test "$$(docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -tAc 'SHOW max_locks_per_transaction')" = 256
+	@pg_gw=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(POSTGRES_CONTAINER)"); \
+	  rd_gw=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(REDIS_CONTAINER)"); \
+	  test -n "$$pg_gw" && test -n "$$rd_gw" || { echo "service gateway not found" >&2; exit 1; }; \
+	  probe() { python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(2); sys.exit(s.connect_ex((sys.argv[1],int(sys.argv[2]))))' "$$1" "$$2"; }; \
+	  pick() { for h in 127.0.0.1 "$$2"; do if probe "$$h" "$$1"; then echo "$$h"; return 0; fi; done; return 1; }; \
+	  pg=$$(pick "$(POSTGRES_PUBLISHED_PORT)" "$$pg_gw") || { echo "Postgres published port unreachable on loopback or gateway" >&2; exit 1; }; \
+	  rd=$$(pick "$(REDIS_PUBLISHED_PORT)" "$$rd_gw") || { echo "Redis published port unreachable on loopback or gateway" >&2; exit 1; }; \
+	  echo "POSTGRES_HOST=$$pg" >> "$(GITHUB_ENV)"; \
+	  echo "POSTGRES_PORT=$(POSTGRES_PUBLISHED_PORT)" >> "$(GITHUB_ENV)"; \
+	  echo "REDIS_HOST=$$rd" >> "$(GITHUB_ENV)"; \
 	  echo "REDIS_PORT=$(REDIS_PUBLISHED_PORT)" >> "$(GITHUB_ENV)"
+	$(MAKE) --no-print-directory ci-test-db-diagnostics
+
+# Bounded storage measurements from the disposable service, run after the
+# shards whether they passed or failed. The script reports and never gates:
+# a crashed database must not hide the measurements or the test result.
+# `test_ci_parity.py` names it in CI_ONLY_TARGETS.
+ci-test-db-diagnostics:
+	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)"
+	bash scripts/ci_test_db_diagnostics.sh "$(POSTGRES_CONTAINER)"
 
 # `-n auto --maxprocesses 4`: run across worker processes. The integration
 # suite is I/O-bound on one Postgres and roughly halves; the unit suite is
@@ -555,6 +598,30 @@ test-backend-jobs-check:
 .PHONY: test-whatsapp-bridge-check
 test-whatsapp-bridge-check:
 	@test "$(BRIDGE_TESTS)" = success
+
+# The bridge's mocked-socket suite, run by shard 1 of CI's `test-shard` job
+# after it installs the bridge's own dependencies. `make install` does not
+# install those, so `check` does not reach this target; `test_ci_parity.py`
+# names it in CI_ONLY_TARGETS for that reason.
+.PHONY: test-whatsapp-bridge
+test-whatsapp-bridge:
+	cd integrations/whatsapp-bridge && node --test bridge.test.ts
+
+# The tailscale/SMB broker's Go suite and vet, with the build tag its README
+# pins. CI's `smb-broker` job runs this on broker-path changes (gated by
+# `scripts/ci_changed_scope.py`). The pinned Go 1.27.5 toolchain is not part
+# of `make install`, so `check` does not reach it; `test_ci_parity.py` names
+# it in CI_ONLY_TARGETS for that reason.
+.PHONY: test-smb-broker
+test-smb-broker:
+	cd integrations/tailscale-broker && go test -tags=ts_omit_webclient ./... && go vet -tags=ts_omit_webclient ./...
+
+# The broker adapter against a disposable Samba container. Needs Docker and
+# the pinned Go toolchain, so it is CI-only for the same reason as above;
+# CI's `smb-broker-samba` job runs it on broker-path changes.
+.PHONY: test-smb-broker-samba
+test-smb-broker-samba:
+	sh integrations/tailscale-broker/testdata/samba/run.sh
 
 # The ownership proof creates a root-owned fixture on CI's disposable runner.
 .PHONY: ci-whatsapp-ownership
@@ -595,6 +662,25 @@ test-fast:
 	$(TEST_DB_START)
 	$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --no-cov -n auto --maxprocesses 4 --dist=worksteal
 
+# The contracts this platform holds with Pydantic AI, its graph, Harness and Skills:
+# Code Mode and its checkpoints, guardrails and reviewers, Skills, and nested
+# delegation. `.github/workflows/agent-frameworks.yml` runs it against the locked
+# tuple and the newest one the lock allows. Unit-level, so no database.
+AGENT_FRAMEWORK_TESTS := \
+	tests/test_code_mode.py tests/test_code_mode_errors.py tests/test_code_continuation.py \
+	tests/test_code_diagnostics.py \
+	tests/test_guardrails_capability.py tests/test_guardrails_answer_tools.py tests/test_run_reviewer.py \
+	tests/test_skills.py tests/test_capability_layout.py tests/test_read_skill_loader.py \
+	tests/test_skill_package_runtime.py \
+	tests/test_subagents_capability.py tests/test_subagents_library_contract.py \
+	tests/test_subagent_nested_resume.py tests/test_delegation_seams.py \
+	tests/test_gated_delegation_resume.py tests/test_delegate_partial_reason.py \
+	tests/test_tool_text_shape.py tests/test_loop_guard.py
+
+.PHONY: test-agent-frameworks
+test-agent-frameworks:
+	uv run --directory backend pytest $(AGENT_FRAMEWORK_TESTS) -q --no-cov -n auto --maxprocesses 4
+
 # Integration tests only. These talk to a real database: the throwaway one above.
 test-integration:
 	$(TEST_DB_START)
@@ -628,9 +714,9 @@ security-report:
 	if [ -n "$$GITHUB_STEP_SUMMARY" ]; then \
 	  { echo "## Security refusal tests"; echo; \
 	    echo "$$count tests carry the security marker. Run them with: make test-security"; echo; \
-		    echo 'Download the security-tests artifact for the complete list.'; echo; \
-		    echo '<details><summary>First 100 tests (up to 500 characters each)</summary>'; echo; echo '```'; \
-		    head -n 100 backend/security-tests.txt | cut -c 1-500; echo '```'; echo; echo '</details>'; \
+		    echo 'download the security-tests artifact (security-tests.txt) for the complete list.'; echo; \
+		    echo '<details><summary>First 25 tests (up to 1000 characters each)</summary>'; echo; echo '```'; \
+		    head -n 25 backend/security-tests.txt | cut -c 1-1000; echo '```'; echo; echo '</details>'; \
 	  } >> "$$GITHUB_STEP_SUMMARY"; \
 	fi
 
@@ -732,22 +818,24 @@ mobile-check:
 # the whole of it; the script's own 0/1/75 is for callers that invoke it directly.
 AUDIT_ATTEMPTS ?= 3
 AUDIT_TIMEOUT ?= 30
-# The backend case of the frontend's AUDIT_IGNORE below: a finding with no
-# fixed release anywhere in its chain is named here, with the condition that
-# removes it, and the audit ignores that advisory only.
-#   PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405, PYSEC-2026-4406:
-#   orjson 3.13.0 is the latest release and pip-audit reports no fix for any
-#   of the four, so there is nothing to bump to. Sherman decided on
-#   2026-12-11 to suppress these four advisories rather than leave the
-#   required Security Scan red on a finding nobody can act on. Remove this
-#   entry once a fixed orjson releases and the lockfile takes it.
-AUDIT_IGNORE_VULNS ?= PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
+# The temporary Mirage exception (#4029) applies only to the reviewed pair of
+# locked releases. Set AUDIT_PY_IGNORE= to run without any exceptions. On this
+# fork it currently yields nothing: the patched meteorjson compatibility
+# package replaces upstream orjson throughout the resolved dependency graph,
+# so there are no default advisory exclusions. The pillow exception
+# (GHSA-rr9w-vmjp-9cg9, approved by Sherman 2026-12-22) applies only while
+# the lock pins pillow 13.0.0; the fix is in unreleased 13.1.0 and ImageMath
+# is unused in backend/app. Upgrading the lock expires it automatically.
+# Through the pinned interpreter, not system python3: the audit script uses
+# syntax a system Python older than the backend pin cannot parse, and a
+# SyntaxError in $(shell) silently empties the exception list.
+AUDIT_PY_IGNORE ?= $(shell uv run --directory backend python3 ../scripts/audit_dependencies.py --mirage-exceptions uv.lock) $(shell uv run --directory backend python3 ../scripts/audit_dependencies.py --pillow-exceptions uv.lock)
 
 audit:
 	cd backend && uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
 	uv run --directory backend python3 ../scripts/audit_dependencies.py requirements-audit.txt \
 		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT) \
-		-- $(addprefix --ignore-vuln ,$(AUDIT_IGNORE_VULNS))
+		-- $(addprefix --ignore-vuln ,$(AUDIT_PY_IGNORE))
 
 # The frontend half of the same job. `make audit` reads `backend/uv.lock`; this
 # reads `frontend/bun.lock`, which nothing checked until #1415 - `bun audit` was
@@ -764,22 +852,10 @@ audit:
 # by an entry in `overrides` there. Both are in the tree at the moment this
 # target was added: `next` and `postcss` raised, `nanoid` and `js-yaml` pinned
 # forward through their parents.
-AUDIT_LEVEL ?= high
-# The other case is a finding with no fixed release anywhere in its chain: it
-# is named here with the path it arrives by and the condition that removes it,
-# and the audit ignores that advisory only.
-#   GHSA-vfj7-8cjw-p6xm (CVE-2026-93687): braces <= 3.0.3 has no patched release.
-#   It reaches the tree only through eslint-config-next > @next/eslint-plugin-next
-#   > fast-glob > micromatch, a lint-time dependency that the built console does
-#   not ship. Remove when braces publishes a fix or @next/eslint-plugin-next
-#   drops fast-glob. bun matches advisories by their GHSA id, not the CVE.
-#   GHSA-fc5q-39xc-vjpf (CVE-2026-112366): picomatch <= 4.0.7 has no fixed
-#   release. The locked paths are lint/build/test tools and next-intl's source
-#   watcher, absent from the standalone image. Next's bundled matcher is traced
-#   only by image pattern checks; this build has no remote patterns and the
-#   fixed local pattern **. Requests cannot supply glob patterns. Track #3102;
-#   remove after an upstream fix, and reassess if runtime patterns change.
-AUDIT_IGNORE ?= GHSA-vfj7-8cjw-p6xm GHSA-fc5q-39xc-vjpf
+# Include low and moderate findings so dependency regressions are not hidden.
+AUDIT_LEVEL ?= low
+# The former braces and picomatch advisories were withdrawn by GitHub.
+AUDIT_IGNORE ?=
 
 audit-frontend:
 	cd frontend && bun audit --audit-level=$(AUDIT_LEVEL) $(addprefix --ignore=,$(AUDIT_IGNORE))
@@ -893,6 +969,18 @@ EVAL_ARGS ?=
 eval-retrieval:
 	@uv run --directory backend python ../evals/retrieval/run.py $(EVAL_ARGS)
 
+# The parsing benchmark (#3993): PDFs from simple prose to scans, broken files and
+# hostile drawings, each parsed by PyMuPDF and LiteParse with and without OCR and
+# scored on its words, order, headings, lists and tables. No model is called.
+# `eval-parsing-check` fails on a crash or a score below `baseline.json`. The OCR
+# runner fetches its pinned Tesseract English model on the first run.
+# `docs/parsing-eval.md` has the cases, the measures and how to move the baseline.
+eval-parsing:
+	@uv run --directory backend python ../evals/parsing/run.py $(EVAL_ARGS)
+
+eval-parsing-check:
+	@uv run --directory backend python ../evals/parsing/run.py --check
+
 .PHONY: eval-personal
 eval-personal:
 	@uv run --directory backend python ../evals/personal/run.py $(EVAL_ARGS)
@@ -931,7 +1019,7 @@ CHECK_DB_HOST ?= $(if $(POSTGRES_HOST),$(POSTGRES_HOST),127.0.0.1)
 # Where `test` reached its database: the throwaway one, or the one `CHECK_DB_PORT` names.
 INTEGRATION_DB_PORT = $(if $(TEST_DB_START),$(TEST_DB_PORT),$(CHECK_DB_PORT))
 
-check: lint test db-check test-frontend-cov build-frontend docs-build docs-slug-check audit audit-frontend licenses-check
+check: lint test db-check frontend-help test-frontend-cov build-frontend docs-build docs-slug-check audit audit-frontend licenses-check eval-parsing-check
 	@echo ""
 	@echo "All checks passed — every CI job except e2e."
 	@if ! python3 -c 'import socket; socket.create_connection(("$(CHECK_DB_HOST)", $(INTEGRATION_DB_PORT)), 1).close()' 2>/dev/null; then \
@@ -1261,6 +1349,7 @@ help:
 	@echo "Development:"
 	@echo "  make run           Start dev server (with hot reload)"
 	@echo "  make test          Run tests"
+	@echo "  make test-agent-frameworks  The Pydantic AI and Harness contracts alone"
 	@echo "  make lint          Every static check: ruff, ty, eslint, prettier, tsc, the guards, codespell"
 	@echo "  make desktop-dev   Open the desktop shell against a console you name"
 	@echo "  make desktop-build Package the desktop shell for this machine"
@@ -1284,6 +1373,10 @@ help:
 	@echo "Retrieval evaluation (billed model calls - see docs/retrieval-eval.md):"
 	@echo "  make eval-personal    Validate the personal assistant corpus; EVAL_ARGS= passes options"
 	@echo "  make eval-retrieval   Measure knowledge retrieval on the docs; EVAL_ARGS= passes options"
+	@echo ""
+	@echo "Parsing benchmark (no model calls - see docs/parsing-eval.md):"
+	@echo "  make eval-parsing        Parse every benchmark PDF and write a report; EVAL_ARGS= passes options"
+	@echo "  make eval-parsing-check  The same, failing on a crash or a regression against the baseline"
 	@echo ""
 	@echo "Database:"
 	@echo "  make db-init       Initialize database (start + migrate)"

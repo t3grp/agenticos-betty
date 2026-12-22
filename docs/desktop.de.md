@@ -1,5 +1,5 @@
 ---
-source_sha: "858eb18f25bc"
+source_sha: "0759c1debf16"
 ---
 
 # Die Desktop-App { #the-desktop-app }
@@ -87,7 +87,7 @@ sie sind keine Voraussetzung für die Wahl einer Verbindung.
 
 Beim Verbinden der Desktop-App können Sie statt der Serveradresse den ursprünglichen Einladungslink einfügen. Die App verbindet sich mit dessen Server und öffnet die Einladung; das Ziel bleibt beim Anmelden erhalten. Die Einladung wird nicht automatisch angenommen und ihr Token nicht in den nativen Einstellungen gespeichert. Die optionale Verbindungsprüfung wartet, bis die Einladung abgeschlossen ist.
 
-Der native Start unterstützt Englisch, Polnisch, Deutsch, Türkisch, Niederländisch, brasilianisches Portugiesisch Ukrainisch und Vietnamesisch. Die Konsole unterstützt
+Der native Start unterstützt Englisch, Polnisch, Deutsch, Türkisch, Niederländisch, brasilianisches Portugiesisch Ukrainisch, Vietnamesisch, vereinfachtes Chinesisch und traditionelles Chinesisch. Die Konsole unterstützt
 zusätzlich Französisch.
 Die Auswahl wird an die Konsole übergeben; die gespeicherte Kontosprache hat
 weiterhin Vorrang. Lokal wird ein Arbeitsbereichsname abgefragt; ein separater
@@ -318,7 +318,9 @@ Der Chat füllt den Inhaltsbereich ab der Oberkante, ohne eigene Ziehleiste oder
 Seitenabstand. Das Fenster lässt sich am Kopf der Chatliste ziehen; die Schaltflächen
 bleiben anklickbar.
 
-**Erscheinungsbild** im Kontomenü bietet den Hell-/Dunkelmodus sowie Standard,
+Öffnen Sie im Kontomenü **Erscheinungsbild → Graustufen**. Im hellen und
+dunklen Modus ist **Sanft** voreingestellt. **Klassisch** stellt die ursprünglichen
+Farben wieder her. Die App speichert die Auswahl auf diesem Gerät. Zur Wahl stehen Standard,
 Glass, Graphite, Midnight und Paper mit Vorschauen. Der Menüeintrag nennt den
 aktuellen Stil. Es sind dieselben Einstellungen wie unter
 **Einstellungen → Profil → Erscheinungsbild**; ein Stilwechsel behält den
@@ -550,7 +552,9 @@ Was passiert, der Reihe nach:
    das httpOnly-Cookie mit einer vorgemerkten Einladung lesen und anhängen kann.
 2. Das Fenster sieht dann eine Navigation zu `/api/v1/oauth/<provider>/login` des
    _Deployments_, übergibt sie mit angehängtem `client=desktop` und frisch
-   erzeugtem `desktop_nonce` an den System-Browser und folgt ihr nicht.
+   erzeugtem `desktop_nonce` an den System-Browser und folgt ihr nicht. Wenn API und
+   Konsole unterschiedliche Adressen verwenden, fragt die Desktop-App die Adresse
+   der öffentlichen API des Deployments bei der Konsole ab.
 3. Sie melden sich dort an, in einem echten Browser mit Ihren eigenen Passwörtern,
    Erweiterungen und welchem zweiten Faktor auch immer.
 4. Der Callback des Deployments erkennt, dass dieser Versuch ein Desktop-Versuch

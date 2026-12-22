@@ -1,3 +1,4 @@
+import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -14,8 +15,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 
+import type { RawMessage } from "@/lib/conversation-to-chat";
 import { announceChange } from "@/lib/live-updates";
 import type { ChangeEvent } from "@/types/change-events";
+import type { Conversation, ConversationMessage } from "@/types/conversation";
 import { messageOf } from "./composer-editor";
 import { ChatContainer } from "./chat-container";
 import { ConversationSidebar } from "./conversation-sidebar";
@@ -25,7 +28,7 @@ import { apiClient } from "@/lib/api-client";
 import { useConversations } from "@/hooks/use-conversations";
 import type { ConversationWorkspace } from "@/lib/conversation-workspace-api";
 import type { Project } from "@/types/projects";
-import type { ConversationCost, ConversationMessage } from "@/types";
+import type { ConversationCost } from "@/types";
 import type { ConversationForkRead } from "@/lib/conversation-forks-api";
 import type { ConversationMessageSearchTarget } from "@/lib/conversation-message-search-api";
 import type { RoomParticipantRead } from "@/types/room";
@@ -55,10 +58,14 @@ import { TeamRoomComposer } from "./team-room-composer";
  * asserting on `delegations` proves the state; this proves what the reader gets.
  */
 
-// Off for every test but the one that runs in the desktop app.
-const shell = vi.hoisted(() => ({ desktop: false, local: vi.fn() }));
+const shell = vi.hoisted(() => ({ desktop: false, ios: false, local: vi.fn() }));
 vi.mock("@/hooks/use-shell", () => ({
-  useShell: () => (shell.desktop ? { platform: "macos", window: "main" } : null),
+  useShell: () =>
+    shell.ios
+      ? { platform: "ios", window: "main", nativeDictation: true }
+      : shell.desktop
+        ? { platform: "macos", window: "main" }
+        : null,
 }));
 vi.mock("@/lib/desktop/commands", async (original) => ({
   ...(await original<typeof import("@/lib/desktop/commands")>()),
@@ -325,6 +332,12 @@ function loadTranscript(
 // It lengthens only the wait before a real failure is reported; nothing asserted
 // changes. Set once for the file, which vitest runs in modules of its own.
 const SETTLE = { timeout: 5000 };
+
+/** Open the "⋯" menu of the transcript's last message, once it has one. */
+async function openLastMenu() {
+  const menus = await screen.findAllByRole("button", { name: "More actions" }, SETTLE);
+  await userEvent.click(menus.at(-1)!);
+}
 beforeAll(() => configure({ asyncUtilTimeout: SETTLE.timeout }));
 
 beforeEach(() => {
@@ -342,24 +355,26 @@ beforeEach(() => {
   // one that owns the session, which would clear the conversation - and so the
   // panels - for a reason that has nothing to do with this test.
   get.mockImplementation((url: string) =>
-    url.startsWith("/auth/me")
-      ? Promise.resolve({ ...SIGNED_IN, access_token: "t-1" })
-      : url === "/conversations/background-tasks"
-        ? Promise.resolve([])
-        : url === "/me/permissions"
-          ? // A real shape, not the list fallback: `usePermissions` reads
-            // `data.permissions` off whatever this answers.
-            Promise.resolve({
-              organization_id: "org-1",
-              role: "member",
-              is_app_admin: false,
-              permissions: [],
-            })
-          : url === "/orgs" && organization.current !== null
-            ? Promise.resolve({ items: [organization.current], total: 1 })
-            : /^\/agents\/[^/]+\/dictation$/.test(url)
-              ? Promise.resolve(readiness.current)
-              : Promise.resolve({ items: [], total: 0 }),
+    url === "/users/me/ai-processing"
+      ? Promise.resolve({ providers: [], consented_at: "2026-01-01T00:00:00Z" })
+      : url.startsWith("/auth/me")
+        ? Promise.resolve({ ...SIGNED_IN, access_token: "t-1" })
+        : url === "/conversations/background-tasks"
+          ? Promise.resolve([])
+          : url === "/me/permissions"
+            ? // A real shape, not the list fallback: `usePermissions` reads
+              // `data.permissions` off whatever this answers.
+              Promise.resolve({
+                organization_id: "org-1",
+                role: "member",
+                is_app_admin: false,
+                permissions: [],
+              })
+            : url === "/orgs" && organization.current !== null
+              ? Promise.resolve({ items: [organization.current], total: 1 })
+              : /^\/agents\/[^/]+\/dictation$/.test(url)
+                ? Promise.resolve(readiness.current)
+                : Promise.resolve({ items: [], total: 0 }),
   );
   organization.current = null;
   readiness.current = {
@@ -395,6 +410,32 @@ beforeEach(() => {
   voiceCall.call = initialCall;
 });
 
+function chooseAgent(id = "a-1") {
+  const base = get.getMockImplementation()!;
+  get.mockImplementation((url: string) =>
+    url === "/agents"
+      ? Promise.resolve({
+          items: [{ id, name: "AgenticOS", status: "published", slug: "agenticos", can_run: true }],
+          total: 1,
+        })
+      : base(url),
+  );
+  useAgentSelectionStore.setState({ selectedAgentId: id });
+}
+
+it.each([null, "removed-agent"])(
+  "keeps a draft without a valid agent (%s)",
+  async (selectedAgentId) => {
+    useAgentSelectionStore.setState({ selectedAgentId });
+    mount(undefined, undefined, undefined, undefined, true);
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
+    await userEvent.type(editor, "Keep this{Enter}");
+    expect(messageOf(editor)).toBe("Keep this");
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(socket.send).not.toHaveBeenCalledWith(expect.objectContaining({ message: "Keep this" }));
+  },
+);
+
 const composerLayouts = [
   { layout: "standard", mainChat: false },
   { layout: "minimal", mainChat: true },
@@ -404,6 +445,7 @@ it.each(composerLayouts)(
   "keeps Stop keyboard-accessible after activating Send ($layout)",
   async ({ mainChat }) => {
     const user = userEvent.setup();
+    chooseAgent();
     mount(undefined, undefined, undefined, undefined, mainChat);
     const editor = await screen.findByRole("textbox", { name: /^Message / });
     await user.type(editor, "First prompt");
@@ -422,6 +464,7 @@ it.each(composerLayouts)(
   "keeps the draft if the turn completes mid-click on Stop ($layout)",
   async ({ mainChat }) => {
     const user = userEvent.setup();
+    chooseAgent();
     mount(undefined, undefined, undefined, undefined, mainChat);
     const editor = await screen.findByRole("textbox", { name: /^Message / });
     await user.type(editor, "First prompt{Enter}");
@@ -475,6 +518,7 @@ describe("the chat container - answering a durable question", () => {
       content: "Ask about format",
       timestamp: new Date(),
     });
+    chooseAgent();
     mount(undefined, undefined, undefined, undefined, true);
     const editor = await screen.findByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "My unsent draft");
@@ -499,6 +543,11 @@ describe("the chat container - answering a durable question", () => {
       false,
     );
     expect(messageOf(editor)).toBe("");
+    const [guard] = Object.values(useUnsavedChangesStore.getState().sources);
+    expect(guard).toBeDefined();
+    act(() => guard!.discard());
+    expect(screen.queryByText("My unsent draft")).toBeNull();
+    expect(Object.keys(useUnsavedChangesStore.getState().sources)).toHaveLength(0);
   });
 
   describe("the chat header's model selection reaches the next request", () => {
@@ -511,7 +560,9 @@ describe("the chat container - answering a durable question", () => {
             permissions: [
               { permission: "agents:view", scope: "all" },
               { permission: "agents:run", scope: "all" },
-              { permission: "connections:manage", scope: "all" },
+              // Choosing another model in the header is `models:manage`:
+              // without it the selector is a read-only pill, not a button.
+              { permission: "models:manage", scope: "all" },
             ],
           });
         if (url.startsWith("/agents") && !url.includes("/dictation") && !url.includes("/voice"))
@@ -2031,6 +2082,29 @@ describe("the chat container - server dictation", () => {
     expect(useComposerIntentStore.getState().intent).toBeNull();
   });
 
+  it("uses the iPhone recorder for browser dictation and keeps the configured server provider", async () => {
+    const { dictateOnIOS } = await import("@/lib/mobile/dictation");
+    shell.ios = true;
+    try {
+      const server = { ...readiness.current, format: "webm" };
+      readiness.current = { ...server, engine: "browser", requested: false };
+      const view = mount();
+      await waitFor(() => expect(dictation.send).toBe(dictateOnIOS));
+      expect(dictation.format).toBe("wav");
+      fireEvent.click(await screen.findByRole("button", { name: "Voice input" }));
+      expect(dictation.start).toHaveBeenCalledOnce();
+      expect(upload).not.toHaveBeenCalled();
+      view.unmount();
+
+      readiness.current = server;
+      mount();
+      await waitFor(() => expect(dictation.format).toBe("webm"));
+      expect(dictation.send).not.toBe(dictateOnIOS);
+    } finally {
+      shell.ios = false;
+    }
+  });
+
   it("dictates in the browser for an agent whose switch is off or has no provider", async () => {
     readiness.current = { ...readiness.current, engine: "browser", requested: false };
     dictation.phase = "transcribing";
@@ -2567,6 +2641,29 @@ describe("the chat container - an answer still being written after its person le
     });
   });
 
+  it("checks an unsaved answer by following its running turn and re-reading the transcript", async () => {
+    useConversationStore.getState().setCurrentConversationId(LEFT);
+    loadTranscript([
+      {
+        id: "m-1",
+        conversation_id: LEFT,
+        role: "user",
+        content: "Write me a rollout plan",
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    mount();
+    const check = await screen.findByRole("button", { name: "Check for it" });
+    socket.send.mockClear();
+    await userEvent.click(check);
+    expect(socket.send).toHaveBeenCalledWith({ type: "attach", conversation_id: LEFT });
+    expect(await screen.findByText("Checked the saved conversation.")).toBeVisible();
+    unsaved = 0;
+    await userEvent.click(check);
+    expect(await screen.findByText("Here is the rollout plan")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Check for it" })).toBeNull();
+  });
+
   it("uses the persisted run start for a resumed stream and its sidebar clock", async () => {
     useConversationStore.getState().setCurrentConversationId(LEFT);
     const started = running!;
@@ -2833,6 +2930,95 @@ describe("the chat container - an answer still being written after its person le
 });
 
 describe("the chat container - @-mentions (#2189)", () => {
+  it.each(["own", "other-text", "other-file"])(
+    "retries the failed participant respecting prompt ownership (%s)",
+    async (source) => {
+      useAgentSelectionStore.setState({ selectedAgentId: "a-first" });
+      useConversationStore.getState().setCurrentConversationId("c-handoff");
+      const common = { conversation_id: "c-handoff", created_at: "2026-10-01T12:00:00Z" };
+      const history = [
+        {
+          ...common,
+          id: "question",
+          role: "user",
+          content: "Review @First",
+          sender: {
+            user_id: source === "own" ? SIGNED_IN.id : "other",
+            name: "Sender",
+            has_avatar: false,
+            avatar_color: null,
+          },
+          parts: [
+            {
+              type: "mention",
+              mention_kind: "participant",
+              mention_id: "a-first",
+              text: "First",
+            },
+          ],
+          files:
+            source === "other-text"
+              ? []
+              : [
+                  {
+                    id: "file-1",
+                    filename: "paste.txt",
+                    mime_type: "text/plain",
+                    file_type: "text",
+                  },
+                ],
+        },
+        {
+          ...common,
+          id: "answer",
+          role: "assistant",
+          agent_id: "a-first",
+          content: "Passing it on",
+        },
+        {
+          ...common,
+          id: "failure",
+          role: "assistant",
+          agent_id: "a-second",
+          content: "",
+          run_status: "failed",
+          run_error: "Model not found",
+        },
+      ] satisfies RawMessage[];
+      // loadTranscript, not a bare setCurrentMessages: the fork only copies the
+      // conversation store's messages into the chat when the loadedTranscript
+      // identity matches, and a bare seed leaves it null.
+      loadTranscript(history as never);
+      mount();
+      if (source === "other-file") {
+        await screen.findByText("Model not found");
+        expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+        return;
+      }
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      act(() => useAgentSelectionStore.getState().select("a-first"));
+      await userEvent.click(retry);
+      await waitFor(() =>
+        expect(socket.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            ...(source === "own" ? { retry_of: "question", file_ids: ["file-1"] } : {}),
+            agent_id: "a-second",
+            message: "Review @First",
+          }),
+        ),
+      );
+      const sent = socket.send.mock.calls
+        .map(([frame]) => frame as Record<string, unknown>)
+        .find((frame) => frame.message === "Review @First");
+      if (source === "other-text") {
+        expect(sent).not.toHaveProperty("retry_of");
+        return;
+      }
+      expect(sent).not.toHaveProperty("mentions");
+      expect(useChatStore.getState().messages.filter((m) => m.role === "user")).toHaveLength(1);
+    },
+  );
+
   it("sends what was picked with the message and draws it on the question", async () => {
     // Found live: the composer held the chip, and the container's send dropped it.
     const base = get.getMockImplementation()!;
@@ -2844,7 +3030,7 @@ describe("the chat container - @-mentions (#2189)", () => {
           })
         : base(url),
     );
-    useAgentSelectionStore.setState({ selectedAgentId: "a-chief" });
+    chooseAgent("a-chief");
     socket.send.mockClear();
     mount();
 
@@ -3459,6 +3645,7 @@ describe("routine answers arriving in the open source conversation", () => {
 });
 
 it("keeps the draft focused when tapping dock buttons while leaving keyboard focus available", async () => {
+  chooseAgent();
   mount();
   const editor = await screen.findByRole("textbox", { name: /^Message / });
   await userEvent.type(editor, "An unsent phone draft");
@@ -3505,9 +3692,8 @@ describe("the chat container - forking a conversation (#2762)", () => {
     vi.mocked(apiClient.post).mockResolvedValue({ id: "c-fork", title: "Pricing" });
     mount();
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Fork into a new conversation" }, SETTLE),
-    );
+    await openLastMenu();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Fork into a new conversation" }));
 
     await waitFor(() =>
       expect(apiClient.post).toHaveBeenCalledWith("/conversations/c-mine/fork", {
@@ -3535,16 +3721,12 @@ describe("the chat container - forking a conversation (#2762)", () => {
     let finish: (value: unknown) => void = () => undefined;
     vi.mocked(apiClient.post).mockReturnValue(new Promise((resolve) => (finish = resolve)));
     mount();
-    const fork = await screen.findByRole(
-      "button",
-      { name: "Fork into a new conversation" },
-      SETTLE,
-    );
-
-    await userEvent.click(fork);
-    expect(fork).toBeDisabled();
-    expect(fork).toHaveAttribute("aria-busy", "true");
-    await userEvent.click(fork);
+    await openLastMenu();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Fork into a new conversation" }));
+    await openLastMenu();
+    const forking = screen.getByRole("menuitem", { name: "Forking conversation…" });
+    expect(forking).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(forking);
     finish({ id: "c-fork", title: "Pricing" });
 
     await waitFor(() =>
@@ -3560,7 +3742,8 @@ describe("the chat container - forking a conversation (#2762)", () => {
     mount();
 
     await screen.findByText("Start at 10.", undefined, SETTLE);
-    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    await openLastMenu();
+    expect(screen.queryByRole("menuitem", { name: "Fork into a new conversation" })).toBeNull();
   });
 
   it("creates a side thread in its own scope without switching the main transcript or URL", async () => {
@@ -3726,7 +3909,10 @@ describe("the chat container - a conversation shared with the reader", () => {
       ],
       review_configs: [],
     });
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled();
+    expect(approve.closest("[data-chat-approval-overlay]")).toHaveClass("absolute", "bottom-full");
+    expect(approve.closest("[data-chat-composer-region]")).toBeNull();
     expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
   });
 
@@ -3885,12 +4071,16 @@ describe("the chat container - a conversation shared with the reader", () => {
     const { container } = mount(id, undefined, undefined, undefined, true, <ConversationSidebar />);
 
     expect(await screen.findByText("Here is the plan for the older chat.")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    await openLastMenu();
+    expect(screen.queryByRole("menuitem", { name: "Fork into a new conversation" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
     await act(async () => pendingMetadata.resolve(metadata));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Fork into a new conversation" })).toBeVisible();
       expect(screen.getByRole("button", { name: "Earlier plan" })).toBeVisible();
     }, SETTLE);
+    await openLastMenu();
+    expect(screen.getByRole("menuitem", { name: "Fork into a new conversation" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
     const menu = openChatMenu(container);
     await waitFor(() => {
       expect(menu.getByRole("heading", { name: "Their plan" })).toBeVisible();
@@ -4211,6 +4401,60 @@ it("checks a listed channel participant's view-only share before enabling the co
   mount();
   expect(await screen.findByText("Shared with you as read-only")).toBeVisible();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+});
+
+it("allows continuing a teammate's project chat without management actions", async () => {
+  const chat: Conversation = {
+    id: "c-project",
+    title: "Project plan",
+    project_id: "p-1",
+    user_id: "starter",
+    created_at: "2026-11-06T10:00:00Z",
+    updated_at: null,
+    is_archived: false,
+    agents: [],
+  };
+  const message: ConversationMessage = {
+    id: "m-project",
+    conversation_id: chat.id,
+    role: "assistant",
+    content: "Here is the project plan.",
+    created_at: chat.created_at,
+  };
+  const base = get.getMockImplementation()!;
+  get.mockImplementation((url: string) => {
+    if (url.startsWith("/conversations?")) {
+      return Promise.resolve({ items: [chat], total: 1 });
+    }
+    if (url === `/conversations/${chat.id}/metadata`) {
+      return Promise.resolve({ ...chat, share_permission: null });
+    }
+    if (url === `/conversations/${chat.id}/room-requests`) {
+      return Promise.resolve({ items: [], total: 0, can_post: true });
+    }
+    if (url === `/conversations/${chat.id}/messages?latest=true&limit=101&top_level_only=true`) {
+      return Promise.resolve({ items: [message], total: 1, cost: null });
+    }
+    return base(url);
+  });
+  window.history.replaceState(null, "", `/chat?id=${chat.id}`);
+  const { container } = mount(
+    chat.id,
+    undefined,
+    undefined,
+    undefined,
+    true,
+    <ConversationSidebar />,
+  );
+
+  expect(await screen.findByText(message.content)).toBeVisible();
+  const composer = await screen.findByRole("textbox", { name: /^Message / });
+  expect(composer).not.toBeDisabled();
+  expect(composer).not.toHaveAttribute("aria-disabled", "true");
+  const menu = openChatMenu(container);
+  expect(menu.queryByRole("button", { name: "Rename" })).toBeNull();
+  expect(menu.queryByRole("button", { name: "Archive" })).toBeNull();
+  expect(menu.queryByRole("button", { name: "Delete" })).toBeNull();
 });
 
 it("marks an open shared thread read again when its cached row receives another answer", async () => {

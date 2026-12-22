@@ -8,14 +8,14 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, JsonValue, ValidationInfo, field_validator
+from pydantic import ConfigDict, Field, JsonValue, ValidationInfo, field_validator, model_validator
 
 from app.db.models.agent_run import PartialReason
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.mcp_app import McpAppRead
 from app.schemas.mention import MentionKind
+from app.schemas.message_reaction import ReactionGroup
 from app.schemas.room_participant import RoomMentionRead
-from app.schemas.room_reaction import RoomMessageReactionRead
 from app.schemas.room_thread import RoomThreadMovedStubRead, RoomThreadSummary
 
 if TYPE_CHECKING:
@@ -309,6 +309,14 @@ class ToolCallComplete(BaseSchema):
 class ToolCallRead(ToolCallBase):
     tool_id: str | None = None
     presentation_kind: Literal["draft", "generic", "platform"] | None = None
+    ui_visibility: Literal["redacted", "private"] | None = Field(
+        default=None,
+        description=(
+            "How the agent's author hid this call from the people using it. Null for a "
+            "public call. A reader who may not view the agent's configuration never "
+            "receives a private call, and receives a redacted one without its result"
+        ),
+    )
     """Schema for reading a tool call (API response)."""
 
     id: UUID
@@ -326,6 +334,19 @@ class ToolCallRead(ToolCallBase):
     mcp_app: McpAppRead | None = Field(
         default=None,
         description="The page the call's MCP server shows with it, where its connection shows pages.",
+    )
+    approval_id: UUID | None = Field(
+        default=None, description="The approval that let this gated call run, if one did."
+    )
+    decided_via: Literal["click", "standing", "plan"] | None = Field(
+        default=None,
+        description=(
+            "How that approval was given: a person's click on the call, a conversation's "
+            "standing consent, or a click on a plan listing it. Null for an ungated call"
+        ),
+    )
+    plan_approval_id: UUID | None = Field(
+        default=None, description="The plan's own approval, when `decided_via` is `plan`."
     )
 
 
@@ -497,6 +518,24 @@ class MessageReplyRef(BaseSchema):
     )
 
 
+class MessageReactionRead(ReactionGroup):
+    """One emoji on a message, from either reaction store, as the reader sees it.
+
+    Room reactions and chat reactions are stored apart (the fork's rooms and
+    upstream's chat), but a transcript reads one list: `reacted_by_me` is the
+    room spelling of `mine`, kept in step so both readers see their own mark.
+    """
+
+    reacted_by_me: bool = False
+
+    @model_validator(mode="after")
+    def _own_mark_agrees(self) -> MessageReactionRead:
+        own = self.mine or self.reacted_by_me
+        self.mine = own
+        self.reacted_by_me = own
+        return self
+
+
 class MessageRead(MessageBase, TimestampSchema):
     """Schema for reading a message (API response)."""
 
@@ -506,7 +545,7 @@ class MessageRead(MessageBase, TimestampSchema):
         default=None, description="Stable transcript order for persisted messages"
     )
     room_mentions: list[RoomMentionRead] = Field(default_factory=list)
-    reactions: list[RoomMessageReactionRead] = Field(
+    reactions: list[MessageReactionRead] = Field(
         default_factory=list,
         description="Aggregated human emoji reactions for the current signed-in reader",
     )
@@ -611,6 +650,10 @@ class MessageRead(MessageBase, TimestampSchema):
         default=None,
         description="The version number behind agent_version_id - a UUID names nothing to a reader",
     )
+    run_step_names: list[str] = Field(
+        default_factory=list,
+        description="Up to 64 recent tool calls for a question missing its reply. Names do not imply success.",
+    )
     run_status: str | None = Field(
         default=None,
         description=(
@@ -623,6 +666,15 @@ class MessageRead(MessageBase, TimestampSchema):
     run_error: str | None = Field(
         default=None,
         description="The safe failure explanation for a failed run, never a raw provider exception",
+    )
+    run_waiting_reason: str | None = Field(
+        default=None,
+        description=(
+            "Why a run waiting for approval did not continue once its calls were decided, "
+            "as a code: `ask_all_owner_lost_configuration` when the person who turned on "
+            "asking about every tool may no longer view the agent's configuration. A plain "
+            "string, so a value added later never breaks an older reader"
+        ),
     )
     run_started_at: datetime | None = Field(
         default=None, description="The parent run start shared by transcript and sidebar timers"

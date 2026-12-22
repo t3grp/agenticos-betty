@@ -36,24 +36,30 @@ export type Messages = Record<string, unknown>;
 
 /** What a public page outside the sign-in group reads beyond `ROOT_NAMESPACES`, by route directory. */
 export const PUBLIC_ROUTE_NAMESPACES = {
-  a: ["artifacts", "sharedAttribution", "states", "ui"],
+  a: ["artifacts", "files", "sharedAttribution", "states", "time", "ui"],
   e: [
     "agents",
+    "approvalFeedback",
     "artifacts",
-    "avatarColor",
     "browse",
+    "browserContinuation",
+    "browserCredentials",
+    "browserProcedureTeaching",
     "capabilityGuide",
     "codingAccounts",
     "durableTasks",
+    "environmentConnection",
     "files",
     "hosted",
+    "organizations",
     "phone",
     "states",
+    "tables",
     "time",
     "ui",
   ],
-  f: ["publicForm"],
-  shared: ["artifacts", "sharedAttribution", "states", "ui"],
+  f: ["artifacts", "files", "publicForm", "states", "time", "ui", "workflows"],
+  shared: ["artifacts", "files", "sharedAttribution", "states", "time", "ui"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type PublicRoute = keyof typeof PUBLIC_ROUTE_NAMESPACES;
@@ -125,8 +131,7 @@ export async function getConsoleMessages(
   const all = (await getMessages()) as Messages;
   const session = await getConsoleSessionState();
   if (session === "session-expired") return null;
-  if (session === "signed-out")
-    return pickNamespaces(all, SIGNED_OUT_CONSOLE_NAMESPACES[layout]);
+  if (session === "signed-out") return pickNamespaces(all, SIGNED_OUT_CONSOLE_NAMESPACES[layout]);
 
   const messages = omitNamespaces(all, GATED_NAMESPACES);
   const access = withBettyTour ? await requireBetty() : "denied";
