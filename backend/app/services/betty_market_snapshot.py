@@ -66,7 +66,7 @@ def _valid_identifier(value: object, *, optional: bool = False) -> bool:
 
 def _valid_revision(value: object) -> bool:
     # bool is an int subclass, so use an exact type check.
-    return type(value) is int and value >= 0
+    return type(value) is int and value >= 1
 
 
 def _utc_instant(value: object) -> datetime | None:
