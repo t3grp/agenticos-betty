@@ -61,6 +61,7 @@ from app.schemas.betty_phase3 import (
     ChannelRoutingRequest,
     ConnectorsSecurityRequest,
     DeploymentAwsRequest,
+    FirecrawlScrapeRequest,
     LearningLoopRequest,
     LearningOutcomeInput,
     OrchestratorDraftRequest,
@@ -268,6 +269,8 @@ def status() -> Phase3Envelope:
             "enable_env": ENABLED_ENV,
             "modules": modules,
             "bedrock": bedrock_status(),
+            "firecrawl": firecrawl_status(),
+            "bee": bee_status(),
         }
     )
 
@@ -2394,4 +2397,183 @@ async def bedrock_draft(
             },
         },
         request.module,
+    )
+
+
+# Integrations surface (refs #387): Bedrock, Firecrawl, KB ingestion and
+# BEE in one honest status. Configuration shape only - no ids, labels,
+# models or key values - and every live claim stays unverified until a
+# signed-in/deployment check proves it. Nothing here enables anything:
+# each integration keeps its own default-off flag and terms/owner gate.
+
+BEE_ENABLED_ENV = "BETTY_BEE_WORKFLOWS_ENABLED"
+BEE_ORGANIZATION_ENV = "BETTY_BEE_ORGANIZATION_ID"
+# The six job sources whose terms/robots refuse automated collection.
+# They stay refused here: no bypass, no Firecrawl route-around; an
+# official feed or a licence is the only way back in.
+BEE_REFUSED_SOURCES = (
+    "linkedin.com",
+    "indeed.com",
+    "glassdoor.com",
+    "jobstreet.com",
+    "seek.com",
+    "glints.com",
+)
+
+
+def firecrawl_status() -> dict[str, Any]:
+    """Firecrawl provider shape (default-off, public data only)."""
+    from app.betty_phase3 import phase3_firecrawl_provider as provider
+
+    return provider.status()
+
+
+def bee_status() -> dict[str, Any]:
+    """BEE workflow registry/status, honestly not-running by default.
+
+    The intake/promote graph, schedule, tables and payload ingress are
+    in this codebase; whether they are provisioned/published/running in
+    the deployed BettyOS is a deployment fact this stateless status
+    cannot prove, so `running_verified` stays false either way.
+    """
+    enabled = os.environ.get(BEE_ENABLED_ENV) == "1"
+    pinned = bool(os.environ.get(BEE_ORGANIZATION_ENV, "").strip())
+    return {
+        "enabled": enabled,
+        "enable_env": BEE_ENABLED_ENV,
+        "organization_pinned": pinned,
+        "organization_env": BEE_ORGANIZATION_ENV,
+        "state": "enabled_unverified_live" if enabled and pinned else "not_running_default_off",
+        "running_verified": False,
+        "workflow": {
+            "slug": "bee-intake-promote",
+            "name": "BEE intake and promote",
+            "schedule_cron": "30 6,18 * * *",
+            "timezone": "Asia/Singapore",
+            "ingress": "POST /api/v1/bee/payloads (staged payload, one-hour TTL)",
+            "tables": ["bee_sources", "bee_observations", "bee_inventory", "bee_sync_runs"],
+            "fail_closed": "a tick with nothing fresh staged fails; no silent re-ingest",
+        },
+        "sources": [
+            {
+                "host": host,
+                "state": "refused_terms_robots",
+                "route": "official feed or licence only; no scraping bypass",
+            }
+            for host in BEE_REFUSED_SOURCES
+        ],
+        "owner_sign_off_required": True,
+    }
+
+
+def integrations_status() -> dict[str, Any]:
+    """All four integrations, each with its exact remaining live ask."""
+    return {
+        "bedrock": {
+            **bedrock_status(),
+            "live_ask": (
+                "signed-in Betty workspace check: Bedrock profile label/model "
+                "in Settings, deployment env names set, synthetic draft "
+                "returning mode=bedrock (betty-docs/betty-phase3-bedrock.md)"
+            ),
+        },
+        "firecrawl": {
+            **firecrawl_status(),
+            "live_ask": (
+                "FIRECRAWL_API_KEY in the BettyOS deployment secure store plus "
+                "BETTY_PHASE3_FIRECRAWL_ENABLED=1, then one cleared public "
+                "source pilot; plan/credits confirmed by the account owner"
+            ),
+        },
+        "kb_ingestion": {
+            "formats": ["csv", "xlsx", "pdf", "docx", "txt", "json"],
+            "pdf_docx_reader": "DocumentText (PyMuPDF / python-docx), same as chat attachments",
+            "synthetic_pdf_docx_e2e_tests": True,
+            "live_verified": False,
+            "live_ask": "signed-in upload of a synthetic pdf/docx on the KB ingestion tab",
+            "owner_sign_off_required": True,
+        },
+        "bee": {
+            **bee_status(),
+            "live_ask": (
+                "provision/publish bee-intake-promote in the pinned Betty "
+                "organization, stage a synthetic payload, prove pointer "
+                "advance and fail-closed tick; six job sources need an "
+                "official feed or licence decision per source"
+            ),
+        },
+    }
+
+
+def firecrawl_status_envelope() -> Phase3Envelope:
+    return _envelope(firecrawl_status(), "firecrawl_provider")
+
+
+def bee_status_envelope() -> Phase3Envelope:
+    return _envelope(bee_status(), "bee")
+
+
+def integrations_status_envelope() -> Phase3Envelope:
+    """Answered while disabled, like `status`, so the console can explain."""
+    return _envelope(integrations_status(), "integrations")
+
+
+def integrations_synthetic() -> Phase3Envelope:
+    """The Integrations tab payload; same default-off synthetic gate."""
+    _require_enabled()
+    return _envelope(
+        {"summary": {"integrations": 4}, **integrations_status()},
+        "integrations",
+    )
+
+
+async def firecrawl_scrape(request: FirecrawlScrapeRequest) -> Phase3Envelope:
+    """Scrape one cleared public URL via Firecrawl, or answer synthetic.
+
+    Terms/robots/host refusals are validation errors naming the gate;
+    disabled/unkeyed answers the labelled synthetic stand-in; a live
+    vendor failure answers synthetic with the failure type only, never
+    vendor text. The markdown is a draft for the owner role; nothing
+    persists or commits.
+    """
+    _require_enabled()
+    from app.betty_phase3 import phase3_firecrawl_provider as provider
+
+    source = provider.ProviderSource(
+        source_id=request.source_id,
+        provider=provider.ProviderKind.FIRECRAWL,
+        url=request.url,
+        terms=provider.TermsGate(request.terms),
+        robots_allowed=request.robots_allowed,
+        owner_role=request.owner_role,
+        tier=request.tier,
+    )
+    reason = provider.gate(source)
+    if reason:
+        raise ValidationError(
+            message="Firecrawl source refused by the terms/robots gate",
+            details={"reason": reason},
+        )
+    try:
+        result = await provider.scrape_live(source)
+        mode = "synthetic_fallback" if result.synthetic else "firecrawl"
+        fallback_reason = "firecrawl_disabled_or_unkeyed" if result.synthetic else None
+    except RuntimeError as exc:
+        result = provider.synthetic_scrape(source)
+        mode = "synthetic_fallback"
+        fallback_reason = f"live_call_failed:{exc}"
+    return _envelope(
+        {
+            "mode": mode,
+            "fallback_reason": fallback_reason,
+            "source_id": result.source_id,
+            "provider": result.provider.value,
+            "markdown": result.markdown,
+            "provenance": result.provenance,
+            "confidence": result.confidence,
+            "synthetic_result": result.synthetic,
+            "owner_role": request.owner_role,
+            "owner_sign_off_required": True,
+        },
+        "firecrawl_provider",
     )
