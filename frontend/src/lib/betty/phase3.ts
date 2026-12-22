@@ -179,7 +179,7 @@ export const PHASE3_SYNTHETIC_FIXTURE: Phase3Data = {
   dataSource: {
     type: "synthetic",
     origin: "fixture",
-    label: "Synthetic fixture — backend synthetic API unavailable",
+    label: "Synthetic fixture — backend synthetic API unavailable", // i18n-exempt: synthetic fixture label
   },
   generatedAt: "2026-12-17T00:00:00+08:00",
   loadId: "synthetic-load-001",
