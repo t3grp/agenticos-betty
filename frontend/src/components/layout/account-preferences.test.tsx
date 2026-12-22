@@ -45,6 +45,8 @@ vi.mock("@/lib/locales", () => ({
   get hasLocaleChoice() {
     return env.localeChoice;
   },
+  getLocaleFlag: () => "🇬🇧",
+  getLocaleLabel: () => "English",
 }));
 
 /** The account menu, open, holding one submenu. */

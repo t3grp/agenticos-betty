@@ -25,6 +25,8 @@ vi.mock("@/components/layout/auth-guard", () => ({
   AuthGuard: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock("@/components/layout/impersonation-banner", () => ({ ImpersonationBanner: () => null }));
+vi.mock("@/components/layout/unsaved-changes-guard", () => ({ UnsavedChangesGuard: () => null }));
+vi.mock("@/components/layout/on-screen-keyboard", () => ({ OnScreenKeyboard: () => null }));
 vi.mock("@/components/onboarding/onboarding-tour", () => ({ OnboardingTour: () => null }));
 
 describe("the app viewer layout", () => {
