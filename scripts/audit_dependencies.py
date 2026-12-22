@@ -144,7 +144,7 @@ def run_pip_audit(command: list[str], report: Path) -> Attempt:
 
     try:
         parsed = json.loads(report.read_text())
-    except OSError, json.JSONDecodeError:
+    except (OSError, json.JSONDecodeError):
         return Attempt(completed.returncode, output, None)
     return Attempt(completed.returncode, output, parsed)
 
