@@ -24,7 +24,7 @@ names no author is in the evidence column below.
 | Licence | Backend | Frontend |
 |---|---:|---:|
 | MIT | 106 | 289 |
-| Apache-2.0 | 73 | 24 |
+| Apache-2.0 | 72 | 24 |
 | BSD-3-Clause | 22 | 4 |
 | ISC | 3 | 22 |
 | BSD-2-Clause | 7 | 2 |
@@ -53,7 +53,7 @@ names no author is in the evidence column below.
 
 ## Backend image (Python)
 
-237 distributions.
+236 distributions.
 
 | Component | Version | Licence | Source | Evidence |
 |---|---|---|---|---|
