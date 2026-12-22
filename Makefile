@@ -826,7 +826,10 @@ AUDIT_TIMEOUT ?= 30
 # (GHSA-rr9w-vmjp-9cg9, approved by Sherman 2026-12-22) applies only while
 # the lock pins pillow 13.0.0; the fix is in unreleased 13.1.0 and ImageMath
 # is unused in backend/app. Upgrading the lock expires it automatically.
-AUDIT_PY_IGNORE ?= $(shell python3 scripts/audit_dependencies.py --mirage-exceptions backend/uv.lock) $(shell python3 scripts/audit_dependencies.py --pillow-exceptions backend/uv.lock)
+# Through the pinned interpreter, not system python3: the audit script uses
+# syntax a system Python older than the backend pin cannot parse, and a
+# SyntaxError in $(shell) silently empties the exception list.
+AUDIT_PY_IGNORE ?= $(shell uv run --directory backend python3 ../scripts/audit_dependencies.py --mirage-exceptions uv.lock) $(shell uv run --directory backend python3 ../scripts/audit_dependencies.py --pillow-exceptions uv.lock)
 
 audit:
 	cd backend && uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
