@@ -38981,6 +38981,8 @@
       "heroNote": "Build the workforce your ambition needs before the market asks for it.",
       "lede": "Markets change faster than traditional workforce planning can keep up. Betty is an AI workforce futurist. She reads external change as it happens: industry shifts, emerging technologies, talent supply and demand, and evolving skills requirements. Then she tests those signals against your internal workforce data and business priorities. <b>Betty shows what your workforce needs today, which capability gaps will matter next, and where talent risks are building.</b> She recommends how to create future-ready talent, whether to build, buy, borrow or rent, with the evidence attached.",
       "heroDetail": "Betty is not a dashboard. Each country has its own futurist, and a human team reviews and owns every plan. One narrative flow replaces fragmented HR reporting, manual strategy synthesis and ad hoc market research, so leaders move from reactive reporting to proactive workforce strategy.",
+      "takeTour": "Take the guided tour",
+      "exploreModel": "Explore the 3D model",
       "footer": "Let there be change.",
       "challenges": {
         "heading": "Betty's three challenge statements",
@@ -39442,7 +39444,8 @@
             "lead": "Many people are stuck in level.",
             "text": "Many people have been at their level for a long time, matching the known weakness on promotion speed. As of 1 Oct 2026."
           }
-        }
+        },
+        "jump": "Findings"
       },
       "open": {
         "number": "02",
@@ -40496,7 +40499,7 @@
         "businessLabel": "Where data comes from",
         "businessIntro": "Follow each client file to what Betty learns from it and the pages that show it. Click any box for a plain-English explanation.",
         "guidedTourLabel": "Guided tour",
-        "guidedTourIntro": "Follow a synthetic example from a source to a Betty view. The tour does not show client data or live processing status.",
+        "guidedTourIntro": "Watch files become dashboards, then an answer in Ask Betty. It plays on its own; use the dots or arrows to jump between steps.",
         "region": "Diagram views",
         "diagram": "Diagram",
         "technicalLabel": "Technical data flow",
@@ -40506,33 +40509,35 @@
         "threeLabel": "3D model",
         "threeIntro": "The same story as a 3D model you can move around. Drag to rotate, scroll to zoom, or click a part to jump to its step."
       },
-      "explainer": {
-        "frameTitle": "Guided tour: a sample data flow",
-        "eyebrow": "A synthetic example",
-        "heading": "From source to a useful view",
-        "summary": "Follow a made-up example as information moves through a Betty view.",
-        "disclaimer": "This tour uses synthetic labels. It does not show client data or live processing status.",
-        "flowLabel": "Example data flow",
-        "stepsLabel": "Tour steps",
-        "stepPosition": "Step {current} of {total}",
-        "previous": "Previous",
-        "next": "Next",
-        "restart": "Start over",
+      "guided": {
+        "label": "Guided tour: how Betty works",
+        "stage": "The parts of Betty, from source files to the person who asks",
+        "parts": {
+          "topicDrawers": "Topic drawers",
+          "pages": "Betty's pages"
+        },
         "steps": {
-          "source": {
-            "stage": "Source",
-            "title": "Start with an input",
-            "body": "A synthetic example begins with a file or another connected source."
+          "filed": {
+            "title": "Filed by topic",
+            "body": "The pressed files are staged into {topics} topic drawers.",
+            "tip": "Files about the same thing end up in the same drawer."
           },
-          "prepare": {
-            "stage": "Prepare",
-            "title": "Shape the information",
-            "body": "The information is organized into fields that a Betty view can read."
+          "modules": {
+            "title": "Pages switch on",
+            "body": "Betty's pages read the staged tables, so each one lights up in turn.",
+            "tip": "Every page reads the same staged data."
           },
-          "explore": {
-            "stage": "Explore",
-            "title": "Read the result",
-            "body": "A Betty view presents a summary or diagram to help you explore the information."
+          "tables": {
+            "tip": "The dashed outline is the database."
+          },
+          "documents": {
+            "tip": "Same database, a second place to look."
+          },
+          "vectors": {
+            "tip": "Nearby vectors mean similar meaning."
+          },
+          "read": {
+            "tip": "The blue outlines show what Betty can read from."
           }
         }
       },

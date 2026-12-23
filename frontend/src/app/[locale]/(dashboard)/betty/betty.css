@@ -299,6 +299,10 @@
   color: #193cb8;
   background: #bedbff;
 }
+.betty-chip[data-tone="brand"] {
+  color: #9810fa;
+  background: #f3e8ff;
+}
 .dark .betty-chip {
   color: #d4d4d4;
   background: #404040;
@@ -318,6 +322,10 @@
 .dark .betty-chip[data-tone="info"] {
   color: #8ec5ff;
   background: rgb(22 36 86 / 60%);
+}
+.dark .betty-chip[data-tone="brand"] {
+  color: #dab2ff;
+  background: rgb(89 22 139 / 50%);
 }
 
 .betty-state-planned {

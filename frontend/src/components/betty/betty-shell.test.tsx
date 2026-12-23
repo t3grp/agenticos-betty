@@ -71,6 +71,19 @@ describe("BettyShell", () => {
     expect(screen.getByRole("heading", { level: 1, name: "page title" })).toBeInTheDocument();
   });
 
+  it("shows no toolbar over the data flow page, which has its own heading", () => {
+    route.pathname = "/apps/betty/data-flow";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <h1>page title</h1>
+        </BettyShell>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByTestId("betty-toolbar-title")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "page title" })).toBeInTheDocument();
+  });
+
   it("renders the header on the /betty/settings page", () => {
     // /betty/settings is a static route under /betty, not a module route:
     // bettyModulePath maps "settings" to its platform app route, so the

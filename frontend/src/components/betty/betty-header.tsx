@@ -126,6 +126,7 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
 
 function BettyProfileMenu() {
   const t = useTranslations("betty.shell.header");
+  const whatsNew = useTranslations("betty.whatsNew");
   const { user, logout } = useAuth();
   if (!user) return null;
   return (
@@ -150,6 +151,9 @@ function BettyProfileMenu() {
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link href="/apps/betty/settings">{t("bettySettings")}</Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/apps/betty/whats-new">{whatsNew("title")}</Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

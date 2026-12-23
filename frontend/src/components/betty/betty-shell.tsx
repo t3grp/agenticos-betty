@@ -171,7 +171,10 @@ export function BettyShell({
         </div>
       </aside>
       <section className="betty-main-pane">
-        {currentModule ? <BettyHeader moduleId={currentModule} /> : null}
+        {/* betty-next gives this full-height page its own heading and no toolbar. */}
+        {currentModule && currentModule !== "data-flow" ? (
+          <BettyHeader moduleId={currentModule} />
+        ) : null}
         <div id="main-dashboard-content" className="betty-content">
           <Suspense fallback={null}>{children}</Suspense>
         </div>

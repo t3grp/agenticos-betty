@@ -61,13 +61,17 @@ describe("BettyHeader", () => {
     expect(screen.getByRole("button", { name: "Native notifications" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Betty profile menu" })).toHaveTextContent("Account");
   });
-  it("links the profile menu to platform Settings and to Betty settings", async () => {
+  it("links the profile menu to both Settings pages and to What's new", async () => {
     const user = userEvent.setup();
     mount("exec");
     await user.click(screen.getByRole("button", { name: "Betty profile menu" }));
     expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveAttribute(
       "href",
       "/settings/profile",
+    );
+    expect(screen.getByRole("menuitem", { name: "What's new" })).toHaveAttribute(
+      "href",
+      "/apps/betty/whats-new",
     );
     expect(screen.getByRole("menuitem", { name: "Betty settings" })).toHaveAttribute(
       "href",

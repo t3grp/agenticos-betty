@@ -35,9 +35,16 @@ describe("BettyArchitecture", () => {
     },
   );
 
-  it("renders no links, so the tour and 3D model links stay out", () => {
-    const { container } = renderPage();
-    expect(container.querySelectorAll("a")).toHaveLength(0);
+  it("links to the guided tour and the 3D model", () => {
+    renderPage();
+    expect(screen.getByRole("link", { name: copy.takeTour })).toHaveAttribute(
+      "href",
+      "/apps/betty/data-flow?view=guided",
+    );
+    expect(screen.getByRole("link", { name: copy.exploreModel })).toHaveAttribute(
+      "href",
+      "/apps/betty/data-flow?view=three",
+    );
   });
 
   it("renders no raw message key on the page", () => {

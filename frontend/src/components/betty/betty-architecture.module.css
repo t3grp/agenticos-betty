@@ -3,6 +3,7 @@
 }
 
 .aboutBetty {
+  --note: var(--betty-accent-700);
   container: about-betty / inline-size;
   display: grid;
   gap: 24px;
@@ -14,24 +15,31 @@
   line-height: 1.58;
 }
 
+:global(.dark) .aboutBetty {
+  --note: var(--betty-accent-300);
+}
+
 .section {
   display: grid;
   gap: 16px;
   min-width: 0;
 }
 
-.hero {
+.aboutBetty .hero {
+  --hero-tint: var(--betty-accent-200);
+  gap: 12px;
+  padding: 32px;
   overflow: hidden;
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--betty-focus) 8%, var(--betty-surface)) 0%,
-    var(--betty-surface) 70%
-  );
+  background-image: linear-gradient(180deg, var(--hero-tint) 0%, var(--betty-surface) 70%);
+}
+
+:global(.dark) .aboutBetty .hero {
+  --hero-tint: color-mix(in srgb, var(--betty-accent-500) 18%, var(--betty-surface));
 }
 
 .eyebrow {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--betty-focus);
 }
@@ -53,7 +61,7 @@
 .lede {
   margin: 0;
   max-width: 66ch;
-  font-size: 1.125rem;
+  font-size: 1rem;
   line-height: 1.65;
   color: var(--betty-text-muted);
 }
@@ -67,7 +75,7 @@
 
 .sectionHead h2 {
   margin: 0;
-  font-size: 1.5rem;
+  font-size: 1.125rem;
   font-weight: 700;
   line-height: 1.28;
   color: var(--betty-text);
@@ -76,18 +84,18 @@
 
 .hintPill {
   padding: 4px 12px;
-  border: 1px solid color-mix(in srgb, var(--betty-focus) 35%, var(--betty-page));
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--betty-focus) 8%, var(--betty-page));
-  font-size: 0.75rem;
+  border: 1px solid var(--betty-accent-400);
+  border-radius: 1rem;
+  background: var(--betty-accent-200);
+  font-size: 0.6875rem;
   font-weight: 600;
-  color: var(--betty-focus);
+  color: var(--betty-accent-700);
 }
 
 .sectionSub {
   margin: 0;
   max-width: 72ch;
-  font-size: 1rem;
+  font-size: 0.875rem;
   line-height: 1.58;
   color: var(--betty-text-muted);
 }
@@ -95,19 +103,19 @@
 .crystalNote {
   margin: 0;
   max-width: 68ch;
-  font-size: 1rem;
+  font-size: 0.875rem;
   font-style: italic;
   line-height: 1.58;
-  color: var(--betty-focus);
+  color: var(--note);
 }
 
 .kicker {
   display: block;
   margin-bottom: 8px;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--betty-focus);
+  color: var(--note);
 }
 
 .footer {
@@ -116,7 +124,7 @@
   justify-content: space-between;
   gap: 8px 16px;
   padding: 4px 0 8px;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--betty-text-muted);
@@ -128,12 +136,53 @@
   }
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--betty-accent-500), var(--betty-accent-600));
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.action:hover {
+  background: var(--betty-accent-600);
+}
+
+.secondary,
+.secondary:hover {
+  padding: 5px 9px;
+  border: 1px solid var(--betty-border);
+  background: var(--betty-surface);
+  color: var(--betty-text);
+}
+
+@media (pointer: coarse) {
+  .action {
+    min-height: 44px;
+  }
+}
+
 @container about-betty (max-width: 640px) {
+  .aboutBetty .hero {
+    padding: 24px;
+  }
+
   .heroTitle {
-    font-size: 1.75rem;
+    font-size: 1.5rem;
   }
 
   .lede {
-    font-size: 1rem;
+    font-size: 0.875rem;
   }
 }

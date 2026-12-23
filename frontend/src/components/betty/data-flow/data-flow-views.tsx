@@ -63,7 +63,7 @@ export function DataFlowViews({
           ))}
         </TabsList>
       </div>
-      <p className="text-muted-foreground text-sm">{t(VIEW_INTRO[view])}</p>
+      <p className={styles.intro}>{t(VIEW_INTRO[view])}</p>
       <TabsContent value="business" className={styles.frame}>
         <BusinessFlowDiagram flow={flow} />
       </TabsContent>

@@ -1,5 +1,8 @@
 import { useTranslations } from "next-intl";
 
+import { bettyModulePath } from "@/lib/betty/modules";
+import { Link } from "@/lib/locale-navigation";
+
 import { BuiltSection } from "./betty-architecture-built";
 import { Panel } from "./betty-architecture-parts";
 import { ChallengesSection, JoinedSection, ProblemSection } from "./betty-architecture-sections";
@@ -24,6 +27,17 @@ export function BettyArchitecture() {
             })}
           </p>
           <p className={styles.sectionSub}>{t("heroDetail")}</p>
+          <div className={styles.actions}>
+            <Link className={styles.action} href={`${bettyModulePath("data-flow")}?view=guided`}>
+              {t("takeTour")}
+            </Link>
+            <Link
+              className={`${styles.action} ${styles.secondary}`}
+              href={`${bettyModulePath("data-flow")}?view=three`}
+            >
+              {t("exploreModel")}
+            </Link>
+          </div>
         </Panel>
       </section>
       <ChallengesSection />
