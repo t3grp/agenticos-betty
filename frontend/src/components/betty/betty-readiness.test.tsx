@@ -1,183 +1,273 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildReadinessExploration,
   buildReadinessPillars,
+  buildScopedReadinessData,
   emptyReadiness,
+  type ReadinessData,
 } from "@/lib/betty/readiness";
 import {
   READINESS_EXPLORATION_PAYLOAD,
   READINESS_PILLAR_OUTCOME_ROWS,
   READINESS_PILLAR_ROWS,
-  READINESS_PILLAR_SETTING_ROWS,
+  READINESS_TABLE_FIXTURES,
 } from "@/lib/betty/readiness-fixtures";
+import messages from "../../../messages/en.json";
 import { BettyReadiness } from "./betty-readiness";
-const hook = vi.hoisted(() => vi.fn());
-const pillarsHook = vi.hoisted(() => vi.fn());
-const explorationHook = vi.hoisted(() => vi.fn());
-const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
-vi.mock("@/hooks/use-betty-readiness", () => ({ useBettyReadiness: hook }));
+
+const mocks = vi.hoisted(() => ({
+  data: vi.fn(),
+  pillars: vi.fn(),
+  exploration: vi.fn(),
+  bootstrap: vi.fn(),
+  search: "country=SG&sector=all",
+}));
+vi.mock("@/hooks/use-betty-readiness", () => ({ useBettyReadiness: mocks.data }));
 vi.mock("@/hooks/use-betty-readiness-pillars", () => ({
-  useBettyReadinessPillars: pillarsHook,
+  useBettyReadinessPillars: mocks.pillars,
 }));
 vi.mock("@/hooks/use-betty-readiness-exploration", () => ({
-  useBettyReadinessExploration: explorationHook,
+  useBettyReadinessExploration: mocks.exploration,
 }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("@/hooks/use-betty-bootstrap", () => ({ useBettyBootstrap: mocks.bootstrap }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.search) }));
+vi.mock("./terrain/terrain-engine", () => ({
+  createTerrainEngine: () => null,
+  TERRAIN_ZOOM_STEP: 1.16,
+}));
+
+const page = () => (
+  <NextIntlClientProvider locale="en" messages={messages}>
+    <BettyReadiness />
+  </NextIntlClientProvider>
+);
+const loaded = (data: ReadinessData) => ({ data, isPending: false, isError: false });
+const fixture = () => buildScopedReadinessData(READINESS_TABLE_FIXTURES, "SG");
+const rollup = (data: ReadinessData) => data.slices.dashboard_skills_readiness_rollup;
+
 beforeEach(() => {
-  state.scope = "country=SG&sector=all";
-  const data = emptyReadiness();
-  data.slices.dashboard_skills_readiness_rollup = [
-    {
-      key: "one",
-      withheld: false,
-      values: {
-        skill_name: "Synthetic visible",
-        capability_key: "one",
-        mapped_supply: 1240,
-        market_demand: 50,
-        readiness_score: null,
-        target_readiness_score: 80,
-      },
-    },
-    {
-      key: "two",
-      withheld: false,
-      values: {
-        skill_name: "Synthetic hidden",
-        capability_key: "two",
-        mapped_supply: null,
-        market_demand: 50,
-        readiness_score: null,
-        _withheld_fields: ["mapped_supply", "readiness_score"],
-      },
-    },
-  ];
-  hook.mockReturnValue({ data, isPending: false, isError: false });
-  pillarsHook.mockReturnValue({ data: null, isPending: false, isError: false });
-  explorationHook.mockReturnValue({ data: [], isPending: false, isError: false });
+  mocks.search = "country=SG&sector=all";
+  mocks.data.mockReturnValue(loaded(fixture()));
+  mocks.pillars.mockReturnValue({ data: null, isError: false });
+  mocks.exploration.mockReturnValue({ data: [], isError: false });
+  mocks.bootstrap.mockReturnValue({ data: undefined, isError: false });
 });
-describe("native shared readiness", () => {
-  it("keeps out-of-scope signals separate from capability supply", () => {
-    const data = emptyReadiness();
-    data.slices.dashboard_skills_readiness_rollup = [
-      {
-        key: "out-of-scope",
-        withheld: false,
-        values: {
-          skill_name: "Synthetic excluded signal",
-          readiness_scope: "out_of_scope",
-          people_count: 20,
-          classification_status: "out_of_scope",
-        },
-      },
-    ];
-    hook.mockReturnValue({ data, isPending: false, isError: false });
-    render(<BettyReadiness moduleId="readiness" />);
-    expect(
-      within(screen.getByRole("table", { name: "panels.outOfScope" })).getByText(
-        "Synthetic excluded signal",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: "panels.roleFamily" })).not.toBeInTheDocument();
+
+describe("skills readiness", () => {
+  it("leads with the verdict and the four decision cards", () => {
+    render(page());
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Singapore: 2 of 3 measured capabilities are below target",
+    );
+    expect(screen.getByText("Synthetic cloud needs an owner call")).toBeInTheDocument();
+    expect(screen.getByText("Training can steer the gap")).toBeInTheDocument();
   });
-  it("uses source tab slugs and preserves scope when switching", () => {
-    state.scope = "country=TH&sector=all&tab=demand-supply";
-    render(<BettyReadiness moduleId="skills-gap" />);
-    expect(screen.getByRole("button", { name: "tabs.demandSupply" })).toHaveAttribute(
-      "aria-pressed",
+
+  it("says why a decision card has nothing behind it", () => {
+    const data = fixture();
+    rollup(data).forEach((row) => (row.values.readiness_score = null));
+    data.slices.dashboard_learning_capability_rollup = [];
+    mocks.data.mockReturnValue(loaded(data));
+    render(page());
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("no readiness verdict");
+    expect(screen.getAllByText("Not available")).toHaveLength(4);
+    expect(screen.queryByRole("tab", { name: "Learning Signals" })).toBeNull();
+  });
+
+  it("keeps the source tab slugs and the scope when the tab changes", () => {
+    mocks.search = "country=TH&sector=all&tab=demand-supply";
+    render(page());
+    expect(screen.getByRole("tab", { name: "Demand-Supply" })).toHaveAttribute(
+      "aria-selected",
       "true",
     );
-    fireEvent.click(screen.getByRole("button", { name: "tabs.learning" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Learning Signals" }));
     expect(window.location.search).toContain("country=TH");
     expect(window.location.search).toContain("tab=learning");
   });
-  it.each(["readiness", "skills-gap", "reskilling"] as const)(
-    "renders actual shared rows for %s",
-    (moduleId) => {
-      render(<BettyReadiness moduleId={moduleId} />);
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`${moduleId}.title`);
-      expect(
-        within(screen.getByRole("table", { name: "panels.roleFamily" })).getByText("1,240"),
-      ).toBeInTheDocument();
-    },
-  );
-  it("keeps unmeasured readiness separate from withheld values", () => {
-    render(<BettyReadiness moduleId="readiness" />);
-    fireEvent.click(screen.getByRole("button", { name: "tabs.readiness" }));
-    const table = screen.getByRole("table", { name: "panels.radar" });
-    expect(within(table).getByRole("row", { name: /Synthetic visible/ })).toHaveTextContent(
-      "notMeasured",
-    );
-    expect(within(table).getByRole("row", { name: /Synthetic hidden/ })).toHaveTextContent(
-      "hidden",
-    );
-    expect(screen.queryByRole("img", { name: "panels.radar" })).toBeNull();
+
+  it("orders the capability panels as the source does and keeps excluded skills apart", () => {
+    const data = fixture();
+    const excluded = { ...rollup(data)[0]!, key: "excluded" };
+    excluded.values = {
+      ...excluded.values,
+      skill_name: "Synthetic excluded",
+      capability_key: "excluded",
+      readiness_scope: "out_of_scope",
+    };
+    rollup(data).push(excluded);
+    mocks.data.mockReturnValue(loaded(data));
+    render(page());
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
+    expect(titles).toEqual([
+      "Capability readiness by pillar",
+      "Capability depth by proficiency level",
+      "Capability review",
+      "Role family comparison",
+      "Capability x supported scope",
+      "Capability depth and risk",
+      "Specialist bench depth",
+      "Peer market benchmark",
+      "Evidence confidence and freshness",
+      "Readiness by career band",
+      "Skill breadth distribution",
+      "Capability adjacency",
+      "Skills at risk",
+      "Evidence source mix",
+      "Out-of-scope skill signals",
+      "Skill to capability flow",
+      "Capability evidence and availability",
+    ]);
+    const table = screen.getByRole("table", { name: "Capability evidence and availability" });
+    expect(within(table).queryByText("Synthetic excluded")).toBeNull();
   });
-  it("shows static FDE state without fabricated data", () => {
-    render(<BettyReadiness moduleId="reskilling" />);
-    fireEvent.click(screen.getByRole("button", { name: "tabs.fde" }));
-    expect(screen.getByText("fdePlanned")).toBeInTheDocument();
+
+  it("puts demand across and supply up, and names every dot with its decision", () => {
+    mocks.search = "country=SG&tab=demand-supply";
+    render(page());
+    expect(screen.getByText("Market demand (%) →")).toBeInTheDocument();
+    expect(screen.getByText("Internal supply (%) ↑")).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Demand-supply decision field" });
+    expect(within(table).getByRole("row", { name: /Synthetic data/ })).toHaveTextContent(
+      "56.0%75.0%Monitor",
+    );
+  });
+
+  it("withholds a capability with a count under five from the field and its decision", () => {
+    const data = fixture();
+    const cloud = rollup(data).find((row) => row.values.skill_name === "Synthetic cloud")!;
+    cloud.values.mapped_supply = 4;
+    mocks.data.mockReturnValue(loaded(data));
+    mocks.search = "country=SG&tab=demand-supply";
+    const view = render(page());
+    const field = screen.getByRole("table", { name: "Demand-supply decision field" });
+    expect(within(field).queryByText("Synthetic cloud")).toBeNull();
+    expect(screen.getByText(/1 capability has a count under five/)).toBeInTheDocument();
+    view.unmount();
+    mocks.search = "country=SG&tab=readiness";
+    render(page());
+    const pressure = screen.getByRole("table", { name: "Supply vs demand pressure" });
+    expect(within(pressure).getByRole("row", { name: /Synthetic cloud/ })).toHaveTextContent(
+      "180WithheldNot measured",
+    );
+    const gap = screen.getByRole("table", { name: "Capability gap to target" });
+    expect(within(gap).getByRole("row", { name: /Synthetic cloud/ })).toHaveTextContent(
+      "—Withheld",
+    );
+  });
+
+  it("lists the widest gap first with its status", () => {
+    mocks.search = "country=SG&tab=readiness";
+    render(page());
+    const rows = within(screen.getByRole("table", { name: "Capability gap to target" }))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.textContent);
+    expect(rows).toEqual([
+      "Synthetic cloud18.3Below",
+      "Synthetic security10Below",
+      "Synthetic data0Met",
+    ]);
+  });
+
+  it("opens a scope cell and clears it when the metric changes", () => {
+    render(page());
+    fireEvent.click(screen.getByRole("button", { name: "Synthetic cloud, Included: 66.7" }));
+    expect(screen.getByText("Synthetic cloud · Included")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Capability matrix metric"), {
+      target: { value: "evidence_confidence_score" },
+    });
+    expect(screen.queryByText("Synthetic cloud · Included")).toBeNull();
+  });
+
+  it("lists the first four insights as review checkpoints", () => {
+    mocks.search = "country=SG&tab=learning";
+    const insights = [
+      { headline: "Synthetic one", reviewState: "approved" },
+      { headline: "Synthetic two", reviewState: "queued" },
+    ];
+    mocks.bootstrap.mockReturnValue({ data: { data: { insights } }, isError: false });
+    const view = render(page());
+    const table = screen.getByRole("table", { name: "Validation checkpoints" });
+    expect(within(table).getByRole("row", { name: /one/ })).toHaveTextContent("Validated");
+    expect(within(table).getByRole("row", { name: /two/ })).toHaveTextContent("Review");
+    mocks.bootstrap.mockReturnValue({ data: undefined, isError: true });
+    view.rerender(page());
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be loaded");
+  });
+
+  it("offers the exploration gallery only when it has charts or failed to load", () => {
+    const view = render(page());
+    expect(screen.queryByRole("tab", { name: "Exploration Gallery" })).toBeNull();
+    mocks.exploration.mockReturnValue({
+      data: buildReadinessExploration(READINESS_EXPLORATION_PAYLOAD),
+      isError: false,
+    });
+    view.rerender(page());
+    fireEvent.click(screen.getByRole("tab", { name: "Exploration Gallery" }));
+    expect(screen.getByRole("heading", { name: "Top skills" })).toBeInTheDocument();
+    const refetch = vi.fn();
+    mocks.exploration.mockReturnValue({ data: undefined, isError: true, refetch });
+    view.rerender(page());
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("shows FDE as planned, with no figures", () => {
+    mocks.search = "country=SG&tab=fde";
+    render(page());
+    expect(screen.getByText(/awaiting an FDE capability planning source/)).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
   });
-  it("renders the readiness pillars with their rule actions on the capability tab", () => {
-    pillarsHook.mockReturnValue({
+
+  it("shows the pillars once their read answers", () => {
+    mocks.pillars.mockReturnValue({ data: undefined, isError: false });
+    const view = render(page());
+    expect(screen.queryByText("Capability readiness by pillar")).toBeNull();
+    mocks.pillars.mockReturnValue({
       data: buildReadinessPillars({
         outcomeRows: READINESS_PILLAR_OUTCOME_ROWS,
         pillarRows: READINESS_PILLAR_ROWS,
-        settingRows: READINESS_PILLAR_SETTING_ROWS,
+        settingRows: [],
         draftRowCount: 1,
         skillRows: [],
       }),
-      isPending: false,
       isError: false,
     });
-    render(<BettyReadiness moduleId="readiness" />);
-    expect(screen.getByText("Synthetic cloud")).toBeInTheDocument();
-    expect(screen.getByText("train: 1")).toBeInTheDocument();
-    expect(screen.getByText("pillars.draft")).toBeInTheDocument();
-    expect(screen.getAllByText("pillars.skillsPending")).toHaveLength(7);
+    view.rerender(page());
+    expect(screen.getByText("Draft rules - pending review")).toBeInTheDocument();
   });
-  it("offers the exploration tab only when a diagnostics payload has charts", () => {
-    const view = render(<BettyReadiness moduleId="readiness" />);
-    expect(screen.queryByRole("button", { name: "tabs.exploration" })).toBeNull();
-    view.unmount();
-    explorationHook.mockReturnValue({
-      data: buildReadinessExploration(READINESS_EXPLORATION_PAYLOAD),
-      isPending: false,
-      isError: false,
-    });
-    render(<BettyReadiness moduleId="readiness" />);
-    fireEvent.click(screen.getByRole("button", { name: "tabs.exploration" }));
-    expect(screen.getByText("Skills exploration")).toBeInTheDocument();
-    expect(screen.getByText("Synthetic cloud")).toBeInTheDocument();
-    expect(screen.queryByText("Record volume by sheet")).toBeNull();
-    expect(screen.queryByText("Empty group")).toBeNull();
+
+  it("opens a learning-only country on its learning rows", () => {
+    const data = fixture();
+    data.slices.dashboard_skills_readiness_rollup = [];
+    mocks.data.mockReturnValue(loaded(data));
+    render(page());
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Singapore learning: enrolments recorded in 2 capability categories",
+    );
+    expect(screen.getByRole("tab", { name: "Learning Signals" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
-  it("states failed supplementary reads as errors, not as not imported yet", () => {
-    pillarsHook.mockReturnValue({ data: null, isPending: false, isError: true });
-    const view = render(<BettyReadiness moduleId="readiness" />);
-    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
-    expect(screen.queryByText("pillars.pending")).toBeNull();
-    view.unmount();
-    pillarsHook.mockReturnValue({ data: null, isPending: false, isError: false });
-    explorationHook.mockReturnValue({ data: undefined, isPending: false, isError: true });
-    render(<BettyReadiness moduleId="readiness" />);
-    fireEvent.click(screen.getByRole("button", { name: "tabs.exploration" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
-    expect(screen.queryByText("exploration.empty")).toBeNull();
-  });
-  it("distinguishes request errors from loading and missing scope", () => {
-    hook.mockReturnValue({ isPending: true });
-    const view = render(<BettyReadiness moduleId="readiness" />);
-    expect(screen.getByRole("status")).toHaveTextContent("loading");
-    hook.mockReturnValue({ isError: true });
-    view.rerender(<BettyReadiness moduleId="readiness" />);
-    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
-    hook.mockReturnValue({ data: emptyReadiness() });
-    state.scope = "country=SG&sector=hps";
-    view.rerender(<BettyReadiness moduleId="readiness" />);
-    expect(screen.getByRole("status")).toHaveTextContent("scopeUnavailable");
+
+  it("tells loading, a failed read, a sector scope and an empty country apart", () => {
+    const refetch = vi.fn();
+    mocks.data.mockReturnValue({ isPending: true });
+    const view = render(page());
+    expect(screen.getByRole("status")).toHaveTextContent("Loading skills readiness…");
+    mocks.data.mockReturnValue({ isError: true, refetch });
+    view.rerender(page());
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button"));
+    expect(refetch).toHaveBeenCalledOnce();
+    mocks.data.mockReturnValue(loaded(emptyReadiness()));
+    view.rerender(page());
+    expect(screen.getByRole("status")).toHaveTextContent("No capability or learning rows");
+    mocks.search = "country=SG&sector=hps";
+    view.rerender(page());
+    expect(screen.getByRole("status")).toHaveTextContent("not available for this scope");
   });
 });

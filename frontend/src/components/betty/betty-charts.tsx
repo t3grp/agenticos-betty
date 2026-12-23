@@ -64,8 +64,8 @@ export function BettyBarList({
   const top = max ?? Math.max(1, ...items.map((item) => Math.abs(item.value)));
   const shown = open ? items : items.slice(0, limit);
   return (
-    <div className="grid gap-2">
-      <ul aria-label={label} className="grid gap-1">
+    <div className="grid grid-cols-1 gap-2">
+      <ul aria-label={label} className="grid grid-cols-1 gap-1">
         {shown.map((item) => (
           <li
             key={item.key}

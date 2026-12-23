@@ -37843,26 +37843,96 @@
       "loadError": "Skills readiness could not be loaded.",
       "scopeUnavailable": "Skills readiness data is not available for this scope.",
       "unavailable": "Not available",
-      "category": "Category",
       "missing": "—",
       "hidden": "Withheld",
       "notMeasured": "Not measured",
       "sections": "Skills readiness sections",
-      "verdict": "{country}: {belowTarget} of {measured, plural, =1 {1 measured capability is} other {# measured capabilities are}} below target",
+      "less": "Less",
+      "more": "More",
+      "capability": "Capability",
+      "people": "People",
+      "skill": "Skill",
+      "proficiency": "Proficiency",
+      "classification": "Classification",
+      "decision": "Decision",
+      "band": "Capability review",
+      "empty": {
+        "title": "{country}: skills readiness is not available yet",
+        "country": "No capability or learning rows are imported for this country."
+      },
+      "verdict": "{belowTarget, plural, =0 {{measured, plural, =1 {{country}: the one measured capability is at or above target} other {{country}: all # measured capabilities are at or above target}}} other {{country}: {belowTarget} of {measured, plural, =1 {# measured capability is} other {# measured capabilities are}} below target}}",
       "noVerdict": "{country}: no readiness verdict, as no capability has both a score and a target",
+      "learningVerdict": "{count, plural, =0 {{country} learning: no verdict, as no enrolment is recorded against a capability} =1 {{country} learning: enrolments recorded in one capability category} other {{country} learning: enrolments recorded in # capability categories}}",
+      "hero": {
+        "copy": "{country} readiness uses capability demand, current supply and learning evidence for the selected country. Conclusions remain limited to active sections.",
+        "noTarget": "{country} readiness uses the capability, supply and learning rows available for this scope. No capability has both a score and a target, so target comparisons and readiness decisions are not available.",
+        "learning": "{country} learning capability uses only the learning data imported for this country."
+      },
+      "decisions": {
+        "executive": {
+          "label": "Executive call",
+          "scale": {
+            "title": "Ready for selective scale",
+            "detail": "Use the readiness field to choose where to scale, not as permission to treat every capability as complete."
+          },
+          "focus": {
+            "title": "Focus the next capability sprint",
+            "detail": "Keep the capability plan tight until supply, demand and intervention owners agree the next move."
+          },
+          "none": {
+            "detail": "No current and target rows exist for this scope, so there is no readiness decision."
+          }
+        },
+        "sponsor": {
+          "label": "Sponsor watch",
+          "gap": {
+            "title": "{capability} needs an owner call",
+            "detail": "Current {current, number} against a target of {target, number}. Make the gap visible in leadership review until the accountable build, buy, borrow or rent move is clear."
+          },
+          "met": {
+            "title": "Every measured capability is at or above target",
+            "detail": "No capability with a readiness score is below its target for this scope; keep the closest under routine review."
+          },
+          "none": {
+            "detail": "No target rows exist for this scope to rank a gap for sponsor review."
+          }
+        },
+        "action": {
+          "label": "Actionability",
+          "ready": {
+            "title": "The map is deep enough to act",
+            "detail": "Prioritize targeted movement from the mapped capability relationships before adding another taxonomy pass."
+          },
+          "none": {
+            "detail": "No capability relationship rows with targets exist for this scope, so there is no actionability conclusion."
+          }
+        },
+        "learning": {
+          "label": "Learning lever",
+          "ready": {
+            "title": "Training can steer the gap",
+            "detail": "Route demand into learning pathways and validation checkpoints instead of waiting for a new reporting cycle."
+          },
+          "none": {
+            "detail": "No learning rows exist for this scope to support a training conclusion."
+          }
+        }
+      },
       "fdeTitle": "Forward Deployed Engineer capability",
       "fdePlanned": "Planned — awaiting an FDE capability planning source.",
       "current": "Current",
       "target": "Target",
-      "supplyAxis": "Internal supply (unique people)",
+      "supplyAxis": "Internal supply (people)",
       "demandAxis": "Market demand (job postings)",
+      "supplyColumn": "Internal supply",
+      "demandColumn": "Market demand",
       "tabs": {
         "capability": "Capability Review",
         "readiness": "Readiness Snapshot",
         "demandSupply": "Demand-Supply",
         "learning": "Learning Signals",
         "fde": "FDE",
-        "exploration": "Exploration"
+        "exploration": "Exploration Gallery"
       },
       "panels": {
         "roleFamily": "Role family comparison",
@@ -37883,51 +37953,11 @@
         "intervention": "Intervention feasibility",
         "coverage": "Learning coverage mix",
         "calendar": "Learning contributions",
-        "learningTotals": "Learning completion coverage",
-        "composition": "Capability composition",
         "scopeMatrix": "Capability x supported scope",
         "peer": "Peer market benchmark",
-        "outOfScope": "Out-of-scope skill signals"
+        "outOfScope": "Out-of-scope skill signals",
+        "validation": "Validation checkpoints"
       },
-      "fields": {
-        "mapped_supply": "Mapped supply",
-        "market_demand": "Market demand",
-        "ready_depth": "Ready depth",
-        "low_signal_count": "Low signal",
-        "specialist_supply": "Specialist supply",
-        "evidence_confidence_score": "Evidence confidence",
-        "evidence_freshness_days": "Evidence age (days)",
-        "people": "People",
-        "depth_per_person": "Depth per person",
-        "at_risk_people": "Capability holders",
-        "roster_exited": "Roster exited",
-        "terminated_12m": "Terminated in 12 months",
-        "at_risk_depth": "At-risk depth",
-        "people_count": "People",
-        "validated_supply": "Validated supply",
-        "available_supply": "Available supply",
-        "readiness_score": "Readiness",
-        "target_readiness_score": "Target readiness",
-        "demand_gap": "Demand gap",
-        "build_capacity_score": "Build",
-        "buy_market_supply_score": "Buy",
-        "borrow_partner_score": "Borrow",
-        "rent_vendor_score": "Rent",
-        "enrolment_count": "Enrolments",
-        "completions": "Completions",
-        "distinct_learners": "Distinct learners",
-        "total_hours": "Learning hours",
-        "total_completions": "Total completions",
-        "total_distinct_learners": "Distinct learners across the coverage window",
-        "gap_to_target": "Gap to target (pts)",
-        "intervention_feasibility": "Feasibility",
-        "confidence_score": "Confidence",
-        "classification_status": "Classification",
-        "capability_confidence": "Confidence",
-        "capability_review_status": "Review status",
-        "recommended_action": "Action"
-      },
-      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}",
       "ruleActions": {
         "train": "Train",
         "hire": "Hire",
@@ -37937,33 +37967,269 @@
         "notAssessed": "Not assessed"
       },
       "pillars": {
-        "title": "Readiness pillars",
-        "withheldRows": "{count, plural, one {# row is withheld: its counts are under five or unknown, so it is not counted in the totals above} other {# rows are withheld: their counts are under five or unknown, so they are not counted in the totals above}}",
+        "title": "Capability readiness by pillar",
+        "description": "Capabilities grouped into six pillars, each with a draft Train, Hire, Borrow/Rent or At risk call and the rule behind it.",
+        "draft": "Draft rules - pending review",
+        "draftNote": "The pillar mapping, thresholds and per-capability overrides are drafts held as data and are not final.",
+        "totals": "Totals across all pillars: {totals}.",
+        "withheldRows": "{count, plural, one {# capability is withheld from these totals: its counts are under five or unknown.} other {# capabilities are withheld from these totals: their counts are under five or unknown.}}",
         "pending": "Pillar outcomes have not been imported yet.",
-        "draft": "Draft — awaiting review. Rule actions may change.",
-        "average": "Average readiness {average}/100 ({measured} measured)",
-        "capability": "Capability",
+        "pillar": "Pillar",
+        "capabilities": "Capabilities",
+        "mean": "Mean readiness",
+        "detail": "Detail",
+        "average": "{average}/100 ({measured} measured)",
+        "view": "View",
+        "hide": "Hide",
+        "viewOne": "View {pillar}",
+        "hideOne": "Hide {pillar}",
+        "table": "{pillar} pillar capabilities",
         "readiness": "Readiness",
-        "target": "Target",
-        "demand": "Demand",
-        "supply": "Supply",
-        "action": "Rule action",
-        "overrideApplied": "Override applied",
-        "empty": "No capabilities in this pillar yet.",
-        "skillsPending": "Per-skill drill-down is pending until skill-level data is imported."
+        "call": "Draft call",
+        "why": "Why",
+        "empty": "No capability is mapped to the {pillar} pillar yet."
+      },
+      "terrain": {
+        "title": "Capability depth by proficiency level",
+        "description": "People mapped to each capability, by proficiency level. Unspecified sits apart and is not on the colour scale.",
+        "view": "Chart view",
+        "hint2d": "Drag to pan, Ctrl or Cmd and scroll to zoom, click a cell for its detail.",
+        "hint3d": "Drag to rotate, Shift-drag to pan, click a bar to fly to it.",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "reset": "Reset view",
+        "stage": "Capability depth chart. Arrow keys move between cells, plus and minus zoom, Escape resets the view. In 3D, Shift with the arrow keys rotates.",
+        "summary": "{count, plural, one {# capability} other {# capabilities}} by proficiency level. The table below holds every figure.",
+        "cell": "{capability} · {level} · {people, plural, one {# person} other {# people}}",
+        "cellUnknown": "{capability} · {level} · withheld or not reported",
+        "fewer": "Fewer",
+        "more": "More",
+        "unspecifiedKey": "Unspecified, not on the scale",
+        "missingKey": "— withheld or not reported",
+        "unknown": "—",
+        "rows": "{count, plural, one {# capability row} other {# capability rows}}",
+        "table": "Headcount by capability and proficiency level",
+        "capability": "Capability",
+        "selectTitle": "Select a cell",
+        "selectHint": "Click a cell, or focus the chart and use the arrow keys, to see its headcount, share and rank.",
+        "clear": "Clear",
+        "headcount": "Headcount",
+        "shareOfCapability": "Share of capability",
+        "shareOfLevel": "Share of level",
+        "shareOfUnspecified": "Share of all unspecified",
+        "rank": "Rank",
+        "rankOf": "{rank, number} of {count, number}",
+        "vsCapabilityAverage": "Vs capability average",
+        "vsLevelAverage": "Vs level average",
+        "levels": {
+          "beginner": "Beginner",
+          "intermediate": "Intermediate",
+          "advanced": "Advanced",
+          "expert": "Expert",
+          "master": "Master",
+          "unspecified": "Unspecified"
+        },
+        "short": {
+          "beginner": "Beg",
+          "intermediate": "Int",
+          "advanced": "Adv",
+          "expert": "Exp",
+          "master": "Mst",
+          "unspecified": "Unsp"
+        }
+      },
+      "matrix": {
+        "description": "One metric at a time. Capability by business unit is not shown without a validated joint mapping.",
+        "metric": "Capability matrix metric",
+        "readiness": "Readiness status",
+        "confidence": "Evidence confidence",
+        "scores": {
+          "readiness_score": "Readiness score (0-100)",
+          "evidence_confidence_score": "Evidence confidence score (0-100)"
+        },
+        "unknown": "— = not reported (unknown, not zero)",
+        "hint": "Select a cell to see its confidence and freshness.",
+        "pair": "Capability x scope",
+        "evidence": "Evidence confidence / freshness",
+        "evidenceValue": "{confidence} / {days}d old"
+      },
+      "depth": {
+        "deep": "Deep",
+        "adequate": "Adequate",
+        "healthy": "Healthy",
+        "watch": "Watch",
+        "risk": "Risk"
+      },
+      "specialist": {
+        "title": "Specialist share of mapped supply"
+      },
+      "peers": {
+        "selected": "{country} · selected",
+        "mapped": "{count, number} mapped",
+        "withheld": "Total withheld",
+        "none": "No rows imported",
+        "detail": "{depth} depth · {known, select, yes {{share}% specialists} other {specialists withheld}}",
+        "chart": "Mapped people by market and capability",
+        "topOf": "Top {shown} capabilities shown by combined mapped supply; the full comparison covers {count}."
+      },
+      "evidence": {
+        "title": "Evidence confidence by freshness",
+        "age": "Freshness (days)",
+        "confidence": "Evidence confidence /100",
+        "lowSignal": "Low-signal rows",
+        "average": "Capabilities · avg",
+        "assessed": "Assessed",
+        "selfReported": "Self-reported"
+      },
+      "career": {
+        "title": "Career-level readiness"
+      },
+      "breadth": {
+        "title": "Capabilities per person",
+        "summary": "Capabilities per person: {values}"
+      },
+      "risk": {
+        "title": "People holding each capability"
+      },
+      "chart": {
+        "up": "{axis} ↑",
+        "right": "{axis} →",
+        "size": "Bubble size: {measure}",
+        "points": "{title}: {count, plural, one {# point} other {# points}}",
+        "radarTitle": "Current against target"
+      },
+      "flow": {
+        "metric": "People",
+        "heuristic": "Indicative heuristic",
+        "note": "Skills are grouped into capability domains by keyword. The readiness chain (proficiency, readiness, action) is taken as recorded.",
+        "withheld": "{count, plural, one {# proficiency row is withheld and left out.} other {# proficiency rows are withheld and left out.}}",
+        "proficiency": "Proficiency: {value}",
+        "status": "Readiness: {value}",
+        "action": "Action: {value}",
+        "domains": {
+          "dataAi": "Data and AI Capability",
+          "cloudPlatform": "Cloud and Platform Capability",
+          "riskTrust": "Risk and Trust Capability",
+          "deliveryChange": "Delivery and Change Capability",
+          "operations": "Enterprise Operations Capability",
+          "clientIndustry": "Client and Industry Capability",
+          "core": "Core Workforce Capability"
+        }
+      },
+      "availability": {
+        "mapped": "Mapped",
+        "specialists": "Specialists",
+        "validated": "Validated",
+        "evidence": "Evidence",
+        "freshness": "Freshness",
+        "confidence": "Confidence",
+        "days": "{days, plural, one {# day} other {# days}}"
+      },
+      "pressure": {
+        "title": "Role signals",
+        "size": "Supply-demand gap"
+      },
+      "quadrant": {
+        "title": "Capabilities",
+        "demand": "Market demand (%)",
+        "supply": "Internal supply (%)",
+        "size": "Internal headcount",
+        "note": "Each figure is a share of the largest value among the eight capabilities with the most market demand; the top five are shown.",
+        "pending": "No demand-supply rows to rank yet.",
+        "unplotted": "{count, plural, one {# capability has no supply data and is not plotted.} other {# capabilities have no supply data and are not plotted.}}",
+        "withheld": "{count, plural, one {# capability has a count under five, so it is withheld: not ranked, plotted or decided.} other {# capabilities have counts under five, so they are withheld: not ranked, plotted or decided.}}"
+      },
+      "levers": {
+        "feasibility": "Feasibility",
+        "build": "Build",
+        "buy": "Buy",
+        "borrow": "Borrow",
+        "rent": "Rent",
+        "action": "Action"
+      },
+      "coverage": {
+        "enrolments": "Enrolments",
+        "confidence": "Classification confidence",
+        "level": "{level} confidence",
+        "levelUnknown": "Confidence not measured",
+        "unmapped": "{count, plural, one {# enrolment maps} other {# enrolments map}} to no capability category, so they are not ranked.",
+        "withheld": "{count, plural, one {# category is withheld: its count is under five.} other {# categories are withheld: their counts are under five.}}",
+        "usual": "Categories are {state} unless tagged otherwise."
+      },
+      "calendar": {
+        "description": "Completed learning records by actual completion date.",
+        "year": "Contribution year",
+        "measure": "Contribution measure",
+        "completionsPerDay": "Completions per day",
+        "learnersPerDay": "Distinct learners per day",
+        "total": "{count, plural, one {# completion} other {# completions}} in {year}",
+        "totalWindow": "{count, plural, one {# completion} other {# completions}} in {year} (records {from} to {to})",
+        "grid": "Learning contributions calendar, scrolls sideways",
+        "day": "{date}: {count, plural, one {# completion} other {# completions}}",
+        "dayLearners": "{date}: {count, plural, one {# learner} other {# learners}}",
+        "dayUnknown": "{date}: none, or fewer than five",
+        "detail": "Scoped detail",
+        "grain": "Detail period",
+        "grains": {
+          "day": "Day",
+          "week": "Week",
+          "month": "Month"
+        },
+        "period": "Scoped detail date",
+        "completions": "Completions",
+        "learners": "Distinct learners",
+        "hours": "Hours (associated courses)",
+        "windowLearners": "Period distinct learners",
+        "learnersGrain": "Not available at this grain",
+        "notReported": "Not reported",
+        "withheld": "Withheld",
+        "caveat": "Hours reflect learning hours associated with courses completed on that date, not hours studied that day. The period distinct-learner figure is a fresh count across the full observed window, not a sum of daily distinct counts.",
+        "partial": "Days with fewer than five completions are withheld, so yearly, weekly and monthly sums leave them out."
+      },
+      "validation": {
+        "loadError": "The insights behind this module could not be loaded.",
+        "checkpoint": "Checkpoint",
+        "state": "Review state",
+        "action": "Action",
+        "validated": "Validated",
+        "review": "Review"
       },
       "exploration": {
         "empty": "No exploration charts in the latest diagnostics payload.",
-        "value": "Value"
+        "value": "Value",
+        "band": "Skills exploration",
+        "description": "Explores aggregate workforce distributions for planning review."
       },
-      "skillsGap": {
-        "supply": "Supply",
-        "demand": "Demand",
-        "decision": "Decision",
-        "quadrantNote": "Ranked by market demand (top 8), showing the top 5. Indexes are relative to the maxima within those 8.",
-        "quadrantPending": "No demand-supply rows to rank yet.",
-        "unplotted": "{count, plural, one {# capability has no supply data and is not plotted} other {# capabilities have no supply data and are not plotted}}",
-        "withheld": "{count, plural, one {# capability has a count under five, so it is withheld: not ranked, plotted or decided} other {# capabilities have counts under five, so they are withheld: not ranked, plotted or decided}}"
+      "notes": {
+        "capabilityBasis": "Capability basis: unique people mapped to each capability",
+        "depth": "Mapped people as a share of job postings, for the five capabilities with the most demand",
+        "topOf": "Top {shown} capabilities shown; the full list covers {count}.",
+        "specialist": "Specialist share is the share of mapped people at Advanced, Expert or Master level.",
+        "evidence": "Older evidence (higher freshness days) or lower confidence scores signal capabilities whose readiness numbers deserve a data-quality check before an owner acts.",
+        "career": "Ready depth is the proficiency-weighted supply per management-level band, widest band first. People per band: {bands}.",
+        "breadth": "How many distinct capabilities each person holds. Concentration on the left signals specialists; a long right tail signals multi-skilled generalists who can redeploy.",
+        "adjacency": "Capability pairs held by the same people, ranked by headcount. Pairs with large overlap are the natural build, borrow and redeploy corridors.",
+        "risk": "Everyone who held each capability at the snapshot, including people who have since left. A departure is felt most where few people hold a capability.",
+        "mix": "Whether proficiency evidence comes from self-reported skill records or formal assessments. A supply base with little assessed evidence depends on people's own reporting.",
+        "outOfScope": "Skill records excluded from the readiness rollup for this scope. They carry no readiness score here.",
+        "flowBasis": "Capability basis: unique people by recorded proficiency",
+        "availability": "Mapped people and specialists per capability, beside the validated supply and the evidence score, age and confidence behind each readiness row.",
+        "gap": "Current readiness is compared with a target only where a country mapping is present. Learning volume is supporting evidence, not proof of skill mastery.",
+        "defaultTarget": "Where no role target is set, the default target ({target}) is used.",
+        "pressure": "{count, plural, one {# role signal} other {# role signals}} for {country}, each placed by market demand and internal supply and coloured by its decision. The table names every dot.",
+        "levers": "Scores out of 100 for how far each lever can move the capability. They rank levers for review and are not a commitment to act.",
+        "validation": "Review state of the insights behind this module; Review means a checkpoint is still open."
+      },
+      "gapTarget": {
+        "default": "Default target ({target})",
+        "allDefault": "All {count} capabilities use the default target.",
+        "someDefault": "{count, plural, one {{names} uses} other {{names} use}} the default target.",
+        "unmeasured": "{count, plural, one {{names} has no job-posting demand here, so readiness is not measured and the radar leaves it out.} other {{names} have no job-posting demand here, so readiness is not measured and the radar leaves them out.}}",
+        "more": "{names} and {count} more",
+        "gap": "Gap (pts)",
+        "status": "Status",
+        "below": "Below",
+        "met": "Met"
       }
     },
     "market": {

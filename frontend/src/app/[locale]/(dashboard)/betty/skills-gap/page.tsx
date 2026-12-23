@@ -1,8 +1,8 @@
-import { BettySkillsGap } from "@/components/betty/betty-skills-gap";
+import { BettyReadiness } from "@/components/betty/betty-readiness";
 import { enforceBetty } from "@/lib/betty-enforce";
 
 export default async function BettySkillsGapPage() {
   const gate = await enforceBetty();
   if (gate) return gate;
-  return <BettySkillsGap />;
+  return <BettyReadiness />;
 }

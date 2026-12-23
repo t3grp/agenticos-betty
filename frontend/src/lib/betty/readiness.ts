@@ -565,6 +565,8 @@ export type ExplorationGroup = {
   id: string;
   title: string;
   description: string;
+  /** Where the group's rows come from. */
+  badge: string;
   charts: ExplorationChart[];
 };
 
@@ -677,6 +679,7 @@ export function buildReadinessExploration(payload: unknown): ExplorationGroup[] 
         id: String(group.id ?? group.title ?? `group-${groupIndex}`),
         title: String(group.title ?? ""),
         description: String(group.description ?? ""),
+        badge: String(group.badge ?? ""),
         charts: visible,
       },
     ];

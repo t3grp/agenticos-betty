@@ -29,7 +29,7 @@ export default async function BettyModulePage({
   // The Executive module lives at /betty; every other built-in module gets its own page as it lands.
   if (module === "exec" || !isBettyModuleId(module) || BETTY_HIDDEN_MODULES.has(module)) notFound();
   if (module === "readiness" || module === "skills-gap" || module === "reskilling")
-    return <BettyReadiness moduleId={module} />;
+    return <BettyReadiness />;
   if (module === "market" || module === "pipeline" || module === "clients" || module === "ddss-sea")
     return <BettyMarket moduleId={module} />;
   if (module === "automation" || module === "scenario" || module === "jtbd")
