@@ -693,7 +693,7 @@ class TestAProbeOfAConnection:
             kb.owner_user_id = uuid.uuid4()
             kb.visibility = Visibility.ORG.value
             monkeypatch.setattr(
-                "app.services.collection_access.resolve_access", AsyncMock(return_value=True)
+                "app.services.embedding_probe.readable_kb", AsyncMock(return_value=True)
             )
         chunks = _chunks([1.0, 0.0])
         service = _service(_store(**{kb.collection_name: chunks}))

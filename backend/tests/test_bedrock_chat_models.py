@@ -140,6 +140,7 @@ class TestCreatingAProfile:
         profile.base_url = None
         profile.api = None
         profile.region = None
+        profile.custom_pricing = None
 
         credential = await ModelProfileService(_db()).resolve_credential(uuid.uuid4(), profile)
 
@@ -201,6 +202,7 @@ class TestWhatTheModelIsSent:
         profile.secret_id = None
         profile.runs_without_key = False
         profile.base_url = None
+        profile.custom_pricing = None
 
         with pytest.raises(BadRequestError, match="no key configured"):
             await ModelProfileService(_db()).resolve_credential(uuid.uuid4(), profile)

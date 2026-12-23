@@ -29,13 +29,16 @@ import type { LandscapeData } from "@/lib/betty/landscape";
 import type { ReadinessData } from "@/lib/betty/readiness";
 import type { ActionData } from "@/lib/betty/future-action";
 import type { MarketData } from "@/lib/betty/market";
+import type { Phase3Data } from "@/lib/betty/phase3";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import { BettyScopeFilters } from "./betty-scope-filters";
 
-type HeaderData = BettyBootstrapResponse | LandscapeData | ReadinessData | MarketData | ActionData;
+type HeaderData =
+  BettyBootstrapResponse | LandscapeData | ReadinessData | MarketData | ActionData | Phase3Data;
 type HeaderStatus = "syncing" | "unavailable" | "pending" | "empty" | "snapshot";
 
 function containsEvidence(data: HeaderData): boolean {
+  if ("spine" in data) return data.spine.length > 0;
   if ("slices" in data) return Object.values(data.slices).some((rows) => rows.length > 0);
   if ("panels" in data)
     return (
@@ -65,13 +68,15 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
             ? qk.betty.planning(moduleId, scope.country, scope.sector)
             : isFutureAction
               ? qk.betty.futureAction(moduleId, scope.country, scope.sector)
-              : qk.betty.market(moduleId, scope.country, scope.sector);
+              : moduleId === "phase3"
+                ? qk.betty.phase3()
+                : qk.betty.market(moduleId, scope.country, scope.sector);
   const query = useSyncExternalStore(
     (notify) => client.getQueryCache().subscribe(notify),
     () => client.getQueryState<HeaderData>(queryKey),
     () => undefined,
   );
-  if (!BETTY_BUILT_MODULES.has(moduleId)) return null;
+  if (moduleId === "jobs-research" || !BETTY_BUILT_MODULES.has(moduleId)) return null;
   // The future-action page creates its query on mount; before that the module reports no state.
   if (isFutureAction && !query) return null;
   const status: HeaderStatus =
@@ -123,7 +128,7 @@ function BettyProfileMenu() {
           <Link href="/settings/profile">{t("settings")}</Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href="/betty/settings">{t("bettySettings")}</Link>
+          <Link href="/apps/betty/settings">{t("bettySettings")}</Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -153,13 +158,17 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
     <header className="betty-toolbar" data-boardui-workspace-toolbar>
       <div className="betty-toolbar-heading">
         <p className="betty-toolbar-title" data-testid="betty-toolbar-title">
-          {["exec", "landscape", "readiness", "market"].includes(navigationModule)
-            ? t(`shell.nav.${navigationModule}`)
-            : planningLabel
-              ? t(`shell.nav.${planningLabel}`)
-              : moduleId === "ddss-sea"
-                ? t("shell.nav.demand")
-                : t(`modules.${moduleId}.title`)}
+          {["skills-gap", "reskilling"].includes(navigationModule)
+            ? t("shell.nav.readiness")
+            : ["pipeline", "clients"].includes(navigationModule)
+              ? t("shell.nav.market")
+              : ["exec", "landscape", "readiness", "market"].includes(navigationModule)
+                ? t(`shell.nav.${navigationModule}`)
+                : planningLabel
+                  ? t(`shell.nav.${planningLabel}`)
+                  : moduleId === "ddss-sea"
+                    ? t("shell.nav.demand")
+                    : t(`modules.${moduleId}.title`)}
         </p>
       </div>
       <div
@@ -197,14 +206,17 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
             </span>
           </>
         )}
-        {moduleId !== "settings" && moduleId !== "automation" && (
-          <Suspense fallback={null}>
-            <BettyScopeFilters />
-          </Suspense>
-        )}
+        {moduleId !== "settings" &&
+          moduleId !== "automation" &&
+          moduleId !== "jobs-research" &&
+          moduleId !== "phase3" && (
+            <Suspense fallback={null}>
+              <BettyScopeFilters />
+            </Suspense>
+          )}
       </div>
       <div className="betty-toolbar-trailing">
-        {moduleId !== "automation" && (
+        {moduleId !== "automation" && moduleId !== "jobs-research" && (
           <Suspense fallback={null}>
             <BettyDataStatus moduleId={moduleId} />
           </Suspense>

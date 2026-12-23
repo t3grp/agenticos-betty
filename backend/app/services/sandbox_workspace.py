@@ -40,6 +40,7 @@ from collections.abc import (
 )
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -55,7 +56,7 @@ from pydantic import SecretStr
 from pydantic_ai.workspaces import Workspace, WorkspaceBackend, WorkspaceRef
 from pydantic_ai_backends import FileData, FileInfo, StateBackend
 from pydantic_ai_backends.remote.archive import DEFAULT_TIMEOUT_SECONDS, WorkspaceArchiveError
-from pydantic_ai_backends.remote.wire import MAX_TREES
+from pydantic_ai_backends.remote.wire import MAX_TREES, NOT_NATIVE_STATUS
 from pydantic_ai_backends.workspaces import (
     DaytonaWorkspace,
     FilesystemBinding,
@@ -97,22 +98,29 @@ from app.db.models.project import Project
 from app.db.session import get_db_context, get_worker_db_context
 from app.repositories import agent as agent_repo
 from app.repositories import agent_workspace as workspace_repo
+from app.repositories import chat_file_repo, deployment_settings_repo, project_repo
 from app.repositories import conversation as conversation_repo
-from app.repositories import member as member_repo
 from app.repositories import pending_sandbox_destroy as pending_destroy_repo
 from app.repositories import project_filesystem_bindings as filesystem_binding_repo
-from app.repositories import project_repo
 from app.schemas.project_context import ProjectExecutionTarget
 from app.schemas.project_filesystem_authority import ProjectFilesystemCredential
-from app.schemas.workspace import ConversationWorkspaceOrigins, WorkspaceOriginRead
+from app.schemas.workspace import (
+    ConversationWorkspaceOrigins,
+    WorkspaceOriginRead,
+    WorkspaceUploadProgress,
+)
 from app.services import device_hub
 from app.services.access import PROJECT, accessible_ids, resolve_access
+from app.services.authz import PrincipalService
 from app.services.device_hub import DeviceWorkspace, LocalTarget
+from app.services.file_limits import check_capacity
+from app.services.member_directory import visible_member_emails
 from app.services.sandbox_connection import ResolvedConnection, SandboxConnectionService
 from app.services.sandbox_runtimes import CATALOG, runtime_briefing, runtime_parses_documents
 from app.services.sandboxd_compat import explain_unavailable
 from app.services.skill_workspace import LEGACY_SKILLS_ROOT, RESERVED_SKILL_PREFIXES
 from app.services.workspace_archive import stream_zip, zip_folder, zip_members
+from app.services.workspace_upload import WorkspacePart, write_workspace_part
 
 ServiceSandbox = (
     SandboxdWorkspace | DaytonaWorkspace | E2BWorkspace | OpenSandboxWorkspace | BoxdWorkspace
@@ -170,6 +178,68 @@ async def _on_host_thread[T](call: Callable[..., T], *args: object) -> T:
     )
 
 
+@dataclass
+class ProjectProbe:
+    """What one stale-file read may still fetch, and what it has fetched so far.
+
+    Attributes:
+        remaining: Bytes the read may take before it is refused.
+        fetched: Bytes the read has taken from the service, refused or not.
+    """
+
+    remaining: int
+    fetched: int = 0
+
+
+# Only a stale-file probe sets this. The process-wide client also serves
+# unrelated tasks, which must keep their ordinary file transfer limits.
+project_probe: ContextVar[ProjectProbe | None] = ContextVar("project_probe", default=None)
+
+
+class _ProbeStream(httpx.AsyncByteStream):
+    def __init__(self, source: httpx.AsyncByteStream, probe: ProjectProbe) -> None:
+        self.source = source
+        self.probe = probe
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        async for chunk in self.source:
+            self.probe.fetched += len(chunk)
+            if self.probe.fetched > self.probe.remaining:
+                raise OSError("Project file grew beyond the notice budget")
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self.source.aclose()
+
+
+async def _limit_project_probe(response: httpx.Response) -> None:
+    """Hold a stale-file read to the service's native read and to what is left of its budget.
+
+    Any other answer during the read means the client is about to read the file
+    through shell commands, which no byte count bounds, so the read is refused
+    there instead.
+    """
+    probe = project_probe.get()
+    if probe is None:
+        return
+    if not response.request.url.path.endswith("/files/read"):
+        raise OSError("Project file can only be checked through the service's native read")
+    if response.status_code == NOT_NATIVE_STATUS:
+        raise OSError("Project file can only be checked through the service's native read")
+    if response.headers.get("content-encoding", "identity") != "identity":
+        raise OSError("Compressed file cannot be checked within the notice budget")
+    length = response.headers.get("content-length", "")
+    # A chunked response can cross the budget before the iterator gets
+    # control. Defer the notice unless the body has a known size.
+    if "transfer-encoding" in response.headers or not length.isascii() or not length.isdecimal():
+        raise OSError("Project file size is unknown")
+    length = length.lstrip("0") or "0"
+    if len(length) > len(str(probe.remaining)) or int(length) > probe.remaining:
+        raise OSError("Project file grew beyond the notice budget")
+    assert isinstance(response.stream, httpx.AsyncByteStream)
+    response.stream = _ProbeStream(response.stream, probe)
+
+
 _sandboxd_client: httpx.AsyncClient | None = None
 _sandboxd_loop: asyncio.AbstractEventLoop | None = None
 
@@ -192,7 +262,10 @@ def _sandboxd_http() -> httpx.AsyncClient:
     global _sandboxd_client, _sandboxd_loop
     loop = asyncio.get_running_loop()
     if _sandboxd_client is None or _sandboxd_client.is_closed or _sandboxd_loop is not loop:
-        _sandboxd_client = httpx.AsyncClient(limits=httpx.Limits(max_connections=None))
+        _sandboxd_client = httpx.AsyncClient(
+            limits=httpx.Limits(max_connections=None),
+            event_hooks={"response": [_limit_project_probe]},
+        )
         _sandboxd_loop = loop
     return _sandboxd_client
 
@@ -787,6 +860,49 @@ class SandboxWorkspaceService:
         if not allowed:
             raise NotFoundError(message="The task's original workspace is unavailable", details={})
         return allowed
+
+    async def add_chat_part(
+        self, ctx: AuthContext, conversation_id: UUID, part: WorkspacePart
+    ) -> WorkspaceUploadProgress:
+        """Only write into the chat's own recorded, writable sandboxd session."""
+        from app.services.attachments import safe_name
+
+        row = await self._conversation_workspace(ctx, conversation_id)
+        if (
+            row is None
+            or row.backend != "service"
+            or row.scope != "conversation"
+            or row.project_id is not None
+            or not row.session_id
+            or not row.connection_id
+        ):
+            raise BadRequestError(
+                message="Large files require this chat's own sandboxd container", details={}
+            )
+        ref = WorkspaceRef(provider=f"sandboxd:{row.connection_id}", id=row.session_id)
+        target = f"uploads/{part.upload_id.hex}_{safe_name(part.path)}"
+        async with self.open_recorded(ctx, conversation_id=conversation_id, ref=ref) as workspace:
+            chat = None
+            if part.check_quota:
+                chat = await chat_file_repo.lock_upload(
+                    self.db, conversation_id=conversation_id, organization_id=ctx.organization_id
+                )
+                limit = await deployment_settings_repo.file_limit_mb(self.db, "chat")
+                if limit is not None:
+                    used = await chat_file_repo.attachment_bytes(
+                        self.db, message_id=None, conversation_id=conversation_id
+                    )
+                    check_capacity("chat", limit, used, part.size)
+            progress = await write_workspace_part(
+                workspace,
+                ctx,
+                binding=f"{conversation_id}:{row.id}:{row.session_id}",
+                target=target,
+                part=part,
+            )
+            if chat is not None and part.final:
+                chat.container_upload_bytes += part.size
+            return progress
 
     @asynccontextmanager
     async def open_recorded(
@@ -2144,7 +2260,7 @@ class SandboxWorkspaceService:
             agent_id=agent_id,
         )
         for row in rows:
-            ctx = AuthContext(user_id=None, organization_id=row.organization_id, role="")
+            ctx = AuthContext.anonymous(row.organization_id)
             await self._purge_remote(ctx, row)
             await workspace_repo.delete(self.db, workspace=row)
         return len(rows)
@@ -2271,7 +2387,7 @@ class SandboxWorkspaceService:
         # Only for the scopes where more than one chat reaches one workspace. A
         # conversation-scoped workspace has exactly one by construction, and
         # counting it would be a query answering a question nobody asked.
-        owners = await self._owner_names(rows, organization_id=ctx.organization_id)
+        owners = await self._owner_names(ctx, rows)
         shared = {
             row.agent_id
             for row in rows
@@ -2322,9 +2438,7 @@ class SandboxWorkspaceService:
             )
         return overviews
 
-    async def _owner_names(
-        self, rows: list[AgentWorkspace], *, organization_id: UUID
-    ) -> dict[UUID, str]:
+    async def _owner_names(self, ctx: AuthContext, rows: list[AgentWorkspace]) -> dict[UUID, str]:
         """Whose each of these workspaces is, by workspace id.
 
         One grouped query, like the agent names beside it. Only the refs that are
@@ -2341,9 +2455,7 @@ class SandboxWorkspaceService:
         for workspace_id, ref in refs.items():
             with contextlib.suppress(ValueError):
                 accounts[workspace_id] = UUID(ref)
-        emails = await member_repo.get_emails_for_users(
-            self.db, organization_id=organization_id, user_ids=list(set(accounts.values()))
-        )
+        emails = await visible_member_emails(self.db, ctx, user_ids=list(set(accounts.values())))
         named: dict[UUID, str] = {}
         for workspace_id, ref in refs.items():
             account = accounts.get(workspace_id)
@@ -2364,7 +2476,7 @@ class SandboxWorkspaceService:
         listing files from chats belonging to people who are not the caller - so
         the bar is the operator's, not a member's.
         """
-        return ctx.has(Perm.CONNECTIONS_MANAGE)
+        return PrincipalService.holds(ctx, Perm.CONNECTIONS_MANAGE)
 
     async def measured(
         self, ctx: AuthContext, overviews: list[WorkspaceOverview], *, hosts: bool, limit: int = 25
@@ -3389,7 +3501,7 @@ async def retry_pending_destroys() -> int:
     async with get_db_context() as db:
         service = SandboxWorkspaceService(db)
         for pending in await pending_destroy_repo.claim_due(db, now=now, limit=RETRY_BATCH):
-            ctx = AuthContext(user_id=None, organization_id=pending.organization_id, role="")
+            ctx = AuthContext.anonymous(pending.organization_id)
             try:
                 resolved = await service.connections.resolve_for_teardown(
                     ctx, pending.connection_id

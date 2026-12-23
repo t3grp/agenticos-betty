@@ -62,10 +62,7 @@ export function isInternalTableId(id: string): id is InternalTableId {
 
 /** Stable IDs for the source's four agent questions (`dashboard-builders.ts` `buildAgentQuestions`). */
 export type InternalAgentQuestionId =
-  | "strongestSignal"
-  | "firstAction"
-  | "emergingCapability"
-  | "traceability";
+  "strongestSignal" | "firstAction" | "emergingCapability" | "traceability";
 
 export type InternalAgentQuestion = { id: InternalAgentQuestionId; answer: string | null };
 

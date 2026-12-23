@@ -21,7 +21,14 @@ from pydantic import (
 from app.core import event_prompt
 from app.core.config import settings
 from app.core.cron import cron_has_next
-from app.db.models.agent_trigger import MIN_INTERVAL_SECONDS, EventSource, TriggerDeliveryStatus
+from app.db.models.agent_trigger import (
+    CHECK_COMMAND_MAX_LENGTH,
+    DEFAULT_CHECK_TIMEOUT_SECONDS,
+    MAX_CHECK_TIMEOUT_SECONDS,
+    MIN_INTERVAL_SECONDS,
+    EventSource,
+    TriggerDeliveryStatus,
+)
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.currency import MonetaryInputSchema
 from app.schemas.local_target import LocalTarget
@@ -41,6 +48,17 @@ MAX_INTERVAL_SECONDS = 2_147_483_647
 TriggerPrompt = Annotated[
     str, StringConstraints(min_length=1, max_length=10000, strip_whitespace=True)
 ]
+
+
+def _clean_check_command(value: str | None) -> str | None:
+    """A blank check command is no gate, stored as null rather than empty."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
+CheckCommand = Annotated[str, StringConstraints(max_length=CHECK_COMMAND_MAX_LENGTH)]
 
 
 class TriggerPromptPreviewRequest(BaseSchema):
@@ -238,6 +256,14 @@ class GmailTriggerConfig(BaseSchema):
     sender_contains: str | None = Field(default=None, max_length=255)
     label: str | None = Field(default=None, max_length=128)
     authenticated_only: bool | None = None
+    body_limit: int = Field(
+        default=2000,
+        strict=True,
+        ge=1,
+        le=20_000,
+        description="Maximum characters of the polled message in the standard event context.",
+        exclude_if=lambda limit: limit == 2000,
+    )
 
 
 class OutlookTriggerConfig(BaseSchema):
@@ -534,7 +560,14 @@ class TriggerCreate(MonetaryInputSchema):
     )
     source_mode: RoutineSourceMode = Field(
         default="restricted",
-        description="Freeze the reviewed sources. Follow-agent mode uses current creator permissions and requires owner review for later source or behavior expansions.",
+        description=(
+            "Freeze the reviewed sources as the routine's approved-sources ceiling. "
+            "Both `restricted` and `follow_agent` store a `reviewed` access review: "
+            "`follow_agent` captures that ceiling automatically within the creator's "
+            "current authority, and any later source or behavior expansion requires "
+            "owner review. Neither follows future access (`trust_agent` is chosen "
+            "only through the access review, under its own gates)."
+        ),
     )
     review_before_activation: bool = Field(
         default=False,
@@ -545,6 +578,28 @@ class TriggerCreate(MonetaryInputSchema):
         ),
     )
     prompt: TriggerPrompt
+    check_command: CheckCommand | None = Field(
+        default=None,
+        description=(
+            "Optional shell command run in the agent's sandbox workspace before each "
+            "scheduled fire, with no vault secrets injected. Exit 0 fires and its "
+            "bounded stdout joins the prompt; non-zero skips that occurrence; a "
+            "timeout or error skips it too and counts toward auto-stop. Schedules "
+            "only; null is no gate. Needs a service sandbox with shell enabled."
+        ),
+    )
+    check_timeout_seconds: int = Field(
+        default=DEFAULT_CHECK_TIMEOUT_SECONDS,
+        ge=1,
+        le=MAX_CHECK_TIMEOUT_SECONDS,
+        description="How long the check command may run before the fire is skipped.",
+    )
+
+    @field_validator("check_command")
+    @classmethod
+    def _blank_check_is_no_gate(cls, value: str | None) -> str | None:
+        return _clean_check_command(value)
+
     event_prompt_template: bool = Field(
         default=False,
         description="Opt into inline {{ field.path }} references for matched event deliveries.",
@@ -782,6 +837,8 @@ class TriggerCreate(MonetaryInputSchema):
             raise ValueError("target is not valid for a schedule")
 
     def _reject_schedule_fields(self) -> None:
+        if self.check_command is not None:
+            raise ValueError("check_command is only valid for a schedule")
         if self.overlap is not None:
             raise ValueError("overlap is not valid for an event trigger")
         if self.interval_seconds is not None:
@@ -791,6 +848,7 @@ class TriggerCreate(MonetaryInputSchema):
 
 
 _UPDATE_NOT_NULLABLE = (
+    "check_timeout_seconds",
     "prompt",
     "event_prompt_template",
     "is_active",
@@ -837,6 +895,17 @@ class TriggerUpdate(MonetaryInputSchema):
     )
 
     prompt: TriggerPrompt | None = None
+    check_command: CheckCommand | None = Field(
+        default=None,
+        description="The check gate command; null or blank removes the gate. Schedules only.",
+    )
+    check_timeout_seconds: int | None = Field(default=None, ge=1, le=MAX_CHECK_TIMEOUT_SECONDS)
+
+    @field_validator("check_command")
+    @classmethod
+    def _blank_check_is_no_gate(cls, value: str | None) -> str | None:
+        return _clean_check_command(value)
+
     event_prompt_template: bool | None = None
     source_id: UUID | None = None
     name: str | None = Field(default=None, max_length=120)
@@ -1046,6 +1115,11 @@ class TriggerRead(BaseSchema, TimestampSchema):
     event_source: EventSourceName | None = None
     event_config: dict[str, Any] = Field(default_factory=dict)
     prompt: str
+    check_command: str | None = None
+    check_timeout_seconds: int = DEFAULT_CHECK_TIMEOUT_SECONDS
+    last_check_status: Literal["passed", "skipped_by_check", "timeout", "error"] | None = None
+    last_check_at: datetime | None = None
+    last_check_output_excerpt: str | None = None
     event_prompt_template: bool = False
     source_id: UUID | None = None
     # Null on an event trigger, which has no scheduled next fire.
@@ -1127,8 +1201,8 @@ class TriggerList(BaseSchema):
     total: int
 
 
-TriggerAttemptStatus = Literal["blocked", "failed"]
-TriggerAttemptStage = Literal["source_review", "preparation"]
+TriggerAttemptStatus = Literal["blocked", "failed", "skipped"]
+TriggerAttemptStage = Literal["source_review", "preparation", "check"]
 TriggerAttemptReason = Literal[
     "platform_identity_required",
     "source_review_required",
@@ -1136,6 +1210,9 @@ TriggerAttemptReason = Literal[
     "agent_paused",
     "preparation_failed",
     "previous_run_active",
+    "skipped_by_check",
+    "check_timeout",
+    "check_error",
 ]
 
 
@@ -1158,5 +1235,5 @@ class TriggerAttemptList(BaseSchema):
 class TriggerFireResult(BaseSchema):
     """Worker processing is separate from successful execution by an agent."""
 
-    outcome: Literal["processed", "blocked", "failed"]
+    outcome: Literal["processed", "blocked", "failed", "skipped"]
     attempt_id: UUID | None = None

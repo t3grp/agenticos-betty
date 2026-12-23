@@ -21,10 +21,11 @@ import { DateCell } from "./date-cell";
 import { useTableDisplay } from "./table-display-context";
 import { DatetimeCell } from "./datetime-cell";
 import { LinkCell } from "./link-cell";
+import { FileCell } from "./file-cell";
 import { MultiSelectCell } from "./multi-select-cell";
 import { OptionChip } from "./option-chip";
 import { cn } from "@/lib/utils";
-import { formatCellValue } from "@/lib/format-cell-value";
+import { formatCellValue, numberKey } from "@/lib/format-cell-value";
 import {
   COMPUTED_TYPES,
   PRINCIPAL_COLUMN_TYPES,
@@ -32,6 +33,7 @@ import {
   type CellValue,
   type ColumnDef,
   type LinkedRecord,
+  type RecordFileRead,
   type RecordLinkChange,
 } from "@/types/tables";
 
@@ -285,6 +287,8 @@ function NumberCellInput({
  */
 export function RecordCellEditor({
   tableId,
+  recordId,
+  files,
   metadata,
   showDocumentMetadata,
   column,
@@ -296,6 +300,9 @@ export function RecordCellEditor({
   placeholder,
 }: {
   tableId?: string;
+  recordId?: string;
+  /** A file column's files, named as the record was read. */
+  files?: RecordFileRead[];
   column: ColumnDef;
   metadata?: DocumentMetadata;
   showDocumentMetadata?: boolean;
@@ -492,6 +499,25 @@ export function RecordCellEditor({
           onChange={onChange}
           disabled={disabled}
         />
+      )}
+
+      {column.type === "file" && (
+        <FileCell
+          id={id}
+          tableId={tableId}
+          recordId={recordId}
+          column={column}
+          value={Array.isArray(value) ? value : []}
+          files={files ?? []}
+          onChange={onChange}
+          disabled={disabled}
+        />
+      )}
+      {column.type === "autonumber" && (
+        // Given by the table when the record is saved, and never changed after.
+        <p id={id} className="text-muted-foreground min-h-9 py-2 text-sm tabular-nums">
+          {numberKey(column, value) || t("numberedOnSave")}
+        </p>
       )}
 
       {COMPUTED_TYPES.has(column.type) && (

@@ -53,7 +53,7 @@ export async function BettyHelp() {
       </header>
       <div className="flex justify-end">
         <Link
-          href="/betty/landscape"
+          href="/apps/betty/landscape"
           className="inline-flex min-h-9 items-center rounded-lg border border-[var(--betty-border)] px-4 text-sm font-medium"
         >
           {t("backToLandscape")}

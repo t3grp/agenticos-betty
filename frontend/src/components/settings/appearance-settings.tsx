@@ -5,14 +5,19 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { ContextHelp } from "@/components/ui/context-help";
+import { NativeDisclosure } from "@/components/ui/native-disclosure";
 import { ChoiceGroup } from "@/components/ui/choice-group";
 import { LookPicker } from "@/components/settings/look-picker";
 import { LOOK_PREVIEW } from "@/components/settings/look-preview";
+import { PalettePicker } from "@/components/settings/palette-picker";
 import { SectionCard } from "@/components/settings/settings-section";
 import { Button } from "@/components/ui/button";
 import { useUserAppearance } from "@/hooks/use-user-appearance";
 import { useResolvedTheme } from "@/hooks/use-resolved-theme";
+import { useMounted } from "@/hooks/use-mounted";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { CHAT_FONT_FAMILY, CHAT_FONTS } from "@/lib/appearance";
 import { getErrorMessage } from "@/lib/api-error";
 import {
   ACCENTS,
@@ -22,6 +27,7 @@ import {
   TEXT_SIZES,
   type UserAppearance,
 } from "@/lib/user-appearance";
+import { useThemeStore } from "@/stores/theme-store";
 
 const THEMES = ["light", "dark", "system"] as const;
 const GLOW_STYLES = ["vivid", "subtle", "off"] as const;
@@ -53,7 +59,12 @@ function Setting({
   );
 }
 
-/** Preview is confined to a sample; only an acknowledged save changes the console. */
+/**
+ * Preview is confined to a sample; only an acknowledged save changes the
+ * console. Shades and the reply font are the exception: upstream keeps them
+ * on this device, outside the account preferences API, so they apply at
+ * once and are not part of the draft, Apply, Discard or Reset.
+ */
 function AppearanceEditor({
   saved,
   account,
@@ -68,6 +79,11 @@ function AppearanceEditor({
   const [changes, setChanges] = useState<Partial<UserAppearance>>({});
   const draft = { ...saved, ...changes };
   const resolved = useResolvedTheme(draft.theme);
+  const mounted = useMounted();
+  const { palette, setPalette, chatFont, setChatFont } = useThemeStore();
+  // Applied motion, not the draft: choosing Reduce and Vivid in one preview
+  // still saves both; the glow goes off once reduced motion is applied.
+  const reduced = useReducedMotion();
   const dark = resolved === "dark";
   const [column, page, ink] = LOOK_PREVIEW[draft.look][dark ? "dark" : "light"];
   const dirty = Object.entries(changes).some(
@@ -117,6 +133,28 @@ function AppearanceEditor({
             onChange={(value) => choose("look", value)}
           />
         </Setting>
+        <Setting id="appearance-palette" label={t("palette")} hint={t("paletteHint")}>
+          <PalettePicker
+            labelledBy="appearance-palette"
+            value={mounted ? palette : undefined}
+            onChange={setPalette}
+          />
+        </Setting>
+        <Setting id="appearance-chat-font" label={t("chatFont")}>
+          <ChoiceGroup
+            labelledBy="appearance-chat-font"
+            value={mounted ? chatFont : undefined}
+            options={CHAT_FONTS.map((value) => ({
+              value,
+              label: (
+                <span style={{ fontFamily: CHAT_FONT_FAMILY[value] }}>
+                  {t(`chatFonts.${value}`)}
+                </span>
+              ),
+            }))}
+            onChange={setChatFont}
+          />
+        </Setting>
         <Setting id="appearance-accent" label={t("accent")}>
           <ChoiceGroup
             labelledBy="appearance-accent"
@@ -141,35 +179,50 @@ function AppearanceEditor({
             onChange={(value) => choose("text_size", value)}
           />
         </Setting>
-        <Setting id="appearance-voice-glow" label={tGlow("title")} hint={t("voiceGlowHint")}>
-          <ChoiceGroup
-            labelledBy="appearance-voice-glow"
-            value={draft.voice_glow}
-            options={GLOW_STYLES.map((value) => ({ value, label: tGlow(value) }))}
-            onChange={(value) => choose("voice_glow", value)}
-          />
-          <p className="text-muted-foreground mt-1.5 text-xs">{tGlow("reducedMotion")}</p>
-        </Setting>
-        <Setting id="appearance-motion" label={t("motion")} hint={t("motionHint")}>
-          <ChoiceGroup
-            labelledBy="appearance-motion"
-            value={draft.motion}
-            options={MOTIONS.map((value) => ({ value, label: t(value) }))}
-            onChange={(value) => choose("motion", value)}
-          />
-        </Setting>
-        <Setting
-          id="appearance-workflow-nodes"
-          label={t("workflowNodes")}
-          hint={t("workflowNodesHint")}
-        >
-          <ChoiceGroup
-            labelledBy="appearance-workflow-nodes"
-            value={draft.workflow_nodes}
-            options={NODE_STYLES.map((value) => ({ value, label: t(value) }))}
-            onChange={(value) => choose("workflow_nodes", value)}
-          />
-        </Setting>
+        <NativeDisclosure className="border-border group/advanced border-t pt-3">
+          <summary className="focus-visible:outline-ring flex cursor-pointer list-none items-center gap-3 rounded-lg py-2 [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">{t("advancedTitle")}</span>
+              <span className="text-muted-foreground mt-1 block text-[13px] font-normal">
+                {t("advancedHint")}
+              </span>
+            </span>
+          </summary>
+          <div className="space-y-5 pt-4">
+            <Setting id="appearance-motion" label={t("motion")} hint={t("motionHint")}>
+              <ChoiceGroup
+                labelledBy="appearance-motion"
+                value={draft.motion}
+                options={MOTIONS.map((value) => ({ value, label: t(value) }))}
+                onChange={(value) => choose("motion", value)}
+              />
+            </Setting>
+            <Setting id="appearance-voice-glow" label={tGlow("title")} hint={t("voiceGlowHint")}>
+              <ChoiceGroup
+                labelledBy="appearance-voice-glow"
+                value={reduced ? "off" : draft.voice_glow}
+                options={GLOW_STYLES.map((value) => ({ value, label: tGlow(value) }))}
+                onChange={(value) => choose("voice_glow", value)}
+                disabled={reduced}
+              />
+              {reduced && (
+                <p className="text-muted-foreground mt-1.5 text-[13px]">{tGlow("reducedMotion")}</p>
+              )}
+            </Setting>
+            <Setting
+              id="appearance-workflow-nodes"
+              label={t("workflowNodes")}
+              hint={t("workflowNodesHint")}
+            >
+              <ChoiceGroup
+                labelledBy="appearance-workflow-nodes"
+                value={draft.workflow_nodes}
+                options={NODE_STYLES.map((value) => ({ value, label: t(value) }))}
+                onChange={(value) => choose("workflow_nodes", value)}
+              />
+            </Setting>
+          </div>
+        </NativeDisclosure>
       </fieldset>
 
       <section

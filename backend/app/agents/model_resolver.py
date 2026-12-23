@@ -56,7 +56,8 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequen
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Literal
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from uuid import UUID, uuid4
 
 import httpx
@@ -83,6 +84,7 @@ from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import RequestUsage
 
 from app import __version__
+from app.agents.tool_call_id_charset import STRICT_TOOL_CALL_ID_PROVIDERS, StrictToolCallIdModel
 from app.core.claude_subscription import (
     CLAUDE_SUBSCRIPTION_MODELS,
     CLAUDE_SUBSCRIPTION_PROVIDER,
@@ -108,8 +110,12 @@ if TYPE_CHECKING:
 
     from app.services.chatgpt_plan import VaultChatGPTCredentials
 
-ModelApi = Literal["chat", "responses", "decisions"]
-"""Which of OpenAI's two APIs a profile's requests go to: Chat Completions or Responses."""
+ModelApi = Literal["chat", "responses", "decisions", "interactions"]
+"""Which API a profile's requests go to.
+
+OpenAI's Chat Completions or Responses, a decision endpoint, or Google's
+stateless Interactions API, which a Google profile chooses over its default.
+"""
 
 
 def api_for_model(surfaces: tuple[str, ...]) -> ModelApi | None:
@@ -198,6 +204,9 @@ class ProviderSpec:
     personal_gateway: bool = False
     # The path the SDK adds below the endpoint, which the endpoint must not carry.
     api_prefix: str = ""
+    # Its servers number tool calls per response, so Pydantic AI stores each id
+    # qualified by its response and sends the server its own id back.
+    response_scoped_tool_call_ids: bool = False
 
     @property
     def prefix(self) -> str:
@@ -239,6 +248,8 @@ class ProviderSpec:
         ordinary: tuple[ModelApi, ...] = (
             ("responses",)
             if self.id == "openai_chatgpt"
+            else ("chat", "interactions")
+            if self.id == "google"
             else ("chat",)
             if self.id in CHAT_ONLY_PROVIDERS
             else ("responses", "chat")
@@ -416,6 +427,24 @@ class _OpenCodeGoProvider(OpenAICompatibleProvider):
         )
 
 
+BIFROST_VIRTUAL_KEY_HEADER = "x-bf-vk"
+
+
+class _BifrostProvider(OpenAICompatibleProvider):
+    """Bifrost gateway, which reads its virtual key from `x-bf-vk` (#535).
+
+    The gateway ignores `Authorization: Bearer` for virtual keys and answers
+    401 `virtual_key_required`, so the deployment key rides as a client
+    default header as well; Bearer stays for gateways that accept either.
+    """
+
+    def __init__(self, *, api_key: str, base_url: str) -> None:
+        super().__init__("bifrost", base_url=base_url, api_key=api_key)
+        self._client = self._client.with_options(
+            default_headers={BIFROST_VIRTUAL_KEY_HEADER: api_key}
+        )
+
+
 class _EndpointOpenRouterProvider(OpenRouterProvider):
     """Keep OpenRouter's native model handling and SDK-owned client lifecycle."""
 
@@ -438,6 +467,7 @@ def _api_key(
     model_prefix: str = "",
     native_api: ModelApi | None = None,
     api_prefix: str = "",
+    response_scoped_tool_call_ids: bool = False,
 ) -> ProviderSpec:
     """A provider whose whole credential is one token."""
     return ProviderSpec(
@@ -450,6 +480,7 @@ def _api_key(
         model_prefix=model_prefix,
         native_api=native_api,
         api_prefix=api_prefix,
+        response_scoped_tool_call_ids=response_scoped_tool_call_ids,
     )
 
 
@@ -466,6 +497,11 @@ COMPATIBLE_ENDPOINTS: dict[str, str] = {
     "cline": "https://api.cline.bot/api/v1",
     "martllm": "https://api.martllm.com/v1",
     "requesty": "https://router.requesty.ai/v1",
+    "atlara": "https://api.atlara.ai/v1",
+    "straitly": "https://api.straitly.ai/v1",
+    "bf16": "https://api.bf16.ai/v1",
+    "worldrouter": "https://inference-api.worldrouter.ai/v1",
+    "cheaper_inference": "https://api.cheaperinference.com/v1",
     "chutes": "https://llm.chutes.ai/v1",
     "synthetic": "https://api.synthetic.new/openai/v1",
     # Required in the profile. Loopback is never reachable from the server, so the
@@ -476,6 +512,12 @@ COMPATIBLE_ENDPOINTS: dict[str, str] = {
 endpoint each reaches when a profile names none. A plan key works only at its
 plan's endpoint, so the default is the plan's, never the vendor's general API.
 """
+
+
+PROFILE_PRICED_GATEWAYS = frozenset(
+    {"martllm", "requesty", "atlara", "straitly", "bf16", "cheaper_inference", "worldrouter"}
+)
+"""Gateways that need profile rates because their bill can differ from the model maker's."""
 
 
 PROVIDERS: dict[str, ProviderSpec] = {
@@ -507,6 +549,11 @@ PROVIDERS: dict[str, ProviderSpec] = {
             requires_base_url=True,
         ),
         _api_key("openrouter", "OpenRouter", base_url_param="base_url"),
+        # Deployment-managed Bifrost gateway (#509): OpenAI-compatible Chat
+        # Completions at the deployment's fixed endpoint. No base_url_param,
+        # so a profile cannot repoint it; the endpoint comes from deployment
+        # settings in build_provider, never from organization input.
+        _api_key("bifrost", "Bifrost", model_prefix="openai-chat"),
         _api_key("github_copilot", "GitHub Copilot", model_prefix="github-copilot"),
         _api_key(
             "otari",
@@ -553,6 +600,18 @@ PROVIDERS: dict[str, ProviderSpec] = {
         _api_key("cline", "Cline", base_url_param="base_url", model_prefix="openai-chat"),
         _api_key("martllm", "MartLLM", base_url_param="base_url", model_prefix="openai-chat"),
         _api_key("requesty", "Requesty", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key("atlara", "Atlara", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key("straitly", "Straitly", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key("bf16", "bf16.ai", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key(
+            "worldrouter", "WorldRouter", base_url_param="base_url", model_prefix="openai-chat"
+        ),
+        _api_key(
+            "cheaper_inference",
+            "Cheaper Inference",
+            base_url_param="base_url",
+            model_prefix="openai-chat",
+        ),
         _api_key("chutes", "Chutes", base_url_param="base_url", model_prefix="openai-chat"),
         _api_key("synthetic", "Synthetic", base_url_param="base_url", model_prefix="openai-chat"),
         # A CLIProxyAPI gateway the operator or person runs: it holds account
@@ -636,6 +695,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
             base_url_param="base_url",
             requires_base_url=True,
             model_prefix="openai-chat",
+            response_scoped_tool_call_ids=True,
         ),
         # The Anthropic one speaks the Messages API, whose SDK posts to
         # `<endpoint>/v1/messages` - so the endpoint carries no `/v1` of its own.
@@ -729,6 +789,7 @@ def lacks_key(
     secret_id: UUID | None,
     base_url: str | None,
     runs_without_key: bool,
+    params: Mapping[str, Any] | None = None,
 ) -> bool:
     """Whether a profile has nothing to authenticate with and cannot run (#2478).
 
@@ -742,8 +803,23 @@ def lacks_key(
     keeps its endpoint when the key goes - which is why the intent is stored.
 
     One rule for every reader: the profile listing's `missing_key`, publish, and
-    the resolver that refuses the run.
+    the resolver that refuses the run. The managed Bifrost profile (#509,
+    #550) counts as keyed when a model is configured and either the
+    organization's own vault key is bound (`secret_id`) or the deployment
+    carries a fallback key; an unmanaged `bifrost` profile still needs its
+    own key.
     """
+    if (
+        provider == "bifrost"
+        and isinstance(params, Mapping)
+        and params.get("deployment_managed") == "bifrost"
+    ):
+        from app.core.config import settings
+
+        deployment_key = bool(
+            settings.BIFROST_API_KEY and settings.BIFROST_API_KEY.get_secret_value()
+        )
+        return not (settings.BIFROST_MODEL and (secret_id is not None or deployment_key))
     if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
         # This provider authenticates in its isolated native runtime, not with a
         # vault key or a tenant-selected endpoint. The read view adds live state.
@@ -912,6 +988,17 @@ def _build_provider(
             base_url=credential.base_url or default,
             api_key=secret.api_key.get_secret_value(),
         )
+    if spec.id == "bifrost":
+        from app.core.config import settings
+
+        if credential.base_url is not None and credential.base_url != settings.BIFROST_BASE_URL:
+            raise BadRequestError(message="Bifrost uses the fixed deployment endpoint")
+        if not isinstance(secret, ApiKeySecret):
+            raise BadRequestError(message="Bifrost requires an API key")
+        return _BifrostProvider(
+            base_url=settings.BIFROST_BASE_URL,
+            api_key=secret.api_key.get_secret_value(),
+        )
     provider_class = infer_provider_class(spec.prefix)
     if isinstance(secret, NoSecret):
         return provider_class(**endpoint)
@@ -1028,7 +1115,6 @@ whole setting for that request, as Pydantic AI defines it.
 def prompt_cache_for(
     provider: str,
     model: str,
-    fallbacks: Sequence[tuple[ResolvedCredential, str]] = (),
     *,
     settings: ModelSettings | None = None,
 ) -> ModelSettings:
@@ -1045,15 +1131,7 @@ def prompt_cache_for(
     merged = ModelSettings(**PROMPT_CACHE)
     if settings is not None:
         merged.update(settings)
-    # Agent settings reach every candidate in a fallback chain. A breakpoint
-    # must be valid for all of them, even if the primary is Anthropic.
-    candidates = [
-        (provider, model),
-        *((credential.provider, name) for credential, name in fallbacks),
-    ]
-    if any(
-        provider == "bedrock" and not is_bedrock_anthropic(name) for provider, name in candidates
-    ):
+    if provider == "bedrock" and not is_bedrock_anthropic(model):
         cache = merged.get("cache")
         if cache is not False:
             prefix: CacheConfig = {**cache} if isinstance(cache, dict) else {}
@@ -1096,6 +1174,7 @@ _RUN_MODEL_MODULES = (
     "pydantic_ai.models.anthropic",
     "pydantic_ai.models.openai",
     "pydantic_ai.models.google",
+    "pydantic_ai.models.google_interactions",
 )
 
 
@@ -1122,22 +1201,31 @@ def build_model(credential: ResolvedCredential, model: str, session: str | None 
         BadRequestError: If the provider has no catalog entry.
     """
     model_client = _build_model(credential, model, session)
-    if (
-        credential.provider in {"llmtr", "martllm", "requesty"}
-        and credential.custom_pricing is None
+    if credential.provider in STRICT_TOOL_CALL_ID_PROVIDERS and not is_decision_api(
+        credential.provider, credential.api
     ):
+        model_client = StrictToolCallIdModel(model_client)
+    if (
+        credential.provider == "llmtr" or credential.provider in PROFILE_PRICED_GATEWAYS
+    ) and credential.custom_pricing is None:
         from app.agents.profile_pricing import PriceRequiredModel
 
         return PriceRequiredModel(
             model_client,
             credential.provider,
-            unpriced=credential.provider in {"martllm", "requesty"},
+            unpriced=credential.provider in PROFILE_PRICED_GATEWAYS,
         )
     if credential.provider == "stav":
         from app.agents.stav_cost import StavCostModel
 
         region = _StavRegionModel(model_client, credential.region or STAV_DEFAULT_REGION)
         model_client = StavCostModel(region, credential.exchange_rates)
+    if credential.provider == "openrouter" and not is_decision_api(
+        credential.provider, credential.api
+    ):
+        from app.agents.openrouter_cost import OpenRouterCostModel
+
+        model_client = OpenRouterCostModel(model_client)
     if credential.custom_pricing is not None:
         from app.agents.profile_pricing import ProfilePricingModel
 
@@ -1208,10 +1296,23 @@ def _build_model(credential: ResolvedCredential, model: str, session: str | None
         from app.agents.stav_cost import StavChatModel
 
         return StavChatModel(model, provider=_build_provider(spec, credential, session))
+    if credential.api == "interactions":
+        from pydantic_ai.models.google_interactions import GoogleInteractionsModel
+
+        return GoogleInteractionsModel(model, provider=_build_provider(spec, credential, session))
     if spec.prefix == "openrouter":
         return _openrouter_model(spec, credential, model)
     if spec.id == "anthropic_compatible":
         return _anthropic_compatible_model(spec, credential, model, session)
+    if spec.response_scoped_tool_call_ids:
+        from pydantic_ai.models.openai import OpenAIChatModel
+        from pydantic_ai.profiles import ModelProfile
+
+        return OpenAIChatModel(
+            model,
+            provider=_build_provider(spec, credential, session),
+            profile=ModelProfile(tool_call_ids_are_response_scoped=True),
+        )
     return infer_model(
         f"{spec.prefix}:{model}",
         provider_factory=lambda _: _build_provider(spec, credential, session),
@@ -1310,9 +1411,34 @@ def _anthropic_compatible_model(
     )
 
 
+class ProfileFallback(NamedTuple):
+    """A fallback profile as a run reaches it: its key, its model and its own settings."""
+
+    credential: ResolvedCredential
+    model: str
+    params: Mapping[str, Any] = MappingProxyType({})
+
+
+def refuse_plan_fallbacks(
+    primary: ResolvedCredential, fallbacks: Sequence[ProfileFallback]
+) -> None:
+    """Refuse a chain that would move an official ChatGPT plan's usage between models.
+
+    Raises:
+        BadRequestError: If the chain has fallbacks and any of its models is on a plan.
+    """
+    if fallbacks and any(
+        credential.provider == "openai_chatgpt"
+        for credential in (primary, *(entry.credential for entry in fallbacks))
+    ):
+        raise BadRequestError(
+            message="Official ChatGPT plan usage cannot participate in automatic model fallbacks"
+        )
+
+
 def build_with_fallbacks(
     primary: tuple[ResolvedCredential, str],
-    fallbacks: list[tuple[ResolvedCredential, str]],
+    fallbacks: Sequence[ProfileFallback],
     session: str | None = None,
 ) -> Model:
     """Build a model that fails over to the next profile in order.
@@ -1320,16 +1446,17 @@ def build_with_fallbacks(
     A single provider outage should not take an organization's agents down when
     they have a second key or a second provider configured. Every model in the
     chain gets the same `session`, so a fallback continues the conversation.
+    This is the chain for a bare model; an agent run moves between the same
+    profiles with `app.agents.model_fallback`, which also gives each its settings.
     """
-    if fallbacks and any(entry[0].provider == "openai_chatgpt" for entry in [primary, *fallbacks]):
-        raise BadRequestError(
-            message="Official ChatGPT plan usage cannot participate in automatic model fallbacks"
-        )
+    refuse_plan_fallbacks(primary[0], fallbacks)
     session = session if session is not None else uuid4().hex
     model = build_model(*primary, session)
     if not fallbacks:
         return model
-    return FallbackModel(model, *(build_model(*entry, session) for entry in fallbacks))
+    return FallbackModel(
+        model, *(build_model(entry.credential, entry.model, session) for entry in fallbacks)
+    )
 
 
 @dataclass(frozen=True)
@@ -1347,7 +1474,7 @@ class ModelRequestSpec:
     model: str
     params: dict[str, Any]
     credential: ResolvedCredential
-    fallbacks: list[tuple[ResolvedCredential, str]]
+    fallbacks: list[ProfileFallback]
     # Which vault secret this resolved to, for the run to record. The
     # credential itself deliberately does not carry it: `ResolvedCredential`
     # holds plaintext and is kept as narrow as possible, while this is an id a

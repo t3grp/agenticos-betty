@@ -373,6 +373,12 @@ browser-policy headers.
 
 ## data.map { #data-map }
 
+Workflow expressions support numeric `+`, `-`, `*`, `/` and `%` and list slices such as
+`source[1:]`. Map exposes `source`, If and Switch expose `value`, and Filter and Edit fields
+expose `item` and `index`. In these steps a top-level `@` means the wrapper. To check for
+results, use `length(value) > 0`. In a node output binding, `expression` applies to the
+selected value after `field_path`.
+
 Builds a small typed record from earlier outputs. Each mapping reads one value
 with a JMESPath expression and converts it to `string`, `number`, `integer`,
 `boolean`, `json`, `file_ref` or `table_ref`. A value that cannot be converted
@@ -776,6 +782,36 @@ is posted into the thread, never as a quoted reply. An empty `thread_id` posts t
 channel itself. A channel or thread id with a `:` in it, or a Telegram thread that is
 not a number, fails with `CHANNEL_TARGET_INVALID` before anything is sent.
 
+A Teams bot has two steps of its own and nothing to listen with: a workflow can post
+as a Teams bot but not be started by one. **Send a message** (`teams.message.send`) posts
+`text` as Markdown to a team channel and hands on the `message_id` Teams gave it,
+with the channel's `conversation_id` and the `thread_id` it answered in, if any.
+**Update a message** (`teams.message.update`) takes those three ids and replaces the
+message's text; setting the same text twice leaves the same message, so it is
+retried.
+
+The channel is the id `GET /channels/teams-conversations` lists, a team
+channel the step's bot is in: another bot's channel, a group chat, or a channel Teams
+says the bot left fails with `CHANNEL_NOT_IN_CONVERSATION`. `reply_to` answers in the
+thread of a channel post, given that post's `message_id`; a message id Teams does not
+know fails with `CHANNEL_MESSAGE_NOT_FOUND`. Bots cannot add emoji reactions in Teams,
+so there is no reaction step.
+
+A send is never retried, because a second try posts a second message. When Teams
+posts the message but returns no id for it, the step fails with
+`CHANNEL_SENT_WITHOUT_ID`; when Teams stops answering after the message was sent, it
+fails with `CHANNEL_SEND_UNCERTAIN`. Check the channel before you run either again.
+
+In **Send a message** for Teams, Slack, Telegram or WhatsApp, add up to three **Buttons**. A link opens an HTTPS address. A reply pauses this step until the first person in the chat picks an option. Bind `choice` in the next step to read the value, or the label if you left the value blank. Anyone in the chat can answer. Use an approval step for authorization.
+
+Links alone continue immediately. Waiting 24 hours without a reply fails with `CHANNEL_CHOICE_TIMEOUT`. In `whatsapp.message.send`, set `channel_id` to the customer’s business-scoped user ID and leave the thread empty. The bot needs an open 24-hour messaging window or the step fails with `CHANNEL_WINDOW_CLOSED`. Each link arrives separately.
+
+**Teams Adaptive Cards.** In either Teams step, enter `card_title` to put the required `text` in a card. You can bind `card_status`, `card_subtitle`, `card_logo_url` and up to three pairs from `card_label_1` and `card_value_1` through `card_label_3` and `card_value_3`. For example, compare *Planned* (12 units) with *Counted* (15 units). Teams controls the styling. Use public HTTPS addresses without credentials. Teams loads the logo.
+
+Set `card_details` for extra text and optionally `card_details_label` for the toggle. Everyone who receives the card also receives the hidden text. Expanding it or opening a link leaves the workflow waiting for any reply buttons. Keep essential information in `text` for clients without the toggle.
+
+After a choice, bind the three IDs from Send to Update. For a compact receipt, set `card_completed` to true, supply a short title and text, and omit the comparison. Update replaces the whole message and shows ✅ beside the title. Bind both `card_link_label` and `card_link_url` again to keep a link. Update accepts no reply buttons. A card over 24,000 serialized bytes fails with `CHANNEL_CARD_TOO_LARGE` before delivery.
+
 ::: app.workflows.nodes._channels.ChannelBotConfig
 
 ::: app.workflows.nodes.channel_read._handler.ChannelReadConfig
@@ -787,6 +823,34 @@ not a number, fails with `CHANNEL_TARGET_INVALID` before anything is sent.
 ::: app.workflows.nodes.channel_members._handler.ChannelMembersOutput
 
 ::: app.workflows.nodes.channel_find._handler.ChannelFindOutput
+
+## memory.observe { #memory-observe }
+
+Record a verified Gmail or signed webhook delivery in organization memory.
+This write step needs a published workflow and organization-wide `context:edit`
+at publish and run time. Its configuration sets the object type, display name,
+external business key and property. Draft runs return `preview`.
+
+For [Gmail](#trigger-gmail), use the full sender address in the trigger and
+configure `deadline`. The handler reads one exact `Deadline: YYYY-MM-DD` or
+`Deadline: cancelled` line from the admitted message. It checks the original
+mailbox authorization before writing.
+
+For [Webhook](#trigger-webhook), the signed JSON body has `record_key`,
+`object_key`, `subject`, `value`, `quote` and `effective_at`. The object
+key and subject must match the step configuration. Use a string, integer,
+boolean or null for the value and an ISO timestamp with an offset.
+
+The output provides `claim_id`, `status` and `changed`. Branch on
+`changed` and use [Notify members](#notification-send) when you want to
+announce a revision. Duplicate, disputed and late observations report
+their own status. The existing workflow delivery and node retry rules apply.
+
+For multiple objects of the same type and property, enable **Allow a signed
+webhook namespace** and configure a prefix such as `crm:deals/`. The signed
+body then needs `object_name` and an `object_key` such as `crm:deals/42`.
+Without the option, the key and the display name stay fixed in the workflow.
+Gmail uses a fixed key.
 
 ## agent.run { #agent-run }
 
@@ -822,9 +886,14 @@ An agent with an answer format of its own hands its object on as `structured`.
 with that schema, and an answer that breaks it is sent back to the model to be
 fixed. The object is checked once more before anything downstream runs. An
 agent that never produces one that fits fails the step with `AGENT_RUN_FAILED`,
-and the error message names the rule the last answer broke, or says the model
-kept answering in another form. It never quotes the answer. An answer with no
-object where one was asked for fails the step with `STRUCTURED_OUTPUT_MISMATCH`.
+and the error message says the last answer did not match the schema, or that
+the model kept answering in another form. It never quotes the answer. An answer
+with no object where one was asked for fails the step with
+`STRUCTURED_OUTPUT_MISMATCH`.
+
+Publishing refuses a schema the validator cannot check, such as a pattern with a
+lookaround or a backreference. A step published before that refusal runs with
+that keyword left unchecked.
 
 A model that cannot be forced to call a tool while it thinks, such as Claude,
 which thinks by default from the 5 family, gets the schema through its
@@ -901,6 +970,30 @@ there is no next page, when a page has no items, or at `max_pages`, when
 ::: app.workflows.nodes.http_request._handler.HttpPagination
 
 ::: app.workflows.nodes.http_request._handler.HttpRequestOutput
+
+## network.request { #network-request }
+
+Calls a shared network target: an HTTP, HTTPS or MCP service on a device of
+the organization's Tailscale connection, named and shared by an
+administrator. The step pins the target; the destination - device, scheme,
+port and path prefix - is the target's, never the graph's. The bound `path`
+must stay inside the prefix, redirects are returned rather than followed,
+and the answer is truncated at `max_response_bytes` with `truncated` saying
+so. An MCP target takes `POST`, so a JSON-RPC body passes through the same
+pinned client.
+
+The step appears only in organizations that turned Tailscale on. Publishing
+checks the author may use the target; a run re-admits its own principal, so
+a target unshared after publishing refuses with `NETWORK_REQUEST_REFUSED`.
+One that cannot be reached fails a `GET` as retryable
+`NETWORK_TARGET_UNAVAILABLE` and leaves a `POST` uncertain, because it may
+have acted. A non-2xx status is an answer, not a failure.
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestConfig
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestInput
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestOutput
 
 ## mcp.call { #mcp-call }
 
@@ -1002,6 +1095,13 @@ lead or a customer: members are reached through
 and the plain-text `body` are typed in or bound from earlier steps, and
 `reply_to` sends replies somewhere other than the deployment's reply address.
 
+`attachments` takes up to five files of the run, such as a PDF an earlier step
+rendered or a file a form received, and sends them with every copy, at most
+10 MB together. They are read before anything is reserved or sent, with the same
+check as every file step: a file the run may not read fails with
+`FILE_NOT_FOUND`, more than the step carries with `FILE_TOO_LARGE`, and nobody
+is mailed.
+
 The output lists the addresses the provider accepted. `delivered` is false when
 the provider only logs mail, which is the development default, so a run never
 claims it reached anyone it did not. A copy the provider refuses fails the step
@@ -1013,6 +1113,94 @@ key, so a retried step sends again.
 ::: app.workflows.nodes.email_send._handler.EmailSendInput
 
 ::: app.workflows.nodes.email_send._handler.EmailSendOutput
+
+## graph_mailbox.poll, graph_mailbox.read_message and graph_mailbox.fetch_attachment { #graph-mailbox }
+
+These steps poll an organization Microsoft application mailbox through
+Microsoft Graph, read-only. The account is an Entra application account with
+the `Mail.Read` application permission, administrator consent and one target
+mailbox; its secret stays in the vault. No step here can mark mail read, move,
+delete, reply or send, and a delegated, personal or other-organization
+account is refused. Cadence comes from the workflow's schedule trigger.
+
+`graph_mailbox.poll` reads new messages in the configured folder since a
+delta cursor. Persist `next_cursor` only after the returned messages are
+registered, for example upserted by `dedupe_key`: a failed poll returns no
+cursor, so the stored position never advances past unregistered mail, and a
+retry redelivers the same batch. With no cursor and no activation time the
+first poll only baselines and returns nothing already in the folder; passing
+no cursor with an activation time replays from that moment. The folder,
+activation time and sender/subject filters bound every read server-side.
+
+`graph_mailbox.read_message` reads one message's metadata, text body and
+attachment list. `graph_mailbox.fetch_attachment` stores one file
+attachment's exact bytes as a run file for a downstream scan or parser; an
+attachment over `max_bytes` fails explicitly and stores nothing.
+These steps are off until an Owner or Admin turns on **Microsoft mailbox
+polling** in organization settings; an organization that has not opted in
+does not see them in the palette, and publish and execution are refused.
+Setup, including
+the Entra app registration and mailbox access policy, is in
+[Built-in integrations](../integrations.md#exchange-online).
+
+::: app.workflows.nodes.graph_mailbox._handler.GraphMailboxConfig
+
+::: app.workflows.nodes.graph_mailbox._handler.PollInput
+
+::: app.workflows.nodes.graph_mailbox._handler.PollOutput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentInput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentOutput
+
+## outlook.message.mark { #outlook-message-mark }
+
+**Mark a message** gives a message in the organization's Outlook mailbox a status
+people can see and filter on in Outlook. It adds `categories`, can mark the
+message as read or unread, and optionally moves it into `move_to_folder`. Bind `message_id` and
+`mailbox` to the output of [trigger.outlook](#trigger-outlook). The folder is written
+as the trigger's folder: a well-known name or a path of display names.
+
+Enable either `mark_read` or `mark_unread`. Leave both off to preserve the current
+read state. If both are on, the step fails validation at run time before
+contacting Outlook.
+
+The step reads the message's categories first and adds only the missing ones, case
+ignored. A category that somebody set by hand stays, and a retry adds nothing twice.
+The change names the version of the message it was merged into, so a category that
+another run or a person adds at the same moment is read again and kept.
+
+The folder is looked up before anything changes, so a missing folder changes nothing. The
+categories and the read state change next, and the move comes last. The step
+hands on the id that Graph returns for the moved message, so later steps bind to
+this step's `message_id`. A move into a folder that another Outlook trigger watches
+can start that trigger, if the move comes within a few minutes of the message's
+arrival.
+
+The step does not create Outlook's master categories or set their colours: that
+needs `MailboxSettings.ReadWrite`, which the connection does not ask for. Create each
+category once in Outlook, with its colour. A category that Outlook does not know is
+still added, without a colour.
+
+Changing mail needs the delegated `Mail.ReadWrite` and `Mail.ReadWrite.Shared`
+permissions, which the Outlook connection asks for beside its read permissions. A
+connection made before it asked for them keeps polling, and its triggers keep
+working. Only this step fails, with `OUTLOOK_WRITE_NOT_GRANTED`, until somebody with
+`mcp:manage` reconnects the mailbox from the step's panel and accepts the new
+permission.
+
+The run's principal must also hold `mcp:manage`, or the step fails with
+`OUTLOOK_MARK_NOT_ALLOWED`. A deleted or moved message fails with
+`OUTLOOK_MESSAGE_NOT_FOUND`, and a folder the mailbox does not have fails with
+`OUTLOOK_FOLDER_NOT_FOUND`. If Graph cannot be reached, throttles the step or fails
+with a 5xx status, the step fails with `OUTLOOK_UNREACHABLE` and is retried. A
+failure carries Graph's status and error codes, never its error text. When the move
+fails after the categories or the read state changed, the failure's `applied` names
+those changes (`categories`, `read`, `unread`).
+
+::: app.workflows.nodes.outlook_message_mark._handler.OutlookMessageMarkInput
+
+::: app.workflows.nodes.outlook_message_mark._handler.OutlookMessageMarkOutput
 
 ## human.approval { #human-approval }
 
@@ -1305,6 +1493,13 @@ leave by exactly one port, and a `logic.merge` can join the branches again.
 
 `table.record.exists` and `table.record.query` accept select option labels as well as IDs in saved filters. They resolve labels against the current table before querying; unknown or ambiguous labels remain validation errors.
 
+A filter can take its value from an earlier step. Select the column and operator,
+then choose **Data** next to **Value**. For example, to read one email thread,
+use `eq` on the thread ID column. In the graph, bind `filters/0/value` to the
+manual trigger's `out` port with `field_path` set to `["payload", "thread_id"]`.
+The first row has index 0. A missing value stops the step before the query.
+Text in the configuration is literal. Filters inside a Python action stay fixed.
+
 ::: app.workflows.nodes.table_list._handler.TableListOutput
 
 ::: app.workflows.nodes.table_describe._handler.TableDescribeOutput
@@ -1397,6 +1592,7 @@ grants nothing. A run's files are listed and downloaded from its page.
 | `http.download` | Fetches a file over HTTP, streamed, and stores it | write |
 | `http.upload` | Sends a file to an HTTP endpoint, streamed from storage | write |
 | `file.read` | Reads a file as text, a JSON value or CSV rows | read |
+| `file.malware_scan` | Scans a file with ClamAV; only a clean verdict continues, the rest quarantine | read |
 | `file.write` | Stores text, a JSON value or rows as a file | write |
 | `text.extract` | The text of a TXT, JSON, CSV, text PDF or DOCX file | read |
 | `convert.csv_to_json` | A CSV file as a JSON file of rows | write |
@@ -1437,6 +1633,31 @@ A run's files may add up to `WORKFLOW_RUN_MAX_FILE_BYTES`, and an organization's
 
 ::: app.workflows.nodes.file_read._handler.FileReadConfig
 
+`file.malware_scan` is off by default, per organization. An Owner or Admin
+turns it on in organization settings (**Malware scanning**) and names the
+organization's own self-hosted ClamAV daemon (host, port, and scan limits);
+changes are audited. There is no deployment flag or environment variable,
+and a workflow author cannot name the endpoint or widen the organization's
+limits - step config may only tighten them. The endpoint must sit inside
+the deployment operator's `OUTBOUND_PRIVATE_ALLOWLIST` ceiling: it is
+checked on save and again at scan time, resolved and pinned with every
+answer checked, and loopback, link-local and cloud-metadata addresses stay
+refused whatever the list says.
+
+Only an explicit clean verdict leaves by
+the `clean` port, bound to the scanned bytes by SHA-256 with the scanner
+version and signature age. Infected files and every unscannable outcome -
+scanning off, endpoint refused, scanner down, timeout, error, stale or
+unknown signatures, oversized, a disallowed sniffed type, an encrypted
+PDF/ZIP - leave by `quarantine` with a distinct `reason`, to route to a
+human exception queue.
+
+Nothing treats "unknown" as clean. Nested-archive
+limits (`MaxRecursion`, `MaxScanSize`, ...) stay in `clamd.conf` on the
+scanner host; the protocol cannot set them per scan.
+
+::: app.workflows.nodes.file_malware_scan._handler.MalwareScanConfig
+
 CSV conversions allow at most 10,000 rows, 1,000 columns and 1,000,000 cells. Both directions bound the encoded output by the step's `max_bytes`, before storing it. PDF text extraction refuses more than 2,000 pages and stops reading pages once `max_chars` is exceeded. Literal files are checked again against the run principal's current source-workflow access at admission.
 
 Sandbox output is also capped while streaming it from the host. A file that grows after measurement cannot bypass the remaining aggregate byte budget; the result JSON counts toward it. Finished called runs remain available until their caller ends, so retention cannot cause the waiting caller to repeat their side effects.
@@ -1475,7 +1696,9 @@ If you saved **Compare texts** as `compare`, `compare(a=args["expected"], b=args
 
 If you saved an MCP tool binding as `lookup`, call `lookup(arguments={"hostname": "leaf-01"})` and read its `structured` or `text` field. An action failure follows the Python step's workflow error policy, not a Python `except` clause. Use a normal result, such as an approval decision, for branches you expect.
 
-Calls run in order, up to 100 per script. The interpreter saves its place before each call (up to 512 KiB of interpreter state). An approval belongs to that call, not the entire script. A write whose outcome is unknown follows the action's own recovery rules. Retrying a failed run reuses completed calls with matching arguments; it does not silently repeat an unconfirmed write. Triggers, graph routing and both Finish steps stay on the canvas.
+Calls run in order, up to 100 per script. The interpreter saves its place before each call. The interpreter compresses states larger than 512 KiB. It accepts up to 4 MiB before compression and stores up to 512 KiB. In a pagination loop, clear the previous page and loop variables before fetching the next page.
+
+An approval belongs to that call, not the entire script. A write whose outcome is unknown follows the action's own recovery rules. Retrying a failed run reuses completed calls with matching arguments; it does not silently repeat an unconfirmed write. Triggers, graph routing and both Finish steps stay on the canvas.
 
 Replaying a stored result reserves no budget. If a pure action or an HTTP GET receives different arguments on retry, the same bound action runs again with the new values. A failed write can run in a new retry if every prior attempt recorded that it stopped before sending. A timeout after sending, or an older attempt without that evidence, is not safe to repeat automatically.
 
@@ -1491,7 +1714,7 @@ A paused **Python with actions** step can only resume with the Monty version tha
 | Several calls are awaited at once | `PYTHON_ACTION_ASYNC` |
 | The script makes a 101st call | `PYTHON_ACTION_LIMIT` |
 | The call arguments exceed the inline byte limit | `PYTHON_ACTION_INPUT_TOO_LARGE` |
-| The interpreter state at a call exceeds 512 KiB | `PYTHON_CHECKPOINT_TOO_LARGE` |
+| The state exceeds 4 MiB or still exceeds 512 KiB after compression | `PYTHON_CHECKPOINT_TOO_LARGE` |
 | The interpreter cannot restore a saved checkpoint | `PYTHON_CHECKPOINT_INVALID`, never bypassed |
 | A bound action or its resources are no longer available to the run | `SCRIPT_ACTION_UNAVAILABLE`, the run ends |
 | A retry cannot prove an earlier write was not sent | `SCRIPT_ACTION_RETRY_UNSAFE`, the run ends |

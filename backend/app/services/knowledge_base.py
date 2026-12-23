@@ -1,7 +1,9 @@
 import logging
 import re
 import secrets
+import zlib
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -10,10 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.field_errors import refused_field
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext, Perm, Scope
 from app.core.secret_kinds import NOT_STORED_FOR_ADDRESS, SecretKind, may_send
 from app.db.locks import LockScope, hold_name
 from app.db.models.knowledge_base import KBScope, KnowledgeBase
+from app.db.models.rag_model_call import RagOperation
 from app.db.models.resource_grant import Visibility
 from app.db.models.service_connection import ServiceConnectionKind
 from app.db.vector_tables import MAX_COLLECTION_NAME_LENGTH
@@ -26,6 +29,7 @@ from app.repositories import (
     service_connection_repo,
     sync_log_repo,
 )
+from app.repositories import rag_model_call as rag_call_repo
 from app.repositories.rag_document import CollectionCounts, CollectionScope
 from app.schemas.knowledge_base import (
     KnowledgeBaseCreate,
@@ -34,7 +38,10 @@ from app.schemas.knowledge_base import (
     KnowledgeBaseRead,
     KnowledgeBaseUpdate,
 )
-from app.services.access import COLLECTION, SECRET, resolve_access, visible_resource_ids
+from app.schemas.rag_activity import RagCallDetail, RagCallList, RagCallRead, RagExchange
+from app.services.access import COLLECTION, SECRET, resolve_access
+from app.services.authz import PrincipalService
+from app.services.authz.engine import AuthorizationService
 from app.services.collection_access import CollectionAccessService, readable_kb, writable_kb
 from app.services.embedding_probe_token import ProbeBinding, ProbePurpose, read_probe_token
 from app.services.embedding_resolution import (
@@ -42,6 +49,15 @@ from app.services.embedding_resolution import (
     TargetIdentity,
     bedrock_environment_credentials_allowed,
     identify_target,
+)
+from app.services.exporting import (
+    MAX_EXPORT_ROWS,
+    ExportResult,
+    cell,
+    csv_document,
+    guard_cap,
+    require_range,
+    stamp,
 )
 from app.services.ingestion_config import (
     IngestionConfig,
@@ -99,7 +115,7 @@ def _check_provider_fits_scope(
         raise refused_field(
             "embedding_provider",
             f"An app-scoped collection belongs to no organization and has no vault to hold a "
-            f"key for {provider.name}. Choose a keyless provider on the deployment's own "
+            f"key for {provider.name}. Choose a keyless or server-credentialed provider on the deployment's own "
             "network, or a custom one at a deployment-wide connection, or create the "
             "collection inside an organization.",
         )
@@ -242,11 +258,8 @@ class KnowledgeBaseService:
         shared with the caller - org-visible or explicitly granted, and not
         their own; personal and app-scope rows were never shared with anybody.
         """
-        shared = await visible_resource_ids(
-            self.db, ctx, resource_type=COLLECTION, perm=Perm.COLLECTIONS_VIEW
-        )
-        grant_ids = shared or []
-        if shared_with_me and shared is None:
+        org_scope, grant_ids = await AuthorizationService(self.db).listing_view_reach(ctx)
+        if shared_with_me and org_scope is Scope.ALL:
             # A role that reaches everything never looks its grants up - but
             # "shared with me" is a question about grants and visibility, not
             # reach, and without them the answer would degenerate into "the
@@ -261,9 +274,97 @@ class KnowledgeBaseService:
             self.db,
             user_id=ctx.subject_id,
             organization_id=ctx.organization_id,
-            see_all_org=shared is None,
+            org_scope=org_scope,
             shared_org_ids=grant_ids,
             shared_with_me=shared_with_me,
+            include_personal=PrincipalService.key_allows(ctx, Perm.COLLECTIONS_VIEW),
+        )
+
+    async def list_model_calls(
+        self,
+        ctx: AuthContext,
+        *,
+        since: datetime | None,
+        until: datetime | None,
+        operation: RagOperation | None,
+        skip: int,
+        limit: int,
+    ) -> RagCallList:
+        """Scope both counts and rows to the caller's current collection grants."""
+        items, total = await rag_call_repo.list_calls(
+            self.db,
+            organization_id=ctx.organization_id,
+            bases=[kb.id for kb in await self.list_accessible(ctx)],
+            own_run_user_id=None
+            if PrincipalService.scope_for(ctx, Perm.RUNS_VIEW) >= Scope.ALL
+            else ctx.subject_id,
+            since=since,
+            until=until,
+            operation=operation,
+            skip=skip,
+            limit=limit,
+        )
+        return RagCallList(items=[RagCallRead.model_validate(item) for item in items], total=total)
+
+    async def export_model_calls(
+        self,
+        ctx: AuthContext,
+        *,
+        since: datetime | None,
+        until: datetime | None,
+        operation: RagOperation | None,
+    ) -> ExportResult:
+        """Export the visible metadata across all pages, excluding exchange payloads."""
+        start, end = require_range(since, until)
+        result = await self.list_model_calls(
+            ctx,
+            since=start,
+            until=end,
+            operation=operation,
+            skip=0,
+            limit=MAX_EXPORT_ROWS,
+        )
+        guard_cap(result.total, remedy="Narrow the date range or choose an operation.")
+        header = list(RagCallRead.model_fields)
+        rows = [list(row.model_dump().values()) for row in result.items]
+        content = csv_document(header, rows)
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="runs.model_calls.export",
+            target_type="rag_model_call",
+            details={
+                "started_from": cell(start),
+                "started_to": cell(end),
+                "operation": operation,
+                "row_count": len(rows),
+            },
+        )
+        return ExportResult(
+            content=content,
+            filename=stamp("model_calls", datetime.now(UTC), "csv"),
+            row_count=len(rows),
+        )
+
+    async def model_call(self, ctx: AuthContext, call_id: UUID) -> RagCallDetail:
+        """Recheck visibility even when the caller already knows the request id."""
+        row = await rag_call_repo.get_call(
+            self.db,
+            organization_id=ctx.organization_id,
+            call_id=call_id,
+            bases=[kb.id for kb in await self.list_accessible(ctx)],
+            own_run_user_id=None
+            if PrincipalService.scope_for(ctx, Perm.RUNS_VIEW) >= Scope.ALL
+            else ctx.subject_id,
+        )
+        if row is None:
+            raise NotFoundError(message="RAG call not found", details={"call_id": str(call_id)})
+        exchange = RagExchange.model_validate_json(zlib.decompress(row.payload))
+        return RagCallDetail(
+            **RagCallRead.model_validate(row).model_dump(),
+            request=exchange.request,
+            response=exchange.response,
         )
 
     async def counts_for(self, bases: list[KnowledgeBase]) -> dict[UUID, CollectionCounts]:
@@ -694,8 +795,8 @@ class KnowledgeBaseService:
         """
         if ctx.subject_id is None:
             raise AuthorizationError(message="Importing knowledge needs a signed-in owner")
-        if not ctx.has(Perm.COLLECTIONS_EDIT):
-            raise AuthorizationError(message="Importing knowledge requires collections:edit")
+        if not PrincipalService.holds(ctx, Perm.COLLECTIONS_CREATE):
+            raise AuthorizationError(message="Importing knowledge requires collections:create")
         self._check_create_permission(scope=KBScope.PERSONAL.value, ctx=ctx)
         if embedding_secret_id is not None and embedding_endpoint_id is not None:
             raise BadRequestError(message="Choose either a vault key or a local embedding endpoint")
@@ -718,7 +819,9 @@ class KnowledgeBaseService:
                 or endpoint.provider != embedding_provider
             ):
                 raise BadRequestError(message="Choose an embedding endpoint for this provider")
-            if endpoint.secret_id is not None and not ctx.has(Perm.CONNECTIONS_VIEW):
+            if endpoint.secret_id is not None and not PrincipalService.holds(
+                ctx, Perm.CONNECTIONS_VIEW
+            ):
                 raise BadRequestError(
                     message="Naming a keyed embedding connection requires connections:view"
                 )
@@ -737,7 +840,9 @@ class KnowledgeBaseService:
                 )
             ):
                 raise BadRequestError(message="Choose a document parser connection for this parser")
-            if parser.secret_id is not None and not ctx.has(Perm.CONNECTIONS_VIEW):
+            if parser.secret_id is not None and not PrincipalService.holds(
+                ctx, Perm.CONNECTIONS_VIEW
+            ):
                 raise refused_field(
                     "parser_connection_id",
                     "Naming a keyed document parser connection requires connections:view",
@@ -1003,7 +1108,7 @@ class KnowledgeBaseService:
         return held
 
     async def _embedding_url(self, ctx: AuthContext, provider: str, url: str | None) -> str | None:
-        if url is not None and not ctx.has(Perm.CONNECTIONS_MANAGE):
+        if url is not None and not PrincipalService.holds(ctx, Perm.CONNECTIONS_MANAGE):
             raise AuthorizationError(
                 message="Managing connections is required for a custom embedding endpoint"
             )
@@ -1197,7 +1302,7 @@ class KnowledgeBaseService:
             wanted_url = None
             url_named = True
         if url_named and wanted_url != kb.embedding_base_url:
-            if not ctx.has(Perm.CONNECTIONS_MANAGE):
+            if not PrincipalService.holds(ctx, Perm.CONNECTIONS_MANAGE):
                 raise AuthorizationError(
                     message="Managing connections is required to change an embedding endpoint"
                 )
@@ -1420,7 +1525,7 @@ class KnowledgeBaseService:
                 "embedding_endpoint_id",
                 f"'{row.name}' is turned off. Turn it on under Knowledge, or choose another.",
             )
-        if row.secret_id is not None and not ctx.has(Perm.CONNECTIONS_VIEW):
+        if row.secret_id is not None and not PrincipalService.holds(ctx, Perm.CONNECTIONS_VIEW):
             raise refused_field(
                 "embedding_endpoint_id",
                 f"'{row.name}' uses a Vault key, and naming it needs the connections permission. "
@@ -1525,7 +1630,9 @@ class KnowledgeBaseService:
             parser = await ServiceConnectionService(self.db).get_visible(
                 ctx, chosen.parser_connection_id
             )
-            if parser.secret_id is not None and not ctx.has(Perm.CONNECTIONS_VIEW):
+            if parser.secret_id is not None and not PrincipalService.holds(
+                ctx, Perm.CONNECTIONS_VIEW
+            ):
                 raise refused_field(
                     "parser_connection_id",
                     "Naming a keyed document parser connection requires connections:view",
@@ -1555,7 +1662,7 @@ class KnowledgeBaseService:
         await self._tear_down(kb)
 
     def _check_create_permission(self, *, scope: str, ctx: AuthContext) -> None:
-        if scope == KBScope.APP.value and not ctx.is_app_admin:
+        if scope == KBScope.APP.value and not PrincipalService.app_admin_bypass_for(ctx):
             raise AuthorizationError(
                 message="App admin required to create app-scoped knowledge base"
             )

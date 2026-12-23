@@ -40,7 +40,12 @@ export { useConversationEnvironments } from "./use-conversation-environments";
 export { useConversationSearch, useConversations } from "./use-conversations";
 export { useWaitingChatQuestions } from "./use-waiting-chat-questions";
 export { useConversationShares } from "./use-conversation-shares";
-export { useOrganizations, useOrganizationList, preferredOrg } from "./use-organizations";
+export {
+  useOrganizations,
+  useOrganizationList,
+  useBifrostKey,
+  preferredOrg,
+} from "./use-organizations";
 export { useBettyAppAvailability } from "./use-betty-app-availability";
 export { useActiveOrganizationRecovery } from "./use-active-organization";
 export { useMembers } from "./use-members";
@@ -81,9 +86,21 @@ export { useOrgMcpConnections, useOrgMcpToolCalls } from "./use-org-mcp-connecti
 export { useUsableMcpConnections } from "./use-usable-mcp-connections";
 export { useMcpToolServers } from "./use-mcp-tool-servers";
 export { useMyMemory } from "./use-my-memory";
+export {
+  useMemoryObjectMerges,
+  useMemoryObjectBackfill,
+  useMemoryInboxRule,
+  useMemoryInboxDecisions,
+} from "./use-memory-operations";
 export { useMyClaims } from "./use-my-claims";
-export { usePermissions, useRoleCatalog, useAssignableRoles } from "./use-permissions";
+export {
+  usePermissions,
+  useRoleCatalog,
+  useAssignableRoles,
+  useRoleLabel,
+} from "./use-permissions";
 export { useRoleNavigation, useUpdateRoleNavigation } from "./use-role-navigation";
+export { useCustomRoleMutations } from "./use-custom-roles";
 export { useRetention } from "./use-retention";
 export {
   useAddDepartments,
@@ -140,7 +157,7 @@ export {
 } from "./use-model-providers";
 export { useDeploymentSettings } from "./use-deployment-settings";
 export { useBrandingNotice } from "./use-branding-notice";
-export { useTables, useTable, useAllTables, useTableRecord } from "./use-tables";
+export { useTables, useTable, useAllTables, useTableRecord, useTableTemplates } from "./use-tables";
 export { useTableRecords } from "./use-table-records";
 export { useTableRecordCount, useTableRecordPages } from "./use-table-record-pages";
 export { useTableViews, useTableDefaultView } from "./use-table-views";
@@ -222,6 +239,7 @@ export { useWorkflowActions } from "./use-workflow-actions";
 export { useWorkflowTables, useWorkflowTable } from "./use-workflow-tables";
 export { useWorkflowTableDrift } from "./use-workflow-table-drift";
 export {
+  useCancelWorkflowRun,
   useCausingRun,
   useReusedOrigins,
   useRunHistory,

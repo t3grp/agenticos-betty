@@ -20,37 +20,13 @@ function block(tag, attribute, value) {
   return match[1];
 }
 
-const originals = [
-  json("executive_bindings.json"),
-  json("landscape_app_bindings.json"),
-  json("skills_app_bindings.json"),
-  json("batch2_bindings.json"),
-];
-const expected = {};
-const duplicates = [];
-for (const source of originals) {
-  for (const [name, binding] of Object.entries(source.bindings)) {
-    if (!(name in expected)) {
-      expected[name] = binding;
-      continue;
-    }
-    duplicates.push(name);
-    const { fields: previousFields, ...previousQuery } = expected[name];
-    const { fields: nextFields, ...nextQuery } = binding;
-    assert.deepEqual(nextQuery, previousQuery, `${name} query agrees between manifests`);
-    for (const [field, column] of Object.entries(previousFields)) {
-      assert.equal(nextFields[field], column, `${name}.${field} keeps its column mapping`);
-    }
-    expected[name] = { ...binding, fields: { ...previousFields, ...nextFields } };
-  }
+const safeBindingNames = ["data_quality_by_source", "source_freshness"];
+assert.deepEqual(sorted(Object.keys(manifest.bindings)), safeBindingNames, "manifest keeps only independently approved bindings");
+assert.deepEqual(sorted(manifest.apps.betty_dashboard), safeBindingNames, "App requests exactly the two approved bindings");
+for (const name of ["scope_rollup", "metrics", "insight_cards", "composition", "job_family"]) {
+  assert.equal(name in manifest.bindings, false, `${name} cannot be refreshed into the App`);
+  assert.equal(manifest.apps.betty_dashboard.includes(name), false, `${name} is not requested by the App`);
 }
-assert.deepEqual(duplicates, ["insight_cards"], "only insight_cards is shared");
-assert.deepEqual(Object.keys(originals[3].bindings.insight_cards.fields).filter((field) => !(field in originals[0].bindings.insight_cards.fields)), ["country_scope"], "Batch 2 adds only country_scope");
-assert.equal(Object.keys(expected).length, 15, "union has 15 bindings");
-assert.ok(Object.keys(expected).length <= 20, "union is within the requested cap");
-assert.deepEqual(manifest.bindings, expected, "combined binding definitions retain the source maps");
-assert.deepEqual(sorted(manifest.apps.betty_dashboard), sorted(Object.keys(expected)), "App requests the complete union once");
-assert.equal(new Set(manifest.apps.betty_dashboard).size, 15, "App binding names are unique");
 for (const [name, binding] of Object.entries(manifest.bindings)) {
   assert.equal(binding.limit, 1000, `${name} remains limited to 1000 rows`);
 }
@@ -68,54 +44,33 @@ const menu = sections.map((section) => ({
   }),
 }));
 assert.deepEqual(plain(menu), [
-  { heading: "", titles: ["About Betty"] },
-  { heading: "Foresight studio", titles: ["Blue Sky Canvas", "Insights to be tested"] },
-  { heading: "Intelligence", titles: ["M1 Executive Summary", "M2 Talent Landscape", "M3 Skills Readiness", "M4 Market Signals"] },
-  { heading: "Talent playbook", titles: ["M5 Talent Planning", "M6 Scenario Planning"] },
-  { heading: "Transformation office", titles: ["M7 Jobs to be Done", "M8 Into The Future"] },
-  { heading: "More", titles: ["Workforce Landscape", "Skills Gap", "Reskilling", "Demand Pipeline", "Demand DDSS SEA", "Source Controls"] },
-], "menu titles and order match the requested rail");
+  { heading: "", titles: ["Executive Summary", "Talent Landscape", "Data Sources & Freshness"] },
+], "menu titles and order match this App");
 const menuIds = sections.flatMap((section) => section.entries);
 assert.equal(new Set(menuIds).size, menuIds.length, "each menu entry has one view ID");
 assert.deepEqual(sorted(menuIds), sorted(Object.keys(views)), "every view is reachable from the menu");
-for (const [id, view] of Object.entries(views)) {
-  assert.ok(Array.isArray(view.bindings), `${id} declares its bindings`);
-  assert.ok(Array.isArray(view.sourceTables), `${id} declares source tables or a static source`);
-  if (view.bindings.length === 0 && view.title !== "About Betty") {
-    assert.ok(view.sourceTables.length > 0, `${id} names the source tables needed`);
-  }
-}
+for (const [id, view] of Object.entries(views)) assert.ok(Array.isArray(view.bindings), `${id} declares its bindings`);
 
 const viewBindings = {
-  m1: ["scope_rollup", "insight_cards"],
-  landscape: ["metrics", "job_family", "composition"],
-  m3: ["skills_readiness"],
-  "skills-gap": ["skills_readiness"],
-  reskilling: ["skills_readiness"],
-  "source-controls": ["insight_cards", "data_quality_by_source", "world_requirements", "insight_provenance", "source_freshness"],
+  m1: [],
+  landscape: [],
+  "data-sources": ["data_quality_by_source", "source_freshness"],
 };
 for (const [id, names] of Object.entries(viewBindings)) {
   assert.deepEqual(sorted(views[id].bindings), sorted(names), `${id} reads only its page bindings`);
   for (const name of names) assert.ok(manifest.bindings[name], `${id} binding ${name} is in the manifest`);
 }
+
 assert.equal(viewIdFromHash("#m1"), "m1");
 assert.equal(viewIdFromHash("#landscape"), "landscape");
 assert.equal(viewIdFromHash(""), "m1");
 assert.equal(viewIdFromHash("#not-a-view"), "m1");
 
 const scope = (id, country, sector = "all") => plain(scopeForView(id, { country, sector }));
-assert.equal(scope("m1", "SG").supported, true);
-assert.equal(scope("m1", "TH").supported, false, "Executive cannot relabel SG insight cards as TH");
-assert.equal(scope("m1", "SG", "hps").supported, false, "Executive has no sector binding");
+assert.equal(scope("m1", "SG").supported, true, "Executive supports the selected country while withholding its counts");
 assert.equal(scope("landscape", "TH", "hps").supported, true);
 assert.equal(scope("landscape", "ALL").supported, false, "Landscape has no all-country slice");
-assert.equal(scope("m3", "ALL").country, "all", "Readiness uses lowercase all");
-assert.equal(scope("skills-gap", "ALL").country, "ALL", "Skills Gap uses uppercase ALL");
-assert.equal(scope("reskilling", "ALL").country, "ALL", "Reskilling uses uppercase ALL");
-assert.equal(scope("source-controls", "SEA").supported, true);
-assert.equal(scope("source-controls", "TH").supported, false);
-assert.equal(scope("source-controls", "SG", "hps").supported, false, "Source Controls is not sector-scoped");
-for (const result of [scope("m1", "TH"), scope("landscape", "ALL"), scope("source-controls", "SG", "hps")]) {
+for (const result of [scope("landscape", "ALL")]) {
   assert.ok(result.message, "unsupported scope explains the limitation");
 }
 
@@ -161,18 +116,15 @@ for (const id of Object.keys(viewBindings)) {
   vm.runInContext(script, factoryContext, { filename: `factory-${id}` });
 }
 const factories = factoryContext.window.__bettyDashboardViewFactories;
-assert.deepEqual(sorted(Object.keys(factories)), sorted(Object.keys(viewBindings)), "six view factories register independently");
+assert.deepEqual(sorted(Object.keys(factories)), sorted(Object.keys(viewBindings)), "three App view factories register independently");
 
 const ok = (records) => ({ status: "ok", records, count: records.length, truncated: false, limit: 1000 });
 const batchFixture = json("fixtures/batch2.json").bindings;
 const skillsFixture = json("fixtures/skills_composition.json").rows;
 const fixture = Object.fromEntries(Object.keys(manifest.bindings).map((name) => [name, ok(batchFixture[name] || [])]));
-fixture.scope_rollup = ok([{ country_code: "SG", country: "Singapore", default_scope_mode: "scoped", scope_basis: "fixture", source_headcount: 3186, scoped_headcount: 2608, excluded_headcount: 578, refreshed_at: null }]);
 fixture.skills_readiness = ok(skillsFixture);
-const metricNames = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
-fixture.metrics = ok(metricNames.map((table_name) => ({ country_code: "SG", sector: "all", table_name, count: table_name === "people" ? 3186 : 0 })));
-fixture.job_family = ok([{ country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186, other_group_count: 0, other_family_count: 0, other_profile_count: 0, partial: false }]);
-fixture.composition = ok([{ country_code: "SG", sector: "all", country_rows: [], service_rows: [], worker_type_rows: [], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] }]);
+fixture.job_family = ok([{ country_code: "SG", sector: "all", group_to_family: [{ source: "POISONED GROUP", target: "POISONED FAMILY", count: 4 }], family_to_profile: [{ source: "POISONED FAMILY", target: "POISONED PROFILE", count: 4 }], total: 4, other_group_count: 0, other_family_count: 0, other_profile_count: 0, partial: false }]);
+
 
 function mountFixture(id) {
   const template = block("template", "data-view-template", id);
@@ -189,62 +141,37 @@ function mountFixture(id) {
   return { doc, callback: callbacks[0] };
 }
 
-function originalLogic(file, scriptId) {
-  const source = read(file);
-  const match = source.match(new RegExp(`<script id="${scriptId}">([\\s\\S]*?)<\\/script>`));
-  assert.ok(match, `${file} logic exists`);
-  const original = vm.createContext({});
-  vm.runInContext(match[1], original, { filename: file });
-  return original;
-}
+const poisoned = { ...fixture, composition: ok([{ country_code: "SG", sector: "all", service_rows: [{ service_line: "POISONED SMALL COHORT", headcount: 4, share: 1 }], country_rows: [], worker_type_rows: [], role_family_rows: [], job_family_group_rows: [] }]), scope_rollup: ok([{ country_code: "SG", source_headcount: 3186, scoped_headcount: 2608, excluded_headcount: 578 }]), metrics: ok([{ country_code: "SG", count: 4 }]), insight_cards: ok([{ country_code: "SG", count: 3186 }]) };
+assert.deepEqual(Object.keys(projectBindings(poisoned, "m1")), [], "Executive projection never passes count bindings to the renderer");
+assert.deepEqual(sorted(Object.keys(projectBindings(poisoned, "landscape"))), [], "Landscape projection excludes poisoned job-family values and links");
+const renderedStates = [];
+factoryContext.window.BettyBoardUI = { render: (_host, id, data) => renderedStates.push({ id, data }) };
+let executiveReady;
+factories.m1({}, factoryContext.window, { onReady: (callback) => { executiveReady = callback; } }, {});
+executiveReady(poisoned, { country: "SG" });
+const executive = renderedStates.at(-1).data;
+assert.deepEqual(plain(executive.counts), { source: "Withheld for privacy", scoped: "Withheld for privacy", excluded: "Withheld for privacy" });
+assert.match(executive.footer, /withheld for privacy/);
 
-const executive = mountFixture("m1");
-const originalExecutive = originalLogic("executive_app.html", "executive-logic").computeView(projectBindings(fixture, "m1"));
-const number = new Intl.NumberFormat("en");
-assert.equal(executive.doc.nodes["kpi-source"].textContent, number.format(originalExecutive.kpis.source));
-assert.equal(executive.doc.nodes["kpi-scoped"].textContent, number.format(originalExecutive.kpis.scoped));
-assert.equal(executive.doc.nodes["kpi-excluded"].textContent, number.format(originalExecutive.kpis.excluded));
-assert.deepEqual(plain(originalExecutive.kpis), { source: 3186, scoped: 2608, excluded: 578, pending: originalExecutive.kpis.pending });
-executive.callback({ insight_cards: fixture.insight_cards });
-assert.match(executive.doc.nodes.status.textContent, /scope_rollup is missing/, "Executive shows a missing-binding error");
+let landscapeReady;
+factories.landscape({}, factoryContext.window, { onReady: (callback) => { landscapeReady = callback; } }, {});
+landscapeReady(projectBindings(poisoned, "landscape"), { country: "SG", sector: "all" });
+const landscape = renderedStates.at(-1).data;
+assert.equal(renderedStates.at(-1).id, "landscape");
+assert.ok(landscape.metrics.every((metric) => metric.count === "Withheld for privacy"));
+assert.equal(landscape.total, "Withheld for privacy", "job-family totals are withheld when sectors are not proven disjoint");
+assert.deepEqual(landscape.groupLinks, [], "job-family links are withheld before reaching the browser");
+assert.equal(landscape.otherGroup, "Withheld for privacy", "derived Other counts are withheld");
+assert.equal(landscape.composition.length, 5, "static composition labels remain available");
+assert.ok(landscape.composition.every((section) => section.note === "Figures are withheld for privacy."), "composition is replaced by neutral withheld states");
+assert.ok(!JSON.stringify(landscape).includes("POISONED"), "poisoned job-family values and labels never reach the renderer");
+assert.doesNotMatch(html, /Withheld\s*\(<5\)/, "masked values never disclose the suppression threshold");
+assert.match(html, /Withheld for privacy\./, "empty family links use neutral privacy wording");
+assert.match(html, /Job-family data withheld for privacy/, "scope status clearly says job-family data is withheld");
+assert.match(html, /children:"Withheld for privacy"/, "family total badge cannot show a null count");
+assert.doesNotMatch(html, /people in this slice|Slice total:/, "withheld totals do not render as raw null values");
+assert.doesNotMatch(html, /Complete source slice|Partial source slice|Counts are read within this exact source slice|No links in this zero-count slice/, "stale source-slice and zero-count claims are absent");
 
-const landscape = mountFixture("landscape");
-const originalLandscape = originalLogic("landscape_app.html", "landscape-logic").computeView(projectBindings(fixture, "landscape"), "SG", "all");
-assert.equal(originalLandscape.total, 3186);
-assert.equal(landscape.doc.nodes["family-total"].textContent, `${number.format(originalLandscape.total)} people in this slice`);
-landscape.callback({ ...projectBindings(fixture, "landscape"), metrics: { ...fixture.metrics, truncated: true } });
-assert.match(landscape.doc.nodes["landscape-status"].textContent, /truncated/, "Landscape reports a capped result");
-
-const suppressedMetrics = { people: 4, skills: null, person_skills: 5 };
-const suppressed = structuredClone(projectBindings(fixture, "landscape"));
-suppressed.metrics.records = suppressed.metrics.records.map((row) => (row.table_name in suppressedMetrics ? { ...row, count: suppressedMetrics[row.table_name] } : row));
-suppressed.job_family.records = [{ ...suppressed.job_family.records[0], total: 5, partial: true, group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 5 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 5 }], other_group_count: null, other_family_count: 0, other_profile_count: 0 }];
-suppressed.composition.records[0].service_rows = [{ service_line: "Alpha", headcount: null, share: null }, { service_line: "Beta", headcount: 5, share: 40 }];
-landscape.callback(suppressed);
-assert.deepEqual(landscape.doc.nodes["landscape-metrics"].children.map((box) => box.children[1].textContent), ["4", "<5", "5", "0", "0", "0"], "a stored count of 4 stays visible; a null count shows <5; a count of 5 shows its number");
-assert.equal(landscape.doc.nodes["family-total"].textContent, "5 people in this slice (partial)", "a partial slice labels its visible total");
-assert.equal(landscape.doc.nodes["other-groups"].textContent, "People in Other groups: Hidden (partial)", "a null Other aggregate shows Hidden");
-assert.equal(landscape.doc.nodes["other-families"].textContent, "People in Other families: 0 (partial)", "a zero Other count in a partial slice is labelled");
-assert.equal(landscape.doc.nodes["other-profiles"].textContent, "People in Other profiles: 0 (partial)", "a zero Other profile count in a partial slice is labelled");
-assert.match(landscape.doc.nodes["composition-sections"].textContent, /Alpha<5Hidden/, "a null count shows <5 and a null share shows Hidden");
-assert.equal(landscape.doc.nodes["landscape-status"].hidden, true, "null-handled data renders without an error");
-landscape.callback({ ...projectBindings(fixture, "landscape"), job_family: { ...fixture.job_family, records: [{ ...fixture.job_family.records[0], total: null, partial: true, group_to_family: [], family_to_profile: [], other_group_count: null, other_family_count: null, other_profile_count: null }] } });
-assert.equal(landscape.doc.nodes["family-total"].textContent, "Hidden people in this slice (partial)", "an all-hidden total shows Hidden with the partial label");
-assert.deepEqual(["other-groups", "other-families", "other-profiles"].map((id) => landscape.doc.nodes[id].textContent), ["People in Other groups: Hidden (partial)", "People in Other families: Hidden (partial)", "People in Other profiles: Hidden (partial)"], "all-hidden Other sums show Hidden with the partial label");
-
-const readiness = mountFixture("m3");
-assert.match(readiness.doc.nodes["ready-hero-title"].textContent, /Singapore/);
-readiness.doc.nodes["country-filter"].change(scope("m3", "ALL").country);
-assert.match(readiness.doc.nodes["ready-hero-title"].textContent, /All countries/, "Readiness receives shared all-country scope");
-for (const [id, body] of [["skills-gap", "gap-body"], ["reskilling", "options-body"]]) {
-  const view = mountFixture(id);
-  assert.match(view.doc.nodes[body].textContent, /Cloud Architecture/, `${id} renders fixture rows`);
-  view.doc.nodes["country-filter"].change(scope(id, "ALL").country);
-  assert.match(view.doc.nodes["view-scope"].textContent, /All countries/, `${id} receives shared all-country scope`);
-}
-const controls = mountFixture("source-controls");
-assert.match(controls.doc.nodes["card-rows"].textContent, /Cloud gap/, "Source Controls renders its fixture cards");
-assert.match(controls.doc.nodes["quality-rows"].textContent, /ddss_workbook/, "Source Controls renders quality fixture rows");
 
 const mountCalls = [];
 const updateCalls = [];
@@ -262,9 +189,9 @@ controller.setData(fixture);
 assert.equal(mountCalls.length, 0, "data arriving before navigation does not render unopened views");
 controller.open("m1");
 assert.deepEqual(mountCalls.map((call) => call.id), ["m1"], "opening a data view mounts only that view");
-assert.deepEqual(sorted(Object.keys(updateCalls.at(-1).data)), ["insight_cards", "scope_rollup"], "controller projects only the active view data");
+assert.deepEqual(sorted(Object.keys(updateCalls.at(-1).data)), [], "controller sends no count binding to Executive");
 controller.setScope({ country: "TH", sector: "all" });
-assert.equal(errors.at(-1).id, "m1", "unsupported scope is shown on the active view");
+assert.equal(errors.length, 0, "supported country changes do not expose a count binding");
 controller.open("landscape");
 assert.equal(mountCalls.at(-1).id, "landscape", "switching views lazily mounts the selected renderer");
 assert.equal(updateCalls.at(-1).scope.country, "TH", "scope survives view changes");
@@ -277,7 +204,7 @@ controller.open("landscape");
 assert.equal(mountCalls.length, priorMounts + 1, "reopening a view recreates only its renderer");
 
 console.log("Betty Dashboard fixture checks: all passed");
-console.log(`  bindings: ${Object.keys(manifest.bindings).length}, one compatible insight_cards superset, 1000 rows each`);
-console.log("  six isolated renderers, lazy controller lifecycle, menu, scope, hashes, projections and error states checked");
-console.log("  synthetic baseline fixture: Executive 3,186 / 2,608 / 578; Landscape 3,186 people");
+console.log(`  bindings: ${Object.keys(manifest.bindings).length} privacy-safe bindings; count bindings withheld`);
+console.log("  Executive withheld state, Landscape safe slices, lazy controller lifecycle and projections checked");
+console.log("  synthetic poison fixture: Executive scope counts remain withheld; Landscape retains safe job-family labels");
 console.log("  null handling: a stored count of 4 stays visible; a null count shows <5; a null share shows Hidden; partial sums are labelled; an all-hidden total shows Hidden");

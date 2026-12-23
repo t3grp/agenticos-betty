@@ -1,5 +1,5 @@
 ---
-source_sha: "20e153fd4dba"
+source_sha: "45346fb7736d"
 ---
 
 # Integraciones incorporadas { #built-in-integrations }
@@ -69,15 +69,17 @@ Antes de guardar un trigger, watch o fuente de conocimiento Slack, AgenticOS com
 
 Google: Gmail (búsqueda, lectura, etiquetas, borradores/envío), Calendar (eventos y disponibilidad), Drive (búsqueda, metadatos, lectura, subida y copia), Docs, Sheets y Slides (lectura/creación/edición). Sheets incluye rangos, añadir filas y actualizar celdas.
 
+Para hilos largos, llama a `gmail_read_thread` con `format=metadata`, `metadataHeaders=From,Subject` y `fields=messages(id,payload/headers)` en `query`. Luego usa `gmail_read_message` para un solo ID. Ambas operaciones admiten `minimal`, `metadata` y `full` (predeterminado). Indica los nombres de cabecera separados por comas solo con `metadata`.
+
 Microsoft: correo Outlook, Calendar, archivos OneDrive/SharePoint, Excel, documentos Word y chats/canales Teams. Slack ofrece búsqueda, mis menciones, historial/hilos, canales/usuarios, consultas, publicaciones/respuestas, DM y reacciones. IMAP busca y lee sin marcar mensajes como leídos.
 
 Los lectores conectados de Drive, SharePoint y Slack vuelven a obtener el token de la cuenta autorizada antes de cada petición al proveedor. Una sincronización larga puede renovar OAuth sin guardar secretos de renovación en la configuración del conector. Revocar el permiso de la cuenta de entrada también detiene el sondeo de triggers nativos antes de abrir el token. Los triggers de archivos Microsoft reconocen cambios propios de cuentas de aplicación por el usuario configurado y el ID de aplicación; el filtro predeterminado los omite.
 
-Seleccione **personal** para usar las cuentas propias de la persona actual. Deje el nombre vacío para disponer de sus cuentas durante la ejecución, o indique un nombre, etiqueta o dirección exactos para limitar la capability a una cuenta coincidente. Las herramientas personales requieren conversación privada y pertenencia actual a la organización. El agente nunca toma la cuenta de otro miembro ni la de su autor.
+Seleccione **personal** para usar las cuentas propias de la persona actual. Deje el nombre vacío para disponer de sus cuentas durante la ejecución, o indique un nombre, etiqueta o dirección exactos para limitar la capability a una cuenta coincidente. Las herramientas personales requieren una conversación privada que nadie más lee y pertenencia actual a la organización: una sala, un chat de proyecto, un chat compartido para editar, la respuesta a un comentario de registro y un agente que rellena una columna de tabla nunca las alcanzan. El agente nunca toma la cuenta de otro miembro ni la de su autor.
 
 Seleccione **organization** y las cuentas permitidas para el agente. Las especificaciones existentes con una `connection_id` siguen siendo válidas; `connection_ids` permite varias cuentas. La publicación comprueba cada cuenta y las operaciones activadas. Cada operación vuelve a comprobar el acceso actual del autor de la configuración.
 
-El modelo recibe nombres y etiquetas antes de responder. Selecciona la cuenta mediante el argumento `account_name` y puede usar varias cuentas en una petición. Si la petición no identifica la cuenta, pregunta antes de acceder a los datos. Cuando falta acceso, explica el problema e indica la configuración del chat o Vault. Las operaciones de workflow también aceptan `account_name` en su entrada cuando hay varias cuentas configuradas. Añadir o volver a autorizar una cuenta exige revisar las fuentes de la rutina antes de que pueda usarla.
+El modelo recibe nombres y etiquetas antes de responder, como información y no como instrucciones, porque los eligen los miembros ([autoridad de las instrucciones](security.md#instruction-authority)). Selecciona la cuenta mediante el argumento `account_name` y puede usar varias cuentas en una petición. Si la petición no identifica la cuenta, pregunta antes de acceder a los datos. Cuando falta acceso, explica el problema e indica la configuración del chat o Vault. Las operaciones de workflow también aceptan `account_name` en su entrada cuando hay varias cuentas configuradas. Añadir o volver a autorizar una cuenta exige revisar las fuentes de la rutina antes de que pueda usarla.
 
 Toda escritura en ejecuciones de agentes requiere aprobación humana, incluso con una configuración individual más permisiva. Las herramientas desactivadas desaparecen. Los workflows usan las mismas operaciones como `integration.<product>.<operation>` y las mismas comprobaciones de cuenta y transporte. No se reintentan escrituras automáticamente; ponga un nodo de aprobación antes de las que deban revisarse en un workflow.
 
@@ -152,3 +154,27 @@ El cursor Odoo también conserva una instantánea deduplicada de su límite temp
 ## Exchange Online { #exchange-online }
 
 Outlook mail y Outlook Calendar conectan Microsoft Exchange Online mediante Microsoft Graph. Use el asistente Microsoft con OAuth delegado o una cuenta de aplicación Entra con permisos aprobados por el administrador y el buzón objetivo. No necesita contraseña IMAP separada ni licencia Work IQ. Esta vía cubre Exchange Online; no añade Exchange local ni EWS.
+
+### Consulta de buzón de solo lectura para flujos
+
+Los pasos `graph_mailbox.poll`, `graph_mailbox.read_message` y
+`graph_mailbox.fetch_attachment` extraen correo de un buzón compartido sin
+modificarlo nunca. Están desactivados para cada organización hasta que un
+Owner o Admin active **Microsoft mailbox polling** en los ajustes de la
+organización, tras revisar la configuración siguiente. Ese interruptor es el
+parámetro propio de la organización: activarlo no cambia nada para otras
+organizaciones y desactivarlo rechaza la publicación y la ejecución al momento.
+
+1. En Microsoft Entra, registre una app para este buzón. Añada solo el
+   **permiso de aplicación** de Microsoft Graph `Mail.Read` y conceda el
+   consentimiento del administrador. No añada `Mail.ReadWrite` ni `Mail.Send`.
+2. Restrinja la app a este único buzón con una política de acceso de
+   aplicación de Exchange (`New-ApplicationAccessPolicy`), para que el
+   permiso de todo el tenant no alcance ningún otro buzón.
+3. Cree un secreto de cliente, guárdelo en el vault de la organización como
+   secreto `entra_app` y conecte una cuenta de aplicación Microsoft de la
+   organización para Outlook mail con el buzón como sujeto y escritura
+   desactivada. Las credenciales con certificado aún no se admiten.
+4. En el flujo, consulte con un disparador programado, registre cada mensaje
+   por su `dedupe_key` y solo entonces persista `next_cursor`. Traiga los
+   adjuntos al run y escanéelos antes de que los lea un parser.

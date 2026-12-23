@@ -65,6 +65,7 @@ from app.db.models.sandbox_operation import SandboxOperation
 from app.db.models.service_connection import ServiceConnection
 from app.db.models.sync_source import SyncSource
 from app.db.models.user import User
+from app.db.models.virtual_table import VirtualTableRecordFile
 from app.db.models.visual import Visual
 from app.db.models.workflow_file import WorkflowFile
 from app.db.session import get_db_context
@@ -91,6 +92,7 @@ MEDIA_PATH_COLUMNS: tuple[InstrumentedAttribute[str | None] | InstrumentedAttrib
     AppTaskFile.storage_path,
     Visual.thumbnail_path,
     GeneratedMedia.storage_path,
+    VirtualTableRecordFile.storage_path,
 )
 
 # Directories under `MEDIA_DIR` that hold files no row points at, by design: the
@@ -122,6 +124,7 @@ _NATIVE_DESTINATIONS = {
     "slack": "Slack Web API for the selected workspace account",
     "imap": "the selected IMAP server on MIRAGE_ALLOWED_HOSTS",
     "odoo": "the selected Odoo database on ODOO_ALLOWED_HOSTS",
+    "business_central": "the pinned Business Central company (api.businesscentral.dynamics.com)",
 }
 
 OUTBOUND_CAPABILITIES: dict[str, str] = {
@@ -156,10 +159,6 @@ OUTBOUND_CAPABILITIES: dict[str, str] = {
     "image_generation": "the image provider named in the binding",
     "knowledge": "the collection's embedding endpoint",
     "sandbox": "the sandbox runtime this deployment configures",
-    "projects": (
-        "the selected project's configured workspace service, with file paths and contents; "
-        "stored-file projects remain in this deployment's file storage"
-    ),
     "mirage": (
         "the mounted services' APIs; author-specified hosts must be on MIRAGE_ALLOWED_HOSTS; "
         "RAM folders stay in the API process"
@@ -173,6 +172,10 @@ OUTBOUND_CAPABILITIES: dict[str, str] = {
     "visuals": (
         "picture addresses the model names, on hosts the agent's web readers may reach; "
         "the whole drawing to the browser at VISUAL_RENDER_CDP_URL, where it is set"
+    ),
+    "network_targets": (
+        "the shared HTTP, HTTPS or MCP services on the organization's private "
+        "network that the binding names, reached over its Tailscale connection"
     ),
     "web_fetch": "whatever address the model asks for",
     "web_research": "DuckDuckGo by default, or the search provider the binding names",
@@ -617,6 +620,26 @@ async def _runnable_versions(db: AsyncSession) -> list[tuple[str, str, int, dict
     return runnable
 
 
+# Only file operations can reach the project workspace service. Discovery
+# and selection stay local, while imports also live under Tables and Knowledge.
+PROJECT_FILE_TOOLS = frozenset(
+    {
+        "list_project_files",
+        "read_project_file",
+        "write_project_file",
+        "inspect_project_csv",
+        "import_project_csv_batch",
+        "import_project_file_into_table",
+        "import_project_files_into_knowledge_base",
+        "list_current_project_files",
+        "read_current_project_file",
+        "write_current_project_file",
+        "inspect_current_project_csv",
+        "transfer_project_file",
+        "present_project_file",
+    }
+)
+
 LOCAL_CODING_DESTINATION = (
     "The provider or gateway configured in Claude Code or Codex on the person's "
     "computer, directly from that computer, with the task and code the coding "
@@ -635,6 +658,23 @@ async def _capability_destinations(db: AsyncSession) -> Section:
     """
     rows: list[list[str]] = []
     for slug, where, version, spec in await _runnable_versions(db):
+        # The built-in server has no connection row. Include its project file
+        # destination alongside capabilities even for pinned versions.
+        for server in spec.get("mcp_servers") or []:
+            if not isinstance(server, dict) or server.get("account") != "platform":
+                continue
+            allowed = server.get("allowed_tools")
+            if allowed is None or not PROJECT_FILE_TOOLS.isdisjoint(allowed):
+                rows.append(
+                    [
+                        f"agent {slug}",
+                        f"{where} v{version}",
+                        "AgenticOS MCP (project tools)",
+                        "Project file operations can send paths and contents to the project's "
+                        "configured workspace service. Stored files stay in deployment storage.",
+                    ]
+                )
+                break
         for binding in spec.get("capabilities") or []:
             capability_id = binding.get("id") if isinstance(binding, dict) else None
             destination = OUTBOUND_CAPABILITIES.get(str(capability_id))

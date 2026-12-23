@@ -33,7 +33,7 @@ from app.agents.mcp import PLATFORM_MCP_PREFIX, tool_prefix
 from app.core.background import spawn_after_commit
 from app.core.config import PRODUCT_NAME
 from app.core.exceptions import AppException, AuthorizationError
-from app.core.permissions import AuthContext, OrgRoleName
+from app.core.permissions import AuthContext
 from app.core.tool_identity import ToolIdentity
 from app.db.models.agent_run import AgentRun, ApprovalStatus, RunStatus
 from app.db.models.channel_bot import ChannelBot
@@ -44,11 +44,12 @@ from app.repositories import (
     channel_identity_repo,
     channel_prompt_repo,
     conversation_repo,
-    member_repo,
 )
 from app.services.agent_runner import AgentRunnerService, PausedRunState, RunSegment
 from app.services.approval_authority import may_decide_approval
 from app.services.approvals import ApprovalService, may_decide
+from app.services.authz import PrincipalService
+from app.services.authz.types import Execution
 from app.services.background_jobs import enqueue
 from app.services.channel_bot import unseal_bot_token
 from app.services.channels import get_adapter
@@ -72,9 +73,10 @@ from app.services.channels.identity_scope import identity_scope, vouch_requires_
 from app.services.channels.ingress import conversation_queue
 from app.services.channels.live_reply import with_preview_links
 from app.services.channels.mentions import drawn_picture
-from app.services.channels.next_steps import offer_after_resume
+from app.services.channels.next_steps import buttons_of, offer_after_resume
 from app.services.deployment_settings import DeploymentSettingsService
 from app.services.mcp_catalog import CATALOG
+from app.services.tool_visibility import shown_as
 from app.services.transcript import RecordedToolCall
 from app.worker.jobs import PROCESS_CHANNEL_PRESS, ChannelPress
 
@@ -166,16 +168,16 @@ async def linked_member(
         or await vouch_requires_manual_link(db, bot.organization_id, identity)
     ):
         return None
-    membership = await member_repo.get_active(
-        db, organization_id=bot.organization_id, user_id=identity.user_id
+    # Linked chat approval: channel execution, never the app admin bypass (F-646).
+    member = await PrincipalService(db).for_member(
+        organization_id=bot.organization_id, user_id=identity.user_id
     )
-    if membership is None:
+    if member is None:
         return None
-    return AuthContext(
-        user_id=identity.user_id,
-        organization_id=bot.organization_id,
-        role=membership.role,
+    return replace(
+        member,
         channel_identity_id=identity.id,
+        execution=Execution.CHANNEL.value,
     )
 
 
@@ -412,13 +414,12 @@ class ChannelPrompts:
         run = await agent_run_repo.get_run(self.db, run_id, organization_id=bot.organization_id)
         if run is None:
             return
-        reader = AuthContext(
-            # Whose questions they are: the questions are read back for the person
-            # the run asked, and the approvals for the organization. A run nobody
-            # is named on has no questions anybody here can answer.
-            user_id=run.user_id or NOBODY,
+        # Whose questions they are: the questions are read back for the person
+        # the run asked, and the approvals for the organization. A run nobody
+        # is named on has no questions anybody here can answer.
+        reader = PrincipalService(self.db).for_channel_prompt_reader(
             organization_id=bot.organization_id,
-            role=OrgRoleName.VIEWER,
+            user_id=run.user_id or NOBODY,
         )
         adapter = get_adapter(platform)
         token = unseal_bot_token(bot)
@@ -790,7 +791,9 @@ class ChannelPrompts:
             text="\n\n".join(
                 [
                     await with_preview_links(
-                        said or self._empty_segment(segment.run), segment.run.id
+                        said or self._empty_segment(segment.run),
+                        segment.run.id,
+                        segment.tool_calls,
                     ),
                     *notices,
                 ]
@@ -868,7 +871,13 @@ class ChannelPrompts:
             return
         spawn_after_commit(
             self.db,
-            offer_after_resume(bot.organization_id, run.id, bot.id, platform_chat_id),
+            offer_after_resume(
+                bot.organization_id,
+                run.id,
+                bot.id,
+                platform_chat_id,
+                buttons=buttons_of(segment.tool_calls),
+            ),
             name=f"channel-next-steps:{run.id}",
         )
 
@@ -942,7 +951,10 @@ class ChannelPrompts:
 
     @staticmethod
     def inherited_calls(run: AgentRun | None) -> list[RecordedToolCall]:
-        """The calls a parked run is waiting on, named from its paused transcript."""
+        """The calls a parked run is waiting on, named from its paused transcript.
+
+        Each keeps how its author hid it; one a person was asked about shows redacted.
+        """
         if run is None or run.paused_state is None:
             return []
         state = PausedRunState.model_validate(run.paused_state)
@@ -956,6 +968,10 @@ class ChannelPrompts:
                     part.tool_call_id, ToolIdentity()
                 ).presentation_kind,
                 args=part.args_as_dict(raise_if_invalid=False),
+                ui_visibility=shown_as(
+                    state.tool_identities.get(part.tool_call_id, ToolIdentity()).ui_visibility,
+                    deferred=True,
+                ),
             )
             for message in ModelMessagesTypeAdapter.validate_python(state.messages)
             for part in message.parts

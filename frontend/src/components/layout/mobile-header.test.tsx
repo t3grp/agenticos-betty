@@ -9,8 +9,6 @@ import { MobileHeader } from "./mobile-header";
 
 const pathname = vi.hoisted(() => ({ current: "/chat" }));
 vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
-vi.mock("@/components/layout/brand-link", () => ({ BrandLink: () => null }));
-vi.mock("@/components/layout/notification-bell", () => ({ NotificationBell: () => null }));
 
 const architect = vi.hoisted(() => ({
   assistant: null as Pick<AssistantState, "can_use" | "agent_id" | "status"> | null,
@@ -32,14 +30,17 @@ function mount() {
  * the transcript instead (`PhoneChatBar`), the conversation list among them.
  */
 describe("MobileHeader", () => {
-  it.each(["/betty", "/betty/landscape", "/pl/betty/readiness"])(
-    "lets the Betty shell own its mobile header on %s",
-    (route) => {
-      pathname.current = route;
-      const { container } = mount();
-      expect(container).toBeEmptyDOMElement();
-    },
-  );
+  it.each([
+    "/betty",
+    "/betty/landscape",
+    "/en/betty/readiness",
+    "/apps/betty",
+    "/apps/betty/readiness",
+  ])("lets the Betty shell own its mobile header on %s", (route) => {
+    pathname.current = route;
+    const { container } = mount();
+    expect(container).toBeEmptyDOMElement();
+  });
   it("steps aside on the chat, which floats its own buttons over the transcript", () => {
     pathname.current = "/en/chat";
     const { container } = mount();
@@ -53,7 +54,7 @@ describe("MobileHeader", () => {
     const { container } = mount();
 
     expect(container.querySelector("[data-scrolled-title]")).toHaveTextContent("Agents");
-    expect(container.querySelector("[inert]")).not.toBeNull();
+    expect(container.querySelectorAll("button, a")).toHaveLength(1);
     scrolled.title = null;
   });
 

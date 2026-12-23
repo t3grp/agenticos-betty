@@ -266,9 +266,9 @@ export const READINESS_RULE_ACTIONS = [
   "Train",
   "Hire",
   "Borrow/Rent",
-  "At risk",
-  "On track",
-  "Not assessed",
+  "At risk", // i18n-exempt: source action identifier, translated by the readiness view.
+  "On track", // i18n-exempt: source action identifier, translated by the readiness view.
+  "Not assessed", // i18n-exempt: source action identifier, translated by the readiness view.
 ] as const;
 export type ReadinessRuleAction = (typeof READINESS_RULE_ACTIONS)[number];
 
@@ -309,14 +309,14 @@ export type ReadinessPillars = {
 };
 
 function emptyActionCounts(): Record<ReadinessRuleAction, number> {
-  // Source action identifiers are looked up through catalog labels in the readiness view.
+  // i18n-exempt: source action identifiers, looked up through catalog labels in the view.
   return { Train: 0, Hire: 0, "Borrow/Rent": 0, "At risk": 0, "On track": 0, "Not assessed": 0 };
 }
 
 function toRuleAction(value: unknown): ReadinessRuleAction {
   return (READINESS_RULE_ACTIONS as readonly string[]).includes(String(value))
     ? (value as ReadinessRuleAction)
-    : "Not assessed"; // A source action identifier, translated by the readiness view.
+    : "Not assessed"; // i18n-exempt: source action identifier, translated by the readiness view.
 }
 
 function nullablePillarNumber(value: unknown): number | null {

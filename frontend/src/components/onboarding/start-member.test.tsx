@@ -42,14 +42,14 @@ vi.mock("@/lib/locales", () => ({
   defaultLocale: "en",
   retiredLocales: [],
   hasLocaleChoice: true,
+  getLocaleLabel: (locale: string) =>
+    ({ en: "English", pl: "Polski" })[locale as "en" | "pl"] ?? locale,
+  getLocaleFlag: (locale: string) => ({ en: "🇬🇧", pl: "🇵🇱" })[locale as "en" | "pl"] ?? "",
 }));
 vi.mock("@/i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/i18n")>();
   return {
     ...actual,
-    getLocaleLabel: (locale: string) =>
-      ({ en: "English", pl: "Polski" })[locale as "en" | "pl"] ?? locale,
-    getLocaleFlag: (locale: string) => ({ en: "🇬🇧", pl: "🇵🇱" })[locale as "en" | "pl"] ?? "",
   };
 });
 vi.mock("@/hooks/use-console-experience", () => ({

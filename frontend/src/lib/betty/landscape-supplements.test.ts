@@ -366,8 +366,8 @@ describe("pyramid and diamond overlays", () => {
       { snapshot_date: "2026-10-30", mapped_role_family_count: 99 },
     ];
     expect(buildMappedRoleFamilies(12, snapshots).change).toBeNull();
-    expect(weekOnWeekMapped(12, snapshots)).toBe("+2 vs 20 Oct");
-    expect(weekOnWeekMapped(15, snapshots)).toBe("+5 vs 20 Oct");
+    expect(weekOnWeekMapped(12, snapshots)).toEqual({ amount: "+2", date: "20 Oct" });
+    expect(weekOnWeekMapped(15, snapshots)).toEqual({ amount: "+5", date: "20 Oct" });
     // Only snapshots within 7 days of the newest: no prior, so no change.
     expect(weekOnWeekMapped(12, [snapshots[0] as BettyRow, snapshots[2] as BettyRow])).toBeNull();
     // No count, or no usable snapshot: no change.

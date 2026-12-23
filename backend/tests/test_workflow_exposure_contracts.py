@@ -12,8 +12,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
-from app.core.permissions import AuthContext, OrgRoleName
+from app.core.exceptions import AuthorizationError
+from app.core.permissions import CUSTOM_ROLE, AuthContext, OrgRoleName, Perm, Scope
 from app.db.models.workflow_run import WorkflowRunStatus
+from app.repositories import member_repo
 from app.services.workflow_execution import delivery
 from app.workflows.nodes._triggers import ScheduleTriggerConfig
 
@@ -60,12 +62,14 @@ async def test_a_chat_run_with_a_text_answer_says_it_in_the_message():
         parent_node_run_id=None,
         app_task_id=None,
         status="failed",
+        notify_when_done=False,
         output={"text": "Three leads are ready."},
         error={"code": "X", "message": "The last step failed"},
     )
     with (
         patch.object(delivery.conversation_repo, "save_workflow_message", new=AsyncMock()) as write,
         patch.object(delivery.workflow_repo, "get", new=AsyncMock(return_value=None)),
+        patch.object(delivery, "_may_deliver_chat_result", new=AsyncMock(return_value=True)),
     ):
         await delivery.deliver_result(MagicMock(), run=run)
     kwargs = write.await_args.kwargs
@@ -115,6 +119,40 @@ async def test_a_runs_files_are_listed_from_what_the_query_answers():
 
 
 @pytest.mark.security
+def test_shared_mail_requires_organization_scope_at_publish_and_fire() -> None:
+    from app.db.models.workflow import WorkflowVersion
+    from app.db.models.workflow_exposure import ExposureAdapter, WorkflowExposure
+    from app.services.workflow_exposure import WorkflowExposureService
+    from app.workflows.graph.model import NodeInstance, NodePosition, WorkflowGraph
+
+    node = NodeInstance(
+        id=uuid.uuid4(),
+        definition_id="trigger.outlook",
+        definition_version=1,
+        config={"mailbox": "ops@example.org"},
+        layout=NodePosition(x=0, y=0),
+    )
+    graph = WorkflowGraph(entry_node_id=node.id, nodes=(node,))
+    version = WorkflowVersion(id=uuid.uuid4(), graph=graph.model_dump(mode="json"))
+    exposure = WorkflowExposure(adapter=ExposureAdapter.OUTLOOK.value, node_instance_id=node.id)
+    ctx = AuthContext(
+        user_id=uuid.uuid4(),
+        organization_id=uuid.uuid4(),
+        role=CUSTOM_ROLE,
+        role_perms=((Perm.MCP_MANAGE, Scope.OWN),),
+    )
+    service = WorkflowExposureService(MagicMock())
+    with pytest.raises(AuthorizationError, match="mcp:manage"):
+        service._guard_shared_mailbox(ctx, version, node.id)
+    assert not service._still_publishable(ctx, exposure, version)
+    builder = AuthContext(
+        user_id=ctx.user_id, organization_id=ctx.organization_id, role=OrgRoleName.BUILDER
+    )
+    service._guard_shared_mailbox(builder, version, node.id)
+    assert service._still_publishable(builder, exposure, version)
+
+
+@pytest.mark.security
 @pytest.mark.parametrize("active", [None, False])
 async def test_background_authority_refuses_a_user_lost_after_membership_read(monkeypatch, active):
     import importlib
@@ -122,7 +160,9 @@ async def test_background_authority_refuses_a_user_lost_after_membership_read(mo
 
     module = importlib.import_module("app.services.workflow_exposure")
     monkeypatch.setattr(
-        module.member_repo, "get_active", AsyncMock(return_value=SimpleNamespace(role="viewer"))
+        member_repo,
+        "get_active",
+        AsyncMock(return_value=SimpleNamespace(role="viewer", role_perms=None)),
     )
     user = None if active is None else SimpleNamespace(is_active=False, is_app_admin=True)
     monkeypatch.setattr(module.user_repo, "get_by_id", AsyncMock(return_value=user))
@@ -159,3 +199,29 @@ async def test_archiving_pauses_only_the_registrations_that_are_running(monkeypa
     assert [call.kwargs["exposure"] for call in update.await_args_list] == [running]
     assert update.await_args.kwargs["update_data"] == {"is_active": False}
     assert [call.kwargs["action"] for call in audit.await_args_list] == ["workflow.exposure_paused"]
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("principal", ["anonymous", "api-key", "removed-member"])
+async def test_deferred_chat_result_refuses_non_member_principals(principal):
+    run = MagicMock(
+        execution_principal_user_id=None if principal == "anonymous" else uuid.uuid4(),
+        execution_api_key_id=uuid.uuid4() if principal == "api-key" else None,
+        organization_id=uuid.uuid4(),
+        reply_conversation_id=uuid.uuid4(),
+    )
+    db = MagicMock()
+    with (
+        patch.object(
+            delivery.member_repo, "get_active", new=AsyncMock(return_value=None)
+        ) as active,
+        patch.object(delivery.conversation_repo, "save_workflow_message", new=AsyncMock()) as write,
+    ):
+        assert not await delivery._may_deliver_chat_result(db, run)
+    if principal == "removed-member":
+        active.assert_awaited_once_with(
+            db, organization_id=run.organization_id, user_id=run.execution_principal_user_id
+        )
+    else:
+        active.assert_not_awaited()
+    write.assert_not_awaited()

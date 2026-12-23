@@ -461,12 +461,15 @@ async def test_moving_a_collection_back_to_the_providers_address_asks_no_endpoin
 
 
 async def test_moving_a_collection_to_bedrock_drops_the_held_vault_key(service, monkeypatch):
+    monkeypatch.setenv("BETTY_BEDROCK_ORGANIZATION_ID", str(ORG))
     held = _held(embedding_model="cohere.embed-v4:0", embedding_dim=1536)
     monkeypatch.setattr(service, "get_for_write", AsyncMock(return_value=held))
     _holders(monkeypatch, [held])
     update = AsyncMock(return_value=held)
     monkeypatch.setattr(knowledge_base_repo, "update", update)
-    await service.update(held.id, KnowledgeBaseUpdate(embedding_provider="bedrock"), ctx=_ctx())
+    await service.update(
+        held.id, KnowledgeBaseUpdate(embedding_provider="bedrock", unverified=True), ctx=_ctx()
+    )
     assert update.call_args.kwargs["clear_embedding_secret"] is True
 
 

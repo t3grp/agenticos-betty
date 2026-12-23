@@ -1,5 +1,5 @@
 ---
-source_sha: "20e153fd4dba"
+source_sha: "45346fb7736d"
 ---
 
 # Integrierte Integrationen { #built-in-integrations }
@@ -67,15 +67,17 @@ Vor dem Speichern eines Slack-Triggers, Watches oder einer Wissensquelle prüft 
 
 Google: Gmail (Suche, Lesen, Labels, Entwurf/Versand), Calendar (Termine und Verfügbarkeit), Drive (Suche, Metadaten, Lesen, Upload und Kopien), Docs, Sheets und Slides (Lesen/Erstellen/Ändern). Sheets bietet Bereiche, angehängte Zeilen und Zelländerungen.
 
+Rufe bei langen Threads `gmail_read_thread` mit `format=metadata`, `metadataHeaders=From,Subject` und `fields=messages(id,payload/headers)` in `query` auf. Lies dann mit `gmail_read_message` eine einzelne ID. Beide Aufrufe unterstützen `minimal`, `metadata` und `full` (Standard). Gib durch Kommas getrennte Headernamen nur bei `metadata` an.
+
 Microsoft: Outlook-Mail, Calendar, OneDrive/SharePoint-Dateien, Excel, Word-Dokumente sowie Teams-Chats und -Kanäle. Slack bietet Suche, eigene Erwähnungen, Verlauf/Threads, Kanäle/Benutzer, Nachschlagen, Beiträge/Antworten, DMs und Reaktionen. IMAP liest und sucht, ohne Nachrichten als gelesen zu markieren.
 
 Verbundene Drive-, SharePoint- und Slack-Leser beziehen vor jeder Provideranfrage das Token des autorisierten Kontos erneut. Lange Synchronisierungen können OAuth dadurch erneuern, ohne Refresh-Secrets in der Connector-Konfiguration zu speichern. Der Entzug der Eingabekontofreigabe stoppt auch natives Trigger-Polling vor dem Tokenzugriff. Microsoft-Dateitrigger erkennen eigene Änderungen von Anwendungskonten anhand des konfigurierten Benutzers und der Anwendungs-ID; der standardmäßige Eigenänderungsfilter unterdrückt sie.
 
-Wählen Sie **personal**, um die Konten der Person zu verwenden, die mit dem Agenten spricht. Die Capability fragt den Autor nicht nach Kontonamen der Nutzer. Vorhandene Namensfilter in gespeicherten Specs bleiben sichtbar und können ausdrücklich entfernt werden. Persönliche Werkzeuge erfordern eine private Unterhaltung und aktuelle Organisationsmitgliedschaft; der Agent verwendet keine Konten anderer Mitglieder oder seines Herausgebers.
+Wählen Sie **personal**, um die Konten der Person zu verwenden, die mit dem Agenten spricht. Die Capability fragt den Autor nicht nach Kontonamen der Nutzer. Vorhandene Namensfilter in gespeicherten Specs bleiben sichtbar und können ausdrücklich entfernt werden. Persönliche Werkzeuge erfordern eine private Unterhaltung, die niemand sonst liest, und aktuelle Organisationsmitgliedschaft: ein Raum, ein Projekt-Chat, ein zum Bearbeiten geteilter Chat, eine Antwort auf einen Datensatzkommentar und ein Agent, der eine Tabellenspalte füllt, erreichen sie nie; der Agent verwendet keine Konten anderer Mitglieder oder seines Herausgebers.
 
 Wählen Sie **organization** und die für den Agenten zugelassenen Konten. Bestehende Spezifikationen mit einer `connection_id` bleiben gültig; `connection_ids` erlaubt mehrere Konten. Die Veröffentlichung prüft jedes Konto und seine aktivierten Operationen. Jede Operation prüft den aktuellen Zugriff des Bindungsautors erneut.
 
-Das Modell erhält vor der Antwort Kontonamen und Labels. Es wählt ein Konto mit dem Werkzeugargument `account_name` und kann mehrere Konten in einer Anfrage verwenden. Ist die Kontowahl unklar, fragt es vor dem Datenzugriff nach. Fehlenden Zugriff erklärt es mit Hinweisen zu Chat-Einstellungen oder Vault. Workflow-Operationen akzeptieren ebenfalls `account_name` als Eingabe, wenn mehrere Konten konfiguriert sind. Neue oder erneut autorisierte Konten erfordern eine Quellenprüfung, bevor eine Routine sie verwenden darf.
+Das Modell erhält vor der Antwort Kontonamen und Labels, als Information und nicht als Anweisungen, weil Mitglieder sie wählen ([Autorität von Anweisungen](security.md#instruction-authority)). Es wählt ein Konto mit dem Werkzeugargument `account_name` und kann mehrere Konten in einer Anfrage verwenden. Ist die Kontowahl unklar, fragt es vor dem Datenzugriff nach. Fehlenden Zugriff erklärt es mit Hinweisen zu Chat-Einstellungen oder Vault. Workflow-Operationen akzeptieren ebenfalls `account_name` als Eingabe, wenn mehrere Konten konfiguriert sind. Neue oder erneut autorisierte Konten erfordern eine Quellenprüfung, bevor eine Routine sie verwenden darf.
 
 Jeder Schreibzugriff in Agentenläufen benötigt menschliche Freigabe, auch bei einer schwächeren Werkzeugüberschreibung. Deaktivierte Werkzeuge werden nicht angeboten. Workflows nutzen dieselben Operationen als `integration.<product>.<operation>` mit denselben Konto- und Transportprüfungen. Schreibzugriffe werden nicht automatisch wiederholt; für menschliche Prüfung im Workflow davor einen Approval-Knoten setzen.
 
@@ -150,3 +152,28 @@ Der Odoo-Cursor behält außerdem einen deduplizierten Snapshot seiner Zeitstemp
 ## Exchange Online { #exchange-online }
 
 Outlook mail und Outlook Calendar verbinden Microsoft Exchange Online über Microsoft Graph. Nutze den Microsoft-Assistenten mit delegiertem OAuth oder ein Entra-Anwendungskonto mit Administratorzustimmung und Zielpostfach. Ein separates IMAP-Passwort oder eine Work-IQ-Lizenz ist nicht erforderlich. Dieser Weg unterstützt Exchange Online, nicht lokales Exchange oder EWS.
+
+### Nur lesendes Postfach-Polling für Workflows
+
+Die Workflow-Schritte `graph_mailbox.poll`, `graph_mailbox.read_message` und
+`graph_mailbox.fetch_attachment` holen Mail aus einem gemeinsamen Postfach,
+ohne es je zu ändern. Sie sind für jede Organisation aus, bis ein Owner oder
+Admin **Microsoft mailbox polling** in den Organisationseinstellungen
+einschaltet, nach Prüfung der folgenden Einrichtung. Dieser Schalter ist der
+eigene Parameter der Organisation: Einschalten ändert nichts für andere
+Organisationen, Ausschalten lehnt Veröffentlichung und Ausführung sofort ab.
+
+1. Registriere in Microsoft Entra eine App für dieses Postfach. Füge nur die
+   Microsoft-Graph-**Anwendungsberechtigung** `Mail.Read` hinzu und erteile
+   Administratorzustimmung. Füge weder `Mail.ReadWrite` noch `Mail.Send` hinzu.
+2. Beschränke die App mit einer Exchange-Anwendungszugriffsrichtlinie
+   (`New-ApplicationAccessPolicy`) auf dieses eine Postfach, sodass die
+   tenantweite Berechtigung kein anderes Postfach erreicht.
+3. Erstelle ein Client-Secret, speichere es im Organisations-Vault als
+   `entra_app`-Secret und verbinde ein Microsoft-Anwendungskonto der
+   Organisation für Outlook mail mit dem Postfach als Subject und
+   deaktiviertem Schreibzugriff. Zertifikat-Anmeldeinformationen werden noch
+   nicht unterstützt.
+4. Frage im Workflow per Schedule-Trigger ab, registriere jede Nachricht über
+   ihren `dedupe_key` und speichere erst dann `next_cursor`. Hole Anhänge in
+   den Run und scanne sie, bevor ein Parser sie liest.

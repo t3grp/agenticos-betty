@@ -1,10 +1,12 @@
 import { BackgroundIcon } from "@/components/icons/product-icons";
 import {
+  Compass,
   FlaskConical,
   Activity,
   Bug,
   ChartNoAxesColumn,
   Building2,
+  CalendarClock,
   LayoutDashboard,
   MessagesSquare,
   Plug,
@@ -94,7 +96,9 @@ export const NAV_GROUPS: NavGroup[] = [
     domain: "use",
     items: [
       { labelKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
+      { labelKey: "today", href: ROUTES.TODAY, icon: CalendarClock },
       { labelKey: "chat", href: ROUTES.CHAT, icon: MessageSquare },
+      { labelKey: "explore", href: ROUTES.EXPLORE, icon: Compass },
       {
         labelKey: "inbox",
         href: ROUTES.INBOX,
@@ -112,8 +116,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    // The pages an agent published. This entry is the route table's record of
-    // `/apps`; "All pages" is its one row.
+    // The pages an agent published, and the built-in Betty dashboard app
+    // (`/apps/betty`), which keeps its tables:view gate.
     labelKey: "apps",
     domain: "use",
     items: [
@@ -128,6 +132,12 @@ export const NAV_GROUPS: NavGroup[] = [
         href: ROUTES.MARKETPLACE,
         icon: PanelsTopLeft,
         permission: Perm.artifactsView,
+      },
+      {
+        labelKey: "betty",
+        href: ROUTES.BETTY_APP,
+        icon: ChartNoAxesColumn,
+        permission: Perm.tablesView,
       },
     ],
   },
@@ -177,12 +187,6 @@ export const NAV_GROUPS: NavGroup[] = [
         permission: Perm.runsView,
       },
       { labelKey: "backgroundWork", href: ROUTES.WORK, icon: BackgroundIcon },
-      {
-        labelKey: "betty",
-        href: ROUTES.BETTY,
-        icon: ChartNoAxesColumn,
-        permission: Perm.tablesView,
-      },
     ],
   },
   {

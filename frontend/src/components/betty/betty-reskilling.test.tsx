@@ -108,7 +108,7 @@ describe("BettyReskilling", () => {
     });
     render(<BettyReskilling />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("reskilling.title");
-    expect(screen.getByText("Train: 1")).toBeInTheDocument();
+    expect(screen.getByText("train: 1")).toBeInTheDocument();
     expect(
       within(screen.getByRole("table", { name: "panels.intervention" })).getByText(
         "Synthetic cloud",
@@ -122,7 +122,7 @@ describe("BettyReskilling", () => {
   it("states pending pathways instead of fabricating them", () => {
     render(<BettyReskilling />);
     expect(screen.getByText("pillars.pending")).toBeInTheDocument();
-    expect(screen.queryByText("Train: 1")).toBeNull();
+    expect(screen.queryByText("train: 1")).toBeNull();
   });
   it("states a failed pillars read as an error, not as pending pathways", () => {
     pillarsHook.mockReturnValue({ data: null, isPending: false, isError: true });

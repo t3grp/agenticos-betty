@@ -28,7 +28,7 @@ from app.core.exceptions import AuthorizationError, BadRequestError, ConflictErr
 from app.core.permissions import AuthContext, Perm, Scope
 from app.db.models.agent_trigger import AgentTrigger
 from app.db.models.mcp_connection import McpConnection
-from app.repositories import agent_trigger_repo, mcp_connection_repo, member_repo, organization_repo
+from app.repositories import agent_trigger_repo, mcp_connection_repo, organization_repo
 from app.schemas.mcp_connection import McpToolRead
 from app.schemas.routine_access import (
     RoutineAccessReview,
@@ -39,7 +39,7 @@ from app.schemas.routine_access import (
     RoutineReviewReason,
     RoutineToolOption,
 )
-from app.schemas.routine_sources import RoutineSourcePolicy
+from app.schemas.routine_sources import RoutineSourceMode, RoutineSourcePolicy
 from app.schemas.routine_tool_keys import (
     AllowBlockedReason,
     RoutineAccessMode,
@@ -56,6 +56,7 @@ from app.schemas.routine_tool_keys import (
     RoutineToolSettingValue,
 )
 from app.services.agent_registry import AgentRegistryService
+from app.services.authz import PrincipalService
 from app.services.routine_sources import (
     PlatformRoutineIdentityRequired,
     RoutineSourceService,
@@ -210,7 +211,7 @@ def platform_tool_options(spec: AgentSpec, *, as_creator: bool) -> list[RoutineP
         return []
     # Imported here: the platform's tools reach workflow execution, whose node
     # handlers import the agent registry, which this module imports.
-    from app.services.platform_mcp import platform_tool_catalog
+    from app.services.platform_mcp import agent_platform_tool_catalog
 
     # The floor a run applies: the platform's default never drops below `writes`.
     policy = "all" if ref.approval == "all" else "writes"
@@ -234,7 +235,7 @@ def platform_tool_options(spec: AgentSpec, *, as_creator: bool) -> list[RoutineP
                 )
             ),
         )
-        for tool in platform_tool_catalog()
+        for tool in agent_platform_tool_catalog()
         if tool.name != INBOX_FINDING
         and (ref.allowed_tools is None or tool.name in ref.allowed_tools)
     ]
@@ -364,10 +365,11 @@ async def allow_blocked(db: AsyncSession, ctx: AuthContext) -> AllowBlockedReaso
 
 async def allow_holds(db: AsyncSession, *, organization_id: UUID, user_id: UUID) -> bool:
     """Whether a routine's creator may still let its effectful tools run, at call time."""
-    member = await member_repo.get_active(db, organization_id=organization_id, user_id=user_id)
-    if member is None:
+    ctx = await PrincipalService(db).for_deferred_member(
+        organization_id=organization_id, user_id=user_id
+    )
+    if ctx is None:
         return False
-    ctx = AuthContext(user_id=user_id, organization_id=organization_id, role=member.role)
     return await allow_blocked(db, ctx) is None
 
 
@@ -380,12 +382,10 @@ class RoutineAccessService:
     @staticmethod
     def _human(ctx: AuthContext, trigger: AgentTrigger) -> None:
         """The creator in person: a session, or a key they issued for `personal:consent`."""
-        if (
-            ctx.organization_id != trigger.organization_id
-            or ctx.user_id is None
-            or ctx.user_id != trigger.created_by_user_id
-            or not ctx.acts_in_person
-            or current_impersonator() is not None
+        from app.services.personal_policy import is_person_for
+
+        if ctx.organization_id != trigger.organization_id or not is_person_for(
+            ctx, trigger.created_by_user_id
         ):
             raise AuthorizationError(message="Only the routine's owner can review its access")
 
@@ -702,12 +702,36 @@ class RoutineAccessService:
         )
         return await self.review(ctx, current)
 
-    async def initial(self, ctx: AuthContext, trigger: AgentTrigger) -> RoutineSourcePolicy:
+    async def initial(
+        self,
+        ctx: AuthContext,
+        trigger: AgentTrigger,
+        *,
+        source_mode: RoutineSourceMode = "restricted",
+    ) -> RoutineSourcePolicy:
         """A new routine's review: its sources now, and every tool its creator may let run.
+
+        The creation-time `source_mode` is wired onto the approved-sources
+        model here, not dropped: both `restricted` (freeze the reviewed
+        sources) and `follow_agent` (capture that ceiling automatically
+        within the creator's current authority) store a `reviewed` review,
+        so the captured sources are the ceiling and any expansion beyond
+        them blocks the routine pending a new review. Neither becomes
+        `trust_agent` — following future access stays behind the access
+        review's own gates, exactly as the 0416 migration mapped both
+        legacy modes to `reviewed`.
 
         Raises:
             RoutineSourcesRequired: A source the routine needs is unavailable.
         """
+        # The mapping is deliberate and total: every creation-time mode
+        # lands on `reviewed`. Naming it keeps a future mode from being
+        # silently ignored here.
+        access_modes: dict[RoutineSourceMode, RoutineAccessMode] = {
+            "restricted": "reviewed",
+            "follow_agent": "reviewed",
+        }
+        access_mode = access_modes[source_mode]
         snapshot = await self.sources.initial(ctx, trigger)
         options, _, _ = await self.offered(ctx, trigger)
         can_allow = await allow_blocked(self.db, ctx) is None
@@ -718,14 +742,14 @@ class RoutineAccessService:
                     _setting(setting_key(option), value)
                     for option, value in proposed
                     # A proposed `ask` is the mode's default, not the creator's choice.
-                    if value != "ask" and kept(option, value, "reviewed")
+                    if value != "ask" and kept(option, value, access_mode)
                 ),
                 key=lambda setting: setting.model_dump_json(),
             )
         )
         return stored_review(
             snapshot,
-            mode="reviewed",
+            mode=access_mode,
             tools=tools,
             delegates="allow" if can_allow else "ask",
             intent_hash=routine_intent(trigger),

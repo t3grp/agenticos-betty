@@ -7,7 +7,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 BASE_SHA = "2344b15052f77ec66a87c1ca74d443400309072d"
 REPO_ROOT = Path(__file__).resolve().parents[3]
 OUTPUT_ROOT = Path(sys.argv[1]).resolve()
@@ -24,8 +23,8 @@ def with_fixture(html: str) -> str:
     html = html[:insertion] + FIXTURE_SCRIPT + "\n" + html[insertion:]
     badge = (
         '<div style="position:fixed;right:12px;bottom:12px;z-index:99999;'
-        'border:1px solid #e9d5ff;border-radius:8px;background:#faf5ff;'
-        'padding:8px 12px;color:#6b21a8;font:600 12px/1.3 system-ui,sans-serif;'
+        "border:1px solid #e9d5ff;border-radius:8px;background:#faf5ff;"
+        "padding:8px 12px;color:#6b21a8;font:600 12px/1.3 system-ui,sans-serif;"
         'box-shadow:0 1px 4px #0002">Synthetic preview · no live data</div>'
     )
     return re.sub(r"(<body\b[^>]*>)", lambda match: match.group(1) + badge, html, count=1)

@@ -1,11 +1,15 @@
 name: CI
 
-# Tests and checks run only on an authorized manual dispatch.
+# Pull requests to `betty` auto-run the quick check on free GitHub-hosted runners
+# (public repository); the full suite stays on authorized manual dispatch.
 # A partial manual run says so in the run list; every other run keeps its usual title.
 run-name: "${{ (inputs.only_job && inputs.only_job != 'all') && format('CI (only: {0})', inputs.only_job) || (github.event_name == 'push' && github.event.head_commit.message) || github.workflow }}"
 
-# CI is manual-only in BettyOS. See docs/ci.md for the authorized workflow dispatch.
+# See docs/ci.md. PR quick-check is automatic; full suite is manual dispatch.
 on:
+  pull_request:
+    branches: [betty]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       only_job:
@@ -52,15 +56,15 @@ env:
 # 31116003994, a full matrix on `main`: changes 7s, lint 22s, Security Scan 14s,
 # docs 4m34s, test-frontend 5m08s, test 7m43s, e2e 8m01s (and the image build,
 # since moved to `images.yml`, 2m30s). The suites have since grown substantially.
-# Coverage is now measured once; frontend and E2E work is
-# distributed over four isolated shards. Bounds retain headroom for cold runs.
+# Coverage is measured once per suite. Backend runs across three isolated shards;
+# frontend and E2E run across four. Bounds retain headroom for cold runs.
 #
 # `backend/tests/test_ci_workflow.py` asserts that a job added later carries one too,
 # and that none is so generous it bounds nothing.
 jobs:
   changes:
     if: ${{ github.event_name != 'pull_request' }}
-    # Which of the three expensive suites this pull request can provably not
+    # Which of the expensive suites this pull request can provably not
     # affect. `scripts/ci_changed_scope.py` decides, timidly - a path it does not
     # recognise runs everything - and its docstring says why that direction is the
     # only safe one. A skipped job satisfies a required status check (GitHub counts
@@ -74,7 +78,7 @@ jobs:
     # but it would put `test`, `test-frontend` and `e2e` behind `needs: lint`, so a
     # ruff error would skip all three and hide whatever else was broken until the
     # next push.
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     # A job-level block *replaces* the workflow-level one rather than adding to it,
     # so `contents: read` has to be repeated here - this job checks out. Omitting it
@@ -89,6 +93,7 @@ jobs:
       backend: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.backend || steps.scope.outputs.backend || 'true') || 'false' }}
       frontend: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.frontend || steps.scope.outputs.frontend || 'true') || 'false' }}
       e2e: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.e2e || steps.scope.outputs.e2e || 'true') || 'false' }}
+      smb_broker: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.smb_broker || steps.scope.outputs.smb_broker || 'true') || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,6 +113,7 @@ jobs:
           echo "backend=false" >> "$GITHUB_OUTPUT"
           echo "frontend=false" >> "$GITHUB_OUTPUT"
           echo "e2e=false" >> "$GITHUB_OUTPUT"
+          echo "smb_broker=false" >> "$GITHUB_OUTPUT"
 
       - name: Work out which suites the changed paths require
         id: scope
@@ -138,13 +144,14 @@ jobs:
           python3 scripts/ci_changed_scope.py \
             "$RUNNER_TEMP/changed.txt" >> "$GITHUB_OUTPUT"
 
-  # The one job a pull request runs, and only while the pull request carries the
-  # `quick-check` label. It is the lint and type-check half of the full suite, plus the
-  # tests that pin this workflow's own configuration. Its output is pasted into the
-  # pull request, so whoever merges reads it first. The rule is in docs/ci.md.
+  # The one job a pull request runs, automatically on same-repository PRs to
+  # `betty` (fork PRs get no auto-run: untrusted code, public-repo runner abuse).
+  # Lint/type-check half of the full suite plus workflow-pinning tests, on a
+  # free GitHub-hosted runner, contents:read, no secrets. Full suite stays
+  # manual dispatch. The rule is in docs/ci.md.
   quick-check:
-    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'quick-check')) }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    if: ${{ (inputs.only_job || 'all') == 'all' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -173,7 +180,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.3.5
+          bun-version: 1.4.5
 
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -203,7 +210,7 @@ jobs:
     # Gated only by `only_job`: under `all` it runs on every push, as before. It is one
     # billed minute, and `make lint-spelling` reads every tracked file rather than a
     # subtree, so a partial run that skips it is not a check of the whole tree.
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
     # code is reported, not gated (`docs/testing.md`) - and its default output is
@@ -222,7 +229,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           # Caches `~/.cache/uv`, keyed on `**/uv.lock`. Without it every job
@@ -276,20 +283,23 @@ jobs:
     # gated, and the `[[tool.ty.overrides]]` list has not drifted from it. It
     # runs in the `test` job, where a database exists.
 
-  test:
+  test-shard:
     needs: changes
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3]
     # Two mechanisms, deliberately both. `!= 'false'` rather than `== 'true'` because
     # on a push the `changes` step does not run and the empty output has to mean
     # *run*; `!cancelled()` because a `changes` job that *failed* would otherwise
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
     if: ${{ inputs.only_job == 'test' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false')) }}
-    # Boat's 8 vCPU / 16 GB sandbox: the longest job in the run (90-minute bound), four pytest workers plus Postgres on a
+    # A standard GitHub-hosted Linux runner runs four pytest workers plus Postgres on a
     # tmpfs, Valkey and MinIO beside them. The Postgres tmpfs was 1 GiB: run 46446033776 (commit 07b703064) failed with
-    # DiskFull at that cap. 2g is a TRIAL cap, a margin and not a measured need, and tmpfs counts against this runner's
-    # RAM, so it is not proof of capacity. The diagnostic step at the end of this job reports the real use.
-    # Kill switch: HEAVY_RUNNER_LARGE, else HEAVY_RUNNER (see frontend-shards), else `boat-large`.
-    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER_LARGE || vars.HEAVY_RUNNER || '"boat-large"') }}
+    # DiskFull at that cap. The current 2g cap is a provisional ceiling, not a measured need, and tmpfs counts against
+    # runner memory. The diagnostic step at the end of each shard reports actual use.
+    runs-on: ubuntu-24.04
     environment: ci-artifacts
     timeout-minutes: 90
     services:
@@ -304,8 +314,9 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: test_db
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=256
         ports:
-          # Keep an ephemeral host port for shared Betty runners.
+          # Use an ephemeral host port for this runner's disposable database.
           - 5432/tcp
         options: >-
           --health-cmd pg_isready
@@ -330,6 +341,9 @@ jobs:
     # the gateway and the published port to GITHUB_ENV, because localhost refuses them.
     env:
       PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
+      BACKEND_SHARD: ${{ matrix.shard }}/3
+      BACKEND_SHARD_INDEX: ${{ matrix.shard }}
+      BACKEND_SHARDS: "3"
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: test_db
@@ -345,7 +359,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
@@ -383,6 +397,10 @@ jobs:
         working-directory: integrations/whatsapp-bridge
         run: bun install --frozen-lockfile
 
+      - name: Run synthetic WhatsApp bridge tests
+        if: matrix.shard == 1
+        run: make test-whatsapp-bridge
+
       - name: Verify synthetic WhatsApp ownership and signed controls
         if: matrix.shard == 1
         timeout-minutes: 10
@@ -414,17 +432,19 @@ jobs:
 
       # The object store the S3 file-storage backend is exercised against (#1423). Without
       # it `tests/integration/test_s3_file_storage.py` skips itself. `ci-minio-up` starts it
-      # as a plain container, because gcp-eph has no Compose plugin, and sets
+      # as a plain container without requiring a Compose plugin, and sets
       # FILE_STORAGE_S3_ENDPOINT for the steps after it.
+      - name: Install the pinned media inspector
+        run: make ci-media-inspector
+
+      - name: Verify the runner Chromium for the acceptance tests
+        run: make ci-browser-runtime-check
+
       - name: Start the object store
         run: make ci-minio-up
 
-      - name: Run tests with the coverage gate
-        # Measure the whole application once; report the platform at 100% and
-        # reuse the same data for the informational inherited-code report.
-        #
-        # `COV_REPORT=xml` is the only difference from what `make test` does on a
-        # laptop, and it is for Codecov below rather than for the gate.
+      - name: Run the selected backend test shard
+        # The aggregate `test` job combines coverage and applies the gate once.
         #
         # `PYTEST_ADDOPTS` turns the Makefile's `-v` into one line of dots per
         # worker. With a line per test (about 25,000 of them, a few of them 50 KB
@@ -437,7 +457,7 @@ jobs:
         env:
           POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
           PYTEST_ADDOPTS: "-q -q"
-        run: make test COV_REPORT=xml
+        run: make test
 
       - name: Stop the object store
         if: ${{ always() }}
@@ -476,21 +496,28 @@ jobs:
 
   test:
     # The required context, kept under its name: `main`'s ruleset requires `test`,
-    # and the suite itself now runs in `test-shard`. This aggregate waits on every
-    # suite it summarizes; `!cancelled()` keeps it active when a suite fails, and
-    # the first step refuses a failed shard or bridge suite. The PR placeholder
-    # policy skips this job before a runner starts.
-    needs: [changes, test-shard, test-whatsapp-bridge]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.backend != 'false' }}
-    runs-on: ubuntu-latest
+    # and the suite itself runs in `test-shard`. Its bridge ownership scenarios run
+    # in shard 1, so the matrix result covers both test sets. `!cancelled()` keeps
+    # this required context active when a shard fails.
+    needs: [changes, test-shard]
+    if: ${{ inputs.only_job == 'test' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false')) }}
+    runs-on: ubuntu-24.04
+    environment: ci-artifacts
     timeout-minutes: 15
+    env:
+      BACKEND_SHARDS: "3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Require every backend shard to have succeeded
+        env:
+          TESTS: ${{ needs.test-shard.result }}
+        run: make test-backend-jobs-check
+
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
@@ -500,16 +527,6 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --directory backend --dev
-
-      - name: Require every backend shard to have succeeded
-        env:
-          TESTS: ${{ needs.test-shard.result }}
-        run: make test-backend-jobs-check
-
-      - name: Require the WhatsApp bridge mock suite to have succeeded
-        env:
-          BRIDGE_TESTS: ${{ needs.test-whatsapp-bridge.result }}
-        run: make test-whatsapp-bridge-check
 
       - name: Download all three shards' coverage data
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -521,9 +538,8 @@ jobs:
       - name: Require all shards' coverage data
         run: make test-backend-reports-check
 
-      - name: Download the shards' file lists and test times
-        # Also after a failed shard, so the next run's split has times (the job still fails).
-        if: ${{ !cancelled() }}
+      - name: Download the shards' file lists and JUnit reports
+        # Also after a failed shard, so the partition check can inspect every completed shard.
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: backend-shard-[0-9]*
@@ -531,25 +547,12 @@ jobs:
           merge-multiple: true
 
       - name: Require the shards to have run every test file exactly once
-        if: ${{ !cancelled() }}
         run: make test-backend-partition-check
 
-      - name: Get the recorded backend file times this run split on
-        # Merged under the new record below, so a shard cancelled at its job
-        # limit keeps its files' seconds instead of dropping them from the
-        # record and unbalancing the next run's split.
-        if: ${{ !cancelled() }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: backend-shard-times
-          path: backend/.shard-times
-
-      - name: Record the seconds each backend test file took
-        if: ${{ !cancelled() }}
+      - name: Record per-file backend test times from these shards
         run: make backend-file-times
 
-      - name: Keep the file times for the next run's split
-        if: ${{ !cancelled() }}
+      - name: Keep this run's backend timing profile
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-file-times
@@ -564,7 +567,6 @@ jobs:
         run: make test-backend-merge COV_REPORT=xml
 
       - name: Retain backend coverage diagnostics
-        if: ${{ !cancelled() }}
         uses: ./.github/actions/r2-artifact
         with:
           operation: upload
@@ -573,13 +575,12 @@ jobs:
           if-missing: ignore
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
       - name: Report coverage of template-inherited code
         # Informational. Holding code we did not design to the platform bar
         # would mean mock-heavy tests that buy a number rather than confidence.
-        if: ${{ !cancelled() }}
         run: make coverage-all REUSE_COVERAGE=1
 
       - name: Upload coverage to Codecov
@@ -595,7 +596,6 @@ jobs:
         # review can read which refusals the suite holds rather than take the
         # claim on faith. A report, not a gate - it only lists, and `!cancelled()` so
         # it still runs when a test above failed. `test_ci_parity.py` exempts it.
-        if: ${{ !cancelled() }}
         run: make security-report
 
       - name: Upload the security refusal-test list
@@ -603,7 +603,6 @@ jobs:
         # that the refusals are held - the repository cuts releases by hand, so
         # the attachment is a release-time step rather than an automated one.
         # Stored in R2, not GitHub artifacts (org quota); the bucket keeps it 14 days.
-        if: ${{ !cancelled() }}
         uses: ./.github/actions/r2-artifact
         with:
           operation: upload
@@ -612,8 +611,8 @@ jobs:
           if-missing: warn
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
       # Read-only measurement behind the Postgres tmpfs cap (see the comment on this job).
       # Non-failing: it prints the numbers and leaves judging them to a person.
@@ -624,10 +623,51 @@ jobs:
           PG_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: make ci-diagnostics PG_PORT="$PG_PORT"
 
+  parsing-eval:
+    # The parsing benchmark (#3993): every PDF in `evals/parsing/pdf/` through
+    # PyMuPDF and LiteParse, with and without OCR, against `baseline.json`. A crash,
+    # a hang, or a parse that reads worse than the stored score fails here rather
+    # than in somebody's knowledge base. No model is called, so it costs minutes,
+    # not money. The same backend gate as the suite: a change the backend cannot
+    # see cannot move a parse. No apt (#879): the harness fetches the one OCR model
+    # it reads from GitHub itself, pinned by its digest.
+    needs: changes
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.15
+
+      - name: Install dependencies
+        run: uv sync --directory backend --dev
+
+      - name: Parse the benchmark and compare it with the baseline
+        run: make eval-parsing-check
+
+      - name: Retain the benchmark report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parsing-eval
+          path: evals/parsing/results/
+          retention-days: 14
+          if-no-files-found: ignore
+
   lint-frontend:
     needs: changes
     if: ${{ inputs.only_job == 'lint-frontend' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false')) }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -644,7 +684,7 @@ jobs:
           # uses the action's own cached binary on a repeat run, and it also stops a
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
-          bun-version: 1.3.5
+          bun-version: 1.4.5
 
       - name: Set up Node
         # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
@@ -681,20 +721,15 @@ jobs:
     # test-frontend and e2e below fail on a skipped shard.
     needs: [changes, lint-frontend, build-frontend]
     if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' && needs.lint-frontend.result == 'success' && needs.build-frontend.result == 'success') }}
-    # Heavy job on Boat: a fresh 4 vCPU / 8 GB sandbox per shard, and `--maxWorkers=4` matches the four vCPUs.
-    # The repository variable HEAVY_RUNNER is the kill switch. Unset, the job runs on `boat`; set it to the JSON of another
-    # runs-on value, for example ["self-hosted","linux","x64","docker","ovh-trial"], and every heavy job moves there
-    # with no pull request.
-    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '"boat"') }}
+    # Every matrix shard gets a fresh standard GitHub-hosted Linux runner.
+    runs-on: ubuntu-24.04
     environment: ci-artifacts
     timeout-minutes: 30
-    # Pinned: the tests assert the localhost default, and the boat runner
-    # environment sets BACKEND_URL to https://boat.dev, which the test process
-    # inherits. The e2e shards pin the same value below.
+    # The tests use the loopback backend started in this job.
     env:
       BACKEND_URL: http://localhost:8000
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         shard: [1, 2, 3, 4]
     steps:
@@ -712,7 +747,7 @@ jobs:
           # uses the action's own cached binary on a repeat run, and it also stops a
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
-          bun-version: 1.3.5
+          bun-version: 1.4.5
 
       - name: Set up Node
         # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
@@ -738,6 +773,16 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: frontend
 
+      - name: Install uv for the fresh help prerequisite
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "latest"
+          enable-cache: true
+
+      # next.config.test.ts reads the built help alias manifest.
+      - name: Build the help artifact
+        run: make frontend-help
+
       - name: Run a quarter of the frontend tests
         run: make test-frontend-cov
         env:
@@ -752,13 +797,13 @@ jobs:
           path: frontend/.vitest-reports
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
   build-frontend:
     needs: changes
     if: ${{ inputs.only_job == 'build-frontend' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false'))) }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     environment: ci-artifacts
     timeout-minutes: 10
     steps:
@@ -782,7 +827,7 @@ jobs:
           # uses the action's own cached binary on a repeat run, and it also stops a
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
-          bun-version: 1.3.5
+          bun-version: 1.4.5
 
       - name: Set up Node
         # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
@@ -826,20 +871,27 @@ jobs:
           path: ${{ runner.temp }}/frontend-build.tar.gz
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
     if: ${{ inputs.only_job == 'test-frontend' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false')) }}
-    # With the shards, on the same switch: the merged coverage is keyed by file path and Boat jobs share one work path.
-    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '"boat"') }}
+    # This job downloads the shards' coverage files and applies the gate to their union.
+    runs-on: ubuntu-24.04
     environment: ci-artifacts
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Require every frontend job to have succeeded
+        env:
+          LINT: ${{ needs.lint-frontend.result }}
+          BUILD: ${{ needs.build-frontend.result }}
+          TESTS: ${{ needs.frontend-shards.result }}
+        run: make test-frontend-jobs-check
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -851,7 +903,7 @@ jobs:
           # uses the action's own cached binary on a repeat run, and it also stops a
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
-          bun-version: 1.3.5
+          bun-version: 1.4.5
 
       - name: Set up Node
         # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
@@ -877,12 +929,6 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: frontend
 
-      - name: Require every frontend job to have succeeded
-        env:
-          LINT: ${{ needs.lint-frontend.result }}
-          BUILD: ${{ needs.build-frontend.result }}
-          TESTS: ${{ needs.frontend-shards.result }}
-        run: make test-frontend-jobs-check
       - name: Download shard 1 report
         uses: ./.github/actions/r2-artifact
         with:
@@ -891,8 +937,8 @@ jobs:
           path: frontend
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Download shard 2 report
         uses: ./.github/actions/r2-artifact
         with:
@@ -901,8 +947,8 @@ jobs:
           path: frontend
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Download shard 3 report
         uses: ./.github/actions/r2-artifact
         with:
@@ -911,8 +957,8 @@ jobs:
           path: frontend
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Download shard 4 report
         uses: ./.github/actions/r2-artifact
         with:
@@ -921,8 +967,8 @@ jobs:
           path: frontend
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Require all shard reports
         run: make test-frontend-reports-check
       - name: Apply the coverage gate to the complete suite
@@ -937,14 +983,13 @@ jobs:
     # It also waits for lint-frontend, like frontend-shards, and accepts a
     # skipped one: a change that touches only the e2e scope does not run lint.
     if: ${{ inputs.only_job == 'e2e-shards' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' && (needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped'))) }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     environment: ci-artifacts
     timeout-minutes: 25
     strategy:
-      fail-fast: false
-      # One shard at a time. Two shards lost their backend in run 43771460871
-      # while they ran side by side on the boat host, so this tests whether a
-      # neighbouring job is involved. Remove once the cause is known.
+      fail-fast: true
+      # Keep one shard at a time until the prior concurrent-backend failure is
+      # separately investigated.
       max-parallel: 1
       matrix:
         shard: [1, 2, 3, 4]
@@ -960,12 +1005,17 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: e2e_db
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=256
         ports:
           # Docker picks the host port, so runners sharing a host do not collide on 5432.
           # Each step that reaches the database reads job.services.postgres.ports[5432].
           - 5432/tcp
+        # No --tmpfs cap on the data directory: the configure step restarts this
+        # container to apply max_locks_per_transaction and relies on the
+        # disk-backed anonymous volume preserving ALTER SYSTEM across it, and a
+        # 1 GiB tmpfs cap already produced a DiskFull failure on the backend
+        # shards (run 46446033776). The anonymous volume is job-local.
         options: >-
-          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
@@ -1008,7 +1058,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
@@ -1110,7 +1160,7 @@ jobs:
           # uses the action's own cached binary on a repeat run, and it also stops a
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
-          bun-version: 1.3.5
+          bun-version: 1.4.5
 
       - name: Set up Node
         # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
@@ -1139,8 +1189,8 @@ jobs:
           path: ${{ runner.temp }}/frontend-build
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Unpack the production build
         run: make build-frontend-unpack FRONTEND_BUILD_ARCHIVE="$RUNNER_TEMP/frontend-build/frontend-build.tar.gz"
 
@@ -1235,6 +1285,13 @@ jobs:
           echo "worker did not stop within 45s; forcing shutdown"
           kill -KILL "$worker_pid" 2>/dev/null || true
 
+      - name: Report database storage after tests or failure
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: make ci-test-db-diagnostics
+
       - name: Upload the Playwright report when a journey fails
         if: failure()
         uses: ./.github/actions/r2-artifact
@@ -1245,8 +1302,8 @@ jobs:
           if-missing: warn
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
       # The raw per-test output beside the report: the screenshot at the moment
       # of failure, the video, the trace `retain-on-failure` kept, and the
@@ -1264,8 +1321,8 @@ jobs:
           if-missing: ignore
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
       - name: Show the backend log when a journey fails
         # Half of an E2E failure is on the other side of the proxy.
@@ -1297,8 +1354,8 @@ jobs:
           if-missing: ignore
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
       - name: Upload the worker log
         if: always()
         uses: ./.github/actions/r2-artifact
@@ -1309,13 +1366,13 @@ jobs:
           if-missing: ignore
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
 
   e2e:
     needs: [changes, build-frontend, e2e-shards]
     if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false') }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require every isolated E2E shard to have succeeded
@@ -1324,10 +1381,57 @@ jobs:
           TESTS: ${{ needs.e2e-shards.result }}
         run: test "$BUILD" = success && test "$TESTS" = success
 
+  # The tailscale/SMB broker is a standalone Go module; the 1.127 sync taught
+  # `scripts/ci_changed_scope.py` to gate it (`smb_broker`) but this workflow
+  # never declared the output or ran the suite, so broker changes gated on
+  # nothing. Backend/frontend-only paths are proven irrelevant to it by the
+  # classifier; anything unrecognised runs it. No `only_job` option, like `e2e`.
+  smb-broker:
+    needs: changes
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.smb_broker != 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The module pins Go 1.27.5 (integrations/tailscale-broker/README.md).
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: integrations/tailscale-broker/go.sum
+
+      - name: Test and vet the broker
+        run: make test-smb-broker
+
+  # The adapter against a disposable Samba container, as the broker README
+  # describes: a separate, 10-minute-limited job on broker-path changes. It
+  # needs Docker, so it is not part of `go test ./...` above.
+  smb-broker-samba:
+    needs: changes
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.smb_broker != 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: integrations/tailscale-broker/go.sum
+
+      - name: Run the broker against a disposable Samba server
+        run: make test-smb-broker-samba
+
   security:
     name: Security Scan
     if: ${{ inputs.only_job == 'security' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request')) }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1335,7 +1439,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
@@ -1364,7 +1468,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.3.5
+          bun-version: 1.4.5
 
       - name: Cache the bun install cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1394,7 +1498,7 @@ jobs:
   docs:
     needs: changes
     if: ${{ inputs.only_job == 'docs' || ((inputs.only_job || 'all') == 'all' && (!cancelled() && github.event_name != 'pull_request')) }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1402,7 +1506,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
@@ -1434,7 +1538,7 @@ jobs:
     name: Record the checked source
     needs: [changes, test, test-frontend, e2e]
     if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success') }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: ci-artifacts
     steps:
@@ -1457,5 +1561,5 @@ jobs:
           path: checked-source.txt
           endpoint: ${{ vars.CI_R2_ENDPOINT }}
           bucket: ${{ vars.CI_R2_BUCKET }}
-          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }} # zizmor: ignore[secrets-outside-env] CI cache credentials, repo-scoped by design

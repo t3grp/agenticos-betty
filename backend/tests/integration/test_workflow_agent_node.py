@@ -47,6 +47,7 @@ from app.workflows.graph.errors import GraphValidationError
 from app.workflows.graph.model import Edge, NodeInstance, NodePosition, WorkflowGraph
 from app.workflows.graph.validate import validate_graph
 from app.workflows.nodes.knowledge_search import _handler as search_handler
+from tests.authority_blocks import is_framework_text
 from tests.integration.workflow_run_support import (
     SeededRun,
     drive,
@@ -87,7 +88,7 @@ class _Model:
                             continue
                         if not isinstance(content, str):
                             continue
-                        if part.part_kind == "user-prompt":
+                        if part.part_kind == "user-prompt" and not is_framework_text(content):
                             self.prompts.append(content)
                         elif part.part_kind == "system-prompt":
                             self.instructions.append(content)
@@ -624,13 +625,32 @@ async def test_an_image_reaches_the_agent_as_a_picture(engine: AsyncEngine, mode
     assert recorder.prompts == ["Score this lead"]
 
 
-async def test_a_document_is_not_an_attachment_an_agent_is_shown(
-    engine: AsyncEngine, model, tmp_path
-):
+async def test_a_pdf_attachment_is_read_for_the_agent(engine: AsyncEngine, model, tmp_path):
+    """#540: Document Extraction binds an upload straight to the agent, so a
+    PDF's text layer must reach the prompt instead of failing the step."""
+    import pymupdf
+
+    recorder = model("Total is 42.")
+    held: list[Any] = []
+    seeded = await _setup(engine, _with_attachments(held))
+    document = pymupdf.open()
+    document.new_page().insert_text((72, 72), "Invoice INV-1 Total 42")
+    storage, ref = await _picture(engine, seeded, tmp_path, document.tobytes(), "application/pdf")
+    seeded = await _bind_attachment(seeded, held[0], ref)
+
+    with patch("app.workflows.files.get_file_storage", return_value=storage):
+        run = await drive(seeded)
+
+    assert run.status == WorkflowRunStatus.SUCCEEDED.value
+    (prompt,) = recorder.prompts
+    assert "Invoice INV-1 Total 42" in prompt
+
+
+async def test_an_unreadable_document_is_not_an_attachment(engine: AsyncEngine, model, tmp_path):
     model("unused")
     held: list[Any] = []
     seeded = await _setup(engine, _with_attachments(held))
-    storage, ref = await _picture(engine, seeded, tmp_path, b"%PDF-1.7", "application/pdf")
+    storage, ref = await _picture(engine, seeded, tmp_path, b"plain", "text/plain")
     seeded = await _bind_attachment(seeded, held[0], ref)
 
     with patch("app.workflows.files.get_file_storage", return_value=storage):

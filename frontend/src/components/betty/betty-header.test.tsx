@@ -70,7 +70,7 @@ describe("BettyHeader", () => {
     );
     expect(screen.getByRole("menuitem", { name: "Betty settings" })).toHaveAttribute(
       "href",
-      "/betty/settings",
+      "/apps/betty/settings",
     );
   });
   it.each([

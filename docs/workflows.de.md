@@ -1,5 +1,5 @@
 ---
-source_sha: "259e6737639b"
+source_sha: "f4436d9115c8"
 ---
 
 ---
@@ -23,7 +23,7 @@ abspielt; der Editor selbst hat keine Führung.
 
 ## Einen Workflow erstellen und duplizieren { #creating-and-duplicating-a-workflow }
 
-**New workflow** fragt nach einem Namen und dem Zugriff, mit derselben Auswahl wie bei Agenten: alle, nur Sie oder ausgewählte Personen und Abteilungen. Wählen Sie den Startauslöser, ergänzen Sie optional Beschreibung und Tags und klicken Sie auf **Create**. Die Auswahl eines Auslösers erstellt noch keinen Workflow. **Workflow templates** öffnet eine separate Kategoriengalerie; eine Vorlage füllt Name und Beschreibung im Erstellungsformular aus.
+**New workflow** fragt nach einem Namen und dem Zugriff, mit derselben Auswahl wie bei Agenten: alle, nur Sie oder ausgewählte Personen und Abteilungen. Wählen Sie den Startauslöser, ergänzen Sie optional Beschreibung und Tags und klicken Sie auf **Create**. Die Auswahl eines Auslösers erstellt noch keinen Workflow. **Workflow templates** im Menü **More actions** der Seite, zusammen mit **Import** und **Runs**, öffnet eine separate Kategoriengalerie; eine Vorlage füllt Name und Beschreibung im Erstellungsformular aus. Eine leere Liste bietet **Start from a template** neben **New workflow** an.
 
 Um den Zugriff auf einen bestehenden Workflow zu ändern, öffnen Sie ihn und wählen Sie **More → Settings → Access**. Wählen Sie unter **General access** entweder **Only people with access** oder **Everyone in the organization**. Wenn Sie den Workflow bearbeiten dürfen, können Sie hier auch Personen und Gruppen Zugriff gewähren oder entziehen. Beim Wechsel zu privat bleiben explizite Freigaben erhalten. Rollen, die nur geteilte Workflows erreichen, können den Zugriff verlieren; Rollen mit Zugriff auf alle Workflows behalten ihn. Die Freigabe gilt auch für bisherige Runs; sie pausiert keine Zeitpläne und deaktiviert keine Webhooks.
 
@@ -49,6 +49,11 @@ Kopie einer veröffentlichten Version.
 
 ### Vorlagen, Export und Import { #templates-exporting-and-importing }
 
+Beim Export bleiben Tabellenfilter und ihre Spalten-IDs erhalten. Wenn Sie beim Import eine
+andere Tabelle auswählen, prüfen Sie vor dem Veröffentlichen die Spalten in jedem Filter.
+Bei einem fehlerhaften Ressourcenverweis nennt die Meldung die Position und den Typ des
+Schritts.
+
 Die Vorlagen mit Tabellen sind **Public API → table** und **Markdown notebook**. Der Server erstellt eine Tabelle und einen vollständig konfigurierten Entwurf in einer Transaktion. Standardmäßig bleiben beide privat; eine ausdrücklich gewählte Zielgruppe gilt für Workflow und Tabelle. Konto, API-Schlüssel oder Tabellenauswahl sind nicht nötig. Das erste Beispiel lädt einen Beitrag von [JSONPlaceholder](https://jsonplaceholder.typicode.com/) und speichert Titel und Inhalt; das zweite schreibt eine Markdown-Notiz. Weitere Runs verwenden dieselbe Tabelle und aktualisieren denselben Beispieldatensatz. Die Erstellung benötigt Rechte zum Erstellen und Bearbeiten von Tabellen. **Starter** und **Two-step sequence** bleiben kleine lokale Beispiele.
 
 **Auf Antwort warten** erstellt einen privaten manuellen Workflow für das bei der
@@ -70,6 +75,8 @@ Pause, Korrektur, Abbruch und Fristregeln bei.
 Die Run-Historie füllt den verfügbaren Seitenbereich automatisch, ohne zusätzlichen Vergrößerungsknopf. Der Katalog füllt den verfügbaren Seitenbereich. Seitennavigation erscheint nur bei weiteren Seiten. Der Dateiimport bietet einen beschrifteten Bereich zum Auswählen oder Ablegen einer JSON-Datei.
 
 Die Seitennavigation der Run-Historie steht am unteren Panelrand. Run-Details bieten eine kompakte Zusammenfassung, eine Canvas über den Arbeitsbereich und ein Seitenpanel für Steps, Output und verfügbare Dateien. Ein Klick auf einen Schritt öffnet seine gespeicherten Daten. Dateiimport und eingefügtes JSON haben eigene Tabs; das JSON-Codefeld bietet Formatierung und behält ungültige Eingaben bei einer Fehlermeldung.
+
+Wählen Sie in beiden Verlaufsansichten **Run abbrechen** in der Zeile eines aktiven Runs. Wer den Workflow bearbeiten darf, kann jeden seiner Runs abbrechen. Wer den Run gestartet hat, kann ihn abbrechen, solange die Berechtigung zum Ausführen des Workflows besteht. Öffnen Sie im Editor **Aktive Runs**, um vor dem Klick auf **Run abbrechen** die ID und Quelle jedes abbrechbaren Runs zu sehen. Das gilt auch für extern gestartete Runs und nach dem Schließen der Einblendung auf der Canvas.
 
 **Workflow exportieren** unter **Mehr** öffnet ein auswählbares Ressourcenpaket. Verknüpfte Definitionen auswählen und mit ZIP zusätzlich Originaldokumente oder verarbeiteten Text der Wissensbasis einschließen. **Importieren** in der Workflow-Liste prüft diese Abhängigkeiten vor dem Erstellen privater Entwürfe. Ausgelassene Bindungen erscheinen vor dem Import und im Ergebnis; veröffentlichte Delegiertenversionen werden unter ihrem Zielagenten gewählt.
 
@@ -437,18 +444,36 @@ Bei einem abgeschalteten Schritt, verbunden oder nicht, werden weder Eingaben no
 Einstellungen geprüft: Er liest keine von beiden. Ihn wieder einzuschalten ist eine
 Änderung, die veröffentlicht werden muss, und die Veröffentlichung prüft sie dann.
 
-Ein abgeschalteter Schritt ganz ohne Verbindung ist beiseitegestellt: Er kann neben dem
-Workflow oder in einer Schleife stehen - etwa ein **Combine lists** mit Testdaten -,
-ohne erreichbar zu sein. Ein Run übergeht ihn, und er zählt nicht zum Schrittlimit des
-Runs. Wird er mit irgendetwas verbunden, muss er wieder erreichbar sein. Jeder Schritt
-lässt sich so beiseitestellen, auch einer, der den Weg
-entscheidet, etwa **If**: Ohne Verbindung hat er nichts zu wählen. Nur der Trigger
-sowie **Loop item** und **Loop result** einer Schleife bleiben immer eingeschaltet.
+Sie können einen Schritt oder eine Gruppe von Schritten auch in einer Schleife
+beiseitelegen. Schalten Sie alle Schritte der Gruppe aus und trennen Sie die
+Gruppe von allen aktiven Schritten. Interne Verbindungen und gespeicherte
+Bindungen können bleiben. **Test draft** und veröffentlichte Workflows überspringen
+diese Schritte, auch **If** und **Combine lists**. Sie zählen nicht zum
+Schrittlimit. Sobald Sie die Gruppe mit einem aktiven Schritt verbinden,
+müssen die Schritte wieder erreichbar sein. Trigger, **Loop item** und
+**Loop result** müssen immer eingeschaltet bleiben.
 
 
 Ein ausgeschalteter Schritt darf seine Fehlerstrategie und Datei- oder Tabellenbindungen behalten, auch wenn die Ressource nicht mehr zugänglich ist. Er liest nichts davon; beim erneuten Einschalten wird alles geprüft. Ein beiseitegelegter Schritt erscheint im Schritte-Tab als **Ausgeschaltet**, ohne Ausführungsdatensatz. Verbinden Sie ihn vor **Test step** mit einem Trigger.
 
 ### Die Daten eines Schritts, Testdaten und einen Schritt testen { #a-steps-data-pinning-and-testing-one-step }
+
+Beide Bereiche lassen sich nach Feldnamen oder Pfaden durchsuchen. In **Record** wechseln
+Sie zwischen Zeilen und lesen lange Werte vollständig. Ziehen Sie den Griff in der Kopfzeile
+für die gesamte Ausgabe oder legen Sie ein Feld an der gewünschten Textstelle ab. In
+**Data** und Platzhaltern wählt `records.0.fields.number` eine Spalte der ersten Zeile.
+
+Für eine Berechnung wählen Sie **Expression** neben **Data**, wählen den Quellschritt und
+geben `records[0].fields.number + 1` ein. Der Pfad beginnt bei der gewählten Ausgabe. Der
+Editor prüft die Syntax beim Tippen. Wählen Sie in **List records** eine Sortierspalte oder
+geben Sie einen eindeutigen Spaltennamen ein. Ein leeres Feld verwendet `created_at`.
+
+**Test draft** prüft den Zweig ab dem gewählten Auslöser. **Test step** prüft den für den
+Test benötigten Teil. Beim Veröffentlichen wird weiterhin der gesamte Workflow geprüft.
+Übersteigt ein Ergebnis 64 000 Bytes oder würden alle Ergebnisse zusammen 262 144 Bytes
+überschreiten, prüfen Sie vor dem Bestätigen die aufgeführten Schritte. Auch Schreibvorgänge
+können erneut laufen. Änderungen an angehefteten Daten und das Abschalten von Schritten
+während des Tests gelten ab dem nächsten Lauf.
 
 Beim Bearbeiten legt der Dialog die Parameter eines Schritts zwischen zwei Bereiche.
 **Input** zeigt, was ein früherer Schritt weitergegeben hat, zunächst der
@@ -466,10 +491,15 @@ connected yet**. Eine Tabelle zeigt ihre ersten 50 Zeilen, bis **Show more** den
 auslegt, und eine auf ihre Spaltenbreite gekürzte Zelle zeigt beim Überfahren den ganzen
 Wert.
 
-Eine Spalte oder ein Feld aus **Input** lässt sich auf einen Parameter ziehen, der es
-dann aus jenem Schritt liest, als wäre es unter **Data** gewählt - in Text als
-Platzhalter. Ein Feld, das nicht passt, wird mit Grund abgelehnt: ein Typ, den der
-Parameter nicht nimmt, oder ein Schritt, der nicht immer vor diesem läuft.
+In **Input** und **Output** kannst du ein Feld ziehen oder über die Schaltfläche
+daneben einen Verweis wie `{{Manual trigger.payload.thread_id}}` kopieren. Füge
+ihn in einen passenden Parameter ein, etwa den Wert eines `eq`-Filters. Der
+Schritt liest bei jedem Lauf den aktuellen Wert. Du kannst **Output** in einem
+späteren Schritt verwenden. Ein Schritt kann sein eigenes Ergebnis nicht lesen.
+Kopiere oder ziehe in einer Liste die gewünschte Zelle.
+`{{Lookup.records.1.fields.name}}` liest die zweite Zeile in der aktuellen
+Reihenfolge. Fehlt die Zeile, ist der Wert `null`. Ein Pflichtfeld kann ihn
+ablehnen.
 
 Innerhalb eines Werts ohne festgelegte Form, etwa den `values` einer Zuordnung oder dem
 `payload` eines Triggers, gilt der Typ, den der Lauf zeigte. **Data** bietet solche Werte
@@ -1139,9 +1169,11 @@ Die Liste enthält die Schritte, die begonnen haben, in der Reihenfolge ihres
 Starts. Fehler bleiben sichtbar, auch wenn ein Schritt vor dem Start fehlschlug.
 Andere Schritte, die noch nicht begonnen haben, erscheinen nur auf der Canvas;
 übersprungene Schritte erscheinen verblasst. Ein Klick auf die Zeile eines
-Schleifenschritts zeigt seine Eingabe und Ausgabe in dieser Iteration. Ein laufender Run aktualisiert sich alle paar Sekunden, und **Cancel
-run** stoppt ihn. Seine **Files** listen, was seine Schritte gespeichert haben - einen Download, eine
-gerenderte Seite, die Ausgabe eines Skripts -, jeweils zum Herunterladen.
+Schleifenschritts zeigt seine Eingabe und Ausgabe in dieser Iteration.
+
+Ein laufender Run aktualisiert sich alle paar Sekunden. **Run abbrechen** verhindert den Start weiterer Schritte und entfernt vorgemerkte Arbeit wie Timer aus der Warteschlange. Bereits gestartete externe Arbeit kann weiterlaufen, auch Aufträge in der Sandbox. Die Details des abgebrochenen Runs zeigen Schritte mit ausstehenden Ergebnissen an und werden aktualisiert, solange ein Versuch läuft. Schritte mit ungewissem Ergebnis bleiben sichtbar.
+
+Unter **Dateien** laden Sie herunter, was der Run gespeichert hat, etwa eine gerenderte Seite oder die Ausgabe eines Skripts.
 
 Wenn ein Agent in einem Workflow Ihnen eine Frage stellt, wählen Sie unter
 **Alle** oder **Dringend** im [Posteingang](console.md#the-inbox) **Antworten**.
@@ -1473,6 +1505,21 @@ verstecktes Feld fängt Skripte ab, und jedes Formular nimmt höchstens
 `RATE_LIMIT_FORM_SUBMISSIONS_PER_MINUTE` Antworten pro Minute an. Siehe
 [trigger.form](reference/workflow-nodes.md#trigger-form).
 
+Beim Form-Trigger liest **Aus dem Link des Formulars** den gleichnamigen
+Parameter der Adresse. Mit **Aus dem Link vorausgefüllt** kann der Besucher
+den Wert ändern. **Aus dem Link, ohne Feld** sendet ihn ohne sichtbares Feld.
+Ein ausgeblendetes Feld muss optional sein. Ungültige Werte solcher Felder
+lässt das Formular weg.
+
+Der Link `/f/<link>?offer=review&utm_source=newsletter` übergibt zum Beispiel
+ein Angebot und eine Kampagnenkennung. Jeder kann den Link bearbeiten.
+Behandeln Sie die Werte wie alle anderen Antworten eines Besuchers.
+
+Eine [veröffentlichte Seite](artifacts.md#public-form) kann das Formular deklarieren und
+von ihrem öffentlichen Link oder einem Embed aus daran senden. Ihre Werte durchlaufen
+dieselben Prüfungen und zählen gegen dasselbe Kontingent, der Run startet als dasselbe
+Mitglied, und seine `source` nennt die Seite.
+
 ### Von GitHub { #from-github }
 
 Ein Trigger **GitHub** startet den Workflow, wenn in einem Repository etwas geschieht:
@@ -1504,6 +1551,8 @@ contains** ohne Groß- und Kleinschreibung, **Label** genau -, startet einen Lau
 das Mitglied, das den Workflow veröffentlicht hat.
 
 **Check for new mail every** im Postfachblock des Schritts ändert diesen Takt (1, 5, 15, 30 oder 60 Minuten). Es ist eine Einstellung des Postfachs und gilt für jeden Trigger darauf.
+
+**Use another account** im selben Block verbindet das Postfach nach einer Bestätigung erneut mit einem anderen Konto. Verwenden Sie es, wenn das verbundene Konto das Postfach, das die Trigger lesen, nicht öffnen kann, zum Beispiel ein Gastkonto. Das neue Konto ersetzt das alte für jeden Trigger und Schritt auf diesem Portal. Es erfordert die Berechtigung, Verbindungen zu verwalten. Google fordert Sie auch dann zur Kontoauswahl auf, wenn Sie nur mit einem Konto angemeldet sind.
 
 **Sender contains** liest die Adresse des Absenders, nie den Anzeigenamen:
 `@acme.com` passt genau auf diese Domain und nicht auf ihre Subdomains, eine
@@ -1686,6 +1735,14 @@ Die Run-Seite nennt einen solchen Run gestartet von **A page**, und **Started by
 danach; über die API ist sein `triggered_by` `app`. Der Run hält auch die Seite und die
 Version fest, die das Mitglied ansah, und ein Retry behält sie. Die Seite liest nur den
 Status des Runs, seine Antwort und die erste Zeile eines Fehlers zurück.
+
+Die Schritte lesen diese Seite als `source`, neben `payload` in der Ausgabe des Triggers:
+`{"kind": "page", "page_id": "...", "version": 3}`, sodass ein Schritt sie als
+`{{Manual.source.page_id}}` nennt. Der Server schreibt sie aus dem, was der Run festgehalten
+hat, nie aus der Eingabe der Seite, sodass sich eine Seite nicht als eine andere ausgeben
+kann. Ein Run, den keine Seite gestartet hat, hat keine `source` (`null`). Ein Run, den eine
+[öffentliche Seite an ihr Formular gesendet hat](artifacts.md#public-form), hält seine Seite
+genauso fest.
 
 ### Wenn ein anderer Workflow fehlschlägt { #when-another-workflow-fails }
 

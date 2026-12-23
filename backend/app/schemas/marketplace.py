@@ -1,8 +1,8 @@
 """App marketplace package format: logical keys only, requirements declared.
 
 A package definition never carries source UUIDs, records, secrets or
-connections. Cross-resource references are logical keys (``table/invoices``)
-or placeholders (``{{table:table/invoices}}``) the installer rewires to the
+connections. Cross-resource references are logical keys (`table/invoices`)
+or placeholders (`{{table:table/invoices}}`) the installer rewires to the
 cloned resources in the installer's organization.
 """
 
@@ -138,7 +138,7 @@ class AppActionContent(BaseSchema):
     agent_key: LogicalKey | None = None
 
     @model_validator(mode="after")
-    def _one_target(self) -> "AppActionContent":
+    def _one_target(self) -> AppActionContent:
         if (self.workflow_key is None) == (self.agent_key is None):
             raise ValueError("An app action names exactly one workflow or agent")
         return self
@@ -177,7 +177,7 @@ class PackageManifest(BaseSchema):
     seed: list[SeedRows] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
-    def _keys(self) -> "PackageManifest":
+    def _keys(self) -> PackageManifest:
         keys = [resource.key for resource in self.resources]
         if len(keys) != len(set(keys)):
             raise ValueError("Package resources need distinct logical keys")
@@ -195,16 +195,11 @@ class PackageManifest(BaseSchema):
                 references = [
                     resource.agent_key,
                     *(binding.table_key for binding in resource.bindings.values()),
-                    *(
-                        action.workflow_key or action.agent_key or ""
-                        for action in resource.actions
-                    ),
+                    *(action.workflow_key or action.agent_key or "" for action in resource.actions),
                 ]
             elif isinstance(resource, TableContent):
                 references = [
-                    column.link_table_key
-                    for column in resource.columns
-                    if column.link_table_key
+                    column.link_table_key for column in resource.columns if column.link_table_key
                 ]
             unknown = [reference for reference in references if reference not in known]
             if unknown:
@@ -231,6 +226,10 @@ class CatalogEntry(BaseSchema):
     requirements: PackageRequirements
     manifest_sha256: str
     installed: bool = False
+    state: str = "listed"
+    state_reason: str | None = None
+    installed_version: str | None = None
+    update_available: bool = False
 
 
 class InstallPlan(BaseSchema):
@@ -267,6 +266,14 @@ class InstallReceipt(BaseSchema):
     replayed: bool = False
 
 
+class AppProvenance(BaseSchema):
+    package_id: str
+    package_name: str
+    app_id: UUID
+    app_title: str
+    resources: list[InstalledResource]
+
+
 class ExportPreview(BaseSchema):
     package_id: str
     version: str
@@ -287,3 +294,71 @@ class AppExportRequest(BaseSchema):
     version: str = "1.0.0"
     publisher_name: str
     attested: bool = False
+    summary: str = Field(default="", max_length=300)
+    category: str = Field(default="general", max_length=64)
+    license: str = Field(default="proprietary", max_length=64)
+    attribution: str = Field(default="", max_length=200)
+
+
+class ListingRead(BaseSchema):
+    package_id: str
+    name: str
+    version: str
+    state: str
+    publisher: str
+    manifest_sha256: str
+    state_reason: str | None = None
+
+
+class UpdateResourceDiff(BaseSchema):
+    key: str
+    kind: str
+    change: str  # added | removed | changed | unchanged
+    edited: bool = False
+    destructive: bool = False
+    details: list[str] = Field(default_factory=list)
+
+
+class UpdatePlan(BaseSchema):
+    package_id: str
+    installed_version: str
+    target_version: str
+    manifest_sha256: str
+    resources: list[UpdateResourceDiff]
+    requirement_changes: list[str] = Field(default_factory=list)
+    fingerprint: str
+
+
+class UpdateRequest(BaseSchema):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # Keys the installer chose to take from the new version. Edited
+    # resources default to the installer's copy when omitted.
+    apply: list[str] = Field(default_factory=list, max_length=100)
+    confirm_destructive: bool = False
+    model_profile_ids: dict[str, UUID] = Field(default_factory=dict)
+
+
+class UpdateReceipt(BaseSchema):
+    package_id: str
+    from_version: str
+    to_version: str
+    applied: list[str]
+    kept: list[str]
+    notes: list[str] = Field(default_factory=list)
+
+
+class ListingStateRequest(BaseSchema):
+    reason: str = Field(default="", max_length=500)
+
+
+class UninstallRequest(BaseSchema):
+    confirm_delete_rows: bool = False
+
+
+class UninstallReceipt(BaseSchema):
+    package_id: str
+    version: str
+    removed: list[str]
+    kept: list[str]
+    rows_kept: int = 0
+    notes: list[str] = Field(default_factory=list)

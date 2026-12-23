@@ -7,46 +7,67 @@ import {
   BETTY_BUILT_MODULES,
   BETTY_HIDDEN_MODULES,
   BETTY_MODULE_IDS,
+  BETTY_APP_ID,
+  BETTY_APP_PATH,
+  bettyLegacyModulePath,
   bettyModuleForPath,
   bettyModulePath,
+  bettyNavigationModule,
+  isBettyPath,
   isBettyModuleId,
 } from "./modules";
 
 describe("betty modules", () => {
-  it("lists all twenty-three module ids", () => {
-    expect(BETTY_MODULE_IDS).toHaveLength(23);
-    expect(new Set(BETTY_MODULE_IDS).size).toBe(23);
+  it("lists all twenty-five module ids", () => {
+    expect(BETTY_MODULE_IDS).toHaveLength(25);
+    expect(new Set(BETTY_MODULE_IDS).size).toBe(25);
   });
 
-  it("serves the data-flow module at its static /betty/data-flow page", () => {
+  it("serves the data-flow module at its static /apps/betty/data-flow page", () => {
     expect(BETTY_BUILT_MODULES.has("data-flow")).toBe(true);
-    expect(bettyModulePath("data-flow")).toBe("/betty/data-flow");
+    expect(bettyModulePath("data-flow")).toBe("/apps/betty/data-flow");
+    expect(bettyModuleForPath("/apps/betty/data-flow")).toBe("data-flow");
     expect(bettyModuleForPath("/betty/data-flow")).toBe("data-flow");
   });
 
-  it("serves the Executive module at /betty and the rest under /betty/<id>", () => {
-    expect(bettyModulePath("exec")).toBe("/betty");
-    expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
+  it("serves the Executive module at /apps/betty and the rest under /apps/betty/<id>", () => {
+    expect(BETTY_APP_ID).toBe("betty");
+    expect(BETTY_APP_PATH).toBe("/apps/betty");
+    expect(bettyModulePath("exec")).toBe("/apps/betty");
+    expect(bettyLegacyModulePath("exec")).toBe("/betty");
+    expect(bettyModulePath("skills-gap")).toBe("/apps/betty/skills-gap");
+    expect(bettyLegacyModulePath("skills-gap")).toBe("/betty/skills-gap");
   });
 
   it("serves Jobs to be Done at its native Betty route", () => {
-    expect(bettyModulePath("jtbd")).toBe("/betty/jtbd");
+    expect(bettyModulePath("jtbd")).toBe("/apps/betty/jtbd");
   });
 
-  it("adds the dashboard modules as ids served under /betty/<id>", () => {
+  it("serves Jobs Research at its native Betty route", () => {
+    expect(BETTY_BUILT_MODULES.has("jobs-research")).toBe(true);
+    expect(bettyModulePath("jobs-research")).toBe("/apps/betty/jobs-research");
+  });
+
+  it("adds the dashboard modules as ids served under /apps/betty/<id>", () => {
     expect(BETTY_MODULE_IDS).toContain("account-vision");
     expect(BETTY_MODULE_IDS).toContain("insights-to-be-tested");
     expect(BETTY_BUILT_MODULES.has("account-vision")).toBe(true);
     expect(BETTY_BUILT_MODULES.has("insights-to-be-tested")).toBe(true);
-    expect(bettyModulePath("account-vision")).toBe("/betty/account-vision");
-    expect(bettyModulePath("insights-to-be-tested")).toBe("/betty/insights-to-be-tested");
+    expect(bettyModulePath("account-vision")).toBe("/apps/betty/account-vision");
+    expect(bettyModulePath("insights-to-be-tested")).toBe("/apps/betty/insights-to-be-tested");
   });
 
-  it("maps settings to its app route outside /betty and keeps chat on /betty/chat", () => {
-    expect(bettyModulePath("chat")).toBe("/betty/chat");
+  it("keeps chat and settings inside the Betty app", () => {
+    expect(bettyModulePath("chat")).toBe("/apps/betty/chat");
     expect(bettyModuleForPath("/betty/chat")).toBe("chat");
-    expect(bettyModulePath("settings")).toBe("/betty/settings");
+    expect(bettyModulePath("settings")).toBe("/apps/betty/settings");
     expect(BETTY_APP_ROUTES).toEqual({});
+  });
+
+  it("makes every built module its own rail destination", () => {
+    for (const id of BETTY_BUILT_MODULES) {
+      expect(bettyNavigationModule(id)).toBe(id);
+    }
   });
 
   it("hides knowledge from BettyOS, so its address is a 404", () => {
@@ -54,7 +75,7 @@ describe("betty modules", () => {
     expect(BETTY_HIDDEN_MODULES.has("settings")).toBe(false);
   });
 
-  it("marks the twenty implemented modules as built", () => {
+  it("marks the twenty-two implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
       "exec",
       "landscape",
@@ -76,6 +97,8 @@ describe("betty modules", () => {
       "internal",
       "architecture",
       "data-flow",
+      "jobs-research",
+      "phase3",
     ]);
   });
 
@@ -87,6 +110,7 @@ describe("betty modules", () => {
     "jtbd",
     "synthesis",
     "internal",
+    "jobs-research",
   ] as const)("registers scoped help for %s", (id) => {
     const path = `/betty/${id}`;
     expect(pageHasSteps(path)).toBe(true);
@@ -95,17 +119,30 @@ describe("betty modules", () => {
     ).toEqual([`betty-${id}`]);
     expect(stepsForPage(path, () => false)).toEqual([]);
   });
-  it("resolves each module's own path to its id, the Executive at /betty included", () => {
+  it("resolves each module's own path to its id, at both addresses", () => {
     for (const id of BETTY_MODULE_IDS) {
       expect(bettyModuleForPath(bettyModulePath(id))).toBe(id);
+      expect(bettyModuleForPath(bettyLegacyModulePath(id))).toBe(id);
     }
+    expect(bettyModuleForPath("/apps/betty")).toBe("exec");
     expect(bettyModuleForPath("/betty")).toBe("exec");
+  });
+
+  it("recognises both Betty addresses and nothing beside them", () => {
+    expect(isBettyPath("/apps/betty")).toBe(true);
+    expect(isBettyPath("/apps/betty/chat")).toBe(true);
+    expect(isBettyPath("/betty")).toBe(true);
+    expect(isBettyPath("/betty/chat")).toBe(true);
+    expect(isBettyPath("/apps")).toBe(false);
+    expect(isBettyPath("/apps/bettyish")).toBe(false);
+    expect(isBettyPath("/bettyish")).toBe(false);
   });
 
   it("returns null for Betty pages that are not modules", () => {
     expect(bettyModuleForPath("/betty/help")).toBeNull();
     expect(bettyModuleForPath("/betty/whats-new")).toBeNull();
     expect(bettyModuleForPath("/betty/monthly-perspective")).toBeNull();
+    expect(bettyModuleForPath("/apps/betty/help")).toBeNull();
   });
 
   it("accepts known ids and rejects anything else", () => {

@@ -145,6 +145,25 @@ describe("isActive", () => {
 });
 
 describe("SidebarNav", () => {
+  it("limits the phone chat menu to conversations and inbox until Developer is selected", () => {
+    can.mockReturnValue(true);
+    const { rerender } = render(<SidebarNav chatOnly />);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/chat",
+      "/inbox",
+    ]);
+    rerender(<SidebarNav chatOnly embeddedChats />);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/inbox",
+    ]);
+    rerender(<SidebarNav chatOnly={false} />);
+    // Developer mode is the fork's pinned column again: the current page in
+    // the column, everything else behind More.
+    expect(screen.getByRole("button", { name: "more" })).toBeVisible();
+    openMore();
+    expect(within(panel()).getByRole("link", { name: "agents" })).toBeVisible();
+  });
+
   it("shows the current page and More when no entries are pinned", () => {
     render(<SidebarNav />);
 
@@ -505,7 +524,9 @@ describe("the navigation definition", () => {
     const open = new Set([
       "dashboard",
       "chat",
+      "explore",
       "inbox",
+      "today",
       "backgroundWork",
       "organizations",
       "groups",
@@ -578,6 +599,39 @@ describe("the connection-health badge", () => {
   });
 });
 
+// Upstream's daily-work order, through the fork's pin model: Explore sits
+// with the daily destinations, ahead of the automation entries.
+describe("daily-work navigation", () => {
+  it("keeps Explore with the daily destinations, ahead of automation", () => {
+    can.mockReturnValue(true);
+    currentPath.mockReturnValue("/chat");
+    pins.ids = [
+      "dashboard",
+      "today",
+      "chat",
+      "explore",
+      "inbox",
+      "agents",
+      "workflows",
+      "routines",
+      "eventSources",
+    ];
+    renderNav();
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs.slice(0, 9)).toEqual([
+      "/dashboard",
+      "/today",
+      "/chat",
+      "/explore",
+      "/inbox",
+      "/agents",
+      "/workflows",
+      "/routines",
+      "/event-sources",
+    ]);
+  });
+});
+
 describe("the connection-health badge when Connections is not in the column", () => {
   it("shows on the More trigger and on the Connections row", () => {
     can.mockReturnValue(true);
@@ -623,6 +677,30 @@ describe("the connection-health badge when Connections is not in the column", ()
       ),
     ).toBeNull();
   });
+});
+
+it("keeps the current page in view as late rows push it down, until the reader scrolls", () => {
+  // Round 3: projects and the setup card arrive after the first render.
+  let grew: ResizeObserverCallback = () => undefined;
+  const Observer = vi.fn(function (this: unknown, callback: ResizeObserverCallback) {
+    grew = callback;
+    return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
+  });
+  vi.stubGlobal("ResizeObserver", Observer);
+  can.mockReturnValue(true);
+  currentPath.mockReturnValue("/agents");
+  render(<SidebarNav />);
+  const active = screen.getByRole("link", { name: "agents" });
+  vi.mocked(scrollWithin).mockClear();
+  grew([], {} as ResizeObserver);
+  expect(scrollWithin).toHaveBeenCalledWith(active, "nearest", "instant");
+
+  vi.mocked(scrollWithin).mockClear();
+  fireEvent.wheel(active);
+  grew([], {} as ResizeObserver);
+  expect(scrollWithin).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+  currentPath.mockReturnValue("/dashboard");
 });
 
 it("reports a failed navigation policy and lets the reader retry", () => {

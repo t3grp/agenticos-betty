@@ -127,10 +127,7 @@ export interface Needles {
 }
 
 /** Distinctive gated-catalog text, Betty copy and fixture strings, plus namespace keys. */
-export function needlesFor(
-  catalog: Record<string, Json>,
-  gated: readonly string[],
-): Needles {
+export function needlesFor(catalog: Record<string, Json>, gated: readonly string[]): Needles {
   const texts = new Set<string>();
   const quotedTexts = new Set<string>();
   const templateFragments = new Set<string>();
@@ -300,11 +297,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   const catalog = JSON.parse(readFileSync("messages/en.json", "utf8")) as Record<string, Json>;
   const gated = (args[1] ?? "betty").split(",");
   const requirePages = process.argv.includes("--require-pages");
-  const report = scanBuild(
-    nextDir,
-    needlesFor(catalog, gated),
-    { requirePages },
-  );
+  const report = scanBuild(nextDir, needlesFor(catalog, gated), { requirePages });
   console.log(JSON.stringify(report.scanned));
   for (const line of [...report.problems, ...report.leaks]) console.error(line);
   process.exit(report.problems.length + report.leaks.length === 0 ? 0 : 1);

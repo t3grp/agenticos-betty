@@ -87,6 +87,7 @@ describe("asking a build as a signed-out visitor", () => {
       "/betty",
       "/betty/monthly-perspective",
       "/betty/account-vision",
+      "/betty/jobs-research",
     ]);
   });
 
@@ -170,9 +171,9 @@ describe("asking a build as a signed-out visitor", () => {
       expect(state).toBeDefined();
       expect(decodeURIComponent(stateTree("en", path))).toContain('"__PAGE__",{},null,"refetch"');
     }
-    expect(decodeURIComponent(stateTree("en", "/apps/00000000-0000-0000-0000-000000000000"))).toContain(
-      "(viewer)",
-    );
+    expect(
+      decodeURIComponent(stateTree("en", "/apps/00000000-0000-0000-0000-000000000000")),
+    ).toContain("(viewer)");
     expect(decodeURIComponent(stateTree("en", "/apps"))).toContain("(dashboard)");
     expect(decodeURIComponent(stateTree("en", "/desktop/readiness"))).not.toContain("(dashboard)");
   });

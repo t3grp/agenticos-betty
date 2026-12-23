@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fixtureBootstrap } from "./fixtures";
-
 const tables = vi.hoisted(() => ({ fetchBettyBootstrapFromTables: vi.fn() }));
 
 vi.mock("./tables-source", () => ({
@@ -36,7 +34,7 @@ describe("betty api, default source (no env set)", () => {
   });
 });
 
-describe("betty api, fixture source (opt-in)", () => {
+describe("betty api, fixture env value (ignored)", () => {
   beforeEach(() => {
     tables.fetchBettyBootstrapFromTables.mockReset();
     vi.stubEnv(ENV, "fixture");
@@ -47,18 +45,18 @@ describe("betty api, fixture source (opt-in)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("serves fixtures and never reads Tables", async () => {
+  it("still reads Tables, so fixtures never ship in a public chunk", async () => {
     const mod = await import("./api");
-    expect(mod.BETTY_DATA_SOURCE).toBe("fixture");
-    // generatedAt is stamped with the current time, so compare the data, not the meta.
-    const bootstrap = await mod.fetchBettyBootstrap({ country: "TH", sector: "hps" });
-    expect(bootstrap.data).toEqual(fixtureBootstrap("TH", "hps").data);
+    expect(mod.BETTY_DATA_SOURCE).toBe("tables");
+    const scope = { country: "TH", sector: "hps" } as const;
+    tables.fetchBettyBootstrapFromTables.mockResolvedValueOnce({ ok: true });
+    await expect(mod.fetchBettyBootstrap(scope)).resolves.toEqual({ ok: true });
+    expect(tables.fetchBettyBootstrapFromTables).toHaveBeenCalledWith(scope);
     const profile = await mod.fetchBettyProfile();
     expect(profile.profile.actorIdentifier).toBe("default");
     expect(profile.profile.layoutItems).toHaveLength(10);
     expect(profile.profile.layoutItems.every((item) => item.visible)).toBe(true);
     expect(profile.storageStatus).toBe("default");
-    expect(tables.fetchBettyBootstrapFromTables).not.toHaveBeenCalled();
   });
 });
 

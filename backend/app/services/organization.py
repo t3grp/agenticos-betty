@@ -1,5 +1,7 @@
+import asyncio
 import contextlib
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -18,7 +20,7 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.core.field_errors import refused_field
-from app.core.permissions import AuthContext, OrgRoleName, Perm, Scope, role_has, role_has_at
+from app.core.permissions import AuthContext, Perm, Scope, role_has, role_has_at
 from app.db.locks import LockScope, hold_name, hold_subject, try_hold_name
 from app.db.models.agent import AgentKind, AgentStatus
 from app.db.models.knowledge_base import KnowledgeBase
@@ -45,11 +47,20 @@ from app.schemas.organization import (
 )
 from app.services import skill_library, speech_to_text
 from app.services.attachment_reading import reader_kind
+from app.services.authz import PrincipalService
+from app.services.bifrost_model import KeySource as BifrostKeySource
+from app.services.bifrost_model import deployment_key, key_sources, key_status
 from app.services.currency import CurrencyService
 from app.services.deployment_settings import DeploymentSettingsService
 from app.services.file_storage import avatar_filename, get_file_storage
 from app.services.ingestion_config import IngestionConfigService
 from app.services.invitation_admission import admits
+from app.services.malware_scan import (
+    EndpointRefusedError,
+    MalwareScanSettings,
+    MalwareScanSettingsRead,
+    check_endpoint_within_ceiling,
+)
 from app.services.mfa import require_policy_editor, require_policy_session
 from app.services.model_outputs import model_outputs, not_chat_refusal
 from app.services.model_profile import choosable_for_others
@@ -94,15 +105,31 @@ _SPEECH_FIELDS = frozenset(
 
 
 def _org_read(
-    org: Organization, member_count: int, role: str, *, is_default: bool = False
+    org: Organization,
+    member_count: int,
+    role: str,
+    *,
+    is_default: bool = False,
+    bifrost_key_source: BifrostKeySource | None = None,
 ) -> OrganizationRead:
     """One organization as a member of it sees it.
 
     `member_count` and `role` are not on the row - the first is a count over
     the membership table, the second is the caller's own membership - so every
     response has to carry them in alongside it. `is_default` is the deployment's
-    setting, which is not on the row either.
+    setting, which is not on the row either, and `bifrost_key_source` is
+    computed from the managed profile's binding (#550); a caller that has not
+    read the binding gets the deployment fallback answer.
     """
+    if bifrost_key_source is None:
+        bifrost_key_source = "deployment" if deployment_key() is not None else "none"
+    stored_scan = MalwareScanSettings.from_stored(org.malware_scan)
+    if not role_has(role, Perm.ORG_SETTINGS):
+        # The scanner endpoint is internal topology: members who cannot
+        # change it see that scanning is on and under what limits, not where
+        # the daemon lives.
+        stored_scan = stored_scan.model_copy(update={"host": None})
+    malware_scan = MalwareScanSettingsRead.model_validate(stored_scan.model_dump())
     return OrganizationRead(
         id=org.id,
         onboarding_reminders=OnboardingReminderOverrides.model_validate(org.onboarding_reminders)
@@ -145,6 +172,11 @@ def _org_read(
         routines_may_trust_agent=org.routines_may_trust_agent,
         public_agenticos_attribution=org.public_agenticos_attribution,
         public_live_data=org.public_live_data,
+        malware_scan=malware_scan,
+        graph_mailbox_enabled=org.graph_mailbox_enabled,
+        bifrost_model_enabled=org.bifrost_model_enabled,
+        bifrost_key_source=bifrost_key_source,
+        tailscale_enabled=org.tailscale_enabled,
         text_to_speech=org.text_to_speech,
         speech_to_text_provider=org.speech_to_text_provider,
         speech_to_text_model=org.speech_to_text_model,
@@ -152,6 +184,9 @@ def _org_read(
         speech_to_text_language=org.speech_to_text_language,
         dictation_max_seconds=org.dictation_max_seconds,
         max_agents_per_chat=org.max_agents_per_chat,
+        table_file_max_bytes=org.table_file_max_bytes,
+        table_file_max_per_cell=org.table_file_max_per_cell,
+        table_file_allowed_extensions=org.table_file_allowed_extensions,
         created_at=org.created_at,
         updated_at=org.updated_at,
     )
@@ -202,20 +237,27 @@ class OrganizationService:
         org, membership = await self.get_for_user(org_id, user_id)
         count = await organization_repo.count_members(self.db, org_id)
         default_id = await self._default_organization_id()
+        source = (await key_status(self.db, org.id)).source
         return _org_read(
-            org, member_count=count, role=membership.role, is_default=org.id == default_id
+            org,
+            member_count=count,
+            role=membership.role,
+            is_default=org.id == default_id,
+            bifrost_key_source=source,
         )
 
     async def list_readable_for_user(self, user_id: UUID) -> OrganizationList:
         """Every organization the caller belongs to, each with role and size."""
         rows = await self.list_for_user(user_id)
         default_id = await self._default_organization_id()
+        sources = await key_sources(self.db, [row["org"].id for row in rows])
         items = [
             _org_read(
                 row["org"],
                 row["member_count"],
                 row["role"],
                 is_default=row["org"].id == default_id,
+                bifrost_key_source=sources[row["org"].id],
             )
             for row in rows
         ]
@@ -275,6 +317,9 @@ class OrganizationService:
         )
         await self._seed_bundled_skills(org.id, owner_id)
         await self._seed_system_agents(org.id, owner_id)
+        from app.services.bifrost_model import ensure_bifrost_profiles
+
+        await ensure_bifrost_profiles(self.db, org.id)
         return org
 
     async def _seed_system_agents(self, organization_id: UUID, owner_id: UUID) -> None:
@@ -284,8 +329,8 @@ class OrganizationService:
         from app.services.system_agents import SystemAgentService
 
         await SystemAgentService(self.db).seed(organization_id=organization_id, owner_id=owner_id)
-        # Every organization opens with the Architect and AgenticOS, rather than
-        # waiting for somebody to open the console before it has either.
+        # Every organization opens with AgenticOS, rather than waiting for somebody
+        # to open the console before it has it. The Architect is off by default.
         await AssistantService(self.db).seed(organization_id)
 
     async def _seed_bundled_skills(self, organization_id: UUID, owner_id: UUID) -> None:
@@ -300,10 +345,8 @@ class OrganizationService:
         does not want one deletes it, and nothing puts it back.
         """
         service = SkillService(self.db)
-        ctx = AuthContext(
-            user_id=owner_id,
-            organization_id=organization_id,
-            role=OrgRoleName.OWNER,
+        ctx = PrincipalService(self.db).for_provisioning_owner(
+            organization_id=organization_id, owner_id=owner_id
         )
         for bundled in skill_library.library():
             try:
@@ -400,6 +443,7 @@ class OrganizationService:
             email,
             placement.default_organization_id,
             role=placement.role,
+            custom_role_id=placement.custom_role_id,
             invitation_token=invitation_token,
         )
         return False
@@ -425,6 +469,7 @@ class OrganizationService:
             email,
             organization_id,
             role=placement.role,
+            custom_role_id=placement.custom_role_id,
             invitation_token=None,
             pending_invitation_id=pending_invitation_id,
         )
@@ -436,6 +481,7 @@ class OrganizationService:
         organization_id: UUID,
         *,
         role: str,
+        custom_role_id: UUID | None = None,
         invitation_token: str | None,
         pending_invitation_id: UUID | None = None,
     ) -> None:
@@ -455,7 +501,11 @@ class OrganizationService:
         ):
             return
         await member_repo.create(
-            self.db, organization_id=organization_id, user_id=user_id, role=role
+            self.db,
+            organization_id=organization_id,
+            user_id=user_id,
+            role=role,
+            custom_role_id=custom_role_id,
         )
         await ProactiveService(self.db).queue_welcome(organization_id, user_id)
 
@@ -541,7 +591,49 @@ class OrganizationService:
         )
         await self._seed_bundled_skills(org.id, user_id)
         await self._seed_system_agents(org.id, user_id)
+        from app.services.bifrost_model import ensure_bifrost_profiles
+
+        await ensure_bifrost_profiles(self.db, org.id)
         return org
+
+    async def _authority(
+        self,
+        *,
+        org_id: UUID,
+        requester_id: UUID,
+        membership: OrganizationMember,
+        key_scopes: frozenset[Perm] | None = None,
+        authority: AuthContext | None = None,
+    ) -> AuthContext:
+        """Request authority for nested org gates (aligned with route `holds`)."""
+        if authority is not None:
+            bag = replace(
+                authority,
+                role=membership.role,
+                role_perms=membership.role_perms,
+                custom_role_id=membership.custom_role_id,
+                organization_id=org_id,
+            )
+            if key_scopes is not None:
+                bag = replace(bag, key_scopes=key_scopes)
+            return bag
+        # No request bag: role (+ optional key ceiling) only. Routes pass
+        # authority= so app-admin bypass stays aligned with admission.
+        bag = PrincipalService(self.db).for_membership_role(
+            user_id=requester_id,
+            organization_id=org_id,
+            role=membership.role,
+            role_perms=membership.role_perms,
+            custom_role_id=membership.custom_role_id,
+        )
+        if key_scopes is not None:
+            bag = replace(
+                bag,
+                key_scopes=key_scopes,
+                api_key_id=requester_id,
+                deployment_admin_granted=False,
+            )
+        return bag
 
     async def update(
         self,
@@ -550,6 +642,8 @@ class OrganizationService:
         requester_id: UUID,
         key_scopes: frozenset[Perm] | None = None,
         mfa_verified: bool = False,
+        *,
+        authority: AuthContext | None = None,
     ) -> Organization:
         """Update org metadata and settings.
 
@@ -571,6 +665,23 @@ class OrganizationService:
         them changes it (saving the value it already has is not a change), since it
         widens who reads the organization's tables. Audited
         `organization.public_live_data_changed` with the old and the new value.
+        `graph_mailbox_enabled` - whether workflow steps may poll a Microsoft
+        Graph mailbox here - is the same shape for the same reason: it widens
+        what can read the organization's mail, so it is `org:settings`, signed
+        in as themselves, audited `organization.graph_mailbox_changed`.
+        `tailscale_enabled` - whether members here may enroll and use
+        Tailscale network connections, inside the deployment's
+        `TAILSCALE_ENABLED` ceiling - is the same shape again: it widens what
+        this organization can reach on a tailnet, so it is `org:settings`,
+        signed in as themselves, audited `organization.tailscale_changed`.
+
+        `malware_scan` - whether workflow steps may send this organization's
+        files to its own clamd endpoint, and under what limits - is the same
+        shape for the same reason: `org:settings`, signed in as themselves,
+        audited `organization.malware_scan_changed`. The endpoint must sit
+        inside the deployment's `OUTBOUND_PRIVATE_ALLOWLIST` ceiling, checked
+        here so the refusal reaches the admin saving it and again, pinned, at
+        scan time.
 
         The speech-to-text default falls under `org:settings` with the metadata,
         and is validated only when one of its fields is named - so a rename never
@@ -584,9 +695,16 @@ class OrganizationService:
         waiver through its issuer's whole role.
         """
         org, membership = await self.get_for_user(org_id, requester_id)
+        bag = await self._authority(
+            org_id=org_id,
+            requester_id=requester_id,
+            membership=membership,
+            key_scopes=key_scopes,
+            authority=authority,
+        )
 
         def holds(perm: Perm) -> bool:
-            return role_has(membership.role, perm) and (key_scopes is None or perm in key_scopes)
+            return PrincipalService.holds(bag, perm)
 
         wants_budget = "monthly_budget_usd" in data.model_fields_set
         wants_proactive = data.proactive_limit_usd is not None or bool(
@@ -596,6 +714,10 @@ class OrganizationService:
         wants_waiver = "chat_may_waive_approvals" in data.model_fields_set
         wants_trust = "routines_may_trust_agent" in data.model_fields_set
         wants_public_data = "public_live_data" in data.model_fields_set
+        wants_malware_scan = "malware_scan" in data.model_fields_set
+        wants_graph_mailbox = "graph_mailbox_enabled" in data.model_fields_set
+        wants_tailscale = "tailscale_enabled" in data.model_fields_set
+        wants_bifrost = "bifrost_model_enabled" in data.model_fields_set
         wants_metadata = bool(
             data.model_fields_set
             - {
@@ -605,6 +727,10 @@ class OrganizationService:
                 "chat_may_waive_approvals",
                 "routines_may_trust_agent",
                 "public_live_data",
+                "malware_scan",
+                "graph_mailbox_enabled",
+                "tailscale_enabled",
+                "bifrost_model_enabled",
             }
             - _PROACTIVE_FIELDS
         )
@@ -617,7 +743,7 @@ class OrganizationService:
         # run. `approvals:decide` at `OWN` decides one person's runs; flipping
         # the switch decides what every chat in the organization may waive.
         if wants_waiver and not (
-            role_has_at(membership.role, Perm.APPROVALS_DECIDE, Scope.ALL)
+            role_has_at(membership.role, Perm.APPROVALS_DECIDE, Scope.ALL, membership.role_perms)
             and (key_scopes is None or Perm.APPROVALS_DECIDE in key_scopes)
         ):
             raise AuthorizationError(
@@ -629,7 +755,7 @@ class OrganizationService:
         # organization may trust its agent with, so it takes the same
         # privileged decider.
         if wants_trust and not (
-            role_has_at(membership.role, Perm.APPROVALS_DECIDE, Scope.ALL)
+            role_has_at(membership.role, Perm.APPROVALS_DECIDE, Scope.ALL, membership.role_perms)
             and (key_scopes is None or Perm.APPROVALS_DECIDE in key_scopes)
         ):
             raise AuthorizationError(
@@ -640,6 +766,41 @@ class OrganizationService:
             raise AuthorizationError(
                 message="Changing whether pages may show data publicly requires 'org:settings'"
             )
+        if wants_graph_mailbox and not holds(Perm.ORG_SETTINGS):
+            raise AuthorizationError(
+                message="Changing whether workflows may poll a mailbox requires 'org:settings'"
+            )
+        if (
+            wants_graph_mailbox
+            and data.graph_mailbox_enabled != org.graph_mailbox_enabled
+            and current_impersonator() is not None
+        ):
+            raise AuthorizationError(
+                message=(
+                    "Changing whether workflows may poll a mailbox is not allowed while "
+                    "impersonating another account."
+                )
+            )
+        if wants_bifrost and not holds(Perm.ORG_SETTINGS):
+            raise AuthorizationError(
+                message="Changing whether the Bifrost model is available requires 'org:settings'"
+            )
+        if wants_tailscale and not holds(Perm.ORG_SETTINGS):
+            raise AuthorizationError(
+                message="Changing whether members may use Tailscale requires 'org:settings'"
+            )
+        if (
+            wants_tailscale
+            and data.tailscale_enabled is not None
+            and data.tailscale_enabled != org.tailscale_enabled
+            and current_impersonator() is not None
+        ):
+            raise AuthorizationError(
+                message=(
+                    "Changing whether members may use Tailscale is not allowed while "
+                    "impersonating another account."
+                )
+            )
         if (
             wants_public_data
             and data.public_live_data != org.public_live_data
@@ -648,6 +809,23 @@ class OrganizationService:
             raise AuthorizationError(
                 message=(
                     "Changing whether pages may show data publicly is not allowed while "
+                    "impersonating another account."
+                )
+            )
+
+        if wants_malware_scan and not holds(Perm.ORG_SETTINGS):
+            raise AuthorizationError(
+                message="Changing malware-scan settings requires 'org:settings'"
+            )
+        if (
+            wants_malware_scan
+            and (data.malware_scan or MalwareScanSettings())
+            != MalwareScanSettings.from_stored(org.malware_scan)
+            and current_impersonator() is not None
+        ):
+            raise AuthorizationError(
+                message=(
+                    "Changing malware-scan settings is not allowed while "
                     "impersonating another account."
                 )
             )
@@ -806,6 +984,48 @@ class OrganizationService:
                 self.db, org, limit=data.max_agents_per_chat
             )
 
+        table_file_fields = data.model_fields_set & {
+            "table_file_max_bytes",
+            "table_file_max_per_cell",
+            "table_file_allowed_extensions",
+        }
+        if table_file_fields:
+            # Named-or-preserved like the budget: an explicit null removes
+            # that cap, an unnamed one keeps it. org:settings already gated
+            # this through `wants_metadata`.
+            org = await organization_repo.set_table_file_limits(
+                self.db,
+                org,
+                max_bytes=(
+                    data.table_file_max_bytes
+                    if "table_file_max_bytes" in table_file_fields
+                    else org.table_file_max_bytes
+                ),
+                max_per_cell=(
+                    data.table_file_max_per_cell
+                    if "table_file_max_per_cell" in table_file_fields
+                    else org.table_file_max_per_cell
+                ),
+                allowed_extensions=(
+                    data.table_file_allowed_extensions
+                    if "table_file_allowed_extensions" in table_file_fields
+                    else org.table_file_allowed_extensions
+                ),
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.table_file_limits_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={
+                    "table_file_max_bytes": org.table_file_max_bytes,
+                    "table_file_max_per_cell": org.table_file_max_per_cell,
+                    "table_file_allowed_extensions": org.table_file_allowed_extensions,
+                },
+            )
+
         if wants_color:
             # Same field-named-not-valued rule: `null` resets the colour to auto.
             org = await organization_repo.set_avatar_color(self.db, org, color=data.avatar_color)
@@ -851,6 +1071,88 @@ class OrganizationService:
                 target_type="organization",
                 target_id=str(org.id),
                 details={"from": before, "to": org.public_live_data},
+            )
+        if wants_malware_scan:
+            before_scan = MalwareScanSettings.from_stored(org.malware_scan)
+            after_scan = data.malware_scan or MalwareScanSettings()
+            if after_scan != before_scan:
+                try:
+                    # May resolve DNS; keep it off the event loop.
+                    await asyncio.to_thread(check_endpoint_within_ceiling, after_scan)
+                except EndpointRefusedError as err:
+                    raise refused_field("malware_scan.host", str(err)) from None
+                org = await organization_repo.set_malware_scan(
+                    self.db,
+                    org,
+                    settings=after_scan.model_dump(mode="json")
+                    if data.malware_scan is not None
+                    else None,
+                )
+                await record_audit(
+                    self.db,
+                    actor_user_id=requester_id,
+                    organization_id=org.id,
+                    action="organization.malware_scan_changed",
+                    target_type="organization",
+                    target_id=str(org.id),
+                    details={
+                        "from": before_scan.model_dump(mode="json"),
+                        "to": after_scan.model_dump(mode="json"),
+                    },
+                )
+        if (
+            wants_graph_mailbox
+            and data.graph_mailbox_enabled is not None
+            and data.graph_mailbox_enabled != org.graph_mailbox_enabled
+        ):
+            before = org.graph_mailbox_enabled
+            org = await organization_repo.set_graph_mailbox_enabled(
+                self.db, org, enabled=data.graph_mailbox_enabled
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.graph_mailbox_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.graph_mailbox_enabled},
+            )
+        if (
+            wants_tailscale
+            and data.tailscale_enabled is not None
+            and data.tailscale_enabled != org.tailscale_enabled
+        ):
+            before = org.tailscale_enabled
+            org = await organization_repo.set_tailscale_enabled(
+                self.db, org, enabled=data.tailscale_enabled
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.tailscale_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.tailscale_enabled},
+            )
+        if (
+            wants_bifrost
+            and data.bifrost_model_enabled is not None
+            and data.bifrost_model_enabled != org.bifrost_model_enabled
+        ):
+            before = org.bifrost_model_enabled
+            org = await organization_repo.set_bifrost_model_enabled(
+                self.db, org, enabled=data.bifrost_model_enabled
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.bifrost_model_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.bifrost_model_enabled},
             )
         if data.public_agenticos_attribution is not None:
             org = await organization_repo.set_public_agenticos_attribution(
@@ -967,9 +1269,10 @@ class OrganizationService:
         """Merge the named proactivity fields over the stored ones, check, and write.
 
         The model is chosen, never defaulted (#2301): the work spends money nobody
-        asked for in the moment, so turning it on without one - or clearing the
-        one it runs on while it is on - is refused, naming the model field. A
-        profile named must be one of this organization's.
+        asked for in the moment. It may be on without one (#3959): nothing that
+        calls a model runs until a model is chosen, and the morning briefing says
+        so to whoever may choose it. A profile named must be one of this
+        organization's.
         """
         named = data.model_fields_set
         enabled = (
@@ -997,11 +1300,6 @@ class OrganizationService:
                     "proactive_model_profile_id",
                     not_chat_refusal(profile.label, profile.model, outputs),
                 )
-        if enabled and profile_id is None:
-            raise refused_field(
-                "proactive_model_profile_id",
-                "Choose the model the proactive work runs on before turning it on",
-            )
         org = await organization_repo.set_proactivity(
             self.db,
             org,
@@ -1116,13 +1414,26 @@ class OrganizationService:
             max_seconds=max_seconds,
         )
 
-    async def delete(self, org_id: UUID, requester_id: UUID, *, mfa_verified: bool = False) -> None:
+    async def delete(
+        self,
+        org_id: UUID,
+        requester_id: UUID,
+        *,
+        mfa_verified: bool = False,
+        authority: AuthContext | None = None,
+    ) -> None:
         """Delete org. Requires OWNER role. Personal orgs cannot be deleted."""
         org, membership = await self.get_for_user(org_id, requester_id)
 
         if org.is_personal:
             raise BadRequestError(message="Personal organization cannot be deleted")
-        if not role_has(membership.role, Perm.ORG_DELETE):
+        bag = await self._authority(
+            org_id=org_id,
+            requester_id=requester_id,
+            membership=membership,
+            authority=authority,
+        )
+        if not PrincipalService.holds(bag, Perm.ORG_DELETE):
             raise AuthorizationError(message="Only the Owner can delete the organization")
 
         if org.require_mfa is True:
@@ -1263,6 +1574,7 @@ class OrganizationService:
         # only record of the bytes left. One prefix, which also takes the files
         # written before they were recorded - and why the job is now always queued.
         from app.services.generated_media import organization_directory
+        from app.services.virtual_tables.record_files import record_file_prefix
         from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
 
         await queue_external_state_cleanup(
@@ -1270,7 +1582,7 @@ class OrganizationService:
             [],
             [],
             restamps,
-            prefixes=[organization_directory(org.id)],
+            prefixes=[organization_directory(org.id), record_file_prefix(org.id)],
             organization_id=org.id,
             base_purges=[],
         )
@@ -1297,6 +1609,7 @@ class OrganizationService:
         content_type: str | None,
         *,
         mfa_verified: bool = False,
+        authority: AuthContext | None = None,
     ) -> Organization:
         """Replace the organization avatar. Requires ADMIN or OWNER role.
 
@@ -1310,7 +1623,13 @@ class OrganizationService:
             raise BadRequestError(message="Avatar image too large. Maximum 2MB.")
 
         org, membership = await self.get_for_user(org_id, requester_id)
-        if not role_has(membership.role, Perm.ORG_SETTINGS):
+        bag = await self._authority(
+            org_id=org_id,
+            requester_id=requester_id,
+            membership=membership,
+            authority=authority,
+        )
+        if not PrincipalService.holds(bag, Perm.ORG_SETTINGS):
             raise AuthorizationError(message="Only Owner or Admin can update the org")
 
         if org.require_mfa is True:

@@ -16,6 +16,7 @@ from app.api.routes.v1 import (
     health,
     mcp_oauth,
     network_connections,
+    network_targets,
     public_openapi,
 )
 from app.api.routes.v1 import admin_users, auth, mfa, users
@@ -29,6 +30,7 @@ from app.api.routes.v1 import accepted_queued_messages
 from app.api.routes.v1 import room_thread_context
 from app.api.routes.v1 import conversation_message_pins
 from app.api.routes.v1 import admin_conversations
+from app.api.routes.v1 import me_agenda
 from app.api.routes.v1 import me_channel_link
 from app.api.routes.v1 import me_whatsapp_personal
 from app.api.routes.v1 import me_connected_accounts
@@ -65,7 +67,7 @@ from app.api.routes.v1 import auto_skill_learning
 from app.api.routes.v1 import context_changes, skill_checks
 from app.api.routes.v1 import workspaces as agent_workspaces
 from app.api.routes.v1 import skills as agent_skills
-from app.api.routes.v1 import artifacts
+from app.api.routes.v1 import artifact_documents, artifact_slides, artifact_workspace, artifacts
 from app.api.routes.v1 import visuals
 from app.api.routes.v1 import context as context_files
 from app.api.routes.v1 import datasets
@@ -238,6 +240,9 @@ v1_router.include_router(virtual_table_triggers.router, prefix="/tables", tags=[
 # Apps were called artifacts until #2071. The old paths stay as deprecated
 # aliases for the v1 policy's 90 days (docs/api.md), so a script written against
 # them keeps working while it is moved.
+v1_router.include_router(artifact_documents.router, prefix="/apps", tags=["apps"])
+v1_router.include_router(artifact_slides.router, prefix="/apps", tags=["apps"])
+v1_router.include_router(artifact_workspace.router, prefix="/apps", tags=["apps"])
 v1_router.include_router(artifacts.router, prefix="/apps", tags=["apps"])
 v1_router.include_router(app_tasks.router, tags=["apps:tasks"])
 v1_router.include_router(artifacts.public_router, prefix="/public/apps", tags=["apps:public"])
@@ -337,6 +342,7 @@ v1_router.include_router(
 )
 v1_router.include_router(me_suggestions.router, prefix="/me/suggestions", tags=["me:suggestions"])
 v1_router.include_router(me_watches.router, prefix="/me/watches", tags=["me:watches"])
+v1_router.include_router(me_agenda.router, prefix="/me/agenda", tags=["me:agenda"])
 
 v1_router.include_router(
     me_channel_link.router, prefix="/me/channel-link", tags=["me:channel-link"]
@@ -447,6 +453,24 @@ from app.api.routes.v1 import personal_model_keys
 v1_router.include_router(
     network_connections.router, prefix="/network-connections", tags=["network-connections"]
 )
+v1_router.include_router(
+    network_targets.connection_router,
+    prefix="/network-connections",
+    tags=["network-targets"],
+)
+v1_router.include_router(
+    sharing.network_connection_sharing_router,
+    prefix="/network-connections",
+    tags=["network-connections:sharing"],
+)
+v1_router.include_router(
+    network_targets.router, prefix="/network-targets", tags=["network-targets"]
+)
+v1_router.include_router(
+    sharing.network_target_sharing_router,
+    prefix="/network-targets",
+    tags=["network-targets:sharing"],
+)
 
 v1_router.include_router(
     personal_model_keys.router, prefix="/personal-model-keys", tags=["personal-model-keys"]
@@ -460,3 +484,10 @@ v1_router.include_router(solutions.router, prefix="/solutions", tags=["solutions
 from app.api.routes.v1 import marketplace
 
 v1_router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])
+
+from app.api.routes.v1 import betty_phase3
+
+# Betty Phase 3 synthetic API (issue #387): console-only, betty:view-gated,
+# default-off behind BETTY_PHASE3_SYNTHETIC_ENABLED=1. No PUBLIC/ASSISTANT
+# marker, so organization API keys are refused before lookup.
+v1_router.include_router(betty_phase3.router, prefix="/betty/phase3", tags=["betty:phase3"])

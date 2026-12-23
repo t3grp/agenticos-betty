@@ -5,6 +5,7 @@ import posixpath
 import sys
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
@@ -18,6 +19,7 @@ from app.agents.audience import RunAudience
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext
 from app.services import run_project_workspace as module
+from app.services.authz import PrincipalService
 from app.services.run_project_workspace import RunProjectWorkspace
 from app.services.sandbox_workspace import WorkspaceFlushFailure
 from tests.workspaces import document_workspace
@@ -35,7 +37,9 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     monkeypatch.setattr(module, "get_db_context", session)
     monkeypatch.setattr(module.workspace_repo, "get_for_project", AsyncMock(return_value=None))
-    member = AsyncMock(return_value=SimpleNamespace(role="member", is_app_admin=False))
+    member = AsyncMock(
+        return_value=SimpleNamespace(role="member", is_app_admin=False, role_perms=None)
+    )
     guard = AsyncMock(
         return_value=SimpleNamespace(
             id=uuid4(),
@@ -54,7 +58,7 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         ),
         close=AsyncMock(return_value=None),
     )
-    monkeypatch.setattr(module, "member_context", member)
+    monkeypatch.setattr(PrincipalService, "for_member", member)
     monkeypatch.setattr(module, "project_for_workspace", guard)
     monkeypatch.setattr(module, "SandboxWorkspaceService", lambda _: service)
     original = document_workspace()
@@ -122,6 +126,31 @@ async def test_no_publisher_or_subjectless_authority(
         await selector.workspace.read_text("index.md")
     setup.guard.assert_not_awaited()
     setup.service.open_project.assert_not_awaited()
+
+
+@pytest.mark.parametrize("reassigned", [False, True])
+async def test_an_active_project_run_loses_permissions_when_its_custom_role_changes(
+    setup: SimpleNamespace, reassigned: bool
+) -> None:
+    from dataclasses import replace
+
+    from app.core.permissions import CUSTOM_ROLE, Perm, Scope
+
+    original = replace(
+        setup.ctx,
+        role=CUSTOM_ROLE,
+        custom_role_id=uuid4(),
+        role_perms=((Perm.PROJECTS_USE, Scope.ALL),),
+    )
+    setup.selector.ctx = original
+    current = replace(
+        original, custom_role_id=uuid4() if reassigned else original.custom_role_id, role_perms=()
+    )
+    setup.member.return_value = current
+    actor = await setup.selector._actor(MagicMock())
+    assert actor.custom_role_id == current.custom_role_id
+    assert not PrincipalService.holds(actor, Perm.PROJECTS_USE)
+    assert PrincipalService.holds(original, Perm.PROJECTS_USE)
 
 
 async def test_rechecks_membership_role_and_project_on_every_operation(
@@ -312,6 +341,26 @@ async def test_selecting_files_does_not_move_the_agent_command_target(
     await setup.selector.select_execution("project")
     second = await setup.selector.workspace.run(["/bin/pwd"], timeout=5)
     assert second.stdout.strip() == str(project_root.resolve())
+
+
+async def test_csv_inspection_uses_only_the_selected_project(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_id = uuid4()
+    await setup.selector.select(project_id)
+    data = b"ID;Body\r\n1;Do not send this to the model"
+    await setup.project.write_bytes("mail.csv", data)
+    assert json.loads(await setup.selector.csv_header("mail.csv", None)) == {
+        "delimiter": ";",
+        "project_id": str(project_id),
+        "path": "mail.csv",
+        "sha256": sha256(data).hexdigest(),
+        "size_bytes": len(data),
+        "untrusted": {"columns": ["ID", "Body"]},
+    }
+    monkeypatch.setattr(module.settings, "TABLES_MAX_IMPORT_BYTES", 1)
+    with pytest.raises(BadRequestError, match="within the table import limit"):
+        await setup.selector.csv_header("mail.csv", ";")
 
 
 async def test_files_only_agent_has_real_project_files_without_an_executor(

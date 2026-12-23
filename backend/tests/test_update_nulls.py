@@ -45,6 +45,7 @@ from app.db.models.context import ContextFile
 from app.db.models.conversation import Conversation
 from app.db.models.conversation_share import ConversationShare
 from app.db.models.credential import ModelProfile
+from app.db.models.custom_role import CustomRole
 from app.db.models.dashboard_layout import DashboardLayout
 from app.db.models.dataset import Dataset, DatasetCase
 from app.db.models.deployment_settings import DeploymentSettings
@@ -55,12 +56,15 @@ from app.db.models.group import Group, GroupMember
 from app.db.models.knowledge_base import KnowledgeBase
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.memory import AgentMemoryFile
+from app.db.models.memory_claim import MemoryInboxRule, MemorySourceAuthority
 from app.db.models.nav_pins import NavPins
+from app.db.models.network_target import NetworkTarget
 from app.db.models.notification_route import NotificationRoute
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.organization_assistant import OrganizationAssistant
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.project import Project
+from app.db.models.record_comment import RecordComment
 from app.db.models.resource_grant import ResourceGrant
 from app.db.models.room_participant import RoomParticipant
 from app.db.models.sandbox_connection import SandboxConnection
@@ -73,7 +77,7 @@ from app.db.models.system_agent_profile import SystemAgentProfile
 from app.db.models.table_view import TableView
 from app.db.models.user import User
 from app.db.models.user_slash_command import UserSlashCommand
-from app.db.models.virtual_table import VirtualTable
+from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
 from app.db.models.virtual_table_trigger import VirtualTableTrigger
 from app.db.models.watch import Watch
 from app.db.models.workflow import Workflow
@@ -86,6 +90,7 @@ from app.schemas.agent_environment import EnvironmentUpdate
 from app.schemas.agent_exposure import ExposureUpdate
 from app.schemas.agent_presence import AgentPinUpdate
 from app.schemas.agent_trigger import TriggerUpdate
+from app.schemas.app_task import ProjectFilingUpdate
 from app.schemas.artifact import (
     ArtifactAutoConsentUpdate,
     ArtifactOwnerUpdate,
@@ -95,12 +100,14 @@ from app.schemas.artifact import (
 from app.schemas.assistant import AssistantUpdate
 from app.schemas.channel_bot import ChannelBotUpdate
 from app.schemas.coding_account import CodingAccountUpdate
+from app.schemas.connected_account import ConnectedBusinessCentralUpdate
 from app.schemas.console_dashboard import OrganizationDashboardUpdate
 from app.schemas.console_experience import ConsoleExperienceUpdate
 from app.schemas.console_presentation import RoleConsoleUpdate
 from app.schemas.context import ContextFileUpdate
 from app.schemas.conversation import ConversationUpdate
 from app.schemas.conversation_share import ConversationShareUpdate
+from app.schemas.custom_role import CustomRoleUpdate
 from app.schemas.dashboard_layout import DashboardLayoutUpdate
 from app.schemas.dataset import DatasetCaseUpdate, DatasetUpdate
 from app.schemas.deployment_settings import DeploymentSettingsUpdate
@@ -114,13 +121,26 @@ from app.schemas.mcp_connection import (
     OrgMcpConnectionUpdate,
     PortalPollIntervalUpdate,
 )
-from app.schemas.memory import MemoryNoteUpdate
+from app.schemas.memory import (
+    MemoryInboxRuleUpdate,
+    MemoryNoteAutoUpdate,
+    MemoryNoteUpdate,
+    MemorySourceAuthorityUpdate,
+)
 from app.schemas.model_profile import ModelProfileUpdate
 from app.schemas.nav_pins import NavPinsUpdate
-from app.schemas.notification import NotificationPreferenceUpdate
+from app.schemas.network_target import NetworkTargetUpdate
+from app.schemas.notification import (
+    NotificationPreferenceBatchUpdate,
+    NotificationPreferenceUpdate,
+)
 from app.schemas.notification_route import NotificationRouteUpdate
 from app.schemas.onboarding import OnboardingScopeUpdate, OnboardingUpdate
-from app.schemas.organization import OrganizationMemberUpdate, OrganizationUpdate
+from app.schemas.organization import (
+    BifrostKeyUpdate,
+    OrganizationMemberUpdate,
+    OrganizationUpdate,
+)
 from app.schemas.permissions import RoleNavigationUpdate
 from app.schemas.project import ProjectUpdate
 from app.schemas.project_resource import ProjectEntrypointUpdate
@@ -144,7 +164,14 @@ from app.schemas.table_view import TableViewUpdate
 from app.schemas.task import TaskUpdate
 from app.schemas.user import AdminAddressConfirmationUpdate, UserUpdate
 from app.schemas.user_slash_command import UserSlashCommandUpdate
-from app.schemas.virtual_table import RecordUpdate, RowPolicyUpdate, SchemaUpdate, TableUpdate
+from app.schemas.virtual_table import (
+    RecordBodyUpdate,
+    RecordCommentUpdate,
+    RecordUpdate,
+    RowPolicyUpdate,
+    SchemaUpdate,
+    TableUpdate,
+)
 from app.schemas.virtual_table_trigger import TableTriggerUpdate
 from app.schemas.watch import WatchUpdate
 from app.schemas.workflow import WorkflowActiveUpdate, WorkflowDraftUpdate, WorkflowUpdate
@@ -189,7 +216,15 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     # The organization's assistant row; the agent itself is edited in the Builder.
     AssistantUpdate: OrganizationAssistant,
     ArtifactUpdate: Artifact,
+    # Sets or removes a workflow key inside Artifact.task_destinations JSONB.
+    ProjectFilingUpdate: None,
     ChannelBotUpdate: ChannelBot,
+    # Writes the account's McpConnection row (label, is_enabled); write and
+    # settings land in its config document, checked by the service.
+    ConnectedBusinessCentralUpdate: McpConnection,
+    NetworkTargetUpdate: NetworkTarget,
+    # Both fields required: replaces body_markdown at an expected revision.
+    RecordBodyUpdate: VirtualTableRecord,
     # One required boolean, written through `room_participant_repo.set_auto_reply`.
     RoomParticipantAutoReplyUpdate: RoomParticipant,
     ContextFileUpdate: ContextFile,
@@ -218,21 +253,33 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     SystemAgentUpdate: SystemAgentProfile,
     McpConnectionUpdate: McpConnection,
     MemoryNoteUpdate: AgentMemoryFile,
+    MemoryNoteAutoUpdate: AgentMemoryFile,
+    MemoryInboxRuleUpdate: MemoryInboxRule,
+    # A null workflow ID deletes the authority row rather than patching its foreign key.
+    MemorySourceAuthorityUpdate: MemorySourceAuthority,
     ModelProfileUpdate: ModelProfile,
     NotificationPreferenceUpdate: None,
+    # Several of those pairs at once, each written as the single update does.
+    NotificationPreferenceBatchUpdate: None,
     OrgMcpConnectionUpdate: McpConnection,
     OrganizationMemberUpdate: OrganizationMember,
+    # One required secret, sealed into the vault and bound to the managed
+    # profile; `api_key` is not a column and there is no partial patch.
+    BifrostKeyUpdate: None,
     # Renames goal and maps dismissed to a timestamp; repository tests pin explicit-null behaviour.
     OnboardingUpdate: OrganizationMember,
     # A scoped command maps completion to timestamps on deployment, organization,
     # or member rows; it has no single column-patch target.
     OnboardingScopeUpdate: None,
+    CustomRoleUpdate: CustomRole,
     OrganizationUpdate: Organization,
     PortalPollIntervalUpdate: McpConnection,
     ProjectUpdate: Project,
     RecordGrantUpdate: ResourceGrant,
     # Selects or clears a flag across the project's workflow membership rows.
     ProjectEntrypointUpdate: None,
+    # Both fields are required: an edit replaces the body and resolves the mentions.
+    RecordCommentUpdate: RecordComment,
     RecordUpdate: None,
     # Replaces one role's list inside role_navigation JSONB, not a hidden_items row column.
     RoleNavigationUpdate: None,
@@ -375,6 +422,7 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "CodingAccountUpdate",
             "TaskUpdate",
             "NotificationPreferenceUpdate",
+            "NotificationPreferenceBatchUpdate",
             "OnboardingScopeUpdate",
             "RecordUpdate",
             "RoleNavigationUpdate",
@@ -387,9 +435,11 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "WorkflowDraftUpdate",
             "WorkflowActiveUpdate",
             "ProjectEntrypointUpdate",
+            "ProjectFilingUpdate",
             "OrganizationDashboardUpdate",
             "RoleConsoleUpdate",
             "RoutineAccessUpdate",
+            "BifrostKeyUpdate",
         }
 
 

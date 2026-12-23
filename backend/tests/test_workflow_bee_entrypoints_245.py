@@ -1,4 +1,4 @@
-"""Real entrypoints refuse BEE runs outside the pinned org, schedules and table triggers (#245).
+"""Real entrypoints refuse BEE runs outside the pinned org and non-API/schedule triggers (#245).
 
 Start-time refusals go through `WorkflowExecutionService.start` before anything is
 admitted; execution refusals go through `dispatcher.call_handler`, so the handler is
@@ -78,11 +78,11 @@ async def test_api_start_of_bee_workflow_in_other_org_is_refused_before_admissio
 
 
 @pytest.mark.anyio
-async def test_scheduled_start_of_bee_workflow_is_refused_before_admission() -> None:
-    service, admit = _start_service(workflow_org=PINNED)
+async def test_scheduled_start_of_bee_workflow_in_other_org_is_refused() -> None:
+    service, admit = _start_service(workflow_org=OTHER)
     with pytest.raises(AuthorizationError) as caught:
         await _start(service, triggered_by=WorkflowRunTrigger.SCHEDULE)
-    assert caught.value.details["code"] == REFUSED_TRIGGER
+    assert caught.value.details["code"] == REFUSED_ORGANIZATION
     admit.assert_not_awaited()
 
 
@@ -172,10 +172,21 @@ def _attempt(*, node_id: str, triggered_by: str, mode: str, org: uuid.UUID, hand
 
 
 @pytest.mark.anyio
-async def test_scheduled_bee_attempt_never_reaches_its_handler() -> None:
-    handler = AsyncMock()
+async def test_scheduled_bee_attempt_in_pinned_org_runs_its_handler() -> None:
+    handler = AsyncMock(return_value="handled")
     begun = _attempt(
         node_id="bee.intake", triggered_by="schedule", mode="real", org=PINNED, handler=handler
+    )
+    outcome = await dispatcher.call_handler(begun)
+    handler.assert_awaited_once()
+    assert outcome.result == "handled"
+
+
+@pytest.mark.anyio
+async def test_table_trigger_bee_attempt_never_reaches_its_handler() -> None:
+    handler = AsyncMock()
+    begun = _attempt(
+        node_id="bee.intake", triggered_by="table_created", mode="real", org=PINNED, handler=handler
     )
     outcome = await dispatcher.call_handler(begun)
     handler.assert_not_awaited()

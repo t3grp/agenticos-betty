@@ -129,7 +129,5 @@ it("renders the chapter nav and the five fundamentals from the aggregate", () =>
   expect(screen.getAllByText("synthesis.values.coverageReview")).toHaveLength(2);
   expect(screen.getByText("synthesis.details.capabilityEvidenceLimited")).toBeInTheDocument();
   expect(screen.queryByText(/market update rows/)).not.toBeInTheDocument();
-  expect(
-    screen.getByText("synthesis.details.externalSignalsLimited"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("synthesis.details.externalSignalsLimited")).toBeInTheDocument();
 });

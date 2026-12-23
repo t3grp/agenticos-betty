@@ -6,6 +6,7 @@ import "./betty.css";
 import { BettyAccessGate } from "@/components/betty/betty-access-gate";
 import { BettyShell } from "@/components/betty/betty-shell";
 import { enforceBetty } from "@/lib/betty-enforce";
+import { isBettyResearchEnabled } from "@/lib/betty/research-feature";
 import { getGatedMessages } from "@/lib/client-messages";
 
 // A search engine has no business with these pages, and sign-up is open, so a
@@ -18,10 +19,11 @@ export default async function BettyLayout({ children }: { children: ReactNode })
   const renew = await enforceBetty();
   if (renew) return renew;
   const messages = await getGatedMessages();
+  const researchEnabled = isBettyResearchEnabled();
   return (
     <NextIntlClientProvider messages={messages}>
       <BettyAccessGate>
-        <BettyShell>{children}</BettyShell>
+        <BettyShell researchEnabled={researchEnabled}>{children}</BettyShell>
       </BettyAccessGate>
     </NextIntlClientProvider>
   );

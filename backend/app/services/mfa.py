@@ -116,7 +116,9 @@ def _legacy_recovery_hash(code: str) -> str:
 
 
 def _new_recovery_codes() -> list[SecretStr]:
-    return [SecretStr(secrets.token_hex(_RECOVERY_CODE_LENGTH // 2)) for _ in range(_RECOVERY_COUNT)]
+    return [
+        SecretStr(secrets.token_hex(_RECOVERY_CODE_LENGTH // 2)) for _ in range(_RECOVERY_COUNT)
+    ]
 
 
 def _factor_for_code(code: str) -> MfaFactor:
@@ -499,8 +501,7 @@ class MfaService:
         remaining = []
         for value in stored:
             matches_current = secrets.compare_digest(value, digest) or (
-                accept_unprefixed_current
-                and secrets.compare_digest(value, unversioned_digest)
+                accept_unprefixed_current and secrets.compare_digest(value, unversioned_digest)
             )
             matches_legacy_digest = secrets.compare_digest(value, legacy_digest)
             matches_legacy = accept_legacy and matches_legacy_digest

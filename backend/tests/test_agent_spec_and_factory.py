@@ -7,6 +7,7 @@ it never carries a secret.
 """
 
 import copy
+import json
 import uuid
 from dataclasses import replace
 from decimal import Decimal
@@ -43,8 +44,6 @@ from app.agents.factory import (
     DEFAULT_MAX_STEPS,
     DEFAULT_MODEL_TIMEOUTS,
     BuiltAgent,
-    OutputSchemaRetry,
-    _fits_schema,
     _model_settings_values,
     answer_text,
     build_agent,
@@ -57,6 +56,7 @@ from app.agents.spec import (
     AgentSpec,
     AlertAudience,
     AlertSpec,
+    CapabilityBindingSpec,
     CodeModeSpec,
     LoopGuardSpec,
     NotificationSpec,
@@ -157,6 +157,7 @@ class TestSpecContract:
 
         assert spec.model_dump(mode="json")["mcp_servers"] == stored
         assert "tool_approval" not in spec.to_yaml()
+        assert "tool_ui_visibility" not in spec.to_yaml()
 
     def test_per_tool_mcp_approval_is_stored_sorted_and_only_where_decided(self):
         """Sorted because JSONB reorders keys and the Builder compares what it saved
@@ -179,6 +180,45 @@ class TestSpecContract:
             ("search", "never"),
         ]
         assert AgentSpec.from_yaml(spec.to_yaml()) == spec
+
+    def test_hidden_mcp_tools_are_stored_sorted_and_only_where_hidden(self):
+        """`public` is the same statement as no entry, so a binding that shows every
+        call stores none and keeps its fingerprint."""
+        ref = {"account": "organization", "connection_id": str(uuid.uuid4())}
+        shown = {"search": "public", "fetch": "private", "create": "redacted"}
+        spec = AgentSpec(name="x", mcp_servers=[{**ref, "tool_ui_visibility": shown}])
+
+        (dumped,) = spec.model_dump(mode="json")["mcp_servers"]
+        assert list(dumped["tool_ui_visibility"].items()) == [
+            ("create", "redacted"),
+            ("fetch", "private"),
+        ]
+        assert AgentSpec.from_yaml(spec.to_yaml()) == spec
+        everyone = AgentSpec(name="x", mcp_servers=[{**ref, "tool_ui_visibility": {"a": "public"}}])
+        assert "tool_ui_visibility" not in everyone.model_dump(mode="json")["mcp_servers"][0]
+
+    @pytest.mark.security
+    @pytest.mark.parametrize(
+        "binding",
+        [
+            {"account": "platform", "tool_ui_visibility": {"list_agents": "private"}},
+            {
+                "account": "personal",
+                "catalog_key": "notion",
+                "tool_ui_visibility": {"search": "redacted"},
+            },
+            {
+                "account": "organization",
+                "connection_id": str(uuid.uuid4()),
+                "tool_ui_visibility": {"search": "hidden"},
+            },
+        ],
+    )
+    def test_who_sees_mcp_calls_is_refused_where_it_is_not_a_choice(self, binding):
+        """The platform's server and a personal account act as the person asking,
+        who sees what was done in their name; and only the three visibilities exist."""
+        with pytest.raises(ValidationError):
+            AgentSpec(name="x", mcp_servers=[binding])
 
     @pytest.mark.security
     def test_the_platform_server_releases_only_the_tools_it_names(self):
@@ -391,6 +431,7 @@ class TestFactory:
             resources={"kb_collection_names": ["kb_1"]},
         )
         assert built.model_label == "GPT-4.1 (prod)"
+        assert built.agent.name == "Support"
         assert [type(c).__name__ for c in built.capabilities] == ["Clock", "Knowledge"]
 
     def test_the_runs_stored_start_reaches_the_deps_and_its_delegates(self):
@@ -1648,7 +1689,8 @@ class TestAStructuredAnswer:
             ("tool", False)
         ]
 
-    def test_a_non_strict_draft7_tuple_is_still_validated_locally(self):
+    @pytest.mark.anyio
+    async def test_a_non_strict_draft7_tuple_is_still_validated(self):
         schema = {
             "$schema": "http://json-schema.org/draft-07/schema#",
             **_shaped(
@@ -1658,15 +1700,34 @@ class TestAStructuredAnswer:
                 }
             ),
         }
-        validate = _fits_schema(schema)
-        assert validate({"field": [1, "ab"]}) == {"field": [1, "ab"]}
-        with pytest.raises(OutputSchemaRetry, match="field/1"):
-            validate({"field": [1, "too long"]})
+        answers = iter([{"field": [1, "too long"]}, {"field": [1, "ab"]}])
 
-    def test_a_parked_run_passes_the_schema_check_untouched(self):
-        """What a parked run ends with is not an answer, and is handed on untouched."""
-        parked = DeferredToolRequests()
-        assert _fits_schema(_SCORE)(parked) is parked
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=next(answers))]
+            )
+
+        built = build_agent(
+            AgentSpec(name="Pair", output_schema=schema),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+        )
+        with built.agent.override(model=FunctionModel(respond)):
+            result = await built.agent.run("Pair them", deps=built.deps)
+
+        assert result.output == {"field": [1, "ab"]}
+        assert result.usage.requests == 2
+
+    def test_building_leaves_the_specs_own_schema_untouched(self):
+        """A parked run's provenance digests the stored schema, byte for byte."""
+        schema = {"$defs": {"n": {"type": "integer"}}, **_shaped({"$ref": "#/$defs/n"})}
+        stored = json.dumps(schema)
+        spec = AgentSpec(name="Counter", output_schema=schema)
+
+        built = build_agent(spec, _model_spec(), organization_id=uuid.uuid4())
+
+        assert json.dumps(spec.output_schema) == stored
+        assert built.recorder.relaxed_output_schema == []
 
     def test_a_free_text_agent_answers_in_text(self):
         built = build_agent(AgentSpec(name="Writer"), _model_spec(), organization_id=uuid.uuid4())
@@ -2291,28 +2352,107 @@ class TestWorkflowModelOnlyBoundary:
             result = await built.agent.run("score", deps=built.deps)
         assert result.output == {"score": 7}
 
-    @pytest.mark.parametrize("rewrite", ["channel", "project"])
-    def test_runner_spec_rewrites_fail_closed(self, rewrite: str):
-        from types import SimpleNamespace
-
-        from app.services.agent_runner import _in_project
+    def test_channel_spec_rewrite_fails_closed(self):
+        # The project rewrite no longer belongs here: since upstream removed
+        # the Projects capability (1.124), `_in_project` adds guidance only -
+        # no capability, toolset or MCP server - and the project tools its
+        # briefing mentions arrive through extra toolsets or the spec's MCP
+        # servers, which model-only clears and rejects respectively. Where
+        # the rewrite reconfigures an enabled sandbox binding, that binding
+        # itself is rejected by the capability check below.
         from app.services.channel_actions import with_actions
 
-        spec = AgentSpec(name="model-only")
-        if rewrite == "channel":
-            spec = with_actions(spec, frozenset({"send_chat_message"}), ask_before_sending=True)
-        else:
-            spec = _in_project(
-                spec, SimpleNamespace(name="synthetic", description="", instructions="")
-            )
+        spec = with_actions(
+            AgentSpec(name="model-only"),
+            frozenset({"send_chat_message"}),
+            ask_before_sending=True,
+        )
         with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
             build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
 
-    def test_action_capability_is_rejected(self):
+    @pytest.mark.parametrize("capability_id", ["tool_search", "projects", "no_such_capability"])
+    def test_action_capability_is_rejected(self, capability_id: str):
+        # `model_copy` bypasses spec validation - including the withdrawal
+        # that strips a stored `projects` binding - exactly as a runner
+        # rewrite adds a binding. The factory boundary still refuses known,
+        # removed and unknown ids alike: only `thinking` may shape a
+        # model-only step.
+        spec = AgentSpec(name="x").model_copy(
+            update={"capabilities": [CapabilityBindingSpec(id=capability_id)]}
+        )
         with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
-            build_agent(
-                AgentSpec(name="x", capabilities=[{"id": "tool_search"}]),
-                _model_spec(),
-                organization_id=uuid.uuid4(),
-                model_only=True,
-            )
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+
+
+class TestUnattendedApproval:
+    """What a gated call does when nobody follows the run (#3959). Optional, so free."""
+
+    def test_a_spec_stored_before_the_field_existed_keeps_waiting(self):
+        stored = {
+            "spec_version": 16,
+            "name": "Support",
+            "instructions": "Be brief.",
+            "capabilities": [],
+            "mcp_servers": [],
+            "budget": None,
+        }
+
+        assert AgentSpec.model_validate(stored).unattended_approval == "wait"
+
+    def test_carrying_on_survives_a_yaml_round_trip(self):
+        spec = AgentSpec(name="Support", unattended_approval="continue")
+
+        assert AgentSpec.from_yaml(spec.to_yaml()) == spec
+
+    def test_anything_else_is_refused(self):
+        with pytest.raises(ValidationError):
+            AgentSpec(name="Support", unattended_approval="sometimes")
+
+
+class TestTheHourlyBreaker:
+    """A share of the agent's month per clock hour, for runs nobody follows (#3959)."""
+
+    @staticmethod
+    def _limits(spec: AgentSpec, *, hourly: bool):
+        from app.agents.factory import _spend_limits
+
+        async def spent() -> Decimal:
+            return Decimal(0)
+
+        return _spend_limits(
+            spec,
+            agent_period_spend=spent,
+            org_period_spend=None,
+            org_monthly_budget_usd=None,
+            agent_hour_spend=spent if hourly else None,
+        )
+
+    def test_it_is_ten_percent_of_the_month_and_narrower_than_it(self):
+        from app.agents.capabilities.budget import BudgetScope
+
+        hour, month = self._limits(AgentSpec(name="Ops", budget={"monthly_usd": 100}), hourly=True)
+
+        assert (hour.scope, hour.limit_usd) == (BudgetScope.HOUR, Decimal(10))
+        assert month.scope is BudgetScope.AGENT
+
+    def test_the_share_is_the_spec_s_to_change(self):
+        [hour, _] = self._limits(
+            AgentSpec(name="Ops", budget={"monthly_usd": 50, "hourly_percent": 25}), hourly=True
+        )
+
+        assert hour.limit_usd == Decimal("12.5")
+
+    def test_a_followed_run_or_an_uncapped_agent_has_none(self):
+        from app.agents.capabilities.budget import BudgetScope
+
+        followed = self._limits(AgentSpec(name="Ops", budget={"monthly_usd": 100}), hourly=False)
+        uncapped = self._limits(AgentSpec(name="Ops"), hourly=True)
+
+        assert [limit.scope for limit in followed] == [BudgetScope.AGENT]
+        assert uncapped == []
+
+    def test_a_share_outside_one_to_a_hundred_percent_is_refused(self):
+        with pytest.raises(ValidationError):
+            AgentSpec(name="Ops", budget={"monthly_usd": 50, "hourly_percent": 0})
+        with pytest.raises(ValidationError):
+            AgentSpec(name="Ops", budget={"monthly_usd": 50, "hourly_percent": 101})

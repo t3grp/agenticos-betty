@@ -309,7 +309,7 @@ class IntegrationService:
             )
 
         if (
-            account.auth_type in {"application", "oauth", "bearer"}
+            account.auth_type in {"application", "oauth", "bearer", "business_central"}
             and operation.side_effecting
             and not McpConnectionService.integration_writes_enabled(account)
         ):
@@ -337,7 +337,16 @@ class IntegrationService:
         organization_id: UUID,
         connection_id: UUID,
         provider: Literal["google", "microsoft", "slack", "odoo"],
+        person_id: UUID | None = None,
     ) -> AccountToken:
+        """Mint a knowledge-sync token for an organization connected account.
+
+        `person_id` is the source's creator (F-971): when set, their right to the
+        account is re-checked the same way saving asked. Rows created before the
+        creator was stored omit it and keep the scope-only path until rebound.
+        """
+        from app.services.authz import PrincipalService
+        from app.services.integrations.authority import authorize
         from app.services.mcp_connection import McpConnectionService
 
         product = PRODUCTS[
@@ -354,6 +363,15 @@ class IntegrationService:
             organization_id=organization_id,
             person_id=None,
         )
+        if person_id is not None:
+            ctx = await PrincipalService(self.db).for_deferred_member(
+                organization_id=organization_id, user_id=person_id
+            )
+            if ctx is None:
+                raise AuthorizationError(
+                    message="The knowledge source's creator is no longer authorized in this organization"
+                )
+            await authorize(self.db, row, ctx)
         if not can_read_feed(row, product.id):
             raise AuthorizationError(
                 message="Reconnect this account with the knowledge product's read permissions"
@@ -429,6 +447,21 @@ class IntegrationService:
             )
             return await execute(
                 credential, operation, parameters=parameters, query=query, body=body
+            )
+        if product.provider == "business_central":
+            from app.services.integrations.business_central import execute as execute_bc
+
+            credential, settings = McpConnectionService(
+                self.db
+            ).integration_business_central_credential(account, organization_id=organization_id)
+            return await execute_bc(
+                credential,
+                operation,
+                parameters=parameters,
+                query=query,
+                body=body,
+                drafting_enabled=McpConnectionService.integration_writes_enabled(account),
+                settings=settings,
             )
         if product.provider == "imap":
             from app.services.integrations.imap import execute_mail

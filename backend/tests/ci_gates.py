@@ -7,7 +7,15 @@ helpers split that shape apart so a test can compare the original on its own.
 """
 
 # No option: these run only with `all`, so a partial run skips them rather than reporting them.
-ALL_ONLY_JOBS = ["e2e", "checked-source", "frontend-shards", "quick-check"]
+ALL_ONLY_JOBS = [
+    "e2e",
+    "checked-source",
+    "frontend-shards",
+    "parsing-eval",
+    "quick-check",
+    "smb-broker",
+    "smb-broker-samba",
+]
 ALL_CHECK = "(inputs.only_job || 'all') == 'all'"
 ONLY_JOB_OPTIONS = [
     "all",
@@ -23,6 +31,7 @@ ONLY_JOB_OPTIONS = [
 OPTION_FOR_JOB = {
     "lint": "lint",
     "test": "test",
+    "test-shard": "test",
     "lint-frontend": "lint-frontend",
     "build-frontend": "build-frontend",
     "test-frontend": "test-frontend",

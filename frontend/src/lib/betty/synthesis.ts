@@ -83,11 +83,7 @@ export function isSynthesisTableId(id: string): id is SynthesisTableId {
  * details stay in the response; fixed display copy is keyed for the gated catalog.
  */
 export type SynthesisFundamentalLabel =
-  | "headcountMix"
-  | "capabilityCoverage"
-  | "demandSignals"
-  | "actionMix"
-  | "sourceStatus";
+  "headcountMix" | "capabilityCoverage" | "demandSignals" | "actionMix" | "sourceStatus";
 export type SynthesisFundamentalDetailKey =
   | "workforceSplitUnderReview"
   | "capabilityEvidenceLimited"

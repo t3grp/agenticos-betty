@@ -37,6 +37,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -45,7 +46,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import psycopg2
 import yaml
@@ -246,6 +247,16 @@ class SourceTable:
         return "aggregate query over " + SCHEMA if self.query else f"{SCHEMA}.{self.name}"
 
 
+@dataclass(frozen=True)
+class SnapshotRange:
+    offset: int
+    size: int
+
+
+class SnapshotValidationError(ValueError):
+    """A safe scheduled-import rejection that never includes source row values."""
+
+
 def check_query(name: str, query: str) -> str:
     """The aggregate's SQL, if it is one plain SELECT. The read-only transaction is the real guard."""
     text = query.strip().rstrip(";").strip()
@@ -341,6 +352,140 @@ def external_id(row: dict[str, Any], key: list[str], seen: dict[str, int]) -> st
     if len(ident) > MAX_EXTERNAL_ID:
         ident = "h:" + hashlib.sha1(ident.encode(), usedforsecurity=False).hexdigest()
     return ident
+
+
+def snapshot_scheduled_table(
+    conn: Any,
+    table: SourceTable,
+    snapshot: BinaryIO,
+    *,
+    max_rows: int,
+    max_snapshot_bytes: int,
+    snapshot_bytes_used: int,
+) -> tuple[SnapshotRange, int]:
+    """Validate key identities and spool bounded, normalized rows for the scheduled writer."""
+    names = [column for column, _ in table.columns]
+    order = (" order by " + ", ".join(f'"{key}"' for key in table.key)) if table.key else ""
+    start = snapshot.tell()
+    written = 0
+    row_count = 0
+    seen_ids: set[str] = set()
+    cur = conn.cursor(name=f"validate_{table.name}"[:60])
+    cur.itersize = BATCH
+    try:
+        cur.execute(f"select * from {table.source}{order}")  # noqa: S608 - mapping is repository configuration
+        for values in cur:
+            row_count += 1
+            if row_count > max_rows:
+                raise SnapshotValidationError("source exceeds the configured row limit")
+            row = dict(zip(names, values, strict=True))
+            if any(
+                row[key] is None or (isinstance(row[key], str) and not row[key].strip())
+                for key in table.key
+            ):
+                raise SnapshotValidationError("key contains a null or blank component")
+            ident = external_id(row, table.key, {})
+            if ident in seen_ids:
+                raise SnapshotValidationError("duplicate final record identity")
+            seen_ids.add(ident)
+            try:
+                cells = [
+                    [index, converted]
+                    for index, name in enumerate(names)
+                    if (converted := cell(row[name], table.types[name])) is not None
+                ]
+                encoded = (
+                    json.dumps([ident, cells], separators=(",", ":"), ensure_ascii=False) + "\n"
+                ).encode()
+            except TypeError, ValueError:
+                raise SnapshotValidationError("source row cannot be snapshotted") from None
+            if snapshot_bytes_used + written + len(encoded) > max_snapshot_bytes:
+                raise SnapshotValidationError(
+                    "validated snapshot exceeds the configured byte limit"
+                )
+            if snapshot.write(encoded) != len(encoded):
+                raise OSError("short write to scheduled snapshot")
+            written += len(encoded)
+    finally:
+        cur.close()
+    table.rows = row_count
+    return SnapshotRange(start, written), written
+
+
+def load_scheduled_snapshot(
+    api: Api,
+    table: SourceTable,
+    table_id: str,
+    ids: dict[str, str],
+    res: Result,
+    max_record_bytes: int,
+    snapshot: BinaryIO,
+    snapshot_range: SnapshotRange,
+) -> set[str]:
+    """Write only the rows captured and validated before any scheduled destination mutation."""
+    names = [column for column, _ in table.columns]
+    current: set[str] = set()
+    batch: list[dict[str, Any]] = []
+
+    def flush() -> bool:
+        if not batch:
+            return True
+        try:
+            out = api.call(
+                "POST",
+                f"/tables/{table_id}/records/batch",
+                {"records": batch, "update_existing": True},
+            )
+        except ApiError as exc:
+            if exc.code in STOP_CODES or exc.status in (401, 403):
+                res.stop = "quota" if exc.code == "QUOTA_EXCEEDED" else f"error {exc.code}"
+                res.first_error = res.first_error or exc.code
+                return False
+            res.failed += len(batch)
+            res.first_error = res.first_error or exc.code
+            batch.clear()
+            return True
+        quota = [failure for failure in out["failed"] if failure["code"] == "QUOTA_EXCEEDED"]
+        other = [failure for failure in out["failed"] if failure["code"] != "QUOTA_EXCEEDED"]
+        res.created += out["created"]
+        res.updated += out.get("updated", 0)
+        res.failed += len(other)
+        res.unchanged += len(batch) - out["created"] - out.get("updated", 0) - len(out["failed"])
+        if other:
+            res.first_error = res.first_error or other[0]["code"]
+        batch.clear()
+        if quota:
+            res.stop = "quota"
+            return False
+        return True
+
+    remaining = snapshot_range.size
+    stopped = False
+    snapshot.seek(snapshot_range.offset)
+    while remaining:
+        line = snapshot.readline()
+        if not line or len(line) > remaining:
+            raise ValueError("validated scheduled snapshot is incomplete")
+        remaining -= len(line)
+        try:
+            ident, indexed_cells = json.loads(line)
+            cells = {ids[names[index]]: value for index, value in indexed_cells}
+        except IndexError, KeyError, TypeError, ValueError:
+            raise ValueError("validated scheduled snapshot is invalid") from None
+        current.add(ident)
+        if record_size(cells) > max_record_bytes:
+            res.too_large += 1
+            continue
+        batch.append({"external_id": ident, "values": cells})
+        if len(batch) == BATCH and not flush():
+            stopped = True
+            break
+    if not stopped and not flush():
+        stopped = True
+    res.not_written = max(table.rows - res.accounted(), 0)
+    if res.not_written and not res.stop:
+        res.stop = "source changed during the run"
+    return current
 
 
 def record_size(values: dict[str, Any]) -> int:
@@ -487,6 +632,11 @@ def main() -> int:
     parser.add_argument("--yaml", type=Path, default=DEFAULT_YAML)
     parser.add_argument("--only", help="import just this source table")
     parser.add_argument(
+        "--keyed-only",
+        action="store_true",
+        help="scheduled mode: import only supported entries with explicit keys",
+    )
+    parser.add_argument(
         "--max-rows",
         type=int,
         default=env_int("TABLES_MAX_RECORDS_PER_TABLE", DEFAULT_MAX_ROWS),
@@ -524,15 +674,161 @@ def main() -> int:
         )
 
     config = yaml.safe_load(args.yaml.read_text())
+    if args.keyed_only and (
+        not isinstance(config, dict)
+        or not isinstance(config.get("prefix"), str)
+        or not isinstance(config.get("tables"), list)
+    ):
+        sys.exit("scheduled import refused: unsupported dashboard table configuration")
+
     prefix, max_rows = config["prefix"], args.max_rows
     budget, planned = args.max_storage_bytes, 0
     entries = config["tables"]
+    if args.keyed_only:
+        if any(
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("name"), str)
+            or not entry["name"].strip()
+            or (
+                "query" in entry
+                and (not isinstance(entry["query"], str) or not entry["query"].strip())
+            )
+            for entry in entries
+        ):
+            sys.exit("scheduled import refused: unsupported dashboard table entry")
+        names = [entry["name"] for entry in entries]
+        if len(set(names)) != len(names):
+            sys.exit("scheduled import refused: duplicate dashboard table names")
+        unsupported_modes = [
+            entry["name"] for entry in entries if "mode" in entry and entry["mode"] != "replace"
+        ]
+        if unsupported_modes:
+            sys.exit(
+                "scheduled import refused: unsupported mode for " + ", ".join(unsupported_modes)
+            )
+        excluded = [entry["name"] for entry in entries if entry.get("mode") == "replace"]
+        entries = [entry for entry in entries if entry.get("mode") != "replace"]
+        if excluded:
+            print(
+                "scheduled import excluded replace-mode tables: " + ", ".join(excluded),
+                flush=True,
+            )
+    if args.keyed_only and args.only is not None and not args.only.strip():
+        sys.exit("scheduled import refused: --only must name a nonempty table")
     if args.only:
         entries = [e for e in entries if e["name"] == args.only]
+        if args.keyed_only and not entries:
+            sys.exit(f"scheduled import refused: no keyed table selected for --only {args.only!r}")
+    if args.keyed_only:
+        invalid_keys = [
+            entry["name"]
+            for entry in entries
+            if not isinstance(entry.get("key"), list)
+            or not entry["key"]
+            or any(not isinstance(key, str) or not key.strip() for key in entry["key"])
+            or len(set(entry["key"])) != len(entry["key"])
+        ]
+        if invalid_keys:
+            sys.exit(
+                "scheduled import refused: missing or unsupported key for "
+                + ", ".join(invalid_keys)
+            )
+        if not entries:
+            sys.exit("scheduled import refused: keyed table selection is empty")
     api = None if args.dry_run else Api(api_url, token)
 
     conn = psycopg2.connect(source_url, options="-c default_transaction_read_only=on")
     conn.set_session(readonly=True)
+    scheduled_tables: dict[str, SourceTable] = {}
+    scheduled_snapshots: dict[str, SnapshotRange] = {}
+    scheduled_snapshot_file = (
+        tempfile.TemporaryFile(mode="w+b")  # noqa: SIM115 - conditional lifetime, closed explicitly
+        if args.keyed_only
+        else None
+    )
+    snapshot_bytes_used = 0
+    if args.keyed_only:
+        preflight_bytes = 0
+        preflight_error = ""
+        for entry in entries:
+            name = entry["name"]
+            label = prefix + name
+            if len(label) > MAX_LABEL:
+                preflight_error = f"{name}: name over {MAX_LABEL} characters"
+                break
+            try:
+                with conn.cursor() as cur:
+                    if "query" in entry:
+                        table = describe_query(cur, name, entry["query"], entry["key"])
+                    else:
+                        table = describe(cur, name, entry["key"])
+                    if table is not None:
+                        classify(cur, table)
+            except psycopg2.Error, ValueError:
+                conn.rollback()
+                preflight_error = f"{name}: scheduled source preflight failed"
+                break
+            conn.commit()
+            if table is None:
+                preflight_error = f"{name}: source table not found or query has no columns"
+                break
+            missing_key = [key for key in table.key if key not in dict(table.columns)]
+            if missing_key:
+                preflight_error = f"{name}: key columns not found: {missing_key}"
+            elif table.query and table.rows > args.max_agg_rows:
+                preflight_error = (
+                    f"{name}: aggregate returns {table.rows} rows > {args.max_agg_rows}"
+                )
+            elif len(table.columns) > MAX_COLUMNS:
+                preflight_error = f"{name}: {len(table.columns)} columns > {MAX_COLUMNS}"
+            elif table.rows > max_rows:
+                preflight_error = f"{name}: {table.rows} rows > {max_rows} per table"
+            elif preflight_bytes + table.est_bytes > budget:
+                preflight_error = f"{name}: estimated total would pass {mb(budget)} storage"
+            if preflight_error:
+                break
+            if scheduled_snapshot_file is None:
+                preflight_error = "scheduled snapshot file is unavailable"
+                break
+            try:
+                snapshot_range, snapshot_size = snapshot_scheduled_table(
+                    conn,
+                    table,
+                    scheduled_snapshot_file,
+                    max_rows=(min(max_rows, args.max_agg_rows) if table.query else max_rows),
+                    max_snapshot_bytes=budget,
+                    snapshot_bytes_used=snapshot_bytes_used,
+                )
+                conn.commit()
+            except SnapshotValidationError as exc:
+                conn.rollback()
+                preflight_error = f"{name}: {exc}"
+                break
+            except OSError, OverflowError, psycopg2.Error, TypeError, ValueError:
+                conn.rollback()
+                preflight_error = f"{name}: scheduled source validation failed"
+                break
+            scheduled_snapshots[name] = snapshot_range
+            snapshot_bytes_used += snapshot_size
+            preflight_bytes += table.est_bytes
+            scheduled_tables[name] = table
+        if not preflight_error:
+            try:
+                if scheduled_snapshot_file is not None:
+                    scheduled_snapshot_file.flush()
+            except OSError, ValueError:
+                preflight_error = "scheduled snapshot could not be finalized"
+        if preflight_error:
+            conn.close()
+            if scheduled_snapshot_file is not None:
+                scheduled_snapshot_file.close()
+            print(
+                f"scheduled import refused before destination writes: {preflight_error}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 1
+
     results: list[Result] = []
     for entry in entries:
         name = entry["name"]
@@ -540,23 +836,26 @@ def main() -> int:
         replace = entry.get("mode") == "replace"
         res = Result(name)
         results.append(res)
-        try:
-            with conn.cursor() as cur:
-                if entry.get("query"):
-                    table = describe_query(cur, name, entry["query"], entry.get("key") or [])
-                else:
-                    table = describe(cur, name, [] if replace else entry.get("key") or [])
-                if table is not None:
-                    classify(cur, table)
-        except (psycopg2.Error, ValueError) as exc:
-            # One bad entry (a wrong column, a refused query) must not stop the others: roll back
-            # its short transaction, report it, and let the run exit 1 at the end.
-            conn.rollback()
-            res.skip = f"FAILED: {str(exc).strip().splitlines()[0]}"
-            res.errored = True
-            print(res.line(), flush=True)
-            continue
-        conn.commit()  # a short transaction per step: none stays open while the API is slow
+        if args.keyed_only:
+            table = scheduled_tables[name]
+        else:
+            try:
+                with conn.cursor() as cur:
+                    if entry.get("query"):
+                        table = describe_query(cur, name, entry["query"], entry.get("key") or [])
+                    else:
+                        table = describe(cur, name, [] if replace else entry.get("key") or [])
+                    if table is not None:
+                        classify(cur, table)
+            except (psycopg2.Error, ValueError) as exc:
+                # One bad entry (a wrong column, a refused query) must not stop the others: roll back
+                # its short transaction, report it, and let the run exit 1 at the end.
+                conn.rollback()
+                res.skip = f"FAILED: {str(exc).strip().splitlines()[0]}"
+                res.errored = True
+                print(res.line(), flush=True)
+                continue
+            conn.commit()  # a short transaction per step: none stays open while the API is slow
         if table is None:
             res.skip = f"not found in {SCHEMA}"
             print(res.line(), flush=True)
@@ -604,7 +903,21 @@ def main() -> int:
         )
         try:
             table_id, ids = ensure_table(api, label, table)
-            current = load(api, conn, table, table_id, ids, res, args.max_record_bytes)
+            if args.keyed_only:
+                if scheduled_snapshot_file is None:
+                    raise ValueError("scheduled snapshot file is unavailable")
+                current = load_scheduled_snapshot(
+                    api,
+                    table,
+                    table_id,
+                    ids,
+                    res,
+                    args.max_record_bytes,
+                    scheduled_snapshot_file,
+                    scheduled_snapshots[name],
+                )
+            else:
+                current = load(api, conn, table, table_id, ids, res, args.max_record_bytes)
             if replace and not res.stop:
                 prune(api, table_id, current, res)
         except ApiError as exc:
@@ -615,6 +928,8 @@ def main() -> int:
             conn.commit()
         print(res.line(), flush=True)
     conn.close()
+    if scheduled_snapshot_file is not None:
+        scheduled_snapshot_file.close()
 
     total = Result("total")
     for r in results:

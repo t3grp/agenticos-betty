@@ -52,12 +52,13 @@ from app.db.models.agent import Agent, AgentStatus
 from app.db.models.agent_embed import AgentEmbed
 from app.db.models.chat_file import ChatFile
 from app.db.updates import cleared, writable
-from app.repositories import agent_embed_repo, agent_repo, organization_repo
+from app.repositories import agent_embed_repo, agent_repo, chat_file_repo, organization_repo
 from app.schemas.agent_embed import (
     DictationMode,
     EmbedConfig,
     EmbedCreate,
     EmbedRead,
+    EmbedSummary,
     EmbedUpdate,
     EmbedVariable,
     PageConfig,
@@ -66,9 +67,9 @@ from app.schemas.agent_embed import (
     WidgetConfig,
 )
 from app.services import rate_limit
-from app.services.access import publisher_context
 from app.services.agent_registry import AgentRegistryService
 from app.services.attachment_reading import AttachmentReadingService
+from app.services.authz import PrincipalService
 from app.services.file_storage import IMAGE_MIME_TYPES, MAX_AVATAR_SIZE, get_file_storage
 from app.services.file_upload import FileUploadService
 from app.services.ml import MLService
@@ -174,17 +175,19 @@ class AgentEmbedService:
         self.db = db
         self.agents = AgentRegistryService(db)
 
-    async def list_for_agent(self, ctx: AuthContext, agent_id: UUID) -> list[EmbedRead]:
-        """Every widget publishing one agent.
-
-        Needs only `agents:view`: where an agent answers is part of what it is,
-        and hiding it from somebody who can already read the agent would make
-        the Builder lie by omission.
-        """
-        agent = await self.agents.get(ctx, agent_id)
+    async def list_for_agent(
+        self, ctx: AuthContext, agent_id: UUID
+    ) -> list[EmbedRead | EmbedSummary]:
+        """List widget kinds without disclosing keys, context or settings to discovery readers."""
+        agent, configured = await self.agents.publication_access(ctx, agent_id)
         rows = await agent_embed_repo.list_for_agent(
             self.db, agent_id=agent.id, organization_id=ctx.organization_id
         )
+        if not configured:
+            return [
+                EmbedSummary.model_validate({"kind": row.kind, "is_active": row.is_active})
+                for row in rows
+            ]
         return [self._read(row) for row in rows]
 
     async def create(self, ctx: AuthContext, data: EmbedCreate) -> EmbedRead:
@@ -525,8 +528,7 @@ class AgentEmbedService:
             )
         # Read the way the page's agent reads, as the turn will: an upload commits on
         # its own, so a reader chosen later could not undo a parser already called.
-        ctx = await publisher_context(
-            self.db,
+        ctx = await PrincipalService(self.db).for_public_surface(
             organization_id=embed.organization_id,
             publisher_user_id=embed.owner_user_id,
         )
@@ -534,7 +536,16 @@ class AgentEmbedService:
             reader = await AttachmentReadingService(self.db).reader_for(ctx, embed.agent_id)
         except NotFoundError, AuthorizationError:
             raise EmbedDenied("nothing published here reads files") from None
-        return await FileUploadService(self.db).upload(
+        pending = await chat_file_repo.pending_page_uploads(self.db, embed)
+        if pending is None:
+            raise EmbedDenied("this page is no longer available")
+        count, used = pending
+        if count >= 100 or used + len(data) > settings.EMBED_MAX_PENDING_UPLOAD_MB * 1024**2:
+            raise BadRequestError(
+                message="This page has too many pending uploads. Try again later.",
+                details={},
+            )
+        stored = await FileUploadService(self.db).upload(
             user_id=embed.owner_user_id,
             file_data=data,
             filename=filename,
@@ -542,6 +553,8 @@ class AgentEmbedService:
             organization_id=embed.organization_id,
             reader=reader,
         )
+        stored.source_embed_id = embed.id
+        return stored
 
     async def page_logo_path(self, public_key: str) -> str | None:
         """The storage path a hosted page's logo is served from, or `None`.

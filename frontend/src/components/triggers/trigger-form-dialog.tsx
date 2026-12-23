@@ -65,6 +65,7 @@ import {
 import { EndsAtField, endInput, endInstant } from "@/components/triggers/ends-at-field";
 import { VersionField } from "@/components/triggers/version-field";
 import { FailurePolicyField } from "@/components/triggers/failure-policy-field";
+import { CheckField, parseCheckTimeout } from "@/components/triggers/check-field";
 import { NotificationChannelsField } from "@/components/triggers/notification-channels-field";
 import { AnswerToField } from "@/components/triggers/answer-to-field";
 import type { RoutineNotificationChannel } from "@/types/routines";
@@ -79,6 +80,7 @@ import { EventSourceMark } from "@/components/triggers/event-source-mark";
 import { TriggerTemplateSelector } from "@/components/triggers/trigger-template-picker";
 import { SecretRevealField } from "@/components/triggers/secret-reveal-field";
 import { usePermissions } from "@/hooks/use-permissions";
+import { coversOrganization, Perm } from "@/types/permissions";
 import { useAgentEnvironments, useAgents } from "@/hooks";
 import { useTriggers } from "@/hooks/use-triggers";
 import { useAgentSelectionStore, useAuthStore } from "@/stores";
@@ -232,7 +234,8 @@ export function TriggerFormDialog({
   // the same cached query every agent surface reads, so on the surfaces that
   // already know whom they are scheduling this costs nothing new.
   const { agents } = useAgents();
-  const { can } = usePermissions();
+  const { scopeOf } = usePermissions();
+  const canManagePortals = coversOrganization(scopeOf(Perm.mcpManage));
   const defaultAgentId = useAgentSelectionStore((state) => state.defaultAgentId);
   const [sourceId, setSourceId] = useState<string | null>(trigger?.source_id ?? null);
   const publishedRunnable = agents.filter((agent) => agent.status === "published" && agent.can_run);
@@ -303,6 +306,8 @@ export function TriggerFormDialog({
   const [maxFailures, setMaxFailures] = useState<number | null>(
     trigger?.max_failures === undefined ? 3 : trigger.max_failures,
   );
+  const [checkCommand, setCheckCommand] = useState(trigger?.check_command ?? "");
+  const [checkTimeout, setCheckTimeout] = useState(String(trigger?.check_timeout_seconds ?? 30));
   const [notificationChannels, setNotificationChannels] = useState<
     RoutineNotificationChannel[] | null
   >(trigger?.notification_channels ?? null);
@@ -610,7 +615,15 @@ export function TriggerFormDialog({
         : {}),
     };
     if (type === "schedule") {
-      return monetary.payload({ ...base, ...scheduleCadence(), overlap });
+      const check = checkCommand.trim();
+      return monetary.payload({
+        ...base,
+        ...scheduleCadence(),
+        overlap,
+        ...(check
+          ? { check_command: check, check_timeout_seconds: parseCheckTimeout(checkTimeout) ?? 30 }
+          : {}),
+      });
     }
     return monetary.payload({
       ...base,
@@ -697,6 +710,14 @@ export function TriggerFormDialog({
         if (maxFailures !== (trigger.max_failures === undefined ? 3 : trigger.max_failures))
           patch.max_failures = maxFailures;
         if (prompt !== trigger.prompt) patch.prompt = prompt;
+        if (type === "schedule") {
+          const check = checkCommand.trim() || null;
+          if (check !== (trigger.check_command ?? null)) patch.check_command = check;
+          const timeout = parseCheckTimeout(checkTimeout);
+          if (check && timeout !== null && timeout !== (trigger.check_timeout_seconds ?? 30)) {
+            patch.check_timeout_seconds = timeout;
+          }
+        }
         if (type === "event" && eventPromptTemplate !== (trigger.event_prompt_template ?? false)) {
           patch.event_prompt_template = eventPromptTemplate;
         }
@@ -857,7 +878,10 @@ export function TriggerFormDialog({
     effectiveAgentId !== null &&
     versionValid &&
     !invalidEnd &&
-    budgetLimit !== undefined;
+    budgetLimit !== undefined &&
+    (type !== "schedule" ||
+      checkCommand.trim().length === 0 ||
+      parseCheckTimeout(checkTimeout) !== null);
   // Editing a schedule can change its cadence, so the cadence is guarded then
   // too; an event edit has no cadence and only its prompt/name to check.
   const canSubmit =
@@ -1040,6 +1064,15 @@ export function TriggerFormDialog({
 
               {scheduleFields}
 
+              {type === "schedule" && (
+                <CheckField
+                  command={checkCommand}
+                  onCommandChange={setCheckCommand}
+                  timeoutSeconds={checkTimeout}
+                  onTimeoutChange={setCheckTimeout}
+                />
+              )}
+
               {trigger.trigger_type === "event" && !sourceId && trigger.webhook_url && (
                 <WebhookField url={trigger.webhook_url} />
               )}
@@ -1063,7 +1096,7 @@ export function TriggerFormDialog({
                       >
                         <Input
                           id="edit-filter-a"
-                          readOnly={filters[0] === "site_url" && !can("mcp:manage")}
+                          readOnly={filters[0] === "site_url" && !canManagePortals}
                           value={filterA}
                           onChange={(event) => setFilterA(event.target.value)}
                           placeholder={t("filterOptional")}
@@ -1090,7 +1123,7 @@ export function TriggerFormDialog({
                   source={eventSource}
                   config={extraConfig}
                   onChange={setExtraConfig}
-                  canManageConnections={can("mcp:manage")}
+                  canManageConnections={canManagePortals}
                 />
               )}
               {trigger.trigger_type === "event" &&
@@ -1318,6 +1351,14 @@ export function TriggerFormDialog({
               <RoutinePromptField value={prompt} onChange={setPrompt} rows={5} disabled={pending} />
             )}
             {type === "schedule" && scheduleFields}
+            {type === "schedule" && (
+              <CheckField
+                command={checkCommand}
+                onCommandChange={setCheckCommand}
+                timeoutSeconds={checkTimeout}
+                onTimeoutChange={setCheckTimeout}
+              />
+            )}
             {previewCadence?.schedule_kind && (
               <p className="text-muted-foreground bg-muted/50 rounded-lg px-3 py-2 text-sm">
                 {t("schedulePreview", {

@@ -56,13 +56,13 @@ describe("frozen business data flow graph", () => {
     const technicalModule = graph.modules.find((module) => module.route === "/jobs-to-be-done")!;
     const scope = { country: "TH", sector: "hps" } as const;
 
-    expect(dataFlowModulePath(businessModule.route)).toBe("/betty/jtbd");
-    expect(dataFlowModulePath(technicalModule.route)).toBe("/betty/jtbd");
+    expect(dataFlowModulePath(businessModule.route)).toBe("/apps/betty/jtbd");
+    expect(dataFlowModulePath(technicalModule.route)).toBe("/apps/betty/jtbd");
     expect(dataFlowModuleHref(businessModule.route, scope)).toBe(
-      "/betty/jtbd?country=TH&sector=hps",
+      "/apps/betty/jtbd?country=TH&sector=hps",
     );
     expect(dataFlowModuleHref(technicalModule.route, scope)).toBe(
-      "/betty/jtbd?country=TH&sector=hps",
+      "/apps/betty/jtbd?country=TH&sector=hps",
     );
   });
 

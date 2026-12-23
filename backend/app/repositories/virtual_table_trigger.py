@@ -4,7 +4,8 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, distinct, func, select, update as sql_update
+from sqlalchemy import ColumnElement, distinct, func, select
+from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.virtual_table import VirtualTable, VirtualTableOutbox, VirtualTableRecordHistory

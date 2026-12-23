@@ -35,11 +35,19 @@ def test_the_export_is_a_valid_graph_matching_the_code_definition() -> None:
     assert len(graph.bindings) == len(built.bindings)
 
 
-def test_the_export_pins_no_table() -> None:
+def test_the_export_pins_no_real_table_or_reviewer() -> None:
     graph = WorkflowGraph.model_validate(
         {k: v for k, v in _document().items() if k not in METADATA}
     )
-    assert not any("table" in n.config for n in graph.nodes)
+    pins = {
+        node.config[field]["table_id"]
+        for node in graph.nodes
+        for field in ("table", "findings_table")
+        if field in node.config
+    }
+    assert pins == {"00000000-0000-0000-0000-000000000000"}
+    approval = next(node for node in graph.nodes if node.definition_id == "human.approval")
+    assert approval.config["approvers"] == [str(research_pipeline.PLACEHOLDER_REVIEWER)]
 
 
 def test_every_research_node_in_the_chain_is_registered() -> None:

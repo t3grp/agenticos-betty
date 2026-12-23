@@ -1,4 +1,7 @@
 import { expect, test } from "./fixtures";
+import { AUTH_STATE } from "./helpers";
+
+test.use({ storageState: AUTH_STATE });
 import { BROWSER_IDS as ids } from "../src/test-utils/browser-credential-fixtures";
 
 /**

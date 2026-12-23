@@ -53,9 +53,14 @@ export interface LocalCodingAgent {
   access: "edit" | "read_only";
 }
 
+/** Who sees a tool's calls in chat: everyone, its name and arguments only, or nobody else. */
+export type ToolUIVisibility = "public" | "redacted" | "private";
+
 export interface ToolOverride {
   name?: string;
   description?: string;
+  /** Absent shows the calls to everyone; the agent's configurers always see them. */
+  ui_visibility?: ToolUIVisibility;
 }
 
 export interface CapabilityBindingSpec {
@@ -181,6 +186,9 @@ export interface VoiceSpec {
   voice_note: string | null;
 }
 
+/** `wait` parks an unattended run on approval; `continue` refuses the call and carries on. */
+export type UnattendedApproval = "wait" | "continue";
+
 /** The agent's half of the two budget levels; the organization's cap is the other. */
 /** Mirrors `LoopGuardSpec`: identical calls in a row, and cycle repeats, that count as a loop. */
 export interface LoopGuardSpec {
@@ -195,6 +203,8 @@ export interface BudgetSpec {
   monetary_inputs?: Record<string, import("@/lib/money").CurrencyAmount>;
   monetary_terms?: Record<string, import("@/lib/money").MonetaryTerm>;
   monthly_usd?: number | null;
+  /** The share of `monthly_usd` one clock hour of unattended runs may spend; 10 server side. */
+  hourly_percent?: number;
 }
 
 /**
@@ -366,6 +376,8 @@ export interface OrgMcpServerRef {
   approval: McpApproval;
   /** Each tool's own approval, over `approval` - see {@link McpToolApproval}. */
   tool_approval?: McpToolApproval;
+  /** What people see of each tool's calls - see {@link McpToolVisibility}. */
+  tool_ui_visibility?: McpToolVisibility;
 }
 
 /** How much of an MCP server's tools wait for a person's approval (#2060). */
@@ -379,6 +391,14 @@ export type McpApproval = "writes" | "all" | "none";
  * the same way for its draft to compare equal to the stored one.
  */
 export type McpToolApproval = Record<string, "required" | "never">;
+
+/**
+ * What the people using the agent see of each tool's calls, keyed by the name
+ * the server gives the tool. A tool not named is public; the API leaves the map
+ * out while no tool is hidden and sorts it by name. Only an organization binding
+ * holds it: a personal account acts as the person asking.
+ */
+export type McpToolVisibility = Record<string, Exclude<ToolUIVisibility, "public">>;
 
 /**
  * A service each person reaches through their own account.
@@ -517,6 +537,8 @@ export interface AgentSpec {
   reviewers?: RunReviewerSpec[];
   /** Whether tools are called from one sandboxed script; defaulted off server side. */
   code_mode?: CodeModeSpec;
+  /** What a gated call does in a run nobody follows; absent waits, as before #3959. */
+  unattended_approval?: UnattendedApproval;
   budget?: BudgetSpec | null;
   /**
    * Optional here, required on the wire.
@@ -559,6 +581,7 @@ export interface Agent {
   visibility: Visibility;
   /** The groups it is shared with, by name (#2072). Only the listing carries it. */
   shared_groups?: string[];
+  my_departments?: string[];
   owner_user_id: string | null;
   current_version_id: string | null;
   /**
@@ -590,6 +613,11 @@ export interface Agent {
    * backend re-checks on every create, so it is not a security boundary.
    */
   can_view_configuration?: boolean;
+  /**
+   * Whether the published version hides some tool calls from the people using it.
+   * Asking about every tool then needs `can_view_configuration`.
+   */
+  hides_tool_calls?: boolean;
   can_run: boolean;
   /**
    * Whether the current caller may edit this agent - resolved per caller like
