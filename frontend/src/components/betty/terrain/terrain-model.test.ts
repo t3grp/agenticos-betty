@@ -47,6 +47,22 @@ describe("capability depth model", () => {
       (25 / 140) * 100,
     );
   });
+  it("takes level shares and ranks over every capability, also those it does not list", () => {
+    const many = (last: number | null) =>
+      buildTerrainModel(
+        Array.from({ length: 14 }, (_, index) =>
+          row(`Skill ${index}`, "Expert", index === 13 ? last : 100 - index),
+        ),
+        label,
+      );
+    const stats = terrainCellStats(many(10), { row: 0, column: 3 });
+    const whole = Array.from({ length: 13 }, (_, index) => 100 - index).reduce((a, b) => a + b, 10);
+    expect(many(10).rows).toHaveLength(12);
+    expect(stats.shareOfLevel).toBeCloseTo((100 / whole) * 100);
+    expect(stats).toMatchObject({ rank: 1, rankCount: 14 });
+    expect(stats.vsLevelAverage).toBeCloseTo(100 - whole / 14);
+    expect(terrainCellStats(many(null), { row: 0, column: 3 }).shareOfLevel).toBeNull();
+  });
   it("keeps Unspecified out of ranks and averages", () => {
     expect(terrainCellStats(model, { row: 0, column: 5 })).toMatchObject({
       isUnspecified: true,

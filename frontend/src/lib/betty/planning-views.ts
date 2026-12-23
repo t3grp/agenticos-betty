@@ -1,6 +1,14 @@
 /** Shapes the imported planning slices for the charts and figure strips. No figure is created here. */
 import { marketNumber, type MarketRow } from "./market";
-import { LEVERS, planningMix, type Lever, type LeverMix, type PlanningData } from "./planning";
+import {
+  allocateJoiners,
+  isWholeMix,
+  LEVERS,
+  planningMix,
+  type Lever,
+  type LeverMix,
+  type PlanningData,
+} from "./planning";
 import { readinessNumber } from "./readiness";
 
 const PERIODS = ["FY25", "FY26", "FY27"] as const;
@@ -115,7 +123,27 @@ function atp(data: PlanningData, metric: string, period: string): PlanningFigure
   );
 }
 
-export type ReleasedPlan = { mix: LeverMix; joiners: number; ending: number };
+// i18n-exempt: Imported ATP metric key, not UI copy.
+const plannedJoiners = (data: PlanningData) => atp(data, "Total Joiners", "FY27");
+
+/**
+ * The imported lever shares, or null when the FY27 joiner total would turn one of them into
+ * fewer than five people. With no joiner total there is nothing to multiply a share by.
+ */
+export function releasedMix(data: PlanningData): LeverMix | null {
+  const mix = planningMix(data);
+  const joiners = plannedJoiners(data).value;
+  if (!mix || joiners === null) return mix;
+  return LEVERS.every((lever) => Math.floor((mix[lever] * joiners) / 100) >= 5) ? mix : null;
+}
+
+export type ReleasedPlan = {
+  mix: LeverMix;
+  joiners: number;
+  ending: number;
+  /** The joiners of each lever; they add up to the joiner total. */
+  levers: Record<Lever, number>;
+};
 
 /**
  * The FY27 joiner total, the ending headcount and the lever shares give each lever's count,
@@ -123,18 +151,13 @@ export type ReleasedPlan = { mix: LeverMix; joiners: number; ending: number };
  * must hold at least five people.
  */
 export function releasedPlan(data: PlanningData): ReleasedPlan | null {
-  const mix = planningMix(data);
-  // i18n-exempt: Imported ATP metric key, not UI copy.
-  const joiners = atp(data, "Total Joiners", "FY27").value;
+  const mix = releasedMix(data);
+  const joiners = plannedJoiners(data).value;
   // i18n-exempt: Imported ATP metric key, not UI copy.
   const ending = atp(data, "Ending FTE", "FY27").value;
   if (!mix || joiners === null || ending === null || ending - joiners < 5) return null;
-  const shares = LEVERS.map((lever) => mix[lever]);
-  if (!shares.every(Number.isInteger) || shares.reduce((sum, share) => sum + share, 0) !== 100)
-    return null;
-  return shares.every((share) => Math.floor((share * joiners) / 100) >= 5)
-    ? { mix, joiners, ending }
-    : null;
+  const levers = isWholeMix(mix) ? leverCounts(allocateJoiners(mix, joiners)) : null;
+  return levers && { mix, joiners, ending, levers };
 }
 
 /** Ending FY26 headcount with FY27 exits and ending gives back the joiners, so it goes with them. */
@@ -145,8 +168,7 @@ export function talentFigures(data: PlanningData) {
   return {
     // i18n-exempt: Imported ATP metric keys, not UI copy.
     ceiling: atp(data, "Ending FTE", "FY27"),
-    // i18n-exempt: Imported ATP metric keys, not UI copy.
-    joiners: guard(atp(data, "Total Joiners", "FY27")),
+    joiners: guard(plannedJoiners(data)),
     // i18n-exempt: Imported ATP metric keys, not UI copy.
     attrition: atp(data, "Total Attrition", "FY27"),
     // i18n-exempt: Imported ATP metric keys, not UI copy.
@@ -167,9 +189,7 @@ export function exitShares(data: PlanningData): { voluntary: number; other: numb
     : null;
 }
 
-/** Joiners per lever at the chosen volume, or null when any lever would fall below five. */
-export function leverJoiners(data: PlanningData): Record<Lever, number> | null {
-  const rows = data.slices.joinerFlow ?? [];
+function leverCounts(rows: MarketRow[]): Record<Lever, number> | null {
   const counts = LEVERS.map((lever) => {
     const row = rows.find((item) => item.key === lever);
     return row ? marketNumber(row, "count", true) : null;
@@ -180,6 +200,11 @@ export function leverJoiners(data: PlanningData): Record<Lever, number> | null {
         number
       >)
     : null;
+}
+
+/** Joiners per lever at the chosen volume, or null when any lever would fall below five. */
+export function leverJoiners(data: PlanningData): Record<Lever, number> | null {
+  return leverCounts(data.slices.joinerFlow ?? []);
 }
 
 export type SliderRange = { min: number; max: number; step: number };
@@ -269,8 +294,9 @@ export type SkillDrillRow = {
 };
 
 /**
- * Supply and postings beside the gap, only for skills whose gap is already shown and whose
- * other figures are all five or more: any two of the three give the third.
+ * Mapped supply and postings beside the gap, only for skills whose gap is already shown and whose
+ * other figures are all five or more: any two of the three give the third. Available supply stays
+ * out, because the gap and the postings give the mapped people, and so those not available.
  */
 export function skillDrill(data: PlanningData): SkillDrillRow[] {
   const gaps = new Map(
@@ -281,11 +307,10 @@ export function skillDrill(data: PlanningData): SkillDrillRow[] {
   return data.skills.slices.dashboard_skills_readiness_rollup
     .flatMap((row) => {
       const gap = gaps.get(row.key) ?? null;
-      const mapped = readinessNumber(row, "mapped_supply");
-      const supply = readinessNumber(row, "available_supply");
+      const supply = readinessNumber(row, "mapped_supply");
       const demand = readinessNumber(row, "market_demand");
-      if (gap === null || mapped === null || supply === null || demand === null) return [];
-      if (Math.min(gap, mapped, supply, demand) < 5) return [];
+      if (gap === null || supply === null || demand === null) return [];
+      if (Math.min(gap, supply, demand) < 5) return [];
       return [{ key: row.key, label: String(row.values.skill_name), gap, supply, demand }];
     })
     .sort((a, b) => b.gap - a.gap);

@@ -41,10 +41,18 @@ export function isHiddenCount(row: MarketRow, field: string): boolean {
   return value > 0 && value < 5;
 }
 
-/** Stored rates are fractions. Values above 1 are already percentages. */
-export function ratePercent(row: MarketRow | undefined, field: string): number | null {
+/**
+ * A stored rate as a percentage. A "ratio" is always a fraction, so 1.2 is 120%. A "rate" may be stored
+ * either way, so a value above 1 is read as a percentage already.
+ */
+export function ratePercent(
+  row: MarketRow | undefined,
+  field: string,
+  scale: "rate" | "ratio" = "rate",
+): number | null {
   const value = row ? marketNumber(row, field) : null;
-  return value === null ? null : Math.round(Math.abs(value) <= 1 ? value * 1000 : value * 10) / 10;
+  if (value === null) return null;
+  return Math.round(scale === "ratio" || Math.abs(value) <= 1 ? value * 1000 : value * 10) / 10;
 }
 
 export type RankedRow = {
@@ -178,6 +186,17 @@ function scoreOf(row: MarketRow | undefined, averageField: string, countField: s
     count,
     hidden: isHiddenCount(row, countField),
   };
+}
+/** The work-life rating of one job title, which needs as many ratings as any other score. */
+export function titleWorkLife(row: MarketRow): Score {
+  return scoreOf(row, "average_work_life_balance_rating", "work_life_balance_count");
+}
+const TITLE_SPLIT = ["current_review_count", "former_review_count"];
+/** A job title's review count. The total is shown too, so one small side withholds both sides. */
+export function titleReviewsHidden(row: MarketRow, field: string): boolean {
+  return (TITLE_SPLIT.includes(field) ? TITLE_SPLIT : [field]).some((part) =>
+    isHiddenCount(row, part),
+  );
 }
 export function reviewScore(row: MarketRow | undefined, field: ScoreField): Score {
   return scoreOf(row, `${field}_avg`, `${field}_count`);

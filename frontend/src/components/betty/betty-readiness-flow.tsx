@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { ResponsiveContainer, Sankey } from "recharts";
 import type { ReadinessData } from "@/lib/betty/readiness";
 import { readinessFlow, type FlowDomain } from "@/lib/betty/readiness-view";
-import { BettyBarList } from "./betty-charts";
+import { BettyBarList, BettyFigureTable } from "./betty-charts";
 
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const HUES = [800, 400, 600, 300, 700, 500].map((shade) => `var(--betty-accent-${shade})`);
@@ -103,38 +103,41 @@ export function ReadinessFlow({ data }: { data: ReadinessData }) {
   const sources = new Set(links.map((link) => link.source));
   const { nodePadding, height } = sankeySize(Math.max(sources.size, targets.size));
   const name = (index: number) => nodes[index]!.name;
+  const ranked = [...links]
+    .sort((a, b) => b.value - a.value)
+    .map((link) => ({
+      key: `${link.source}:${link.target}`,
+      label: `${name(link.source)} → ${name(link.target)}`,
+      value: link.value,
+    }));
   return (
     <div className="grid min-w-0 gap-2">
-      <figure
-        role="img"
-        aria-label={t("panels.flow")}
-        className="m-0 hidden min-w-0 md:block"
-        style={{ height }}
-      >
-        <ResponsiveContainer width="100%" height="100%">
-          <Sankey
-            data={{ nodes, links }}
-            nodePadding={nodePadding}
-            nodeWidth={12}
-            margin={{ top: 8, right: 190, bottom: 20, left: 8 }}
-            node={<FlowNode total={total} />}
-            link={<FlowLink />}
-          />
-        </ResponsiveContainer>
-      </figure>
+      <div className="hidden min-w-0 md:block">
+        <figure role="img" aria-label={t("panels.flow")} className="m-0 min-w-0" style={{ height }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <Sankey
+              data={{ nodes, links }}
+              nodePadding={nodePadding}
+              nodeWidth={12}
+              margin={{ top: 8, right: 190, bottom: 20, left: 8 }}
+              node={<FlowNode total={total} />}
+              link={<FlowLink />}
+            />
+          </ResponsiveContainer>
+        </figure>
+        <BettyFigureTable
+          label={t("panels.flow")}
+          columns={[t("flow.step"), t("flow.metric")]}
+          rows={ranked.map(({ label, value }) => [label, counts.format(value)])}
+        />
+      </div>
       <div className="min-w-0 md:hidden">
         <p className="mb-3 text-right text-xs text-[var(--betty-text-muted)]">{t("flow.metric")}</p>
         <BettyBarList
           label={t("panels.flow")}
           limit={10}
           format={(value) => counts.format(value)}
-          items={[...links]
-            .sort((a, b) => b.value - a.value)
-            .map((link) => ({
-              key: `${link.source}:${link.target}`,
-              label: `${name(link.source)} → ${name(link.target)}`,
-              value: link.value,
-            }))}
+          items={ranked}
         />
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">

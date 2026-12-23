@@ -21,12 +21,8 @@ vi.mock("@/hooks/use-betty-executive-ai", () => ({ useBettyExecutiveAi: executiv
 vi.mock("@/hooks/use-betty-landscape", () => ({ useBettyLandscape: landscape }));
 vi.mock("@/hooks/use-organizations", () => ({ useOrganizations: () => organization }));
 vi.mock("./betty-executive-summary", () => ({
-  BettyExecutiveSummary: ({ tabs }: { tabs: React.ReactNode }) => (
-    <>
-      {tabs}
-      <h1>Summary view</h1>
-    </>
-  ),
+  BettySummaryHero: () => <h1>Summary view</h1>,
+  BettyExecutiveSummary: () => <p>Summary body</p>,
 }));
 
 const heading = (name: string) => screen.queryByRole("heading", { name });
@@ -70,6 +66,28 @@ describe("BettyExecutive", () => {
     fireEvent.click(screen.getByRole("tab", { name: "executive.tabs.maturity" }));
     expect(heading(MATURITY)).toBeInTheDocument();
     expect(window.location.search).toBe("?country=SG&sector=all&tab=maturity");
+  });
+
+  it("keeps the focus on the picked tab while the views and their loading states change", () => {
+    executiveAi.mockReturnValue({ isPending: true, isError: false, data: undefined });
+    const { rerender } = render(<BettyExecutive />);
+    const selected = () => screen.getByRole("tab", { selected: true });
+    selected().focus();
+    for (const name of ["executive.tabs.maturity", "executive.tabs.aiFirst", "shell.nav.exec"]) {
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+      expect(selected()).toHaveAccessibleName(name);
+      expect(selected()).toHaveFocus();
+      expect(screen.getByRole("tabpanel", { name })).toBeInTheDocument();
+    }
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    executiveAi.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: executiveAiFixtureData(),
+    });
+    rerender(<BettyExecutive />);
+    expect(heading(AI_FIRST)).toBeInTheDocument();
+    expect(selected()).toHaveFocus();
   });
 
   it("follows a later change of the address over the tab picked before", () => {

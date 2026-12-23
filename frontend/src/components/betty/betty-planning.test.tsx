@@ -46,8 +46,30 @@ describe("native planning modules", () => {
     render(<BettyPlanning moduleId="automation" />);
     expect(screen.queryByLabelText("joiners")).not.toBeInTheDocument();
     expect(screen.getByText("splitWithheld")).toBeInTheDocument();
-    expect(screen.getByText("mixUnavailable")).toBeInTheDocument();
+    expect(screen.getByText("joinersUnavailable")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/87|1,100|40\.0%/);
+  });
+  it("keeps the simulator for a country with a lever mix and no ATP totals", () => {
+    state.scope = "country=TH&sector=all&tab=headcount-model";
+    const data = planningFixtureData("TH");
+    data.slices.atpKpis = [];
+    hook.mockReturnValue({ isPending: false, isError: false, data });
+    render(<BettyPlanning moduleId="scenario" />);
+    expect(screen.getByLabelText("labels.build")).toHaveValue("40");
+    expect(screen.getByRole("button", { name: "presets.speed" })).toBeInTheDocument();
+    expect(screen.queryByText("mixUnavailable")).not.toBeInTheDocument();
+  });
+  it("labels the switched view as the picked tab's panel", () => {
+    render(<BettyPlanning moduleId="scenario" />);
+    fireEvent.click(screen.getByRole("tab", { name: "tabs.headcount-model" }));
+    expect(screen.getByRole("tabpanel", { name: "tabs.headcount-model" })).toContainElement(
+      screen.getByLabelText("labels.build"),
+    );
+  });
+  it("labels both views of Talent Planning as tab panels", () => {
+    render(<BettyPlanning moduleId="automation" />);
+    expect(screen.getByRole("tabpanel", { name: "metricsTabs.overview" })).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: "tabs.headcount-atp" })).toBeInTheDocument();
   });
   it("marks the preset in use and drops the mark once the mix moves away", () => {
     state.scope = "country=SG&sector=all&tab=headcount-model";

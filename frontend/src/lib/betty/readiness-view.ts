@@ -264,6 +264,8 @@ export type ReadinessPoint = {
   x: number;
   y: number;
   z: number | null;
+  /** The dot's size measure exists but is withheld. */
+  sizeHidden?: boolean;
   group: string;
 };
 
@@ -280,6 +282,7 @@ export function evidencePoints(capabilities: ReadinessRow[]): ReadinessPoint[] {
             x,
             y,
             z: readinessFigure(row, "low_signal_count"),
+            sizeHidden: readinessHidden(row, "low_signal_count"),
             group: "",
           },
         ];
@@ -326,10 +329,12 @@ export function capabilityHolders(data: ReadinessData) {
   return { rows: rows.slice(0, TOP), of: rows.length };
 }
 
-export const evidenceMix = (data: ReadinessData): RankedRow[] =>
-  ranked(data.slices.agg_evidence_source_mix, "people", (row) =>
-    readinessText(row, "evidence_type"),
-  );
+/** Evidence types with a visible count. `complete` is false when a part is left out, so no share holds. */
+export function evidenceMix(data: ReadinessData): { rows: RankedRow[]; complete: boolean } {
+  const source = data.slices.agg_evidence_source_mix;
+  const rows = ranked(source, "people", (row) => readinessText(row, "evidence_type"));
+  return { rows, complete: rows.length === source.length };
+}
 
 export const outOfScopeRows = (data: ReadinessData) =>
   rollupRows(data).filter(isOutOfScope).slice(0, LIST_LIMIT);
@@ -443,15 +448,15 @@ export function learningCoverage(data: ReadinessData) {
   const known = rows
     .filter((row) => !isUnknownCategory(row.label))
     .sort((a, b) => largest(a.enrolments, b.enrolments));
+  const unmapped = rows.filter((row) => isUnknownCategory(row.label));
   const reviews = known.slice(0, 10).flatMap((row) => (row.review ? [row.review] : []));
   const usualReview = [...new Set(reviews)].sort(
     (a, b) => reviews.filter((r) => r === b).length - reviews.filter((r) => r === a).length,
   )[0];
   return {
     categories: known,
-    unmapped: total(
-      rows.filter((row) => isUnknownCategory(row.label)).map((row) => row.enrolments ?? 0),
-    ),
+    /** Null when a part is withheld or missing: the rest alone would understate it. */
+    unmapped: unmapped.length ? wholeTotal(unmapped.map((row) => row.enrolments)) : 0,
     withheld: known.filter((row) => row.enrolments === null).length,
     usualReview: usualReview ?? null,
   };

@@ -89,15 +89,10 @@ export function landscapePoint(label: string, count: unknown, percent?: unknown)
   };
 }
 
-/** Shares add up to 100, so one hidden row could be worked out from the rest: hide the smallest too. */
-function protectSingleHidden(rows: LandscapePoint[]): LandscapePoint[] {
-  if (rows.filter((row) => row.count === null).length !== 1) return rows;
-  const smallest = rows
-    .filter((row) => row.count !== null)
-    .reduce<LandscapePoint | null>((a, b) => (a && a.count! <= b.count! ? a : b), null);
-  return rows.map((row) =>
-    row === smallest ? { ...row, count: null, percent: null, withheld: true } : row,
-  );
+/** A count that must stay hidden: one to four people, or one the import withheld. Zero holds nobody. */
+function isHiddenCount(value: unknown): boolean {
+  const missing = value == null || value === "";
+  return landscapeCount(value) === null && (missing || Number(value) !== 0);
 }
 
 const DIAGNOSTIC_PANELS: Record<string, string> = {
@@ -161,13 +156,13 @@ export function buildLandscapeData(input: {
     industry: "industry",
     learning: "learning",
   };
+  const mixCounts: Record<string, unknown[]> = {};
   for (const row of input.demographics) {
     const panel = mixPanels[String(row.mix_type)];
-    if (panel)
-      (panels[panel] ??= []).push(landscapePoint(String(row.label), row.count, row.percent));
+    if (!panel) continue;
+    (panels[panel] ??= []).push(landscapePoint(String(row.label), row.count, row.percent));
+    (mixCounts[panel] ??= []).push(row.count);
   }
-  for (const panel of Object.values(mixPanels))
-    if (panels[panel]) panels[panel] = protectSingleHidden(panels[panel]);
   if (input.diagnostics !== null) {
     const diagnostics = diagnosticsSchema.parse(input.diagnostics);
     for (const chart of diagnostics.chartGroups.flatMap((group) => group.charts)) {
@@ -175,6 +170,7 @@ export function buildLandscapeData(input: {
         // i18n-exempt: exact imported workbook chart title used as a data key.
         chart.title === "Client and diamond coverage" ? "diamond" : DIAGNOSTIC_PANELS[chart.id];
       if (!panel) continue;
+      mixCounts[panel] = chart.rows.map((row) => row.count);
       panels[panel] = chart.rows.slice(0, 10).map((row) => {
         const count = landscapeCount(row.count);
         return landscapePoint(
@@ -185,6 +181,15 @@ export function buildLandscapeData(input: {
       });
     }
   }
+  // The visible shares and the headcount on the page give back a hidden row, so one withholds them all.
+  for (const panel of Object.values(mixPanels))
+    if (mixCounts[panel]?.some(isHiddenCount))
+      panels[panel] = panels[panel]!.map((row) => ({
+        ...row,
+        count: null,
+        percent: null,
+        withheld: true,
+      }));
   const links = (column: string): LandscapeLink[] =>
     parseLandscapeRows(input.structure[column]).map((row) => ({
       source: String(row.source),

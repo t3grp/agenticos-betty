@@ -85,6 +85,17 @@ describe("Landscape table reads", () => {
     expect(singapore.panels.tenure).toEqual([]);
   });
 
+  it("does not show the country's employee type mix as a picked cluster's", async () => {
+    const workbook = tables.headcount_workbook_diagnostics![0]!;
+    tables.headcount_workbook_diagnostics!.push({ ...workbook, scope: "TH" });
+    tables.agg_sg_landscape_career = [];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const read = (sector: "all" | "hps") =>
+      fetchBettyLandscapeFromTables({ country: "TH", sector });
+    expect((await read("all")).panels.employeeType).toHaveLength(2);
+    expect((await read("hps")).panels.employeeType).toEqual([]);
+  });
+
   it("reads beyond one page rather than truncating a matrix", async () => {
     tables.dashboard_industry_heatmap_count_rollup = Array.from({ length: 101 }, (_, index) => ({
       country_code: "SG",

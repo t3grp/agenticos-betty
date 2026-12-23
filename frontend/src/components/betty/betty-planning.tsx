@@ -4,9 +4,9 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyPlanning } from "@/hooks/use-betty-planning";
 import { marketNumber } from "@/lib/betty/market";
-import { planningMix, type PlanningModule } from "@/lib/betty/planning";
+import type { PlanningModule } from "@/lib/betty/planning";
 import { PLANNING_PANELS, PLANNING_TABS } from "@/lib/betty/planning-panels";
-import { releasedPlan } from "@/lib/betty/planning-views";
+import { releasedMix, releasedPlan } from "@/lib/betty/planning-views";
 import { BETTY_COUNTRIES, parseBettyScope } from "@/lib/betty/scope";
 import { BettyJoinerFlow } from "./betty-joiner-flow";
 import { BettyPlanningHeader } from "./betty-planning-header";
@@ -108,7 +108,7 @@ export function BettyPlanning({
       </div>
     );
   if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
-  const currentMix = mix ?? (plan ? planningMix(query.data) : null);
+  const currentMix = mix ?? releasedMix(query.data);
   const targetJoiners = plan ? planningJoiners(query.data) : null;
   const ceiling =
     targetJoiners !== null && targetJoiners > 0 ? Math.round(targetJoiners * 1.25) : 1000;
@@ -164,15 +164,8 @@ export function BettyPlanning({
     moduleId === "jtbd"
       ? tabs.length === 0
       : Object.values(query.data.slices).every((rows) => rows.length === 0);
-  const body = (
-    <section className="grid min-w-0 gap-4">
-      <BettyPlanningHeader
-        moduleId={moduleId}
-        data={data}
-        tabs={tabItems}
-        active={active}
-        onSelect={select}
-      />
+  const content = (
+    <>
       {empty && (
         <div className="betty-panel">
           <BettyState kind="empty" title={t("empty")} />
@@ -188,6 +181,29 @@ export function BettyPlanning({
             {inputs}
           </>
         )
+      )}
+    </>
+  );
+  const body = (
+    <section className="grid min-w-0 gap-4">
+      <BettyPlanningHeader
+        moduleId={moduleId}
+        data={data}
+        tabs={tabItems}
+        active={active}
+        onSelect={select}
+      />
+      {/* One section has no tab strip above it, so it is not a tab's panel. */}
+      {tabItems.length > 1 ? (
+        <div
+          role="tabpanel"
+          aria-label={tabItems.find((tab) => tab.id === active)?.label}
+          className="grid min-w-0 gap-4"
+        >
+          {content}
+        </div>
+      ) : (
+        content
       )}
       {typeof children === "function"
         ? children({ mix: currentMix, joiners: currentJoiners, assumptions: effectiveAssumptions })

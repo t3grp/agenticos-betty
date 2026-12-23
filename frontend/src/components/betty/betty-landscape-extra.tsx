@@ -424,6 +424,10 @@ export function LandscapeLifecycle({
 
 export function LandscapeAtp({ rows }: { rows: LandscapeData["atp"] }) {
   const t = useTranslations("betty.landscape");
+  const hiddenYears = (row: LandscapeData["atp"][number]) =>
+    (["fy25", "fy26", "fy27"] as const)
+      .filter((year) => row[year] === null)
+      .map((year) => year.toUpperCase());
   return (
     <Panel title={t("atp.title")} description={t("atp.note")} className={WIDE}>
       <AxisBars
@@ -434,9 +438,10 @@ export function LandscapeAtp({ rows }: { rows: LandscapeData["atp"] }) {
           { name: "FY26", values: rows.map((row) => row.fy26), color: "var(--betty-chart-1)" },
           { name: "FY27", values: rows.map((row) => row.fy27), color: "var(--betty-chart-3)" },
         ]}
-        texts={rows.map((row) =>
-          row.fy25 === null || row.fy26 === null || row.fy27 === null ? t("hidden") : undefined,
-        )}
+        texts={rows.map((row) => {
+          const years = hiddenYears(row);
+          return years.length ? t("atp.hiddenYears", { years: years.join(", ") }) : undefined;
+        })}
         unit="count"
         columns
         metricLabel={t("atp.title")}

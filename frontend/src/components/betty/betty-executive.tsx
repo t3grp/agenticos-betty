@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
@@ -8,11 +8,11 @@ import { useBettyLandscape } from "@/hooks/use-betty-landscape";
 import { useOrganizations } from "@/hooks/use-organizations";
 import { parseBettyScope } from "@/lib/betty/scope";
 
-import { BettyExecutiveAiFirst } from "./betty-executive-ai-first";
-import { BettyExecutiveMaturity } from "./betty-executive-maturity";
-import { BettyExecutiveSummary } from "./betty-executive-summary";
+import { BettyAiFirstHero, BettyExecutiveAiFirst } from "./betty-executive-ai-first";
+import { BettyExecutiveMaturity, BettyMaturityHero } from "./betty-executive-maturity";
+import { BettyExecutiveSummary, BettySummaryHero } from "./betty-executive-summary";
 import { BettyState } from "./betty-state";
-import { BettyTabs } from "./betty-tabs";
+import { BettyTabs, type BettyTab } from "./betty-tabs";
 
 const TABS = ["summary", "maturity", "ai-first"] as const;
 /** The Executive views, as betty-next's `ExecutiveView`: the route picks the default, `?tab=` overrides it. */
@@ -51,34 +51,44 @@ export function BettyExecutive({ initialTab = "summary" }: { initialTab?: ExecTa
     );
   }
 
-  const tabs = (
-    <BettyTabs
-      label={t("executive.tabs.ariaLabel")}
-      tabs={[
-        { id: "summary", label: t("shell.nav.exec") },
-        { id: "maturity", label: t("executive.tabs.maturity") },
-        { id: "ai-first", label: t("executive.tabs.aiFirst") },
-      ]}
-      value={activeTab}
-      onChange={setActiveTab}
-    />
-  );
-
-  if (activeTab === "summary") return <BettyExecutiveSummary scope={scope} tabs={tabs} />;
-  // The AI aggregate has no sector split, so a sector scope is withheld, not shown as all sectors.
-  if (scope.sector !== "all") {
-    return (
-      <section className="grid min-w-0 gap-4">
-        {tabs}
-        <div className="betty-panel">
-          <BettyState kind="empty" title={t("executive.scopeUnavailable")} />
-        </div>
-      </section>
+  const tabs: readonly BettyTab<ExecTab>[] = [
+    { id: "summary", label: t("shell.nav.exec") },
+    { id: "maturity", label: t("executive.tabs.maturity") },
+    { id: "ai-first", label: t("executive.tabs.aiFirst") },
+  ];
+  let hero: ReactNode = null;
+  let view: ReactNode;
+  if (activeTab === "summary") {
+    hero = <BettySummaryHero scope={scope} />;
+    view = <BettyExecutiveSummary scope={scope} />;
+  } else if (scope.sector !== "all") {
+    // The AI aggregate has no sector split, so a sector scope is withheld, not shown as all sectors.
+    view = (
+      <div className="betty-panel">
+        <BettyState kind="empty" title={t("executive.scopeUnavailable")} />
+      </div>
     );
+  } else if (activeTab === "maturity") {
+    hero = <BettyMaturityHero country={scope.country} />;
+    view = <BettyExecutiveMaturity country={scope.country} />;
+  } else {
+    hero = <BettyAiFirstHero country={scope.country} />;
+    view = <BettyExecutiveAiFirst />;
   }
-  return activeTab === "maturity" ? (
-    <BettyExecutiveMaturity country={scope.country} tabs={tabs} />
-  ) : (
-    <BettyExecutiveAiFirst country={scope.country} tabs={tabs} />
+
+  // The strip sits outside the views: a view that carried it would take the keyboard focus with it.
+  return (
+    <div className="grid min-w-0 gap-4">
+      {hero}
+      <BettyTabs
+        label={t("executive.tabs.ariaLabel")}
+        tabs={tabs}
+        value={activeTab}
+        onChange={setActiveTab}
+      />
+      <div role="tabpanel" aria-label={tabs.find((tab) => tab.id === activeTab)?.label}>
+        {view}
+      </div>
+    </div>
   );
 }

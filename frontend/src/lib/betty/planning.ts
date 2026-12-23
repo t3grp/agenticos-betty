@@ -175,9 +175,17 @@ export function planningMix(data: MarketData): LeverMix | null {
   return LEVERS.reduce((sum, key) => sum + mix[key], 0) > 0 ? mix : null;
 }
 
+/** How far rounded shares may add up from 100 and still be the whole mix. */
+const MIX_TOLERANCE = 0.5;
+
+export function isWholeMix(mix: LeverMix): boolean {
+  return Math.abs(LEVERS.reduce((sum, key) => sum + mix[key], 0) - 100) <= MIX_TOLERANCE;
+}
+
 /** Source M5 allocation uses largest remainders, with source order resolving ties. */
 export function allocateJoiners(mix: LeverMix, joiners: number): MarketRow[] {
-  const exact = LEVERS.map((key) => (mix[key] * joiners) / 100);
+  const whole = isWholeMix(mix) ? LEVERS.reduce((sum, key) => sum + mix[key], 0) : 100;
+  const exact = LEVERS.map((key) => (mix[key] * joiners) / whole);
   const values = exact.map((value) => Math.floor(value + 1e-9));
   const remainder =
     Math.round(exact.reduce((sum, value) => sum + value, 0)) -

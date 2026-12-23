@@ -3,6 +3,7 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useId, useState } from "react";
 import { marketNumber, marketWithheld, type MarketRow } from "@/lib/betty/market";
+import { titleReviewsHidden, titleWorkLife } from "@/lib/betty/market-view";
 import { useMarketText } from "./betty-market-parts";
 
 const COLUMNS = [
@@ -28,7 +29,10 @@ export function MarketReviewTable({ rows }: { rows: readonly MarketRow[] }) {
   const [limit, setLimit] = useState(BATCH);
   const title = (row: MarketRow) =>
     row.values._pooled === true ? t("pooled") : String(row.values.job_title ?? "");
-  const value = (row: MarketRow) => marketNumber(row, sort.key, !isRating(sort.key));
+  const value = (row: MarketRow) =>
+    !isRating(sort.key) && titleReviewsHidden(row, sort.key)
+      ? null
+      : marketNumber(row, sort.key, !isRating(sort.key));
   const matches = rows
     .filter((row) => title(row).toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => {
@@ -48,7 +52,13 @@ export function MarketReviewTable({ rows }: { rows: readonly MarketRow[] }) {
       ? marketWithheld(row, key)
         ? t("hidden")
         : rating(marketNumber(row, key))
-      : figure(row, key);
+      : titleReviewsHidden(row, key)
+        ? t("hidden")
+        : figure(row, key);
+  const workLife = (row: MarketRow) => {
+    const { average, hidden } = titleWorkLife(row);
+    return hidden ? t("hidden") : average === null ? t("notMeasured") : rating(average);
+  };
   const Icon = sort.down ? ArrowDown : ArrowUp;
   return (
     <div className="grid min-w-0 gap-3">
@@ -126,14 +136,12 @@ export function MarketReviewTable({ rows }: { rows: readonly MarketRow[] }) {
                   <th scope="row" className="text-left">
                     {title(row)}
                   </th>
-                  {[
-                    ...COLUMNS.slice(1).map(({ key }) => key),
-                    "average_work_life_balance_rating",
-                  ].map((key) => (
+                  {COLUMNS.slice(1).map(({ key }) => (
                     <td key={key} className="whitespace-nowrap">
                       {cell(row, key)}
                     </td>
                   ))}
+                  <td className="whitespace-nowrap">{workLife(row)}</td>
                 </tr>
               ))}
             </tbody>

@@ -9,10 +9,17 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Library, Network } from "lucide-react";
+import { Library, MessageCircle, Network } from "lucide-react";
 import { Link, usePathname } from "@/lib/locale-navigation";
-import { BETTY_SEARCH_MODULES, bettyModuleForPath, bettyModulePath } from "@/lib/betty/modules";
+import {
+  BETTY_SEARCH_MODULES,
+  bettyModuleForPath,
+  bettyModulePath,
+  type BettyModuleId,
+} from "@/lib/betty/modules";
+import { bettyScopeQuery, parseBettyScope } from "@/lib/betty/scope";
 import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { BettyHeader } from "./betty-header";
 import { BettyModuleNav } from "./betty-module-nav";
@@ -27,6 +34,29 @@ function readShortcutHint(): string | null {
 }
 const serverShortcutHint = (): null => null;
 const openSearch = () => window.dispatchEvent(new Event("command-palette:open"));
+
+/** Pages betty-next shows without its floating Ask Betty button: the chat itself and the admin pages. */
+const WITHOUT_LAUNCHER: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>([
+  "chat",
+  "settings",
+  "internal",
+  "architecture",
+]);
+
+/** betty-next's floating Ask Betty button. The chat is a page here, so it is a link. */
+function AskBettyLauncher() {
+  const t = useTranslations("betty.shell");
+  const query = bettyScopeQuery(parseBettyScope(useSearchParams()));
+  return (
+    <Link
+      href={`${bettyModulePath("chat")}?${query}`}
+      className="betty-ask-launcher"
+      aria-label={t("openAskBetty")}
+    >
+      <MessageCircle aria-hidden="true" size={20} />
+    </Link>
+  );
+}
 
 /** Native frame follows the frozen workspace. The existing access gate owns authorization. */
 export function BettyShell({
@@ -179,6 +209,11 @@ export function BettyShell({
           <Suspense fallback={null}>{children}</Suspense>
         </div>
       </section>
+      {currentModule && WITHOUT_LAUNCHER.has(currentModule) ? null : (
+        <Suspense fallback={null}>
+          <AskBettyLauncher />
+        </Suspense>
+      )}
     </div>
   );
 }

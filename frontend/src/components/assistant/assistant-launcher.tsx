@@ -47,6 +47,7 @@ export function AssistantLauncher({
         open ? t("close") : t("open", { name: architectName(assistant, t("defaultName")) })
       }
       aria-expanded={open}
+      data-assistant-launcher=""
       data-docked={docked || undefined}
       onClick={onToggle}
       onPointerEnter={onHover}

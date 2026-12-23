@@ -37730,7 +37730,8 @@
       },
       "atp": {
         "title": "ATP ending FTE pyramid",
-        "note": "Ending FTE by career level (1 to 13; level 1 is the most senior), FY25 to FY27"
+        "note": "Ending FTE by career level (1 to 13; level 1 is the most senior), FY25 to FY27",
+        "hiddenYears": "{years} hidden"
       },
       "comparison": {
         "title": "Market demand vs internal census by role family",
@@ -37801,7 +37802,7 @@
         "career": "Career-level basis (CL1-13), HR workforce base headcount",
         "management": "Management-level group basis: Associate Directors sit in Senior Manager and Associate Managers in Consultant",
         "tenure": "Hire-date basis, current HR workforce base",
-        "mobility": "Current HR workforce base; the GCP flag splits every employee, programmes count assignees only"
+        "mobility": "Current HR workforce base; the mobility programme flag splits every employee, programmes count assignees only"
       },
       "notes": {
         "partner": "Job-family detail per partner is not yet available; job family concentration on the Workforce Mix tab shows the firm-wide job mix.",
@@ -38071,7 +38072,8 @@
         "none": "No rows imported",
         "detail": "{depth} depth · {known, select, yes {{share}% specialists} other {specialists withheld}}",
         "chart": "Mapped people by market and capability",
-        "topOf": "Top {shown} capabilities shown by combined mapped supply; the full comparison covers {count}."
+        "topOf": "Top {shown} capabilities shown by combined mapped supply; the full comparison covers {count}.",
+        "leaf": "Market and capability"
       },
       "evidence": {
         "title": "Evidence confidence by freshness",
@@ -38080,7 +38082,8 @@
         "lowSignal": "Low-signal rows",
         "average": "Capabilities · avg",
         "assessed": "Assessed",
-        "selfReported": "Self-reported"
+        "selfReported": "Self-reported",
+        "partial": "Shares are not shown, because one or more evidence types are withheld or missing."
       },
       "career": {
         "title": "Career-level readiness"
@@ -38101,6 +38104,7 @@
       },
       "flow": {
         "metric": "People",
+        "step": "Step",
         "heuristic": "Indicative heuristic",
         "note": "Skills are grouped into capability domains by keyword. The readiness chain (proficiency, readiness, action) is taken as recorded.",
         "withheld": "{count, plural, one {# proficiency row is withheld and left out.} other {# proficiency rows are withheld and left out.}}",
@@ -38154,6 +38158,7 @@
         "level": "{level} confidence",
         "levelUnknown": "Confidence not measured",
         "unmapped": "{count, plural, one {# enrolment maps} other {# enrolments map}} to no capability category, so they are not ranked.",
+        "unmappedWithheld": "Some enrolments map to no capability category. Their total is not shown, because a part of it is withheld or missing.",
         "withheld": "{count, plural, one {# category is withheld: its count is under five.} other {# categories are withheld: their counts are under five.}}",
         "usual": "Categories are {state} unless tagged otherwise."
       },
@@ -38416,7 +38421,7 @@
         "noteCoverage": "Counts are people who moved between the company and the employers shown ({gained} of {hires} hires and {lost} of {departures} departures in 12 months).",
         "cohorts": "Arrivals and departures are separate cohorts; no employer-to-employer path through the company is implied.",
         "excluded": "{count, plural, one {# employer} other {# employers}} without a gross hire or departure count {count, plural, one {is} other {are}} left out.",
-        "withheld": "Moves by fewer than 5 people are withheld.",
+        "withheld": "Moves by fewer than 5 people are left out of this flow.",
         "tooFew": "Too few employers record gross hires or departures to draw the flow, so net change per employer is shown instead.",
         "none": "No employer records enough moves to draw the flow.",
         "netChart": "Net talent flow by employer",
@@ -38629,7 +38634,8 @@
       "evidenceCoverage": {
         "title": "Sentiment evidence coverage",
         "description": "Records per source platform behind the sentiment readout.",
-        "total": "Total"
+        "total": "Total",
+        "partial": "Shares are not shown, because part of the evidence is withheld."
       },
       "digest": {
         "title": "Market intelligence digest",
@@ -38843,6 +38849,7 @@
       "workspace": "Workspace",
       "assistant": "Assistant",
       "newChat": "New chat",
+      "openAskBetty": "Open Ask Betty",
       "library": "Library",
       "how": "How Betty works",
       "groups": {
@@ -38938,6 +38945,7 @@
       "joiners": "Joiners to plan for",
       "localOnly": "Inputs change this preview only. No plan, target or scenario is saved.",
       "mixUnavailable": "Starting lever mix: Not available",
+      "joinersUnavailable": "FY27 joiner total: Not available",
       "horizon": "Horizon",
       "months": "{count, plural, =1 {1 month} other {# months}}",
       "attritionInput": "Attrition",
@@ -39054,8 +39062,8 @@
       "planned": "{title}: Planned",
       "seriesOf": "{label} ({series})",
       "withheldList": "Withheld because a count is under five: {list}.",
-      "splitWithheld": "The joiner total and its split are withheld together, because one part is missing or under five.",
-      "mixMissing": "No lever mix that can be shown is loaded for this country.",
+      "splitWithheld": "The joiner total and its split are withheld together, because a total or a lever share is missing, the shares do not add up to 100%, or one part is under five.",
+      "mixMissing": "No lever mix can be shown for this country: a share is missing, or a lever would hold fewer than five of the planned joiners.",
       "noSkillGap": "No capability has a demand gap that can be shown for this country.",
       "scenarioMix": "Your scenario mix",
       "attritionBasis": "Attrition: ATP FY27",
@@ -39155,9 +39163,9 @@
         "attrition": "Voluntary and involuntary 3-month rates per partner, not FY27 exit counts.",
         "leverOwners": "Each lever's owner and its share of FY27 joiners.",
         "joinerInput": "Set how many joiners to plan for: the lever split and the exits they replace follow the volume. Presets run from a quarter of the FY27 plan to a 25% stretch.",
-        "skillsNeeded": "Capabilities with the widest gap between market demand and available supply.",
+        "skillsNeeded": "Capabilities with the widest gap between market demand and the people mapped to them today.",
         "split": "Planned share of the workforce plan closed by each lever.",
-        "skillDrill": "Internal is the bench we have today; external is open market demand from job postings.",
+        "skillDrill": "Internal is everyone mapped to the skill today; external is open market demand from job postings. People short is what the postings ask for beyond the people mapped.",
         "themePipeline": "Deals without a value (MOU, TBC) are not counted.",
         "scenarioMix": "The sliders are your exploration, not a recommended or agreed mix; every change rebalances the others to 100%.",
         "cockpit": "Horizon, attrition, hiring delay and confidence for your scenario."

@@ -124,6 +124,53 @@ describe("skills readiness", () => {
     expect(within(table).queryByText("Synthetic excluded")).toBeNull();
   });
 
+  it("holds every chart figure in text where no visible table does", () => {
+    render(page());
+    const cells = (name: string) =>
+      within(screen.getByRole("table", { name }))
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.textContent);
+    const table = [
+      "Capability depth and risk",
+      "Specialist share of mapped supply",
+      "People holding each capability",
+      "Mapped people by market and capability",
+      "Evidence confidence by freshness",
+      "Skill to capability flow",
+    ].map((name) => [name, cells(name)] as const);
+    for (const [name, rows] of table) {
+      expect(rows, name).not.toHaveLength(0);
+      rows.forEach((row) => expect(row, name).toMatch(/\d/));
+    }
+  });
+
+  it("states each radar target beside its current score", () => {
+    mocks.search = "country=SG&tab=readiness";
+    render(page());
+    expect(screen.getAllByText(/\(Target: \d+/)).toHaveLength(3);
+  });
+
+  it("clears the selected depth cell when the country changes", () => {
+    const view = render(page());
+    const stage = () => screen.getByRole("group", { name: /Capability depth chart/ });
+    fireEvent.keyDown(stage(), { key: "ArrowDown" });
+    expect(stage()).toHaveAttribute("data-selected-cell", "0:0");
+    mocks.search = "country=TH&sector=all";
+    view.rerender(page());
+    expect(stage()).toHaveAttribute("data-selected-cell", "");
+  });
+
+  it("lists the evidence mix without a ring when a part is withheld", () => {
+    const data = fixture();
+    data.slices.agg_evidence_source_mix[0]!.values.people = 3;
+    mocks.data.mockReturnValue(loaded(data));
+    render(page());
+    expect(screen.queryByRole("img", { name: "Evidence source mix" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Evidence source mix" })).toBeInTheDocument();
+    expect(screen.getByText(/Shares are not shown/)).toBeInTheDocument();
+  });
+
   it("puts demand across and supply up, and names every dot with its decision", () => {
     mocks.search = "country=SG&tab=demand-supply";
     render(page());
@@ -131,7 +178,7 @@ describe("skills readiness", () => {
     expect(screen.getByText("Internal supply (%) ↑")).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Demand-supply decision field" });
     expect(within(table).getByRole("row", { name: /Synthetic data/ })).toHaveTextContent(
-      "56.0%75.0%Monitor",
+      /56\.0%75\.0% \(Internal headcount: \d+\)Monitor/,
     );
   });
 

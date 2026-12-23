@@ -16,6 +16,8 @@ export type TerrainModel = {
   unspecifiedColumn: number;
   /** null = withheld or not reported. */
   values: (number | null)[][];
+  /** Cells of every capability, also those past the listed rows; level shares and ranks cover them. */
+  allValues: (number | null)[][];
   /** Largest visible value in the five level columns. */
   max: number;
   hasMissing: boolean;
@@ -42,15 +44,16 @@ export function buildTerrainModel(
   }
   const ranked = [...byCapability]
     .map(([capability, cells]) => ({ capability, values: cells.map((cell) => cell ?? null) }))
-    .sort((a, b) => sum(known(b.values)) - sum(known(a.values)))
-    .slice(0, MAX_ROWS);
-  const values = ranked.map((row) => row.values);
+    .sort((a, b) => sum(known(b.values)) - sum(known(a.values)));
+  const listed = ranked.slice(0, MAX_ROWS);
+  const values = listed.map((row) => row.values);
   return {
-    rows: ranked.map((row) => row.capability),
+    rows: listed.map((row) => row.capability),
     columns: TERRAIN_COLUMNS.map((column) => columnLabel(column, false)),
     shortColumns: TERRAIN_COLUMNS.map((column) => columnLabel(column, true)),
     unspecifiedColumn: LEVELS.length,
     values,
+    allValues: ranked.map((row) => row.values),
     max: Math.max(0, ...values.flatMap((row) => known(row.slice(0, LEVELS.length)))),
     hasMissing: values.some((row) => row.includes(null)),
   };
@@ -65,8 +68,10 @@ export function terrainTier(value: number, max: number): number {
 /** Shares need every cell of the row or column: a share of the visible part would be wrong. */
 export function terrainCellStats(model: TerrainModel, cell: TerrainCellRef) {
   const row = model.values[cell.row] ?? [];
-  const column = model.values.map((values) => values[cell.column] ?? null);
-  const levels = known(model.values.flatMap((values) => values.slice(0, model.unspecifiedColumn)));
+  const column = model.allValues.map((values) => values[cell.column] ?? null);
+  const levels = known(
+    model.allValues.flatMap((values) => values.slice(0, model.unspecifiedColumn)),
+  );
   const value = row[cell.column] ?? null;
   const ranked = value !== null && cell.column !== model.unspecifiedColumn;
   const share = (cells: (number | null)[]) => {

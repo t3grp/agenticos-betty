@@ -116,6 +116,22 @@ describe("Landscape charts", () => {
     expect(view.container).toBeEmptyDOMElement();
   });
 
+  it("states the employee total only over a complete, visible structure", () => {
+    const whole = {
+      groupToFamily: [{ source: "Group", target: "Family", count: 20 as number | null }],
+      familyToProfile: [],
+      total: 20,
+      partial: false,
+    };
+    const view = render(<LandscapeStructure structure={whole} />);
+    expect(screen.getByText("structureNote")).toBeInTheDocument();
+    view.rerender(<LandscapeStructure structure={{ ...whole, partial: true }} />);
+    expect(screen.getByText("structureNoteHidden")).toBeInTheDocument();
+    const links = [...whole.groupToFamily, { source: "Hidden", target: "Family", count: null }];
+    view.rerender(<LandscapeStructure structure={{ ...whole, groupToFamily: links }} />);
+    expect(screen.getByText("structureNoteHidden")).toBeInTheDocument();
+  });
+
   it("renders the pyramid overlay with supply and demand and a mapped count", () => {
     render(
       <LandscapePyramidOverlay

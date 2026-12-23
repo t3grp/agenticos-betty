@@ -220,7 +220,7 @@ describe("capability panels", () => {
         capability("a", 9, 9, { ...scored, low_signal_count: 2 }),
         capability("b", 9, 9),
       ]),
-    ).toEqual([{ label: "a", x: 30, y: 60, z: null, group: "" }]);
+    ).toEqual([{ label: "a", x: 30, y: 60, z: null, sizeHidden: true, group: "" }]);
   });
   it("sorts and trims the ranked slices, leaving pooled and small rows out", () => {
     const source = emptyReadiness();
@@ -248,7 +248,18 @@ describe("capability panels", () => {
     expect(breadthBuckets(source).map((item) => item.label)).toEqual(["1", "11+"]);
     expect(adjacencyPairs(source).map((item) => item.label)).toEqual(["b → c", "a → b"]);
     expect(capabilityHolders(source)).toMatchObject({ rows: [{ label: "a", value: 12 }], of: 1 });
-    expect(evidenceMix(source)).toMatchObject([{ label: "assessed", value: 12 }]);
+    expect(evidenceMix(source)).toMatchObject({
+      rows: [{ label: "assessed", value: 12 }],
+      complete: true,
+    });
+    for (const left of [{ people: 3 }, { people: 9, _pooled: true }]) {
+      const partial = { ...source, slices: { ...source.slices } };
+      partial.slices.agg_evidence_source_mix = [
+        ...source.slices.agg_evidence_source_mix,
+        row({ evidence_type: "self_reported", ...left }),
+      ];
+      expect(evidenceMix(partial)).toMatchObject({ rows: [{ value: 12 }], complete: false });
+    }
   });
   it("pairs capabilities with scopes and leaves unknown pairs empty", () => {
     const source = data([
@@ -319,7 +330,7 @@ describe("learning", () => {
       category("Risk", 2, "manual"),
       category("Design", 6, ""),
       category("Low Signal Unmapped", 12, "auto"),
-      category("Unknown", 3, "auto"),
+      category("Unknown", 30, "auto"),
       row({ enrolment_count: 7 }),
       row({ _pooled: true, enrolment_count: 99 }),
     ]);
@@ -329,8 +340,13 @@ describe("learning", () => {
       ["Design", 6],
       ["Risk", null],
     ]);
-    expect(coverage).toMatchObject({ unmapped: 19, withheld: 1, usualReview: "auto" });
+    expect(coverage).toMatchObject({ unmapped: 49, withheld: 1, usualReview: "auto" });
     expect(coverage.categories[0]!.confidence).toBe("high");
+  });
+  it("gives no unmapped total when a part of it is withheld, and zero when nothing is unmapped", () => {
+    const unknown = [category("Unknown", 3, "auto"), category("Unmapped", 40, "auto")];
+    expect(learning(unknown).unmapped).toBeNull();
+    expect(learning([category("Cloud", 10, "auto")]).unmapped).toBe(0);
   });
   it("names no usual review state without one", () => {
     expect(learning([]).usualReview).toBeNull();

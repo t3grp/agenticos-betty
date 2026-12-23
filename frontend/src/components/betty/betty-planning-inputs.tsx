@@ -76,7 +76,7 @@ export function BettyPlanningInputs({
             {children}
           </div>
         ) : (
-          <p className="text-sm">{t("mixUnavailable")}</p>
+          <p className="text-sm">{t("joinersUnavailable")}</p>
         )}
         <PlanningNote>{t("localOnly")}</PlanningNote>
       </div>

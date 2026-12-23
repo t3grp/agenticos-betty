@@ -200,8 +200,8 @@ export type BettySeries = { key: string; name: string; color?: string };
 
 /**
  * Grouped or stacked bars. `columns` stands them up; otherwise categories read down the side.
- * A null value draws no bar. Every chart needs its figures in text too: pass `label`, and show a table
- * beside it or put the values in the panel.
+ * A null value draws no bar. Every chart needs its figures in text too: show a table beside it, put the
+ * values in the panel, or pass `rowHeader` for a visually hidden table.
  */
 export function BettyBars({
   label,
@@ -214,6 +214,7 @@ export function BettyBars({
   height,
   labelWidth,
   gap,
+  rowHeader,
 }: {
   label: string;
   rows: readonly ({ label: string } & Record<string, string | number | null>)[];
@@ -227,6 +228,8 @@ export function BettyBars({
   labelWidth?: number;
   /** Space on each side of a category's bars. */
   gap?: string;
+  /** What the categories are. Adds a visually hidden table of every figure under that heading. */
+  rowHeader?: string;
 }) {
   const [width, setWidth] = useState(0);
   // Before the first measurement, assume a phone so no label is lost.
@@ -331,6 +334,60 @@ export function BettyBars({
           }))}
         />
       ) : null}
+      {rowHeader ? (
+        <BettyFigureTable
+          label={label}
+          columns={[rowHeader, ...series.map(({ name }) => name)]}
+          rows={rows.map((row) => [
+            row.label,
+            ...series.map(({ key }) => {
+              const value = row[key];
+              return value == null ? "—" : format(Number(value));
+            }),
+          ])}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A chart's figures for screen readers, where no visible table or list holds them. The wrapper is hidden
+ * and not the table, because a table keeps its full width and could widen the page.
+ */
+export function BettyFigureTable({
+  label,
+  columns,
+  rows,
+}: {
+  label: string;
+  columns: readonly string[];
+  rows: readonly (readonly string[])[];
+}) {
+  return (
+    <div className="sr-only">
+      <table>
+        <caption>{label}</caption>
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column} scope="col">
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, ...values], index) => (
+            <tr key={index}>
+              <th scope="row">{name}</th>
+              {values.map((value, column) => (
+                <td key={columns[column + 1]}>{value}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

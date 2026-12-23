@@ -210,20 +210,40 @@ function EvidenceCoverage({ data }: { data: MarketData }) {
     field: "records",
   });
   const total = rows.reduce((sum, item) => sum + (item.value ?? 0), 0);
+  const complete = rows.every((item) => item.value !== null);
   return (
     <MarketCard
       title={t("evidenceCoverage.title")}
       description={t("evidenceCoverage.description")}
       wide
     >
-      <BettyDonut
-        label={t("evidenceCoverage.title")}
-        items={rows.flatMap((item) =>
-          item.value ? [{ key: item.row.key, label: item.label, value: item.value }] : [],
-        )}
-        format={(value) => number(value)}
-        centre={{ value: number(total), caption: t("evidenceCoverage.total") }}
-      />
+      {complete ? (
+        <BettyDonut
+          label={t("evidenceCoverage.title")}
+          items={rows.flatMap((item) =>
+            item.value
+              ? [
+                  {
+                    key: item.row.key,
+                    label: item.pooled ? t("pooled") : item.label,
+                    value: item.value,
+                  },
+                ]
+              : [],
+          )}
+          format={(value) => number(value)}
+          centre={{ value: number(total), caption: t("evidenceCoverage.total") }}
+        />
+      ) : (
+        <>
+          <MarketRanked
+            label={t("evidenceCoverage.title")}
+            rows={rows}
+            name={(item) => item.label}
+          />
+          <p className="text-xs text-[var(--betty-text-muted)]">{t("evidenceCoverage.partial")}</p>
+        </>
+      )}
     </MarketCard>
   );
 }

@@ -23,6 +23,7 @@ import { Link } from "@/lib/locale-navigation";
 import { AxisBars, RankedBars } from "./betty-exec-charts";
 import {
   BettyHero,
+  BettyHeroSkeleton,
   CompactState,
   Panel,
   SectionBand,
@@ -177,51 +178,18 @@ function Slide({
   );
 }
 
-/**
- * Executive Summary, laid out as betty-next's `m1-rag-heatmap.tsx`: four categories, then one
- * section for each. It reads the aggregates that Landscape, Market and Readiness already load.
- * Measures with no aggregate keep their slot and say "Not available"; nothing here is rated.
- */
-export function BettyExecutiveSummary({ scope, tabs }: { scope: BettyScope; tabs: ReactNode }) {
+/** The aggregates behind the summary, and what they give evidence for. */
+function useExecutiveSummary(scope: BettyScope) {
   const t = useTranslations("betty.executive.summary");
-  const labels = useTranslations("betty");
   // Market and readiness have no sector split, so the whole summary keeps the country scope.
   const countryScope: BettyScope = { country: scope.country, sector: "all" };
   const landscape = useBettyLandscape(countryScope);
   const market = useBettyMarket("market", countryScope);
   const readiness = useBettyReadiness(countryScope);
   const queries: SummaryQuery[] = [landscape, market, readiness];
-  const country = labels(`countries.${scope.country}`);
-
-  if (queries.some((query) => query.isPending))
-    return <BettyPageSkeleton label={labels("loading")} />;
-
   const failed = queries.filter(hasFailed);
-  const loadError = failed.length ? (
-    <div className="betty-panel">
-      <BettyState
-        kind="error"
-        title={labels(failed.length === queries.length ? "loadError" : "executive.summary.partial")}
-        onRetry={() => failed.forEach((query) => void query.refetch())}
-      />
-    </div>
-  ) : null;
-  if (failed.length === queries.length)
-    return (
-      <section className="grid min-w-0 gap-4">
-        {tabs}
-        {loadError}
-      </section>
-    );
-
-  const missing = t("missing");
-  const unavailable = t("notAvailable");
   const career = landscape.data?.panels.career ?? [];
   const pyramid = career.flatMap((row) => visible(row) ?? []);
-  const people =
-    career.length && career.every((row) => visible(row) !== null && !row.pooled)
-      ? pyramid.reduce((sum, value) => sum + value, 0)
-      : null;
   const mdRatio = (landscape.data?.panels.mdRatio ?? [])
     .filter((row) => !isUnknownCategory(row.label))
     .map((row) => ({
@@ -231,15 +199,87 @@ export function BettyExecutiveSummary({ scope, tabs }: { scope: BettyScope; tabs
     }));
   const rating = employerRating(market.data);
   const won = talentWon(market.data);
-  const pressure = sectorPressure(market.data);
   const outcome = readinessOutcome(readiness.data);
-
   const evidence: Record<BettyCategory, boolean> = {
     brand: rating !== null || won.rows.length > 0,
     cost: pyramid.length > 0 || mdRatio.some((row) => row.value !== null),
     attrition: false,
     skills: outcome.average !== null,
   };
+  return {
+    landscape,
+    market,
+    readiness,
+    pending: queries.some((query) => query.isPending),
+    failed,
+    allFailed: failed.length === queries.length,
+    career,
+    pyramid,
+    mdRatio,
+    rating,
+    won,
+    outcome,
+    evidence,
+  };
+}
+
+/** The heading of the summary, over the tab strip. */
+export function BettySummaryHero({ scope }: { scope: BettyScope }) {
+  const t = useTranslations("betty.executive.summary");
+  const labels = useTranslations("betty");
+  const { pending, failed, allFailed, career, pyramid, evidence } = useExecutiveSummary(scope);
+  if (pending) return <BettyHeroSkeleton />;
+  if (allFailed) return null;
+  const country = labels(`countries.${scope.country}`);
+  const people =
+    career.length && career.every((row) => visible(row) !== null && !row.pooled)
+      ? pyramid.reduce((sum, value) => sum + value, 0)
+      : null;
+  const total = Object.values(evidence).filter(Boolean).length;
+  return (
+    <BettyHero
+      id="betty-exec-title"
+      title={failed.length ? t("titlePartial", { country }) : t("title", { country, count: total })}
+      copy={t(total ? "copy" : "copyNone", { country })}
+      aside={
+        <span className="text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
+          {people === null ? country : t("people", { country, count: people })}
+        </span>
+      }
+      oneLine
+    />
+  );
+}
+
+/**
+ * Executive Summary, laid out as betty-next's `m1-rag-heatmap.tsx`: four categories, then one
+ * section for each. It reads the aggregates that Landscape, Market and Readiness already load.
+ * Measures with no aggregate keep their slot and say "Not available"; nothing here is rated.
+ */
+export function BettyExecutiveSummary({ scope }: { scope: BettyScope }) {
+  const t = useTranslations("betty.executive.summary");
+  const labels = useTranslations("betty");
+  const summary = useExecutiveSummary(scope);
+  const country = labels(`countries.${scope.country}`);
+
+  if (summary.pending) return <BettyPageSkeleton label={labels("loading")} header={false} />;
+
+  const { landscape, market, readiness, failed, allFailed } = summary;
+  const loadError = failed.length ? (
+    <div className="betty-panel">
+      <BettyState
+        kind="error"
+        title={labels(allFailed ? "loadError" : "executive.summary.partial")}
+        onRetry={() => failed.forEach((query) => void query.refetch())}
+      />
+    </div>
+  ) : null;
+  if (allFailed) return loadError;
+
+  const missing = t("missing");
+  const unavailable = t("notAvailable");
+  const { career, pyramid, mdRatio, rating, won, outcome, evidence } = summary;
+  const pressure = sectorPressure(market.data);
   const source: Partial<Record<BettyCategory, SummaryQuery>> = {
     brand: market,
     cost: landscape,
@@ -252,7 +292,6 @@ export function BettyExecutiveSummary({ scope, tabs }: { scope: BettyScope; tabs
     if (id === "skills" && outcome.withheld) return t("hidden");
     return id === "skills" && outcome.notMeasured.length ? t("notMeasured") : unavailable;
   };
-  const total = Object.values(evidence).filter(Boolean).length;
   const coverage = outcome.average === null ? undefined : `${outcome.average}%`;
   const sectorName = (sector: string) => {
     if (/^h&ps$/i.test(sector)) return t("sectors.hps");
@@ -262,20 +301,6 @@ export function BettyExecutiveSummary({ scope, tabs }: { scope: BettyScope; tabs
 
   return (
     <section className="grid min-w-0 gap-4" aria-label={labels("shell.nav.exec")}>
-      <BettyHero
-        id="betty-exec-title"
-        title={
-          failed.length ? t("titlePartial", { country }) : t("title", { country, count: total })
-        }
-        copy={t(total ? "copy" : "copyNone", { country })}
-        aside={
-          <span className="text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
-            {people === null ? country : t("people", { country, count: people })}
-          </span>
-        }
-        tabs={tabs}
-        oneLine
-      />
       {scope.sector === "all" ? null : (
         <p className="text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
           {t("countryScope")}

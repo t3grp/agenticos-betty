@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { executiveAiFixtureData } from "@/lib/betty/executive-ai-fixtures";
 
-import { BettyExecutiveAiFirst } from "./betty-executive-ai-first";
+import { BettyAiFirstHero, BettyExecutiveAiFirst } from "./betty-executive-ai-first";
 
 const hook = vi.hoisted(() => vi.fn());
 
@@ -19,26 +19,31 @@ beforeEach(() => {
 
 it("shows the loading state while the reference data is pending", () => {
   hook.mockReturnValue({ isPending: true, isError: false, data: undefined });
-  render(<BettyExecutiveAiFirst country="SG" tabs={null} />);
+  render(<BettyExecutiveAiFirst />);
   expect(screen.getByRole("status")).toHaveAccessibleName("loading");
 });
 
 it("shows an alert when the reference data cannot be read", () => {
   hook.mockReturnValue({ isPending: false, isError: true, data: undefined });
-  render(<BettyExecutiveAiFirst country="SG" tabs={null} />);
+  render(<BettyExecutiveAiFirst />);
   expect(screen.getByRole("alert")).toHaveTextContent("loadError");
 });
 
 it("shows the unavailable state, not an alert, when the aggregate is not imported", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: null });
-  render(<BettyExecutiveAiFirst country="SG" tabs={null} />);
+  render(<BettyExecutiveAiFirst />);
   expect(screen.getByText("executive.ai.first.unavailableTitle")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("renders the questions with counts, the regional chip and the gap filter", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: executiveAiFixtureData() });
-  render(<BettyExecutiveAiFirst country="SG" tabs={null} />);
+  render(
+    <>
+      <BettyAiFirstHero country="SG" />
+      <BettyExecutiveAiFirst />
+    </>,
+  );
   expect(screen.getByRole("heading", { name: "executive.ai.first.title" })).toBeInTheDocument();
   expect(screen.getByText("executive.ai.first.scope")).toBeInTheDocument();
   expect(screen.getByText("2")).toBeInTheDocument();
@@ -70,7 +75,7 @@ it("labels a question with no recorded source as unknown, not as external data",
     isError: false,
     data: { ...base, aiFirst: { ...base.aiFirst, statements } },
   });
-  render(<BettyExecutiveAiFirst country="SG" tabs={null} />);
+  render(<BettyExecutiveAiFirst />);
   expect(screen.getByText("sourceUnknown")).toBeInTheDocument();
   expect(screen.queryByText("first.sourceExternal")).not.toBeInTheDocument();
 });
@@ -78,10 +83,10 @@ it("labels a question with no recorded source as unknown, not as external data",
 it("says some figures are estimates only when the aggregate marks them", () => {
   const base = executiveAiFixtureData();
   hook.mockReturnValue({ isPending: false, isError: false, data: base });
-  const { unmount } = render(<BettyExecutiveAiFirst country="SG" tabs={null} />);
+  const { unmount } = render(<BettyExecutiveAiFirst />);
   expect(screen.queryByText("executive.ai.estimateNote")).not.toBeInTheDocument();
   unmount();
   hook.mockReturnValue({ isPending: false, isError: false, data: { ...base, isEstimate: true } });
-  render(<BettyExecutiveAiFirst country="SG" tabs={null} />);
+  render(<BettyExecutiveAiFirst />);
   expect(screen.getByText("executive.ai.estimateNote")).toBeInTheDocument();
 });

@@ -6,7 +6,7 @@ import { emptyReadiness } from "@/lib/betty/readiness";
 import type { BettyScope } from "@/lib/betty/scope";
 import { BettyTableError } from "@/lib/betty/tables-source";
 
-import { BettyExecutiveSummary } from "./betty-executive-summary";
+import { BettyExecutiveSummary, BettySummaryHero } from "./betty-executive-summary";
 
 const hooks = vi.hoisted(() => ({ landscape: vi.fn(), market: vi.fn(), readiness: vi.fn() }));
 vi.mock("@/hooks/use-betty-landscape", () => ({ useBettyLandscape: hooks.landscape }));
@@ -68,7 +68,12 @@ const readinessData = () => {
   return data;
 };
 const show = (scope: BettyScope = { country: "SG", sector: "all" }) =>
-  render(<BettyExecutiveSummary scope={scope} tabs={<div>Tabs</div>} />);
+  render(
+    <>
+      <BettySummaryHero scope={scope} />
+      <BettyExecutiveSummary scope={scope} />
+    </>,
+  );
 const section = (id: string) => within(screen.getByRole("region", { name: `categories.${id}` }));
 
 beforeEach(() => {
@@ -127,10 +132,9 @@ it("treats a table that is not imported as missing evidence, not as an error", (
   expect(section("brand").getByText("notAvailable")).toBeInTheDocument();
 });
 
-it("shows only the error and the tabs when nothing could be read", () => {
+it("shows only the error when nothing could be read", () => {
   for (const hook of Object.values(hooks)) hook.mockReturnValue(failed(new Error("down")));
   show();
   expect(screen.getByRole("alert")).toHaveTextContent("loadError");
-  expect(screen.getByText("Tabs")).toBeInTheDocument();
   expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
 });

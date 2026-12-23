@@ -405,6 +405,7 @@ export function AxisBars({
                 if (value == null) return [];
                 return [series.length > 1 ? `${item.name} ${format(value)}` : format(value)];
               })
+              .concat(texts?.[index] ?? [])
               .join(", ")}`}
           </li>
         ))}

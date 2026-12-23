@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, Check, TriangleAlert } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -162,13 +162,22 @@ function DumbbellPanel({ insights }: { insights: AiInsights }) {
 
 function DimensionCards({
   dimensions,
+  returnRef,
   onOpen,
 }: {
   dimensions: readonly AiMaturityDimension[];
+  /** The dimension the reader came back from: its card takes the focus once. */
+  returnRef: RefObject<string | null>;
   onOpen: (key: string) => void;
 }) {
   const t = useTranslations("betty.executive.ai");
   const status = useDimensionStatus();
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (returnRef.current === null) return;
+    list.current?.querySelector<HTMLElement>(`[data-dimension="${returnRef.current}"]`)?.focus();
+    returnRef.current = null;
+  }, [returnRef]);
   return (
     <section className="grid min-w-0 gap-3" aria-labelledby="betty-maturity-dimensions">
       <div>
@@ -179,11 +188,12 @@ function DimensionCards({
           {t("maturity.dimensionsNote")}
         </p>
       </div>
-      <ul className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul ref={list} className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {dimensions.map((row) => (
           <li key={row.key} className="flex min-w-0">
             <button
               type="button"
+              data-dimension={row.key}
               onClick={() => onOpen(row.key)}
               className="betty-panel flex w-full cursor-pointer flex-col gap-2 text-left"
             >
@@ -298,9 +308,17 @@ function DimensionDetail({
   const status = useDimensionStatus();
   const column = insights?.columns.find((entry) => entry.key === row.key);
   const tone = levelTone(row.level);
+  // The card that opened this view is gone, so the focus moves to the way back.
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => back.current?.focus(), []);
   return (
     <div className="grid min-w-0 gap-6">
-      <button type="button" className="betty-header-control w-fit gap-1.5 px-3" onClick={onBack}>
+      <button
+        ref={back}
+        type="button"
+        className="betty-header-control w-fit gap-1.5 px-3"
+        onClick={onBack}
+      >
         <ArrowLeft aria-hidden="true" size={16} />
         {t("maturity.back", { count: total })}
       </button>
@@ -376,33 +394,38 @@ function DimensionDetail({
   );
 }
 
+/** The heading of the maturity view, over the tab strip. Its text does not wait for the figures. */
+export function BettyMaturityHero({ country }: { country: BettyCountryCode }) {
+  const t = useTranslations("betty");
+  return (
+    <BettyHero
+      id="betty-maturity-title"
+      title={t("executive.ai.maturity.title")}
+      copy={
+        country === "SG"
+          ? t("executive.ai.maturity.summary")
+          : t("executive.ai.maturity.countryCopy", { country: t(`countries.${country}`) })
+      }
+    />
+  );
+}
+
 /**
  * AI Maturity from the AI reference aggregate, laid out as betty-next's `executive-ai-maturity.tsx`
  * and `sg-ai-insights.tsx`. Only Singapore has maturity data. The written insight, the rubric
  * indicators and the per-dimension signal are not in the aggregate, so they stay out.
  */
-export function BettyExecutiveMaturity({
-  country,
-  tabs,
-}: {
-  country: BettyCountryCode;
-  tabs: ReactNode;
-}) {
+export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode }) {
   const t = useTranslations("betty");
   const locale = useLocale();
   const query = useBettyExecutiveAi(
     buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`)),
   );
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  const returnRef = useRef<string | null>(null);
 
-  const frame = (copy: string, body: ReactNode) => (
+  const frame = (body: ReactNode) => (
     <section className="grid min-w-0 gap-4" aria-label={t("executive.ai.maturity.ariaLabel")}>
-      <BettyHero
-        id="betty-maturity-title"
-        title={t("executive.ai.maturity.title")}
-        copy={copy}
-        tabs={tabs}
-      />
       {body}
     </section>
   );
@@ -410,7 +433,6 @@ export function BettyExecutiveMaturity({
   if (country !== "SG") {
     const name = t(`countries.${country}`);
     return frame(
-      t("executive.ai.maturity.countryCopy", { country: name }),
       <div className="betty-panel">
         <BettyState
           kind="empty"
@@ -421,11 +443,9 @@ export function BettyExecutiveMaturity({
       </div>,
     );
   }
-  if (query.isPending) return <BettyPageSkeleton label={t("loading")} />;
-  const summary = t("executive.ai.maturity.summary");
+  if (query.isPending) return <BettyPageSkeleton label={t("loading")} header={false} />;
   if (query.isError)
     return frame(
-      summary,
       <div className="betty-panel">
         <BettyState kind="error" title={t("loadError")} onRetry={() => void query.refetch()} />
       </div>,
@@ -433,7 +453,6 @@ export function BettyExecutiveMaturity({
   const data = query.data;
   if (!data?.maturity)
     return frame(
-      summary,
       <div className="betty-panel">
         <BettyState kind="empty" title={t("executive.ai.maturity.unavailableTitle")}>
           {t("executive.ai.aggregateUnavailable")}
@@ -445,7 +464,6 @@ export function BettyExecutiveMaturity({
   const { insights } = data;
   const active = dimensions.findIndex((row) => row.key === activeKey);
   return frame(
-    summary,
     <>
       {data.isEstimate ? (
         <p>
@@ -459,7 +477,10 @@ export function BettyExecutiveMaturity({
           position={active + 1}
           total={dimensions.length}
           insights={insights}
-          onBack={() => setActiveKey(null)}
+          onBack={() => {
+            returnRef.current = activeKey;
+            setActiveKey(null);
+          }}
         />
       ) : (
         <div className="grid min-w-0 gap-6">
@@ -490,7 +511,7 @@ export function BettyExecutiveMaturity({
               ) : null}
             </div>
           ) : null}
-          <DimensionCards dimensions={dimensions} onOpen={setActiveKey} />
+          <DimensionCards dimensions={dimensions} returnRef={returnRef} onOpen={setActiveKey} />
         </div>
       )}
       {data.refreshedAt === null ? null : (

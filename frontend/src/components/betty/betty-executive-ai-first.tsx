@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { useBettyExecutiveAi } from "@/hooks/use-betty-executive-ai";
@@ -8,7 +8,7 @@ import { buildMaturityRubricNames, type AiFirstStatement } from "@/lib/betty/exe
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import type { BettyCountryCode } from "@/lib/betty/types";
 
-import { BettyHero, KpiCards, Panel, Segmented } from "./betty-exec-parts";
+import { BettyHero, BettyHeroSkeleton, KpiCards, Panel, Segmented } from "./betty-exec-parts";
 import { BettyPageSkeleton, BettyState } from "./betty-state";
 
 /** A question with no recorded source reads as unknown, never as external data. */
@@ -61,32 +61,53 @@ function Question({ item }: { item: AiFirstStatement }) {
   );
 }
 
+function useAiFirst() {
+  const t = useTranslations("betty");
+  return useBettyExecutiveAi(
+    buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`)),
+  );
+}
+
+/** The heading of the AI-first view, over the tab strip. */
+export function BettyAiFirstHero({ country }: { country: BettyCountryCode }) {
+  const t = useTranslations("betty");
+  const query = useAiFirst();
+  if (query.isPending) return <BettyHeroSkeleton />;
+  if (query.isError || !query.data?.aiFirst) return null;
+  const { statements, scope } = query.data.aiFirst;
+  return (
+    <BettyHero
+      id="betty-ai-first-title"
+      title={t("executive.ai.first.title")}
+      copy={t("executive.ai.first.summary", { count: statements.length })}
+      aside={
+        scope !== "" && scope !== country ? (
+          <span className="betty-chip" data-tone="info">
+            {t("executive.ai.first.scope", { scope })}
+          </span>
+        ) : undefined
+      }
+    />
+  );
+}
+
 /**
  * AI First: executive questions connecting internal evidence with external market
  * intelligence, laid out as betty-next's `executive-ai-first.tsx`. The aggregate holds the
  * question, dimension, confidence number, gap flag and source, but not the confidence band or
  * the written detail, so there is no band filter and no expandable detail.
  */
-export function BettyExecutiveAiFirst({
-  country,
-  tabs,
-}: {
-  country: BettyCountryCode;
-  tabs: ReactNode;
-}) {
+export function BettyExecutiveAiFirst() {
   const t = useTranslations("betty");
   const locale = useLocale();
-  const query = useBettyExecutiveAi(
-    buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`)),
-  );
+  const query = useAiFirst();
   const [filter, setFilter] = useState<"all" | "gap">("all");
 
-  if (query.isPending) return <BettyPageSkeleton label={t("loading")} />;
+  if (query.isPending) return <BettyPageSkeleton label={t("loading")} header={false} />;
   const data = query.data;
   if (query.isError || !data?.aiFirst)
     return (
       <section className="grid min-w-0 gap-4" aria-label={t("executive.ai.first.ariaLabel")}>
-        {tabs}
         <div className="betty-panel">
           {query.isError ? (
             <BettyState kind="error" title={t("loadError")} onRetry={() => void query.refetch()} />
@@ -99,7 +120,7 @@ export function BettyExecutiveAiFirst({
       </section>
     );
 
-  const { statements, scope } = data.aiFirst;
+  const { statements } = data.aiFirst;
   const gaps = statements.filter((item) => item.gap);
   const shown = filter === "gap" ? gaps : statements;
   const confidences = statements.flatMap((item) =>
@@ -111,19 +132,6 @@ export function BettyExecutiveAiFirst({
 
   return (
     <section className="grid min-w-0 gap-4" aria-label={t("executive.ai.first.ariaLabel")}>
-      <BettyHero
-        id="betty-ai-first-title"
-        title={t("executive.ai.first.title")}
-        copy={t("executive.ai.first.summary", { count: statements.length })}
-        aside={
-          scope !== "" && scope !== country ? (
-            <span className="betty-chip" data-tone="info">
-              {t("executive.ai.first.scope", { scope })}
-            </span>
-          ) : undefined
-        }
-        tabs={tabs}
-      />
       {data.isEstimate ? (
         <p>
           <span className="betty-chip">{t("executive.ai.estimateNote")}</span>

@@ -81,18 +81,20 @@ export function BettyFutureAction({
         value={active}
         onChange={select}
       />
-      {SECTIONS[active] && <h2 className="betty-section-band">{t(`sections.${active}`)}</h2>}
-      <div className={`grid min-w-0 gap-4 ${active === "readiness" ? "md:grid-cols-2" : ""}`}>
-        {FUTURE_ACTION_PANELS[moduleId]
-          .filter((panel) => panel.tab === active)
-          .map((panel) => (
-            <BettyFutureActionPanel
-              key={panel.id}
-              panel={panel}
-              available={data.available}
-              rows={panel.slice ? data.slices[panel.slice] : []}
-            />
-          ))}
+      <div role="tabpanel" aria-label={t(`tabs.${active}`)} className="grid min-w-0 gap-4">
+        {SECTIONS[active] && <h2 className="betty-section-band">{t(`sections.${active}`)}</h2>}
+        <div className={`grid min-w-0 gap-4 ${active === "readiness" ? "md:grid-cols-2" : ""}`}>
+          {FUTURE_ACTION_PANELS[moduleId]
+            .filter((panel) => panel.tab === active)
+            .map((panel) => (
+              <BettyFutureActionPanel
+                key={panel.id}
+                panel={panel}
+                available={data.available}
+                rows={panel.slice ? data.slices[panel.slice] : []}
+              />
+            ))}
+        </div>
       </div>
       {children}
     </section>

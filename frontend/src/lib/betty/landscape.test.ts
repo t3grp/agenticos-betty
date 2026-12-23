@@ -151,7 +151,7 @@ const noNativeRows = {
   roleDemand: [],
 };
 const syntheticDemographics = (
-  demographics = [
+  demographics: Parameters<typeof buildLandscapeData>[0]["demographics"] = [
     { mix_type: "tenure", label: "0-2 years", count: 30, percent: 40 },
     { mix_type: "tenure", label: "2-5 years", count: 45, percent: 60 },
     { mix_type: "employee_type", label: "Permanent", count: 75, percent: 100 },
@@ -497,13 +497,56 @@ describe("native Landscape projections", () => {
     expect(panels.map((panel) => other.panels[panel]?.length)).toEqual([2, 1, 1]);
     expect(other.panels.career).toEqual([]);
   });
-  it("hides a second share when one hidden row could be worked out from the others", () => {
-    const { tenure } = syntheticDemographics([
-      { mix_type: "tenure", label: "0-2 years", count: 60, percent: 60 },
-      { mix_type: "tenure", label: "2-5 years", count: 37, percent: 37 },
-      { mix_type: "tenure", label: "5-10 years", count: 3, percent: 3 },
-    ]).panels;
-    expect(tenure?.map((row) => row.percent)).toEqual([60, null, null]);
+  const mixOf = (counts: (number | null)[]) => {
+    const total = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+    return counts.map((count, index) => ({
+      label: `Synthetic band ${index}`,
+      count,
+      percent: ((count ?? 0) / total) * 100,
+    }));
+  };
+  it.each([
+    ["one small row beside a zero", [200, 3, 0]],
+    ["two rows of one person", [200, 1, 1]],
+    ["one small row among large ones", [60, 37, 3]],
+    ["a row the import withheld", [200, null]],
+  ])("withholds every share of a mix with %s", (_, counts) => {
+    for (const mix_type of ["tenure", "employee_type", "industry"]) {
+      const data = attachLandscapeNative(
+        syntheticDemographics(mixOf(counts).map((row) => ({ mix_type, ...row }))),
+        noNativeRows,
+        false,
+      );
+      const rows = Object.values(data.panels).flat();
+      expect(rows).toHaveLength(counts.length);
+      expect(rows.every((row) => row.count === null && row.percent === null && row.withheld)).toBe(
+        true,
+      );
+    }
+  });
+  it("keeps the shares of a mix whose only empty row is a true zero", () => {
+    const { tenure } = syntheticDemographics(
+      mixOf([150, 50, 0]).map((row) => ({ mix_type: "tenure", ...row })),
+    ).panels;
+    expect(tenure?.map((row) => row.percent)).toEqual([75, 25, null]);
+  });
+  it("guards a mix that comes from the workbook, past the rows it lists", () => {
+    const employeeType = (counts: number[]) =>
+      buildLandscapeData({
+        composition: {},
+        metrics: [],
+        structure: {},
+        // The workbook replaces this mix, so its small row no longer matters.
+        demographics: [{ mix_type: "employee_type", label: "Replaced", count: 2, percent: 100 }],
+        matrix: [],
+        diagnostics: {
+          chartGroups: [{ charts: [{ id: "employee-type", rows: mixOf(counts) }] }],
+        },
+      }).panels.employeeType!.map((row) => row.percent);
+    expect(employeeType([200, 3])).toEqual([null, null]);
+    expect(employeeType([150, 50])).toEqual([75, 25]);
+    const eleven = employeeType([...Array.from({ length: 10 }, () => 20), 3]);
+    expect(eleven).toEqual(Array.from({ length: 10 }, () => null));
   });
   it("names the level that every listed Sup-Org unit shares, and only then", () => {
     const unit = (level: string) => ({ level, org_unit: "Unit " + level, headcount: 20 });

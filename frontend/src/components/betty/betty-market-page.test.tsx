@@ -148,6 +148,67 @@ describe("Market Signals page", () => {
     expect(names()).toEqual(["Synthetic engineer"]);
   });
 
+  const add = (slice: string, values: Record<string, unknown>[]) =>
+    load(
+      buildScopedMarketData(
+        [
+          ...marketFixtureRows("market").filter((row) => row.slice_key !== slice),
+          ...values.map((payload, index) => ({
+            ...marketFixtureRows("market")[1]!,
+            slice_key: slice,
+            row_key: `${slice}-synthetic-${index}`,
+            payload: JSON.stringify(payload),
+          })),
+        ],
+        "SG",
+        "market",
+      ),
+    );
+
+  it("withholds both review sides of a job title when one is small, also from the sort order", () => {
+    const title = (job_title: string, current: number, former: number, ratings: number) => ({
+      job_title,
+      review_count: current + former,
+      current_review_count: current,
+      former_review_count: former,
+      average_overall_rating: 3.5,
+      average_work_life_balance_rating: 3.2,
+      work_life_balance_count: ratings,
+    });
+    add("glassdoorEmployeeViews", [
+      title("Synthetic tester", 60, 3, 9),
+      title("Synthetic builder", 30, 20, 12),
+    ]);
+    open("data-gallery");
+    const table = screen.getByRole("table", { name: "Employee review segments" });
+    const sort = screen.getByRole("group", { name: "Sort employee review segments" });
+    fireEvent.click(within(sort).getByRole("button", { name: "Current" }));
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.textContent),
+    ).toEqual([
+      "Synthetic builder503.5 of 530203.2 of 5",
+      "Synthetic tester633.5 of 5Withheld (<5)Withheld (<5)Not measured",
+    ]);
+  });
+
+  it("draws no evidence ring over the visible rest", () => {
+    add("notionSentimentSourceCoverage", [
+      { platform: "Synthetic forum", records: 40 },
+      { platform: "Synthetic board", records: 3 },
+    ]);
+    open("quality");
+    const evidence = card("Sentiment evidence coverage");
+    expect(evidence.queryByRole("img")).toBeNull();
+    expect(evidence.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "Synthetic forum40",
+      "Synthetic boardWithheld (<5)",
+    ]);
+    expect(evidence.getByText(/Shares are not shown/)).toBeInTheDocument();
+  });
+
   it("names the country without figures, even when other countries have reviews", () => {
     load(buildScopedMarketData(marketFixtureRows("market", "TH"), "SG", "market"));
     open("overview");

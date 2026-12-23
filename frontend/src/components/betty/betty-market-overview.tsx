@@ -126,7 +126,7 @@ function Workforce({ data }: { data: MarketData }) {
   const hires = trend ? marketNumber(trend, "hire_count", true) : null;
   const departures = trend ? marketNumber(trend, "departure_count", true) : null;
   const growth = (field: string) => {
-    const value = ratePercent(trend, field);
+    const value = ratePercent(trend, field, "ratio");
     if (value === null) return figure(trend, field);
     return `${value > 0 ? "+" : ""}${number(value, "percent")}`;
   };

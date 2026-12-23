@@ -127,6 +127,7 @@ describe("BettyLandscape", () => {
       result.data.atp = [
         { label: "1", fy25: 10, fy26: 12, fy27: 14 },
         { label: "2", fy25: 10, fy26: null, fy27: 14 },
+        { label: "3", fy25: null, fy26: null, fy27: 14 },
       ];
       result.data.comparison = [{ label: "Synthetic Engineering", supply: 60, demand: 25 }];
       return result;
@@ -134,7 +135,10 @@ describe("BettyLandscape", () => {
     render(<BettyLandscape />);
     expect(screen.queryByText("panels.supOrg")).toBeNull();
     expect(screen.getByText("1: FY25 10, FY26 12, FY27 14")).toBeInTheDocument();
-    expect(screen.getByText("withheld: 2: hidden")).toBeInTheDocument();
+    expect(screen.getByText("2: FY25 10, FY27 14, atp.hiddenYears: FY26")).toBeInTheDocument();
+    expect(
+      screen.getByText("withheld: 2: atp.hiddenYears: FY26, 3: atp.hiddenYears: FY25, FY26"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "comparison.title" })).toBeInTheDocument();
   });
   it("renders a matrix with protected industry shares and resets selection with scope", () => {

@@ -412,7 +412,8 @@ export async function fetchBettyLandscapeFromTables(scope: BettyScope): Promise<
   });
   const native = {} as LandscapeNativeRows;
   // Singapore stays with the native tables even when they hold nothing: an empty snapshot is withheld.
-  let ownsDemographics = scope.country === "SG";
+  // So does a picked cluster, because the country's mixes are not the cluster's.
+  let ownsDemographics = scope.country === "SG" || scope.sector !== "all";
   await Promise.all(
     (Object.keys(LANDSCAPE_NATIVE_TABLES) as (keyof LandscapeNativeRows)[]).map(async (key) => {
       if (key === "mdRatio" && scope.sector !== "all") {

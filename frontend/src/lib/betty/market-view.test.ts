@@ -11,6 +11,8 @@ import {
   reviewSegment,
   sectorDemand,
   talentFlow,
+  titleReviewsHidden,
+  titleWorkLife,
 } from "./market-view";
 
 const row = (values: Record<string, unknown>, key = JSON.stringify(values)): MarketRow => ({
@@ -36,6 +38,12 @@ describe("market figures", () => {
     expect(ratePercent(row({ metric_value: 1 }), "metric_value")).toBe(100);
     expect(ratePercent(row({ metric_value: 42.5 }), "metric_value")).toBe(42.5);
     expect(ratePercent(undefined, "metric_value")).toBeNull();
+  });
+
+  it("reads a ratio as a fraction at any size, so growth above 100% keeps its scale", () => {
+    const trend = row({ up: 1.2, down: -0.05 });
+    expect(ratePercent(trend, "up", "ratio")).toBe(120);
+    expect(ratePercent(trend, "down", "ratio")).toBe(-5);
   });
 
   it("ranks largest first, then remainders, then withheld figures without their value", () => {
@@ -157,6 +165,33 @@ describe("employer reviews", () => {
     ];
     expect(reviewSegment(rows, "SG", "all")).toBe(rows[0]);
     expect(reviewSegment(rows, "SG", "former")).toBeUndefined();
+  });
+
+  it("needs ten ratings for the work-life rating of a job title", () => {
+    const title = (count: number | undefined) =>
+      titleWorkLife(row({ average_work_life_balance_rating: 3.6, work_life_balance_count: count }));
+    expect(title(10).average).toBe(3.6);
+    expect(title(9)).toMatchObject({ average: null, hidden: false });
+    expect(title(2)).toMatchObject({ average: null, hidden: true });
+    expect(title(undefined).average).toBeNull();
+  });
+
+  it("withholds current and former reviews together when one of them is under five", () => {
+    const hidden = (current: number, former: number) =>
+      ["review_count", "current_review_count", "former_review_count"].map((field) =>
+        titleReviewsHidden(
+          row({
+            review_count: current + former,
+            current_review_count: current,
+            former_review_count: former,
+          }),
+          field,
+        ),
+      );
+    expect(hidden(40, 3)).toEqual([false, true, true]);
+    expect(hidden(4, 40)).toEqual([false, true, true]);
+    expect(hidden(40, 5)).toEqual([false, false, false]);
+    expect(hidden(40, 0)).toEqual([false, false, false]);
   });
 
   it("puts every country on the latest twelve quarters and leaves thin quarters as gaps", () => {

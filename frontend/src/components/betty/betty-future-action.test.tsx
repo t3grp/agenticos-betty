@@ -51,6 +51,7 @@ describe("BettyFutureAction", () => {
     const view = render(<BettyFutureAction moduleId="into-the-future" />);
     expect(screen.getByText("producerUnavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "tabs.account" }));
+    expect(screen.getByRole("tabpanel", { name: "tabs.account" })).toBeInTheDocument();
     expect(screen.getByText("gatedPanel")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(window.location.search).toContain("tab=account");

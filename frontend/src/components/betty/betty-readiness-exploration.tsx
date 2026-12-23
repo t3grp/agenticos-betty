@@ -66,7 +66,6 @@ export function BettyReadinessExploration({
               );
             })}
           </div>
-          {group.badge ? <p className={`mt-4 ${MUTED}`}>{group.badge}</p> : null}
         </ReadinessPanel>
       ))}
     </div>

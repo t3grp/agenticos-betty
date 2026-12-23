@@ -26,7 +26,7 @@ export function BettyHero({
   copy: ReactNode;
   aside?: ReactNode;
   stats?: readonly Kpi[];
-  tabs: ReactNode;
+  tabs?: ReactNode;
   oneLine?: boolean;
 }) {
   return (
@@ -49,8 +49,18 @@ export function BettyHero({
       ) : stats.length ? (
         <KpiCards cards={stats} stack />
       ) : null}
-      <div className="min-w-0">{tabs}</div>
+      {tabs ? <div className="min-w-0">{tabs}</div> : null}
     </section>
+  );
+}
+
+/** The room a hero takes while its figures load, so the tabs under it stay put. */
+export function BettyHeroSkeleton() {
+  return (
+    <div aria-hidden="true" className="grid gap-2">
+      <div className="betty-skeleton h-8 w-2/3 max-w-xl" />
+      <div className="betty-skeleton h-5 w-1/2 max-w-md" />
+    </div>
   );
 }
 

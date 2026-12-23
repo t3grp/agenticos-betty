@@ -11,8 +11,10 @@ import {
   partnerYears,
   rankedPipeline,
   rankedRows,
+  releasedMix,
   releasedPlan,
   skillDrill,
+  talentFigures,
   type PipelineHorizon,
 } from "@/lib/betty/planning-views";
 import { BettyBarList, BettyMetrics } from "./betty-charts";
@@ -199,7 +201,7 @@ function PartnerAttrition({ rows, data }: ViewProps) {
 
 function LeverMix({ data }: ViewProps) {
   const t = useTranslations("betty.planning");
-  const mix = releasedPlan(data)?.mix;
+  const mix = releasedMix(data);
   if (!mix) return null;
   return (
     <PlanningCard title={t("panels.leverMix")}>
@@ -234,7 +236,9 @@ function LeverMix({ data }: ViewProps) {
 
 function LeverOwners({ data }: ViewProps) {
   const t = useTranslations("betty.planning");
-  const plan = releasedPlan(data);
+  const mix = releasedMix(data);
+  const levers = releasedPlan(data)?.levers;
+  const missing = t(talentFigures(data).joiners.withheld ? "hidden" : "missing");
   return (
     <PlanningCard title={t("panels.leverOwners")} description={t("descriptions.leverOwners")}>
       <div className="overflow-x-auto">
@@ -270,10 +274,8 @@ function LeverOwners({ data }: ViewProps) {
                   </span>
                 </th>
                 <td>{t("unavailable")}</td>
-                <td className="text-right">{plan ? formatShare(plan.mix[lever]) : t("hidden")}</td>
-                <td className="text-right">
-                  {plan ? formatCount((plan.mix[lever] / 100) * plan.joiners) : t("hidden")}
-                </td>
+                <td className="text-right">{mix ? formatShare(mix[lever]) : t("hidden")}</td>
+                <td className="text-right">{levers ? formatCount(levers[lever]) : missing}</td>
               </tr>
             ))}
           </tbody>
@@ -335,7 +337,7 @@ function SkillsNeeded({ rows }: ViewProps) {
 
 function LeverSplit({ data }: ViewProps) {
   const t = useTranslations("betty.planning");
-  const mix = releasedPlan(data)?.mix;
+  const mix = releasedMix(data);
   if (!mix)
     return (
       <BettyStateRow title={t("notAvailable", { title: t("panels.split") })}>

@@ -240,7 +240,12 @@ export function ReadinessDemandSupplyTab({ data }: { data: ReadinessData }) {
               cells: [
                 point.capability,
                 percent(point.demandIndex),
-                percent(point.supplyIndex),
+                <span key="supply">
+                  {percent(point.supplyIndex)}
+                  <span className="sr-only">
+                    {` (${t("quadrant.size")}: ${counts.format(point.supply)})`}
+                  </span>
+                </span>,
                 decision(point.decision),
               ],
             }))}

@@ -11,6 +11,7 @@ import {
   partnerYears,
   pipelineFigures,
   rankedPipeline,
+  releasedMix,
   releasedPlan,
   skillDrill,
   talentFigures,
@@ -89,11 +90,8 @@ describe("released plan", () => {
     ],
     ["a share is missing", (data: PlanningData) => void data.slices.levers!.pop()],
     [
-      "shares are not whole",
-      (data: PlanningData) => {
-        data.slices.levers![0]!.values.value = 39.5;
-        data.slices.levers![1]!.values.value = 30.5;
-      },
+      "the shares do not add up to 100",
+      (data: PlanningData) => void (data.slices.levers![0]!.values.value = 30),
     ],
   ])("withholds the set, and the FY26 total that would give it back, when %s", (_, change) => {
     const data = planningFixtureData();
@@ -102,6 +100,50 @@ describe("released plan", () => {
     const figures = talentFigures(data);
     expect(figures.joiners).toEqual({ value: null, withheld: true });
     expect(figures.prior).toEqual({ value: null, withheld: true });
+  });
+
+  it("accepts fractional shares that add up to 100, give or take their rounding", () => {
+    const data = planningFixtureData();
+    const set = (...shares: number[]) =>
+      shares.forEach((share, index) => (data.slices.levers![index]!.values.value = share));
+    const total = () =>
+      Object.values(releasedPlan(data)!.levers).reduce((sum, count) => sum + count, 0);
+    setKpi(data, "Total Joiners", "FY27", 1000);
+    set(32.5, 27.5, 15, 10, 15);
+    expect(releasedPlan(data)?.levers).toEqual({
+      build: 325,
+      buy: 275,
+      borrow: 150,
+      rent: 100,
+      bot: 150,
+    });
+    set(33.3, 33.3, 11.1, 11.1, 11.1);
+    expect(total()).toBe(1000);
+  });
+
+  it("adds the joiners of each lever up to the joiner total", () => {
+    const data = planningFixtureData();
+    // Rounded one by one, 37.5 and 12.5 would give 251.
+    setKpi(data, "Total Joiners", "FY27", 250);
+    expect(releasedPlan(data)?.levers).toEqual({
+      build: 100,
+      buy: 75,
+      borrow: 38,
+      rent: 25,
+      bot: 12,
+    });
+  });
+
+  it("keeps the lever mix without ATP totals, and withholds it beside joiners when a lever is under five", () => {
+    const data = planningFixtureData();
+    const mix = { build: 40, buy: 30, borrow: 15, rent: 10, bot: 5 };
+    setKpi(data, "Total Joiners", "FY27", 90);
+    expect(releasedMix(data)).toBeNull();
+    data.slices.atpKpis = data.slices.atpKpis!.filter((row) => row.values.metric !== "Ending FTE");
+    expect(releasedMix(data)).toBeNull();
+    data.slices.atpKpis = [];
+    expect(releasedMix(data)).toEqual(mix);
+    expect(releasedPlan(data)).toBeNull();
   });
 
   it("splits joiners by lever only while every lever has five", () => {
@@ -197,6 +239,16 @@ describe("skill drill", () => {
     },
   });
 
+  it("shows the mapped supply the gap is measured from, never the available one", () => {
+    const data = planningFixtureData();
+    data.skills.slices.dashboard_skills_readiness_rollup = [
+      skill("synthetic", 120, 180, { available_supply: 117 }),
+    ];
+    const [row] = skillDrill(derivedPlanning(data, null, null, assumptions));
+    expect(row).toMatchObject({ gap: 60, supply: 120, demand: 180 });
+    expect(Object.values(row!)).not.toContain(117);
+  });
+
   it("drops a skill when any of its three figures is withheld, under five or held for a small pool", () => {
     const data = planningFixtureData();
     data.skills.slices.dashboard_skills_readiness_rollup = [
@@ -204,7 +256,7 @@ describe("skill drill", () => {
       skill("wider", 20, 90),
       skill("few people", 3, 50),
       skill("small gap", 50, 53),
-      skill("hidden supply", 20, 95, { _withheld_fields: ["available_supply"] }),
+      skill("hidden supply", 20, 95, { _withheld_fields: ["mapped_supply"] }),
     ];
     const drill = skillDrill(derivedPlanning(data, null, null, assumptions));
     expect(drill.map((item) => item.key)).toEqual(["wider"]);

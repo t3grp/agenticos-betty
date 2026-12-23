@@ -35,15 +35,26 @@ export function BettyState({
 }
 
 /** A page's shape while its first read is pending, so the layout does not jump when data lands. */
-export function BettyPageSkeleton({ label, panels = 4 }: { label: string; panels?: number }) {
+export function BettyPageSkeleton({
+  label,
+  panels = 4,
+  header = true,
+}: {
+  label: string;
+  panels?: number;
+  /** False where the page already shows its heading above. */
+  header?: boolean;
+}) {
   return (
     <div role="status" aria-label={label} className="grid gap-4">
       <span className="sr-only">{label}</span>
-      <div aria-hidden="true" className="grid gap-3">
-        <div className="betty-skeleton h-8 w-2/3 max-w-xl" />
-        <div className="betty-skeleton h-5 w-1/2 max-w-md" />
-        <div className="betty-skeleton mt-2 h-9 w-full" />
-      </div>
+      {header ? (
+        <div aria-hidden="true" className="grid gap-3">
+          <div className="betty-skeleton h-8 w-2/3 max-w-xl" />
+          <div className="betty-skeleton h-5 w-1/2 max-w-md" />
+          <div className="betty-skeleton mt-2 h-9 w-full" />
+        </div>
+      ) : null}
       <div aria-hidden="true" className="grid gap-4 lg:grid-cols-2">
         {Array.from({ length: panels }, (_, index) => (
           <div key={index} className="betty-panel">

@@ -41,7 +41,9 @@ export function ReadinessLearningTab({ data, scope }: { data: ReadinessData; sco
                   : [{ key: label, label, value: enrolments, accent: false }],
               )}
             />
-            {coverage.unmapped ? (
+            {coverage.unmapped === null ? (
+              <p className={MUTED}>{t("coverage.unmappedWithheld")}</p>
+            ) : coverage.unmapped ? (
               <p className={MUTED}>{t("coverage.unmapped", { count: coverage.unmapped })}</p>
             ) : null}
             {coverage.withheld ? (

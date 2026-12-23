@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/en.json";
-import { BettyBarList, BettyDonut, BettyMetrics } from "./betty-charts";
+import { BettyBarList, BettyBars, BettyDonut, BettyMetrics } from "./betty-charts";
 import { BettyState } from "./betty-state";
 
 const mount = (ui: ReactNode) =>
@@ -34,6 +34,34 @@ describe("Betty charts", () => {
       "aria-expanded",
       "true",
     );
+  });
+
+  it("lists a chart's figures in a hidden table only when asked to", () => {
+    const chart = (rowHeader?: string) => (
+      <BettyBars
+        label="Synthetic shares"
+        rows={[
+          { label: "One", a: 12, b: null },
+          { label: "Two", a: 30, b: 8 },
+        ]}
+        series={[
+          { key: "a", name: "First" },
+          { key: "b", name: "Second" },
+        ]}
+        format={(value) => `${value}%`}
+        rowHeader={rowHeader}
+      />
+    );
+    const view = mount(chart("Name"));
+    const table = screen.getByRole("table", { name: "Synthetic shares" });
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .map((row) => row.textContent),
+    ).toEqual(["NameFirstSecond", "One12%—", "Two30%8%"]);
+    view.unmount();
+    mount(chart());
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("states every share as text beside the ring", () => {

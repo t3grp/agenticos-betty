@@ -36,7 +36,7 @@ export function BettyPlanningMetrics({ children }: { children: ReactNode }) {
         value={view}
         onChange={setView}
       />
-      <div className="betty-panel">
+      <div role="tabpanel" aria-label={t(`metricsTabs.${view}`)} className="betty-panel">
         <BettyState kind="empty" title={t("notAvailable", { title: t("metricsSummary") })}>
           <p>{t("metricsUnavailable")}</p>
           <p className="mt-2">

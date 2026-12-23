@@ -20,6 +20,7 @@ import {
 } from "recharts";
 import { cn } from "@/lib/utils";
 import type { CapabilityGap, ReadinessPoint } from "@/lib/betty/readiness-view";
+import { BettyFigureTable } from "./betty-charts";
 
 const MUTED = "text-[var(--betty-text-muted)]";
 const HUES = [
@@ -141,7 +142,10 @@ export function PairedMeasures({ items }: { items: readonly PairedMeasure[] }) {
   );
 }
 
-/** Dots on two measures, coloured by group and sized by a third. Hover or focus names a dot. */
+/**
+ * Dots on two measures, coloured by group and sized by a third. Hover or click names a dot. Dots take
+ * no focus, so a chart without a table beside it passes `rowHeader` to list every dot in text.
+ */
 export function ReadinessBubbles({
   title,
   points,
@@ -151,6 +155,7 @@ export function ReadinessBubbles({
   formatX,
   formatY,
   headline,
+  rowHeader,
 }: {
   title: string;
   points: readonly ReadinessPoint[];
@@ -161,8 +166,11 @@ export function ReadinessBubbles({
   formatY: (value: number) => string;
   /** The average to print while no dot is active; charts without one show the title only. */
   headline?: { value: string; caption: string };
+  /** What the dots are. Adds a visually hidden table of every dot under that heading. */
+  rowHeader?: string;
 }) {
   const t = useTranslations("betty.readiness.chart");
+  const tReadiness = useTranslations("betty.readiness");
   const [active, setActive] = useState<ReadinessPoint | null>(null);
   const groups = [...new Set(points.map((point) => point.group))];
   const xTicks = niceTicks(Math.max(...points.map((point) => point.x)), 5);
@@ -261,6 +269,20 @@ export function ReadinessBubbles({
           ))}
         </ul>
       )}
+      {rowHeader ? (
+        <BettyFigureTable
+          label={title}
+          columns={[rowHeader, xLabel, yLabel, sizeLabel]}
+          rows={points.map((point) => [
+            point.label,
+            formatX(point.x),
+            formatY(point.y),
+            point.z === null
+              ? tReadiness(point.sizeHidden ? "hidden" : "notMeasured")
+              : oneDecimal.format(point.z),
+          ])}
+        />
+      ) : null}
     </div>
   );
 }
@@ -434,7 +456,14 @@ export function ReadinessRadar({ gaps }: { gaps: readonly CapabilityGap[] }) {
         columns="sm:grid-cols-3"
         items={gaps.map((gap) => ({
           label: gap.label,
-          value: oneDecimal.format(gap.current ?? 0),
+          value: (
+            <>
+              {oneDecimal.format(gap.current ?? 0)}
+              <span className="sr-only">
+                {` (${t("target")}: ${oneDecimal.format(gap.target)})`}
+              </span>
+            </>
+          ),
         }))}
       />
     </div>
@@ -490,30 +519,41 @@ export function PeerTreemap({
   label,
   leaves,
   countries,
+  columns,
 }: {
   label: string;
   leaves: readonly { country: string; label: string; value: number }[];
   countries: readonly string[];
+  /** Headings of the hidden table: market and capability, then people. */
+  columns: readonly [string, string];
 }) {
+  const name = (leaf: (typeof leaves)[number]) => `${leaf.country} · ${leaf.label}`;
   return (
-    <figure role="img" aria-label={label} className="m-0 h-80">
-      <ResponsiveContainer width="100%" height="100%">
-        <Treemap
-          data={leaves.map((leaf) => {
-            const index = countries.indexOf(leaf.country);
-            return {
-              name: `${leaf.country} · ${leaf.label}`,
-              value: leaf.value,
-              color: HUES[index % HUES.length],
-              ink: index === 2 ? "var(--betty-accent-950)" : "#ffffff",
-            };
-          })}
-          dataKey="value"
-          nameKey="name"
-          isAnimationActive={false}
-          content={<PeerTile />}
-        />
-      </ResponsiveContainer>
-    </figure>
+    <div className="min-w-0">
+      <figure role="img" aria-label={label} className="m-0 h-80">
+        <ResponsiveContainer width="100%" height="100%">
+          <Treemap
+            data={leaves.map((leaf) => {
+              const index = countries.indexOf(leaf.country);
+              return {
+                name: name(leaf),
+                value: leaf.value,
+                color: HUES[index % HUES.length],
+                ink: index === 2 ? "var(--betty-accent-950)" : "#ffffff",
+              };
+            })}
+            dataKey="value"
+            nameKey="name"
+            isAnimationActive={false}
+            content={<PeerTile />}
+          />
+        </ResponsiveContainer>
+      </figure>
+      <BettyFigureTable
+        label={label}
+        columns={columns}
+        rows={leaves.map((leaf) => [name(leaf), leaf.value.toLocaleString("en-US")])}
+      />
+    </div>
   );
 }

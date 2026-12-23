@@ -366,7 +366,8 @@ export function LandscapeStructure({ structure }: { structure: LandscapeData["st
     <Panel
       title={title}
       description={
-        structure.total === null
+        // A total over part of the links is not the number of eligible employees.
+        structure.total === null || structure.partial || hidden
           ? t("structureNoteHidden", note)
           : t("structureNote", { ...note, total: counts.format(structure.total) })
       }

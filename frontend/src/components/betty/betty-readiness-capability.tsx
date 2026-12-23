@@ -100,6 +100,15 @@ export function ReadinessCapabilityTab({
   const adjacency = adjacencyPairs(data);
   const holders = capabilityHolders(data);
   const mix = evidenceMix(data);
+  const mixItems = mix.rows.map(({ label, value }) => ({
+    key: label,
+    label: /^assess/i.test(label)
+      ? t("evidence.assessed")
+      : /^self/i.test(label)
+        ? t("evidence.selfReported")
+        : readableLabel(label),
+    value,
+  }));
   const outOfScope = outOfScopeRows(data);
   const topRows = topByDemand(capabilities);
   const scoreText = (value: number) => `${oneDecimal.format(value)}/100`;
@@ -148,12 +157,12 @@ export function ReadinessCapabilityTab({
             ]}
             max={100}
             format={percent}
+            rowHeader={t("capability")}
           />
           <ul className={`mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs ${MUTED}`}>
-            {depth.map(({ label, tier, deep }) => (
+            {depth.map(({ label, tier }) => (
               <li key={label} className="flex items-center gap-2">
                 {label}
-                <span className="sr-only">{percent(deep)}</span>
                 <span className="betty-chip" data-tone={TIER_TONE[tier]}>
                   {t(`depth.${tier}`)}
                 </span>
@@ -176,6 +185,7 @@ export function ReadinessCapabilityTab({
             max={100}
             height={288}
             format={percent}
+            rowHeader={t("capability")}
           />
           <ReadinessNote>
             {t("notes.specialist")}
@@ -203,6 +213,7 @@ export function ReadinessCapabilityTab({
             sizeLabel={t("evidence.lowSignal")}
             formatX={count}
             formatY={(value) => `${count(value)}/100`}
+            rowHeader={t("capability")}
             headline={{
               value: `${count(points.reduce((sum, point) => sum + point.y, 0) / points.length)}/100`,
               caption: t("evidence.average"),
@@ -281,6 +292,7 @@ export function ReadinessCapabilityTab({
             series={[{ key: "value", name: t("people"), color: YELLOW }]}
             height={288}
             format={count}
+            rowHeader={t("capability")}
           />
           <ReadinessNote>
             {t("notes.risk")}
@@ -291,23 +303,23 @@ export function ReadinessCapabilityTab({
     },
     {
       key: "evidence",
-      shown: mix.length > 0,
+      shown: mix.rows.length > 0,
       render: (wide) => (
         <ReadinessPanel title={t("panels.evidence")} wide={wide}>
-          <BettyDonut
-            label={t("panels.evidence")}
-            format={count}
-            items={mix.map(({ label, value }) => ({
-              key: label,
-              label: /^assess/i.test(label)
-                ? t("evidence.assessed")
-                : /^self/i.test(label)
-                  ? t("evidence.selfReported")
-                  : readableLabel(label),
-              value,
-            }))}
-          />
-          <ReadinessNote>{t("notes.mix")}</ReadinessNote>
+          {mix.complete ? (
+            <BettyDonut label={t("panels.evidence")} format={count} items={mixItems} />
+          ) : (
+            <BettyBarList
+              label={t("panels.evidence")}
+              metricLabel={t("people")}
+              format={count}
+              items={mixItems}
+            />
+          )}
+          <ReadinessNote>
+            {mix.complete ? null : `${t("evidence.partial")} `}
+            {t("notes.mix")}
+          </ReadinessNote>
         </ReadinessPanel>
       ),
     },
@@ -386,6 +398,7 @@ export function ReadinessCapabilityTab({
       ) : null}
       {capabilities.length ? (
         <CapabilityTerrain
+          key={country}
           rows={proficiencyRows(data).map((row) => ({
             capability: capabilityLabel(row),
             level: readinessText(row, "proficiency_level"),
@@ -440,7 +453,12 @@ function PeerBenchmark({ peers, country }: { peers: ReadinessData["peers"]; coun
           ))}
         </dl>
         {leaves.length ? (
-          <PeerTreemap label={t("peers.chart")} leaves={leaves} countries={ordered} />
+          <PeerTreemap
+            label={t("peers.chart")}
+            leaves={leaves}
+            countries={ordered}
+            columns={[t("peers.leaf"), t("people")]}
+          />
         ) : null}
         {of > shown ? (
           <p className={`text-xs ${MUTED}`}>{t("peers.topOf", { shown, count: of })}</p>

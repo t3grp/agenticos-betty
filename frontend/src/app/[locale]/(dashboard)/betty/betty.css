@@ -688,7 +688,37 @@
   scroll-padding-block: 24px;
   padding: 16px clamp(16px, 2.5vw, 28px) 28px;
 }
+.betty-ask-launcher {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 44;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--betty-accent-500);
+  color: #fff;
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 10%),
+    0 4px 6px -4px rgb(0 0 0 / 10%);
+}
+/* The platform assistant keeps the corner where a workspace has one. */
+@media (min-width: 48rem) {
+  body:has([data-assistant-launcher]:not(.hidden)) .betty-ask-launcher {
+    right: 36px;
+    bottom: 100px;
+  }
+}
+.betty-ask-launcher:hover {
+  background: var(--betty-accent-600);
+}
 @media (max-width: 896px) {
+  /* Room to scroll the last line out from under the floating button. */
+  .betty-workspace:has(> .betty-ask-launcher) .betty-content {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
   .betty-workspace {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
@@ -747,6 +777,7 @@
   }
 }
 @media print {
+  .betty-ask-launcher,
   .betty-navigation {
     display: none;
   }

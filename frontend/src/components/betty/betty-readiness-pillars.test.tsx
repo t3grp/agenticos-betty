@@ -115,7 +115,7 @@ describe("readiness pillars", () => {
 });
 
 describe("readiness exploration", () => {
-  it("draws every chart that has rows and names where the group comes from", () => {
+  it("draws every chart that has rows and prints no workbook badge", () => {
     const groups = buildReadinessExploration({
       chartGroups: [
         { ...READINESS_EXPLORATION_PAYLOAD.chartGroups[0], badge: "Synthetic workbook" },
@@ -124,7 +124,7 @@ describe("readiness exploration", () => {
     render(<BettyReadinessExploration groups={groups} />);
     expect(screen.getByRole("heading", { name: "Skills exploration" })).toBeInTheDocument();
     expect(screen.getByText("Synthetic cloud")).toBeInTheDocument();
-    expect(screen.getByText("Synthetic workbook")).toBeInTheDocument();
+    expect(screen.queryByText("Synthetic workbook")).toBeNull();
     expect(screen.queryByText("Record volume by sheet")).toBeNull();
   });
   it("tells an empty gallery apart from a failed read, which can be retried", () => {
