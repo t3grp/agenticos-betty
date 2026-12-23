@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import AuthContext, Perm
 from app.db.models.virtual_table import VirtualTableRecord
-from app.repositories import resource_grant_repo, virtual_table_repo
+from app.repositories import betty_planning, resource_grant_repo, virtual_table_repo
 from app.repositories import virtual_table_relation as relation_repo
 from app.repositories.virtual_table import RecordCells
 from app.schemas.virtual_table import (
@@ -142,8 +142,11 @@ async def linked_table_access(
     await arm_if_set(db, deadline)
     table = await virtual_table_repo.get_table(db, table_id, organization_id=ctx.organization_id)
     await arm_if_set(db, deadline)
-    if table is None or not await resolve_access(
-        db, ctx, table, Perm.TABLES_VIEW, resource_type=TABLE
+    # An indirect lookup must not copy a snapshot into a different table.
+    if (
+        table is None
+        or table.name == betty_planning.TABLE_NAME
+        or not await resolve_access(db, ctx, table, Perm.TABLES_VIEW, resource_type=TABLE)
     ):
         return None
     await arm_if_set(db, deadline)

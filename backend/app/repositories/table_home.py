@@ -24,6 +24,7 @@ from app.db.models.table_view import TableView
 from app.db.models.task_board import TaskBoard
 from app.db.models.user import User
 from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
+from app.repositories import betty_planning
 from app.schemas.virtual_table import TableScope
 
 
@@ -37,6 +38,8 @@ def _board(*kinds: str, scope_id: UUID | None = None) -> ColumnElement[bool]:
 def _written_by_an_agent() -> ColumnElement[bool]:
     return exists().where(
         VirtualTableRecord.organization_id == VirtualTable.organization_id,
+        # This tab is computed before row visibility is known.
+        VirtualTable.name != betty_planning.TABLE_NAME,
         VirtualTableRecord.table_id == VirtualTable.id,
         or_(
             VirtualTableRecord.created_source["kind"].astext == "agent",

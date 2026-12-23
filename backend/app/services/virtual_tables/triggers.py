@@ -48,7 +48,7 @@ from app.db.models.virtual_table_trigger import (
 from app.db.models.workflow import Workflow, WorkflowStatus, WorkflowVersion
 from app.db.models.workflow_run import WorkflowRun, WorkflowRunTrigger
 from app.db.table_rls import bind_table_access, require_table_connection_role, table_rls_state
-from app.repositories import member_repo, virtual_table_repo
+from app.repositories import betty_planning, member_repo, virtual_table_repo
 from app.repositories import user as user_repo
 from app.repositories import virtual_table_trigger as trigger_repo
 from app.repositories import workflow as workflow_repo
@@ -801,6 +801,10 @@ class TableTriggerConsumer:
                 self.db, trigger.table_id, organization_id=trigger.organization_id
             ),
         )
+        # Events include before-images and may be delivered after withdrawal.
+        if table.name == betty_planning.TABLE_NAME:
+            await record(AdmissionStatus.FILTERED, AdmissionReason.ROW_POLICY)
+            return None
         columns = await self._columns(table)
         fire = await self._fire_context(trigger, table, principal_user)
         if fire is None:

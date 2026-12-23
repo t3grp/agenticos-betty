@@ -27,8 +27,8 @@ from app.db.models.resource_grant import GrantLevel
 from app.db.models.virtual_table import VirtualTable
 from app.db.table_rls import bind_table_access
 from app.db.updates import writable
+from app.repositories import betty_planning, table_view_repo, virtual_table_repo
 from app.repositories import table_home as table_home_repo
-from app.repositories import table_view_repo, virtual_table_repo
 from app.repositories import task as task_repo
 from app.repositories import virtual_table_relation as relation_repo
 from app.schemas.virtual_table import (
@@ -363,7 +363,7 @@ class TableOperations(Operations):
         """
         visibility: dict[UUID, ColumnElement[bool] | bool] = {}
         for item in items:
-            if item.row_policy is None:
+            if item.row_policy is None and item.name != betty_planning.TABLE_NAME:
                 continue
             try:
                 extra = await view_expression(
@@ -478,6 +478,10 @@ class TableOperations(Operations):
                     message="Choose a shared saved view of this table as its default"
                 )
         if "name" in changes and changes["name"] != table.name:
+            # The importer resolves this reserved table by name. A rename must
+            # never turn retained snapshots back into an ordinary table.
+            if betty_planning.TABLE_NAME in (table.name, changes["name"]):
+                raise BadRequestError(message="The planning import table name is reserved")
             await self._claim_name(ctx, changes["name"])
         table = await virtual_table_repo.update_table(self.db, table=table, update_data=changes)
         await record_audit(
@@ -630,6 +634,9 @@ class TableOperations(Operations):
             # A new version, an audit row and a bumped `schema_version` would make every other
             # client's `expected_version` stale for a change that changed nothing.
             return self._read(table, previous, can_edit=True)
+        if table.name == betty_planning.TABLE_NAME:
+            # Type conversions inspect every stored cell, including retired rows.
+            raise BadRequestError(message="The planning import schema is fixed")
         await self._check_references(ctx, columns, previous)
         change = diff(previous, columns)
         self._refuse_policy_column_change(table, columns, change)
@@ -1053,6 +1060,9 @@ class TableOperations(Operations):
         table = await self._load_table(ctx, table_id, Perm.TABLES_EDIT)
         self._ensure_live(table)
         await self._ensure_manages_board(ctx, table)
+        # A conversion preview samples retained cells before any write.
+        if table.name == betty_planning.TABLE_NAME:
+            raise BadRequestError(message="The planning import schema is fixed")
         if data.expected_version != table.schema_version:
             raise SchemaVersionConflictError(
                 expected_version=data.expected_version, current_version=table.schema_version

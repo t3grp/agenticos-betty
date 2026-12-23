@@ -19,7 +19,7 @@ from uuid import UUID
 from app.core.exceptions import AuthorizationError, NotFoundError
 from app.core.permissions import AuthContext, Perm
 from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
-from app.repositories import virtual_table_repo
+from app.repositories import betty_planning, virtual_table_repo
 from app.schemas.virtual_table import RecordBodyRead, RecordBodyUpdate
 from app.services.virtual_tables import quotas
 from app.services.virtual_tables._base import Operations
@@ -99,6 +99,10 @@ class BodyOperations(Operations):
         *,
         for_update: bool = False,
     ) -> VirtualTableRecord:
+        # Free-form page bodies have no publication marker. They can outlive
+        # the snapshot for a reused key, including on a no-op write.
+        if table.name == betty_planning.TABLE_NAME:
+            raise NotFoundError(message="Record not found", details={"record_id": record_id})
         record = await virtual_table_repo.get_record_with_body(
             self.db,
             record_id,

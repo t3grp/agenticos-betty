@@ -2,7 +2,11 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildPlanningData, planningMix } from "@/lib/betty/planning";
 import { planningJoiners } from "@/lib/betty/planning-derived";
-import { planningFixtureData, planningFixtureRows } from "@/lib/betty/planning-fixtures";
+import {
+  planningFixtureData,
+  planningFixtureRows,
+  withheldPlanningFixtureRows,
+} from "@/lib/betty/planning-fixtures";
 import { BettyScenario } from "./betty-scenario";
 import { BettyAutomation } from "./betty-automation";
 import { BettyJtbd } from "./betty-jtbd";
@@ -12,6 +16,7 @@ const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-planning", () => ({ useBettyPlanning: hook }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
 vi.mock("next-intl", () => ({
+  useLocale: () => "en-US",
   useTranslations: () => (key: string, values?: Record<string, string | number>) =>
     key === "scenario.draftName" ? `Draft ${values?.number}` : key,
 }));
@@ -43,15 +48,38 @@ describe("dedicated planning views", () => {
     expect(screen.getByText("drafts.empty")).toBeInTheDocument();
   });
   it("renders Automation lever owners as pending for every lever", () => {
+    state.scope += "&tab=lever-owners";
     render(<BettyAutomation />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("titles.automation");
-    expect(screen.getByText("panels.leverOwners")).toBeInTheDocument();
+    expect(screen.getByLabelText("joiners")).toHaveAttribute("step", "120");
+    fireEvent.change(screen.getByLabelText("joiners"), { target: { value: "120" } });
+    expect(within(screen.getByLabelText("panels.inflow")).getByText("48")).toBeInTheDocument();
+    const flow = screen.getByText("panels.joinerFlow", { selector: "h2" });
+    expect(flow.parentElement).toHaveTextContent("48");
     const owners = within(screen.getByLabelText("panels.leverOwners"));
     for (const lever of ["build", "buy", "borrow", "rent", "bot"])
       expect(owners.getByText(`labels.${lever}`)).toBeInTheDocument();
     expect(owners.getAllByText("unavailable")).toHaveLength(5);
     expect(owners.getByText("owners.pending")).toBeInTheDocument();
+    expect(owners.getByText("48")).toBeInTheDocument();
+    expect(owners.getByText("40.0%")).toBeInTheDocument();
     expect(hook).toHaveBeenCalledWith("automation", { country: "SG", sector: "all" });
+  });
+  it("omits both joiner views, shares, width styles and controls for an unsafe plan", () => {
+    state.scope += "&tab=lever-owners";
+    hook.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: buildPlanningData(withheldPlanningFixtureRows(), "SG"),
+    });
+    render(<BettyAutomation />);
+    expect(screen.queryByLabelText("joiners")).toBeNull();
+    for (const key of ["leverMix", "leverOwners", "inflow", "joinerFlow"]) {
+      const panel = screen.getByText(`panels.${key}`, { selector: "h2" }).parentElement!;
+      expect(panel).not.toHaveTextContent(/[0-9%]/);
+      expect(panel.querySelector("[style]")).toBeNull();
+    }
+    expect(screen.getByLabelText("panels.outflow")).toHaveTextContent("70.0%");
   });
   it("renders JTBD per-country sections for the page country, cross-country pending", () => {
     render(<BettyJtbd />);
@@ -179,6 +207,7 @@ describe("planning view states", () => {
     fireEvent.click(screen.getByRole("button", { name: "drafts.save" }));
     expect(storedDrafts()[0]).toMatchObject({ mix: null, joiners: null, snapshot: null });
     scenario.unmount();
+    state.scope += "&tab=lever-owners";
     const automation = render(<BettyAutomation />);
     expect(screen.getByText("empty")).toBeInTheDocument();
     const owners = within(screen.getByLabelText("panels.leverOwners"));
@@ -193,7 +222,7 @@ describe("planning view states", () => {
   });
   it("never turns a withheld count or lever share into a number", () => {
     const withheld = planningFixtureRows().map((row) =>
-      row.slice_key === "levers" || row.slice_key === "themeMap" ? { ...row, withheld: true } : row,
+      row.slice_key === "leversV2" || row.slice_key === "themeMap" ? { ...row, withheld: true } : row,
     );
     hook.mockReturnValue({
       isPending: false,

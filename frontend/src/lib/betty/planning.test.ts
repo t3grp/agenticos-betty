@@ -8,14 +8,20 @@ import {
   fetchBettyPlanning,
   jtbdCountrySections,
   leverOwnerWorkflow,
+  planningAllocation,
   planningMetric,
+  PLANNING_SLICES,
   planningMix,
   privateEstimates,
   rebalanceScenarioLevers,
   resolveDraftConflict,
   SCENARIO_PRESETS,
 } from "./planning";
-import { planningFixtureData, planningFixtureRows } from "./planning-fixtures";
+import {
+  planningFixtureData,
+  planningFixtureRows,
+  withheldPlanningFixtureRows,
+} from "./planning-fixtures";
 import { derivedPlanning, planningJoiners } from "./planning-derived";
 import { readBettyRows, type BettyRow } from "./tables-source";
 import { emptyReadiness, fetchBettyReadiness } from "./readiness";
@@ -41,6 +47,7 @@ const assumptions = {
   confidence: "Medium" as const,
 };
 const SNAPSHOT = "2026-11-16T00:00:00Z";
+const marker = [{ snapshot_at: SNAPSHOT }];
 function aggregateRow(overrides: BettyRow): BettyRow {
   return {
     country_code: "SG",
@@ -120,7 +127,9 @@ describe("planning aggregate adapter and arithmetic", () => {
     expect(labels).toEqual(["MD", "Senior Manager", "Manager"]);
   });
   it("reads scoped aggregates through Tables and reuses existing scenario producers", async () => {
-    vi.mocked(readBettyRows).mockResolvedValue(planningFixtureRows());
+    vi.mocked(readBettyRows)
+      .mockResolvedValueOnce(marker)
+      .mockResolvedValue(planningFixtureRows());
     const fixture = planningFixtureData();
     vi.mocked(fetchBettyReadiness).mockResolvedValue(fixture.skills);
     vi.mocked(fetchBettyMarket).mockResolvedValue(fixture.demand);
@@ -132,10 +141,23 @@ describe("planning aggregate adapter and arithmetic", () => {
         filters: [
           { column: "country_code", op: "eq", value: "SG" },
           { column: "sector_scope", op: "eq", value: "all" },
+          { column: "snapshot_at", op: "eq", value: SNAPSHOT },
+          { column: "slice_key", op: "in", value: [...PLANNING_SLICES, "__scope__"] },
         ],
       }),
     );
     expect(fetchBettyMarket).toHaveBeenCalledWith("ddss-sea", { country: "SG", sector: "all" });
+  });
+  it("reads only marker metadata if the current snapshot is ambiguous", async () => {
+    vi.mocked(readBettyRows).mockResolvedValueOnce([...marker, ...marker]);
+    expect(await fetchBettyPlanning("automation", { country: "SG", sector: "all" })).toEqual(
+      emptyPlanning(),
+    );
+    expect(readBettyRows).toHaveBeenCalledTimes(1);
+    expect(readBettyRows).toHaveBeenCalledWith(
+      "agg_planning_native",
+      expect.objectContaining({ columns: ["snapshot_at"], limit: 2 }),
+    );
   });
   it("refuses sector substitution without reading country data", async () => {
     expect(await fetchBettyPlanning("automation", { country: "TH", sector: "hps" })).toEqual(
@@ -242,23 +264,25 @@ describe("planning aggregate adapter and arithmetic", () => {
     ];
     const secondPage = [
       aggregateRow({
-        slice_key: "atpKpis",
-        row_key: "joiners",
+        slice_key: "atpKpisV2",
+        row_key: "ending",
         payload: JSON.stringify({
-          label: "Total Joiners",
-          metric: "Total Joiners",
+          label: "Ending FTE",
+          metric: "Ending FTE",
           period: "FY27",
           count: 240,
           unit: "count",
         }),
       }),
     ];
-    vi.mocked(readBettyRows).mockImplementation(async (_sourceName, options) =>
-      options.skip === 0 ? firstPage : secondPage,
-    );
+    vi.mocked(readBettyRows)
+      .mockResolvedValueOnce(marker)
+      .mockImplementation(async (_sourceName, options) =>
+        options.skip === 0 ? firstPage : secondPage,
+      );
     const data = await fetchBettyPlanning("automation", { country: "SG", sector: "all" });
     expect(readBettyRows).toHaveBeenNthCalledWith(
-      2,
+      3,
       "agg_planning_native",
       expect.objectContaining({ skip: 100 }),
     );
@@ -270,22 +294,26 @@ describe("planning aggregate adapter and arithmetic", () => {
     expect(fetchBettyMarket).not.toHaveBeenCalled();
   });
   it("refuses a planning aggregate that does not end within the paging bound", async () => {
-    vi.mocked(readBettyRows).mockResolvedValue(Array.from({ length: 100 }, () => themeRow(0)));
+    vi.mocked(readBettyRows)
+      .mockResolvedValueOnce(marker)
+      .mockResolvedValue(Array.from({ length: 100 }, () => themeRow(0)));
     const run = fetchBettyPlanning("automation", { country: "SG", sector: "all" });
     await expect(run).rejects.toThrow("paging bound");
-    expect(readBettyRows).toHaveBeenCalledTimes(20);
+    expect(readBettyRows).toHaveBeenCalledTimes(21);
   });
   it("refuses a current career aggregate that does not end within the paging bound", async () => {
     const fixture = planningFixtureData();
     vi.mocked(fetchBettyReadiness).mockResolvedValue(fixture.skills);
     vi.mocked(fetchBettyMarket).mockResolvedValue(fixture.demand);
     const careerPage = Array.from({ length: 100 }, () => careerRow({}));
-    vi.mocked(readBettyRows).mockImplementation(async (sourceName) =>
-      sourceName === "agg_sg_landscape_career" ? careerPage : planningFixtureRows(),
-    );
+    vi.mocked(readBettyRows)
+      .mockResolvedValueOnce(marker)
+      .mockImplementation(async (sourceName) =>
+        sourceName === "agg_sg_landscape_career" ? careerPage : planningFixtureRows(),
+      );
     const run = fetchBettyPlanning("scenario", { country: "SG", sector: "all" });
     await expect(run).rejects.toThrow("Current career aggregate exceeds Tables paging bound");
-    expect(readBettyRows).toHaveBeenCalledTimes(21);
+    expect(readBettyRows).toHaveBeenCalledTimes(22);
   });
   it("builds the current pyramid from the latest career snapshot across pages", async () => {
     const firstPage = [
@@ -302,10 +330,12 @@ describe("planning aggregate adapter and arithmetic", () => {
     const fixture = planningFixtureData();
     vi.mocked(fetchBettyReadiness).mockResolvedValue(fixture.skills);
     vi.mocked(fetchBettyMarket).mockResolvedValue(fixture.demand);
-    vi.mocked(readBettyRows).mockImplementation(async (sourceName, options) => {
-      if (sourceName !== "agg_sg_landscape_career") return planningFixtureRows();
-      return options.skip === 0 ? firstPage : secondPage;
-    });
+    vi.mocked(readBettyRows)
+      .mockResolvedValueOnce(marker)
+      .mockImplementation(async (sourceName, options) => {
+        if (sourceName !== "agg_sg_landscape_career") return planningFixtureRows();
+        return options.skip === 0 ? firstPage : secondPage;
+      });
     const data = await fetchBettyPlanning("scenario", { country: "SG", sector: "all" });
     expect(readBettyRows).toHaveBeenCalledWith(
       "agg_sg_landscape_career",
@@ -328,9 +358,11 @@ describe("planning aggregate adapter and arithmetic", () => {
     const fixture = planningFixtureData("TH");
     vi.mocked(fetchBettyReadiness).mockResolvedValue(fixture.skills);
     vi.mocked(fetchBettyMarket).mockResolvedValue(fixture.demand);
-    vi.mocked(readBettyRows).mockResolvedValue(planningFixtureRows("TH"));
+    vi.mocked(readBettyRows)
+      .mockResolvedValueOnce(marker)
+      .mockResolvedValue(planningFixtureRows("TH"));
     const data = await fetchBettyPlanning("scenario", { country: "TH", sector: "all" });
-    expect(readBettyRows).toHaveBeenCalledTimes(1);
+    expect(readBettyRows).toHaveBeenCalledTimes(2);
     expect(fetchBettyReadiness).toHaveBeenCalledWith({ country: "TH", sector: "all" });
     expect(fetchBettyMarket).toHaveBeenCalledWith("ddss-sea", { country: "TH", sector: "all" });
     expect(data.slices.currentPyramid).toEqual(fixture.slices.currentPyramid);
@@ -376,14 +408,50 @@ describe("planning aggregate adapter and arithmetic", () => {
       bot: 8,
     });
   });
-  it("gives leftover joiners to the largest remainders, then pools small cells", () => {
-    const rows = allocateJoiners({ build: 40, buy: 30, borrow: 15, rent: 10, bot: 5 }, 37);
-    expect(rows.map((row) => [row.key, row.values.count])).toEqual([
-      ["build", 15],
-      ["buy", 11],
-      ["borrow", 5],
-      ["__pooled__", 6],
-    ]);
+  it("rejects the entire linked set, including retained raw shares, before projection", () => {
+    expect(PLANNING_SLICES).not.toContain("levers");
+    expect(PLANNING_SLICES).not.toContain("atpKpis");
+    const rows = withheldPlanningFixtureRows();
+    rows.push(aggregateRow({ slice_key: "levers", payload: "not-json" }));
+    const data = buildPlanningData(rows, "SG");
+    expect(data.slices.levers).toBeUndefined();
+    expect(planningJoiners(data)).toBeNull();
+    expect(data.slices.atpKpis?.some((row) => row.values.metric === "Total Joiners")).toBe(false);
+    expect(allocateJoiners({ build: 40, buy: 30, borrow: 15, rent: 10, bot: 5 }, 37)).toEqual([]);
+    expect(derivedPlanning(data, null, null, assumptions).slices.exitMix).toHaveLength(2);
+  });
+  it("only exposes complete positions separated by safe per-lever differences", () => {
+    const data = planningFixtureData();
+    const plan = planningAllocation(data)!;
+    expect(plan.range).toEqual({ min: 120, max: 240, step: 120 });
+    const low = derivedPlanning(data, plan.mix, 120, assumptions).slices.joinerFlow!;
+    const high = derivedPlanning(data, plan.mix, 240, assumptions).slices.joinerFlow!;
+    expect(low.map((row) => row.values.count)).toEqual([48, 36, 18, 12, 6]);
+    high.forEach((row, i) => {
+      expect(Number(row.values.count) - Number(low[i]!.values.count)).toBeGreaterThanOrEqual(5);
+    });
+    for (const n of [1, 37, 119, 121, 239, 241, 360]) {
+      expect(planningAllocation(data, n)).toBeNull();
+      expect(derivedPlanning(data, plan.mix, n, assumptions).slices.joinerFlow).toEqual([]);
+    }
+  });
+  it("rejects incomplete, ambiguous and masked inputs and a small carried balance", () => {
+    const data = planningFixtureData();
+    const levers = data.slices.levers!;
+    data.slices.levers = [...levers, levers[0]!];
+    expect(planningMix(data)).toBeNull();
+    data.slices.levers = levers;
+    levers[0]!.values.value = 39;
+    expect(planningMix(data)).toBeNull();
+    levers[0]!.values.value = 40;
+    levers[0]!.withheld = true;
+    levers[0]!.values._withheld_fields = [];
+    expect(planningMix(data)).toBeNull();
+    levers[0]!.withheld = false;
+    data.slices.atpKpis![0]!.values.count = 244;
+    expect(planningMix(data)).toBeNull();
+    data.slices.atpKpis![0]!.values.count = 245;
+    expect(planningMix(data)).not.toBeNull();
   });
   it("refuses a lever share outside 0 to 100 and a mix with no weight at all", () => {
     const data = planningFixtureData();

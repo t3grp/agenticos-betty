@@ -22,7 +22,11 @@ const data = (rows, slice, country = "SG") =>
   rows
     .filter((r) => r.country_code === country && r.slice_key === slice)
     .map((r) => r.payload);
-check((await read()).length === 4, "empty scopes retain four markers");
+const empty = await read();
+check(
+  empty.length === 4 && empty.every((row) => row.scope_marker && row.payload.planning === 2),
+  "empty scopes publish four current planning markers",
+);
 await db.exec(
   "insert into betty_workforce.source_files values('new','atp_hc_fact','2026-11-16','other'),('old','atp_hc_fact','2026-01-01','other')",
 );
@@ -71,7 +75,7 @@ check(
   "secondary suppression in each year",
 );
 check(
-  !data(rows, "atpKpis").some((p) => p.count === 53),
+  !data(rows, "atpKpisV2").some((p) => p.count === 53),
   "parent total does not reveal hidden child",
 );
 check(
@@ -214,10 +218,40 @@ check(
   !data(rows, "pipelineThemes").some((p) => p.label === "MOU theme"),
   "unpriced MOU not converted to zero",
 );
+const planHidden = (result) =>
+  data(result, "leversV2").length === 0 &&
+  !data(result, "atpKpisV2").some((p) => p.metric === "Total Joiners");
+check(planHidden(rows), "missing joiner denominator blocks shares");
+await fact("Additional", 190);
+await db.exec(`
+  update betty_workforce.atp_hc_fact set fy27=245
+  where country='SG' and org_unit_3='Total' and metric_name='Ending FTE';
+  insert into betty_workforce.atp_hc_fact values('SG','Total',null,'Total Joiners',null,null,37,'new');
+`);
+check(planHidden(await read()), "small allocation hides the complete set");
+await db.exec("update betty_workforce.atp_hc_fact set fy27=241 where metric_name='Total Joiners'");
+check(planHidden(await read()), "small carried complement hides the complete set");
+await db.exec("update betty_workforce.atp_hc_fact set fy27=240 where metric_name='Total Joiners'");
+rows = await read();
 check(
-  data(rows, "levers").find((p) => p.label === "Build")?.value === 40,
-  "lever scalar shares projected",
+  data(rows, "leversV2").length === 5 &&
+    data(rows, "leversV2").find((p) => p.label === "Build")?.value === 40 &&
+    data(rows, "atpKpisV2").some((p) => p.metric === "Total Joiners" && p.count === 240) &&
+    !rows.some((r) => ["levers", "atpKpis"].includes(r.slice_key)) &&
+    !JSON.stringify(rows).includes("private-"),
+  "safe plan releases all five scalar shares and target without legacy payloads",
 );
+await db.exec(`
+  update betty_workforce.reference_datasets
+  set payload=jsonb_set(payload, '{levers,bot,share}', '4'::jsonb)
+  where dataset_key='m5.levers';
+`);
+check(planHidden(await read()), "non-normalized shares cannot create a partial allocation");
+await db.exec(`
+  update betty_workforce.reference_datasets
+  set payload=payload #- '{levers,bot}' where dataset_key='m5.levers';
+`);
+check(planHidden(await read()), "missing lever blocks other shares");
 await db.query(
   "insert into betty_workforce.atp_hc_fact values('ID','Total',null,'Total Attrition %',30,30,30,'new')",
 );

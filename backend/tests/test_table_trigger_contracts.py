@@ -219,6 +219,7 @@ def _trigger_decide_setup(monkeypatch, *, values, role="member"):
         author_id=_TRIGGER_MEMBER,
     )
     table = SimpleNamespace(
+        name="Trigger source",
         id=_TRIGGER_TABLE,
         organization_id=_TRIGGER_ORG,
         owner_user_id=_TRIGGER_OTHER,
@@ -248,6 +249,25 @@ def _trigger_decide_setup(monkeypatch, *, values, role="member"):
         return_value=(SimpleNamespace(id=_TRIGGER_RUN), _TRIGGER_ENTRY)
     )
     return consumer, trigger, event, snapshot, admitted
+
+
+async def test_planning_updates_never_forward_a_previous_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    consumer, trigger, event, _, admitted = _trigger_decide_setup(
+        monkeypatch, values=str(_TRIGGER_MEMBER), role="owner"
+    )
+    _vt_repo.get_table.return_value.name = "Betty · agg_planning_native"
+    trigger.execution_principal_user_id = _TRIGGER_MEMBER
+    snapshot = _Happened(
+        event="updated", values={}, before={"payload": "withdrawn"}, author_id=_TRIGGER_MEMBER
+    )
+    result = await consumer._decide(
+        trigger, event, snapshot, None, principal_user=None, locked_principal_user_id=_TRIGGER_MEMBER
+    )
+    assert result is None
+    consumer.runs.admit_pinned.assert_not_awaited()
+    assert admitted.await_args.kwargs["reason"] == _AdmissionReason.ROW_POLICY.value
 
 
 async def test_a_trigger_does_not_fire_for_a_row_its_publisher_cannot_see(monkeypatch):
@@ -495,6 +515,7 @@ async def test_a_trigger_redacts_both_snapshots_when_the_destination_policy_is_i
     setup = _trigger_links_setup(monkeypatch)
     source = _vt_repo.get_table.return_value
     destination = SimpleNamespace(
+        name="Trigger target",
         id=setup.link.link_table_id,
         schema_version=1,
         row_policy={"rule": "assignee"},

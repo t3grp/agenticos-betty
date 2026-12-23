@@ -14,8 +14,8 @@ beforeEach(() => {
 describe("native planning modules", () => {
   it("resets local joiner inputs when the country scope changes", () => {
     const view = render(<BettyPlanning moduleId="automation" />);
-    fireEvent.change(screen.getByLabelText("joiners"), { target: { value: "100" } });
-    expect(screen.getByLabelText("joiners")).toHaveValue("100");
+    fireEvent.change(screen.getByLabelText("joiners"), { target: { value: "120" } });
+    expect(screen.getByLabelText("joiners")).toHaveValue("120");
     state.scope = "country=TH&sector=all";
     hook.mockReturnValue({ isPending: false, isError: false, data: planningFixtureData("TH") });
     view.rerender(<BettyPlanning moduleId="automation" />);

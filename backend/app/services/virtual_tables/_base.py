@@ -8,7 +8,7 @@ from app.core.exceptions import AuthorizationError, NotFoundError
 from app.core.permissions import AuthContext, Perm
 from app.db.models.virtual_table import VirtualTable
 from app.db.table_rls import bind_table_access
-from app.repositories import virtual_table_repo
+from app.repositories import betty_planning, virtual_table_repo
 from app.schemas.resource_grant import as_visibility
 from app.schemas.virtual_table import ColumnDef, TableRead
 from app.services.access import TABLE, resolve_access
@@ -74,6 +74,16 @@ class Operations:
         if table is None or not allowed:
             raise NotFoundError(message="Table not found", details={"table_id": table_id})
         return table
+
+    @staticmethod
+    def _deny_planning_history(table: VirtualTable) -> None:
+        """A reused planning key does not republish the previous snapshot's history.
+
+        Revisions, attached content and job results have no country publication
+        marker. Even a currently visible record cannot authorize those reads.
+        """
+        if table.name == betty_planning.TABLE_NAME:
+            raise NotFoundError(message="Table not found", details={"table_id": table.id})
 
     async def _can_edit(self, ctx: AuthContext, table: VirtualTable) -> bool:
         """Whether this caller may edit this specific table, resolved server-side.

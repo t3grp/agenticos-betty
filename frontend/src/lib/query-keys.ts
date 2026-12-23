@@ -192,7 +192,7 @@ export const qk = {
     appAvailability: (activeOrgId: string | null) =>
       ["betty", "app-availability", activeOrgId] as const,
     planning: (moduleId: string, country: string, sector: string) =>
-      ["betty", "planning", moduleId, country, sector] as const,
+      ["betty", "planning", "v2", moduleId, country, sector] as const,
     futureAction: (moduleId: string, country: string, sector: string) =>
       ["betty", "futureAction", moduleId, country, sector] as const,
     market: (moduleId: string, country: string, sector: string) =>
