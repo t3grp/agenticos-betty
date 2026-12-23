@@ -215,7 +215,7 @@ export function BettyExecutive({ initialTab = "summary" }: { initialTab?: ExecTa
 
       <div className="grid gap-6 xl:grid-cols-2">
         {isVisible("m1-business-strategy") && (
-          <article className="grid gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+          <article className="betty-panel grid gap-3">
             <h2 className="text-base font-semibold text-[var(--betty-text)]">
               {t("executive.scopeChart.title")}
             </h2>
@@ -261,7 +261,7 @@ export function BettyExecutive({ initialTab = "summary" }: { initialTab?: ExecTa
           </article>
         )}
 
-        <article className="grid gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+        <article className="betty-panel grid gap-3">
           <h2 className="text-base font-semibold text-[var(--betty-text)]">
             {t("executive.confidenceChart.title")}
           </h2>
@@ -298,10 +298,7 @@ export function BettyExecutive({ initialTab = "summary" }: { initialTab?: ExecTa
           ) : (
             <ul className="grid gap-3 md:grid-cols-2">
               {data.insights.map((insight) => (
-                <li
-                  key={insight.headline}
-                  className="grid content-start gap-2 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-                >
+                <li key={insight.headline} className="betty-panel grid content-start gap-2">
                   <h3 className="text-sm font-semibold text-[var(--betty-text)]">
                     {insight.headline}
                   </h3>

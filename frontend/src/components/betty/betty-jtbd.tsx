@@ -31,10 +31,7 @@ function BettyJtbdCountries() {
   if (query.isPending || query.isError || !query.data) return null;
   const sections = jtbdCountrySections(query.data);
   return (
-    <section
-      aria-label={t("jtbdCountries.title")}
-      className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-    >
+    <section aria-label={t("jtbdCountries.title")} className="betty-panel">
       <h2 className="mb-4 font-semibold">{t("jtbdCountries.title")}</h2>
       {sections.map((section) => (
         <div key={section.country} className="mb-4">

@@ -7,8 +7,7 @@ import { ResponsiveContainer, Sankey } from "recharts";
 import type { MappedRoleFamilies, PyramidOverlay } from "@/lib/betty/landscape-supplements";
 import type { LandscapeData, LandscapeLink, LandscapePoint } from "@/lib/betty/landscape";
 
-const CARD =
-  "min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 md:col-span-2";
+const CARD = "betty-panel md:col-span-2";
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 type MatrixCell = { level: string; industry: string; count: number | null };
 
@@ -220,7 +219,7 @@ export function LandscapeStructure({ structure }: { structure: LandscapeData["st
       {links.length ? (
         <details open className="overflow-x-auto">
           <summary className="mb-3 cursor-pointer text-sm">{t("structureTable")}</summary>
-          <table className="w-full text-sm">
+          <table className="betty-table">
             <caption className="sr-only">{t("structure")}</caption>
             <thead>
               <tr>
@@ -296,7 +295,7 @@ export function LandscapePyramidOverlay({
       </p>
       <div className="grid min-w-0 gap-4 lg:grid-cols-4">
         <div className="min-w-0 lg:col-span-3">
-          <table className="w-full text-sm">
+          <table className="betty-table">
             <caption className="sr-only">{t("comparison.title")}</caption>
             <thead>
               <tr>
@@ -403,7 +402,7 @@ export function LandscapeDiamondOverlay({
   return (
     <article className={CARD}>
       <h2 className="mb-4 font-semibold">{t("panels.diamond")}</h2>
-      <table className="w-full text-sm">
+      <table className="betty-table">
         <caption className="sr-only">{t("panels.diamond")}</caption>
         <thead>
           <tr>

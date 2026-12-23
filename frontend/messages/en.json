@@ -36407,6 +36407,13 @@
     }
   },
   "betty": {
+    "state": {
+      "retry": "Try again"
+    },
+    "chart": {
+      "showAll": "Show all {count}",
+      "showLess": "Show less"
+    },
     "whatsNew": {
       "figures": {
         "gated": "Account figures stay withheld until their data source is connected."
@@ -38055,7 +38062,9 @@
           "empty": "No data is available for this scope.",
           "snapshot": "Imported or synthetic snapshot data. This is not a live source connection."
         },
-        "bettySettings": "Betty settings"
+        "bettySettings": "Betty settings",
+        "singapore": "Singapore",
+        "asiaOceania": "Asia Oceania"
       }
     },
     "planning": {

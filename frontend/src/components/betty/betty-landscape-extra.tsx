@@ -6,7 +6,7 @@ import type { LandscapeData, LandscapePoint } from "@/lib/betty/landscape";
 import { buildPyramidOverlay, type MappedRoleFamilies } from "@/lib/betty/landscape-supplements";
 import { LandscapePyramidOverlay } from "./betty-landscape-charts";
 
-const CARD = "min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5";
+const CARD = "betty-panel";
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const percent = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 1,
@@ -347,7 +347,7 @@ export function LandscapeContent({
   return (
     <article className={CARD + " md:col-span-2"}>
       <h2 className="mb-4 font-semibold">{t("content.title")}</h2>
-      <table className="w-full text-sm">
+      <table className="betty-table">
         <caption className="sr-only">{t("content.note", { country })}</caption>
         <thead>
           <tr>
@@ -499,7 +499,7 @@ export function LandscapeMdRatio({ rows }: { rows: LandscapePoint[] }) {
           <dd className="mt-1 text-lg font-semibold">{display(ratio)}</dd>
         </div>
       </dl>
-      <table className="w-full text-sm">
+      <table className="betty-table">
         <caption className="sr-only">{t("panels.mdRatio")}</caption>
         <thead>
           <tr>

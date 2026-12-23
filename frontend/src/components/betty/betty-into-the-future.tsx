@@ -30,7 +30,7 @@ function BettyFutureSkillsGate() {
   const gate = seaGateStatus();
   if (gate.enforced) return null;
   return (
-    <section className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+    <section className="betty-panel">
       <h2 className="mb-2 font-semibold">{t("seaGate.title")}</h2>
       <p className="text-sm text-[var(--betty-text-muted)]">{t("seaGate.note")}</p>
     </section>
@@ -41,10 +41,7 @@ function BettyFutureSkillsLenses() {
   const t = useTranslations("betty.futureAction");
   const [lens, setLens] = useState<FutureSkillsLens | "all">("all");
   return (
-    <section
-      aria-label={t("lenses.label")}
-      className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-    >
+    <section aria-label={t("lenses.label")} className="betty-panel">
       <h2 className="mb-4 font-semibold">{t("lenses.label")}</h2>
       <div className="flex gap-2 overflow-x-auto pb-2">
         {(["all", ...FUTURE_SKILLS_LENSES] as const).map((option) => (

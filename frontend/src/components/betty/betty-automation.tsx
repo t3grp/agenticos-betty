@@ -28,10 +28,7 @@ function BettyLeverOwners() {
   if (query.isPending || query.isError || !query.data) return null;
   const owners = leverOwnerWorkflow(query.data);
   return (
-    <section
-      aria-label={t("panels.leverOwners")}
-      className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-    >
+    <section aria-label={t("panels.leverOwners")} className="betty-panel">
       <h2 className="mb-4 font-semibold">{t("panels.leverOwners")}</h2>
       <ul className="space-y-2 text-sm">
         {owners.map((owner) => (

@@ -50,7 +50,7 @@ export function BettyReadinessPillars({
   const tSourceCopy = useTranslations("betty.sourceCopy");
   if (isError) {
     return (
-      <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
+      <article className="betty-panel xl:col-span-2">
         <h2 className="font-semibold">{t("pillars.title")}</h2>
         <p role="alert" className="mt-2 text-sm text-[var(--betty-text-muted)]">
           {t("loadError")}
@@ -60,7 +60,7 @@ export function BettyReadinessPillars({
   }
   if (!pillars) {
     return (
-      <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
+      <article className="betty-panel xl:col-span-2">
         <h2 className="font-semibold">{t("pillars.title")}</h2>
         <p className="mt-2 text-sm text-[var(--betty-text-muted)]">{t("pillars.pending")}</p>
       </article>
@@ -78,7 +78,7 @@ export function BettyReadinessPillars({
     ]),
   ) as Record<ReadinessRuleAction, number>;
   return (
-    <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
+    <article className="betty-panel xl:col-span-2">
       <h2 className="font-semibold">{t("pillars.title")}</h2>
       {pillars.draft && (
         <p className="mt-2 text-sm text-[var(--betty-text-muted)]">{t("pillars.draft")}</p>
@@ -122,7 +122,7 @@ export function BettyReadinessPillars({
           )}
           {pillar.capabilities.length ? (
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="betty-table">
                 <caption className="sr-only">
                   {pillar.displayCopy === "unassigned"
                     ? tSourceCopy("readiness.unassigned")
@@ -267,10 +267,7 @@ export function BettyReadinessExploration({
           )}
           <div className="grid min-w-0 gap-4 xl:grid-cols-2">
             {group.charts.map((chart) => (
-              <article
-                key={chart.id}
-                className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-              >
+              <article key={chart.id} className="betty-panel">
                 <h3 className="mb-4 font-semibold">
                   {chart.fallbackTitleIndex
                     ? tSourceCopy("readiness.exploration.chartFallback", {
@@ -278,7 +275,7 @@ export function BettyReadinessExploration({
                       })
                     : chart.title}
                 </h3>
-                <table className="w-full text-sm">
+                <table className="betty-table">
                   <caption className="sr-only">
                     {chart.fallbackTitleIndex
                       ? tSourceCopy("readiness.exploration.chartFallback", {

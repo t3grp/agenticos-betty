@@ -22,14 +22,14 @@ export function BettyReadinessPanel({
 }) {
   const t = useTranslations("betty.readiness");
   return (
-    <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+    <article className="betty-panel">
       <h2 className="mb-4 font-semibold">{t(`panels.${panel.id}`)}</h2>
       {panel.id === "calendar" && <BettyReadinessCalendar rows={rows} />}
       {(panel.id === "radar" || panel.id === "decision" || panel.id === "pressure") && (
         <BettyReadinessChart rows={rows} radar={panel.id === "radar"} />
       )}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="betty-table">
           <caption className="sr-only">{t(`panels.${panel.id}`)}</caption>
           <thead>
             <tr>

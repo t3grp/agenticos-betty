@@ -34,10 +34,7 @@ function BettyScenarioWorkspace({ simulator }: { simulator: PlanningSimulatorSta
   const data = query.data;
   const snapshot = data.snapshot;
   return (
-    <section
-      aria-label={t("missionControl.title")}
-      className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-    >
+    <section aria-label={t("missionControl.title")} className="betty-panel">
       <h2 className="mb-4 font-semibold">{t("missionControl.title")}</h2>
       <p className="mb-2 text-sm text-[var(--betty-text-muted)]">
         {t("missionControl.programmeNote")}

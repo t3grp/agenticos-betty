@@ -30,16 +30,25 @@ import type { ReadinessData } from "@/lib/betty/readiness";
 import type { ActionData } from "@/lib/betty/future-action";
 import type { MarketData } from "@/lib/betty/market";
 import type { Phase3Data } from "@/lib/betty/phase3";
+import type { SynthesisData } from "@/lib/betty/synthesis";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import { BettyScopeFilters } from "./betty-scope-filters";
 
 type HeaderData =
-  BettyBootstrapResponse | LandscapeData | ReadinessData | MarketData | ActionData | Phase3Data;
+  | BettyBootstrapResponse
+  | LandscapeData
+  | ReadinessData
+  | MarketData
+  | ActionData
+  | Phase3Data
+  | SynthesisData;
 type HeaderStatus = "syncing" | "unavailable" | "pending" | "empty" | "snapshot";
 
 function containsEvidence(data: HeaderData): boolean {
   if ("spine" in data) return data.spine.length > 0;
   if ("slices" in data) return Object.values(data.slices).some((rows) => rows.length > 0);
+  if ("tables" in data)
+    return Object.values(data.tables).some((table) => (table?.rows.length ?? 0) > 0);
   if ("panels" in data)
     return (
       Object.values(data.panels).some((rows) => rows.length > 0) ||
@@ -50,6 +59,16 @@ function containsEvidence(data: HeaderData): boolean {
     data.data.scope.countries.some((country) => country.scopedHeadcount > 0)
   );
 }
+
+/** Reference pages read no scoped figures, so betty-next shows no data status on them. */
+const STATIC_MODULES: ReadonlySet<BettyModuleId> = new Set([
+  "architecture",
+  "data-flow",
+  "internal",
+  "account-vision",
+  "insights-to-be-tested",
+  "jobs-research",
+]);
 
 /** Observe the module's existing query. This header does not issue another request or invent a live state. */
 function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
@@ -70,13 +89,15 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
               ? qk.betty.futureAction(moduleId, scope.country, scope.sector)
               : moduleId === "phase3"
                 ? qk.betty.phase3()
-                : qk.betty.market(moduleId, scope.country, scope.sector);
+                : moduleId === "synthesis"
+                  ? qk.betty.synthesis(scope.country)
+                  : qk.betty.market(moduleId, scope.country, scope.sector);
   const query = useSyncExternalStore(
     (notify) => client.getQueryCache().subscribe(notify),
     () => client.getQueryState<HeaderData>(queryKey),
     () => undefined,
   );
-  if (moduleId === "jobs-research" || !BETTY_BUILT_MODULES.has(moduleId)) return null;
+  if (STATIC_MODULES.has(moduleId) || !BETTY_BUILT_MODULES.has(moduleId)) return null;
   // The future-action page creates its query on mount; before that the module reports no state.
   if (isFutureAction && !query) return null;
   const status: HeaderStatus =
@@ -141,34 +162,37 @@ function BettyProfileMenu() {
   );
 }
 
+/** Toolbar titles that follow the rail label rather than the module's own title, as in betty-next. */
+const TITLE_KEYS: Partial<Record<BettyModuleId, string>> = {
+  exec: "exec",
+  landscape: "landscape",
+  readiness: "readiness",
+  market: "market",
+  automation: "planning",
+  scenario: "scenario",
+  jtbd: "jobs",
+  "ddss-sea": "demand",
+  "into-the-future": "future",
+};
+
 /** Frozen control order with the existing native account and notification actions. */
 export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
   const t = useTranslations("betty");
   const reasonId = useId();
   const navigationModule = bettyNavigationModule(moduleId);
-  const planningLabel =
-    navigationModule === "automation"
-      ? "planning"
-      : navigationModule === "scenario"
-        ? "scenario"
-        : navigationModule === "jtbd"
-          ? "jobs"
-          : undefined;
+  const titleKey = TITLE_KEYS[navigationModule];
+  const deck = useSearchParams().get("deck");
+  const accountDeck =
+    moduleId === "account-vision" ? (deck === "singapore" ? "singapore" : "asiaOceania") : null;
   return (
     <header className="betty-toolbar" data-boardui-workspace-toolbar>
       <div className="betty-toolbar-heading">
         <p className="betty-toolbar-title" data-testid="betty-toolbar-title">
-          {["skills-gap", "reskilling"].includes(navigationModule)
-            ? t("shell.nav.readiness")
-            : ["pipeline", "clients"].includes(navigationModule)
-              ? t("shell.nav.market")
-              : ["exec", "landscape", "readiness", "market"].includes(navigationModule)
-                ? t(`shell.nav.${navigationModule}`)
-                : planningLabel
-                  ? t(`shell.nav.${planningLabel}`)
-                  : moduleId === "ddss-sea"
-                    ? t("shell.nav.demand")
-                    : t(`modules.${moduleId}.title`)}
+          {accountDeck
+            ? t(`shell.header.${accountDeck}`)
+            : titleKey
+              ? t(`shell.nav.${titleKey}`)
+              : t(`modules.${moduleId}.title`)}
         </p>
       </div>
       <div

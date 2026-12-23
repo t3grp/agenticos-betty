@@ -138,7 +138,7 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
         ))}
       </dl>
 
-      <article className="grid gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+      <article className="betty-panel grid gap-3">
         <h3 className="text-base font-semibold text-[var(--betty-text)]">
           {t("executive.ai.first.questions")}
         </h3>

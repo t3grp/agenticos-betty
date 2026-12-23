@@ -54,7 +54,7 @@ export function BettyMarketPanel({ panel, rows }: { panel: MarketPanel; rows: Ma
             .filter(Boolean)
             .join(" · ") || t("unavailable");
   return (
-    <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+    <article className="betty-panel">
       <h2 className="mb-4 font-semibold">{t(`panels.${panel.id}`)}</h2>
       {rows.length === 0 ? (
         <p className="text-sm text-[var(--betty-text-muted)]">{t("unavailable")}</p>
@@ -79,7 +79,7 @@ export function BettyMarketPanel({ panel, rows }: { panel: MarketPanel; rows: Ma
             </div>
           )}
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="betty-table">
               <caption className="sr-only">{t(`panels.${panel.id}`)}</caption>
               <thead>
                 <tr>

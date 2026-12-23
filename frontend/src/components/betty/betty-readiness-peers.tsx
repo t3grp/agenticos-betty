@@ -39,7 +39,7 @@ export function BettyReadinessPeers({
   );
   if (!capabilities.size) return null;
   return (
-    <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
+    <article className="betty-panel xl:col-span-2">
       <h2 className="font-semibold">{t("panels.peer")}</h2>
       <div className="my-4 flex flex-wrap gap-2">
         {METRICS.map((field) => (
@@ -55,7 +55,7 @@ export function BettyReadinessPeers({
         ))}
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="betty-table">
           <caption className="sr-only">{t("panels.peer")}</caption>
           <thead>
             <tr>

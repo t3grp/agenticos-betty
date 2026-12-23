@@ -23,10 +23,7 @@ function BettyApprovedInputsDetail() {
   const inputs = approvedInputsStatus();
   if (inputs.status !== "pending") return null;
   return (
-    <section
-      aria-label={t("approvedInputs.title")}
-      className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-    >
+    <section aria-label={t("approvedInputs.title")} className="betty-panel">
       <h2 className="mb-4 font-semibold">{t("approvedInputs.title")}</h2>
       <p className="text-sm text-[var(--betty-text-muted)]">{t("approvedInputs.pending")}</p>
     </section>

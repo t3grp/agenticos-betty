@@ -64,7 +64,7 @@ const PANELS: Record<(typeof TABS)[number], Panel[]> = {
     { key: "keyTalent", unit: "count" },
   ],
 };
-const CARD = "min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5";
+const CARD = "betty-panel";
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const decimals = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const percentages = new Intl.NumberFormat("en-US", {
@@ -130,7 +130,7 @@ function LandscapePanel({
       {countryOnly && (
         <p className="mb-3 text-xs text-[var(--betty-text-muted)]">{t("countryDiagnostics")}</p>
       )}
-      <table className="w-full text-sm">
+      <table className="betty-table">
         <caption className="sr-only">{t(`panels.${panel.key}`)}</caption>
         <thead className="text-xs text-[var(--betty-text-muted)]">
           <tr>

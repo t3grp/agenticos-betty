@@ -62,7 +62,7 @@ export function BettySkillsGapQuadrant({
   const tSourceCopy = useTranslations("betty.sourceCopy");
   if (!points.length) return null;
   return (
-    <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
+    <article className="betty-panel xl:col-span-2">
       <h2 className="mb-4 font-semibold">{t("panels.decision")}</h2>
       <svg
         role="img"
@@ -89,7 +89,7 @@ export function BettySkillsGapQuadrant({
           </circle>
         ))}
       </svg>
-      <table className="w-full text-sm">
+      <table className="betty-table">
         <caption className="sr-only">{t("panels.decision")}</caption>
         <thead>
           <tr>

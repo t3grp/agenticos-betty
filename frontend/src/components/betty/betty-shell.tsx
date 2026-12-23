@@ -1,10 +1,19 @@
 "use client";
 
-import { Suspense, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { useTranslations } from "next-intl";
 import { Library, Network } from "lucide-react";
-import { usePathname } from "@/lib/locale-navigation";
-import { bettyModuleForPath } from "@/lib/betty/modules";
+import { Link, usePathname } from "@/lib/locale-navigation";
+import { BETTY_SEARCH_MODULES, bettyModuleForPath, bettyModulePath } from "@/lib/betty/modules";
+import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { BettyHeader } from "./betty-header";
 import { BettyModuleNav } from "./betty-module-nav";
 
@@ -38,6 +47,18 @@ export function BettyShell({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
+  const setSearchGroup = useCommandPaletteStore((state) => state.setPageGroup);
+  // Registered from inside the access gate, so Betty's labels reach only a caller who may read them.
+  useEffect(() => {
+    setSearchGroup({
+      heading: t("sectionLabel"),
+      items: BETTY_SEARCH_MODULES.map(({ module, labelKey }) => ({
+        label: t(`shell.nav.${labelKey}`),
+        href: bettyModulePath(module),
+      })),
+    });
+    return () => setSearchGroup(null);
+  }, [setSearchGroup, t]);
   function close() {
     setOpen(false);
     toggle.current?.focus();
@@ -137,10 +158,14 @@ export function BettyShell({
                 <Library aria-hidden="true" size={20} />
                 <span>{t("shell.library")}</span>
               </button>
-              <button type="button" disabled className="betty-nav-entry">
+              <Link
+                href={bettyModulePath("data-flow")}
+                className="betty-nav-entry"
+                aria-current={currentModule === "data-flow" ? "page" : undefined}
+              >
                 <Network aria-hidden="true" size={20} />
                 <span>{t("shell.how")}</span>
-              </button>
+              </Link>
             </div>
           </div>
         </div>

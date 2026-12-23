@@ -166,12 +166,12 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
 
       <PostureCards posture={maturity.posture} />
 
-      <article className="grid gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+      <article className="betty-panel grid gap-3">
         <h3 className="text-base font-semibold text-[var(--betty-text)]">
           {t("executive.ai.maturity.dimensions")}
         </h3>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="betty-table">
             <thead>
               <tr className="text-left text-[var(--betty-text-muted)]">
                 <th scope="col" className="pb-3 font-normal">
@@ -229,10 +229,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
       {insights === null ? null : (
         <>
           {insights.columns.map((column) => (
-            <article
-              key={column.key}
-              className="grid gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-            >
+            <article key={column.key} className="betty-panel grid gap-3">
               <h3 className="text-base font-semibold text-[var(--betty-text)]">{column.title}</h3>
               <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {column.metrics.map((metric) => (
@@ -272,10 +269,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
                 ] as const
               ).map(([title, items]) =>
                 items.length ? (
-                  <article
-                    key={title}
-                    className="grid content-start gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-                  >
+                  <article key={title} className="betty-panel grid content-start gap-3">
                     <h3 className="text-base font-semibold text-[var(--betty-text)]">
                       {t(`executive.ai.maturity.${title}`)}
                     </h3>
@@ -293,7 +287,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
           {insights.dumbbell.length === 0 &&
           insights.literacy.length === 0 &&
           insights.fluency.length === 0 ? null : (
-            <article className="grid gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+            <article className="betty-panel grid gap-3">
               <h3 className="text-base font-semibold text-[var(--betty-text)]">
                 {t("executive.ai.maturity.programmes")}
               </h3>

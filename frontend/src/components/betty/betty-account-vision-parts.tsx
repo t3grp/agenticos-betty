@@ -11,7 +11,7 @@ function Head({ children }: { children: string }) {
 export function LeversHeader() {
   const t = useTranslations("betty.accountVision");
   return (
-    <table className="w-full text-sm">
+    <table className="betty-table">
       <thead>
         <tr className="border-b border-[var(--betty-border)] text-left text-[var(--betty-text)]">
           <Head>{t("levers.lever")}</Head>

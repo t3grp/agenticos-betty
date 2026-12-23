@@ -46,7 +46,7 @@ export function BettyFutureActionPanel({
     return column.kind === "days" ? t("days", { value }) : value;
   };
   return (
-    <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+    <article className="betty-panel">
       <h2 className="font-semibold">{t(`panels.${panel.id}.title`)}</h2>
       {panel.description && (
         <p className="mt-1 text-sm text-[var(--betty-text-muted)]">
@@ -57,7 +57,7 @@ export function BettyFutureActionPanel({
         <p className="mt-4 text-sm text-[var(--betty-text-muted)]">{notice}</p>
       ) : (
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="betty-table">
             <caption className="sr-only">{t(`panels.${panel.id}.title`)}</caption>
             <thead>
               <tr>

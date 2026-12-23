@@ -165,7 +165,7 @@ function DataSourcesPanel() {
         <p role="status">{t("dataSources.empty")}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="betty-table">
             <caption className="sr-only">{t("dataSources.title")}</caption>
             <thead>
               <tr>
@@ -232,7 +232,7 @@ function DataDiscrepanciesPanel() {
         <p role="status">{t("discrepancies.empty")}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="betty-table">
             <caption className="sr-only">{t("discrepancies.title")}</caption>
             <thead>
               <tr>

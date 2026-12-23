@@ -50,7 +50,7 @@ export function AggregatePanel({
 }) {
   const t = useTranslations("betty.aggregate");
   return (
-    <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+    <article className="betty-panel">
       <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">
           {title}
@@ -118,7 +118,7 @@ export function AggregateTableView({ table, caption }: { table: AggregateTable; 
   const t = useTranslations("betty.aggregate");
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="betty-table">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
