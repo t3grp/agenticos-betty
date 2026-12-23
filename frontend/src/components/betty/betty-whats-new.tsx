@@ -1,6 +1,5 @@
 import { getTranslations } from "next-intl/server";
 
-import { Badge } from "@/components/ui/badge";
 import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
 import {
   groupUpdatesByMonth,
@@ -13,10 +12,10 @@ const DAY = new Intl.DateTimeFormat("en-SG", { day: "numeric", month: "short", t
 
 type Kind = "feature" | "fix" | "update";
 /** A kind the feed does not name reads as an update. */
-const KIND_VARIANT: Record<Kind, "default" | "success" | "secondary"> = {
-  feature: "default",
-  fix: "success",
-  update: "secondary",
+const KIND_TONE: Record<Kind, "brand" | "good" | undefined> = {
+  feature: "brand",
+  fix: "good",
+  update: undefined,
 };
 
 function kindOf(kind: string): Kind {
@@ -46,12 +45,12 @@ function UpdateItem({
             {DAY.format(day)}
           </time>
         ) : null}
-        <Badge variant={KIND_VARIANT[kindOf(update.kind)]}>{kindLabel}</Badge>
+        <span className="betty-chip" data-tone={KIND_TONE[kindOf(update.kind)]}>
+          {kindLabel}
+        </span>
       </div>
       <h3 className="text-sm font-medium">{title}</h3>
-      <p className="text-sm leading-relaxed whitespace-pre-line text-[var(--betty-text-muted)]">
-        {body}
-      </p>
+      <p className="text-sm whitespace-pre-line text-[var(--betty-text-muted)]">{body}</p>
     </li>
   );
 }
@@ -67,15 +66,13 @@ export async function BettyWhatsNew({
   const months = groupUpdatesByMonth(updates);
 
   return (
-    <section aria-label={t("title")} className="mx-auto grid w-full max-w-3xl min-w-0 gap-8">
+    <section aria-label={t("title")} className="mx-auto grid w-full max-w-3xl min-w-0 gap-8 p-6">
       <header className="grid gap-2">
-        <h1 className="text-xl font-semibold tracking-tight" data-tour="betty-whats-new">
+        <h1 className="text-2xl font-semibold" data-tour="betty-whats-new">
           {t("title")}
         </h1>
-        <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">{t("description")}</p>
-        <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
-          {t("figures.gated")}
-        </p>
+        <p className="text-sm text-[var(--betty-text-muted)]">{t("description")}</p>
+        <p className="text-sm text-[var(--betty-text-muted)]">{t("figures.gated")}</p>
       </header>
       {months.length === 0 ? (
         <p className="text-sm text-[var(--betty-text-muted)]">{t("empty")}</p>
@@ -84,8 +81,10 @@ export async function BettyWhatsNew({
         const label =
           month.key === null ? t("earlier") : MONTH.format(new Date(`${month.key}-01T00:00:00Z`));
         return (
-          <section key={month.key ?? "earlier"} aria-label={label} className="grid gap-3">
-            <h2 className="text-sm font-semibold">{label}</h2>
+          <section key={month.key ?? "earlier"} aria-label={label} className="grid min-w-0 gap-2">
+            <h2 className="border-b border-[var(--betty-border)] pt-0.5 pb-2 text-xs font-semibold text-[var(--betty-text-muted)]">
+              {label}
+            </h2>
             <ol className="m-0 grid list-none p-0">
               {month.updates.map((update) => (
                 <UpdateItem

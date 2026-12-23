@@ -36407,6 +36407,15 @@
     }
   },
   "betty": {
+    "state": {
+      "retry": "Try again",
+      "withheld": "Unavailable under disclosure policy"
+    },
+    "chart": {
+      "showAll": "Show all {count}",
+      "showLess": "Show less",
+      "withheld": "Withheld: {rows}."
+    },
     "whatsNew": {
       "figures": {
         "gated": "Account figures stay withheld until their data source is connected."
@@ -37378,45 +37387,17 @@
           "workforceSplitUnderReview": "Workforce split is under review",
           "capabilityEvidenceLimited": "Capability evidence is limited in the current report scope",
           "externalSignalsLimited": "External market signals are limited in the current report scope",
-          "actionOptionsLimited": "Build, buy, borrow, and rent options are limited in the current report scope"
+          "actionOptionsLimited": "Build, buy, borrow, and rent options are limited in the current report scope",
+          "latestSnapshot": "Latest source snapshot"
         }
       }
     },
     "executive": {
-      "title": "Executive",
       "tabs": {
         "maturity": "AI Maturity",
         "aiFirst": "AI First",
         "ariaLabel": "Executive summary views"
       },
-      "subtitle": "{country} · {sector}",
-      "kpi": {
-        "source": "Source headcount",
-        "scoped": "In scope",
-        "excluded": "Excluded",
-        "pending": "Insights pending review"
-      },
-      "scopeChart": {
-        "title": "Headcount in scope",
-        "note": "Share of source headcount the scope reconciles. Excluded records are shown, not dropped.",
-        "aria": "Stacked bar: in-scope headcount against excluded headcount for the selected country.",
-        "inScope": "In scope",
-        "excluded": "Excluded"
-      },
-      "confidenceChart": {
-        "title": "Insights by confidence",
-        "aria": "Bar chart: number of insights at each confidence level.",
-        "count": "{count, plural, =1 {# insight} other {# insights}}"
-      },
-      "insights": {
-        "title": "Strategic takeaways",
-        "empty": "No insights for this scope.",
-        "evidence": "Evidence",
-        "recommendation": "Recommended action",
-        "confidence": "Confidence",
-        "review": "Review state"
-      },
-      "footer": "Source: {source}. Generated {time} SGT.",
       "scopeUnavailable": "Sector evidence is not available for this scope.",
       "ai": {
         "estimateNote": "Some figures on this view are estimates.",
@@ -37433,18 +37414,18 @@
           "scope": "Regional ({scope})",
           "priorityQuestions": "Priority questions",
           "dataGaps": "Data gaps",
-          "dataGapsDetail": "Questions with a Betty AI data gap.",
           "meanConfidence": "Mean confidence",
           "meanConfidenceDetail": "Mean of the published confidence values.",
           "questions": "Questions",
           "filterQuestions": "Filter questions",
           "filterAll": "All {count}",
-          "confidence": "Confidence {value}%",
+          "confidence": "Data confidence",
           "dataGap": "Betty AI data gap",
           "noQuestionsMatch": "No questions match this filter.",
           "sourceBoth": "Internal + external data",
           "sourceInternal": "Internal data",
-          "sourceExternal": "External data"
+          "sourceExternal": "External data",
+          "review": "Review"
         },
         "maturity": {
           "ariaLabel": "AI maturity",
@@ -37460,17 +37441,35 @@
           "atLevel": "{count} at L{level}",
           "strengths": "Strengths",
           "watch": "Watch",
-          "dimensions": "Dimensions",
-          "dimension": "Dimension",
-          "levelHeading": "Level",
-          "trend": "Trend",
-          "confidence": "Confidence",
           "priorityGap": "Priority gap",
           "working": "What's working",
           "fixing": "What needs fixing",
-          "programmes": "Adoption steps and programmes",
-          "literacy": "Literacy: {label}",
-          "fluency": "Fluency: {label}"
+          "countryCopy": "AI maturity data for {country}: Not available yet.",
+          "levelShort": "L{level}",
+          "levelOf": "Level {level} of 5 · {tag}",
+          "confidence": "{level} confidence",
+          "insight": "Key insight",
+          "completions": "course completions",
+          "dumbbell": "Dumbbell profile",
+          "radar": "AI maturity by dimension",
+          "radarNote": "Current level on each of the {count} dimensions. The outer ring is Level 5 · Leader.",
+          "currentLevel": "Current level",
+          "dimensions": "AI maturity dimensions",
+          "dimensionsNote": "Select a dimension to see its level and Singapore detail.",
+          "back": "All {count} dimensions",
+          "position": "Dimension {position} of {total}",
+          "status": {
+            "risk": "Gap",
+            "watch": "Scaling",
+            "good": "Strength"
+          },
+          "rubric": "The rubric · 5 maturity levels",
+          "asIs": "As-is · Singapore",
+          "programmeMetric": "Completions",
+          "distribution": "{title} distribution",
+          "evidence": "Evidence status",
+          "planned": "Planned",
+          "plannedNote": "Planned — awaiting Singapore detail for this dimension. The current level is available."
         },
         "rubric": {
           "literacy": {
@@ -37522,48 +37521,127 @@
           "down": "↓ Declining",
           "flat": "→ Steady"
         }
+      },
+      "summary": {
+        "title": "{country}: {count, plural, =0 {no evidence in 4 categories} =4 {evidence in all 4 categories, none rated} other {evidence in # of 4 categories, none rated}}",
+        "titlePartial": "{country} workforce evidence",
+        "copy": "{country} workforce signals. Missing components stay marked Planned or Not available.",
+        "copyNone": "Not available: workforce data for {country}.",
+        "people": "{country} · {count, number} people",
+        "countryScope": "Country scope, all clusters.",
+        "partial": "Some of the evidence could not be loaded.",
+        "missing": "Not available.",
+        "notAvailable": "Not available",
+        "notLoaded": "Could not be loaded",
+        "hidden": "Hidden",
+        "notMeasured": "Not measured",
+        "overview": "Overview · four categories",
+        "viewDetail": "View detail",
+        "sectionPrefix": "Section {index}: ",
+        "categories": {
+          "brand": "Brand & market position",
+          "cost": "Workforce cost & efficiency",
+          "attrition": "Attrition & retention",
+          "skills": "Talent & skills"
+        },
+        "tags": {
+          "brand": "Hiring conversion · employer rating · talent won",
+          "cost": "Cost · shape · leadership ratio",
+          "attrition": "Voluntary · involuntary · key talent · tenure",
+          "skills": "Readiness · hiring demand · build vs. buy"
+        },
+        "stats": {
+          "offer": "Offer acceptance",
+          "campus": "Campus yield",
+          "voluntary": "Voluntary",
+          "involuntary": "Involuntary",
+          "keyTalent": "Key talent",
+          "coverage": "Skills coverage"
+        },
+        "measures": {
+          "offer": "Market-competitive offer acceptance",
+          "campus": "Campus intern offer acceptance & yield",
+          "costPerHire": "Cost per hire",
+          "voluntary": "Voluntary attrition 3M",
+          "keyTalentAttrition": "Key-talent voluntary attrition 3M",
+          "keyTalentRetention": "Key-talent retention"
+        },
+        "pyramidNote": "Current headcount, by level",
+        "pyramid": "Workforce pyramid — {country}",
+        "headcount": "Headcount",
+        "evp": {
+          "title": "Employer value proposition (EVP)",
+          "caption": "overall employee rating",
+          "captionReviews": "overall employee rating · {count, plural, one {# review} other {# reviews}}",
+          "dimensions": "Employee rating by dimension",
+          "scale": "Rating out of 5",
+          "scaleReference": "Rating out of 5 · dashed line is the overall rating",
+          "labels": {
+            "career_opportunities": "Career opportunities",
+            "compensation_and_benefits": "Compensation & benefits",
+            "culture_and_values": "Culture & values",
+            "diversity_and_inclusion": "Diversity & inclusion",
+            "senior_leadership": "Senior leadership",
+            "work_life_balance": "Work-life balance"
+          }
+        },
+        "won": {
+          "title": "Talent won from competitors",
+          "caption": "gross hires from tracked employers, LinkedIn talent flow",
+          "metric": "Hires won",
+          "withheld": "Moves under five are withheld and not counted."
+        },
+        "mdRatio": {
+          "title": "MD ratio by reinvention partner",
+          "metric": "Non-MD per MD"
+        },
+        "readiness": {
+          "title": "Skills readiness / capability coverage",
+          "detail": "readiness · {capability} under review",
+          "open": "Open M3 Skills Readiness"
+        },
+        "sectors": {
+          "hps": "Health & Public Service",
+          "mnc": "MNC Clients",
+          "big": "Banking, Insurance & GLC"
+        },
+        "pressure": {
+          "title": "Market pressure by sector",
+          "note": "External job postings for each sector's most-posted roles, five at most, from the market intelligence feed.",
+          "metric": "Job postings"
+        },
+        "outcome": {
+          "title": "Outcome evidence — readiness vs. FY27 target",
+          "note": "Current capability readiness against its FY27 target, widest shortfall first.",
+          "current": "Current",
+          "target": "FY27 target",
+          "withheld": "{count, plural, one {# capability is withheld: its counts are under five or unknown.} other {# capabilities are withheld: their counts are under five or unknown.}}"
+        },
+        "strategy": {
+          "title": "{country} strategy sections: Not available",
+          "body": "Key sectors, workforce planning categories and strategic workforce findings: Not available for {country}."
+        }
       }
     },
     "landscape": {
-      "title": "Talent Landscape",
-      "scope": "{country} · {sector}",
       "loading": "Loading workforce landscape…",
       "loadError": "The workforce landscape could not be loaded.",
-      "category": "Category",
-      "count": "Headcount",
-      "percent": "Share of workforce",
-      "ratio": "MD ratio",
       "suppressed": "<5",
       "hidden": "Hidden",
       "unavailable": "Not available",
       "sections": "Talent landscape sections",
-      "missingPanels": "No data for this scope: {panels}.",
-      "ageGender": "Age and gender mix",
-      "ageGenderPlanned": "Planned — awaiting age and gender rows.",
       "structure": "Workforce structure: job family group → job family",
       "matrixValue": "Matrix value",
       "matrixShare": "% of industry",
-      "matrixSelection": "{level} · {industry}: {count} records",
+      "matrixSelection": "Selected: {level}, {industry}",
       "clearSelection": "Clear selection",
-      "matrixUnavailable": "No career level × industry rollup is available for this scope.",
-      "unknownCategories": "Unclassified categories: {categories}",
-      "structureTable": "View structure data",
       "otherGroups": "Other job family groups",
       "otherFamilies": "Other job families",
-      "source": "Source",
-      "target": "Target",
-      "structureUnavailable": "Job-family structure is not available for this scope.",
       "partialStructure": "Only part of the job-family structure is available.",
       "tabs": {
         "shape": "Workforce Shape",
         "organization": "Workforce Mix",
         "risk": "Retention Risk"
-      },
-      "metrics": {
-        "people": "Current employees",
-        "person_skills": "Skill mappings",
-        "learning_enrolments": "Learning enrolments",
-        "job_postings": "Market postings"
       },
       "panels": {
         "partner": "Headcount by Reinvention Partner",
@@ -37590,9 +37668,7 @@
         "managerSpan": "Manager span of control",
         "mobility": "Attrition watch: flight and retention",
         "lifecycle": "Lifecycle signals",
-        "keyTalent": "Key talent retention",
-        "serviceLine": "Service line mix",
-        "workerType": "Worker type mix"
+        "keyTalent": "Key talent retention"
       },
       "hero": {
         "shape": "{country}: Manager and Consultant layers hold {share}% of the career pyramid",
@@ -37615,85 +37691,251 @@
         "talentShape": "Talent shape",
         "earlyTenure": "Early-tenure watch",
         "tenureShelf": "Largest tenure shelf",
-        "managerSpan": "Manager span"
+        "managerSpan": "Manager span",
+        "depthDetail": "{managers} Manager + {consultants} Consultant employees",
+        "leadershipDetail": "Leadership as a share of total headcount",
+        "leadsAt": "{label} leads at {share}",
+        "at": "{label} at {share}",
+        "coreDetail": "Contingent remains visible for borrow and rent planning.",
+        "partnerDetail": "Start exploration from the largest Reinvention Partner load, then drill into profiles.",
+        "talentDetail": "{profile} is the profile to inspect next.",
+        "earlyDetail": "under 2 years · Hire-date basis. Use this band to decide where coaching and retention attention should begin.",
+        "shelfDetail": "in {band} · The largest tenure band sets the baseline for interpreting movement risk.",
+        "spanDetail": "employees under managers with {band} · Span control and tenure shelves frame the retention cleanup."
       },
-      "role": "Role",
       "postings": "Postings",
-      "change": "Change",
-      "roleTrendNote": "Tile size shows postings in the current 30-day window. Colour shows change versus the prior 30 days.",
-      "roleSnapshotNote": "Market snapshot. A prior 30-day comparison is not available.",
-      "roleWindow": "Current window: {start} to {end}",
+      "roleTrendNote": "Job postings by role, from Market Signals. Tile size is postings in the latest 30 days; colour is the change against the 30 days before.",
+      "roleSnapshotNote": "Top {count} roles by job postings from Market Signals, {start} to {end}. Tile size is postings. There is no earlier month to compare yet, so no change is shown.",
       "contractor": {
         "title": "Contractor capacity",
-        "note": "{country}, all clusters. As of {date}.",
+        "note": "Active contractor assignments for {country}, all clusters, as of {date}. Counts only; no individual, client or supplier details.",
         "active": "Active contractors",
         "ending90": "Ending in 90 days",
-        "share": "{share}% of active contractors",
+        "share": "{share} of active contractors",
         "services": "Contractors by service group",
-        "timing": "Contract end timing"
+        "timing": "Contract end timing",
+        "metric": "Contractors",
+        "unknown": "{total} contractors have no service group recorded, so they are not ranked.",
+        "bands": {
+          "d0_30": "0-30 days",
+          "d31_60": "31-60 days",
+          "d61_90": "61-90 days"
+        }
       },
       "content": {
         "title": "Content counts",
-        "note": "{country}, all clusters. Coverage counts distinct current employees.",
-        "metric": "Content",
-        "rows": "Fact rows",
-        "people": "Employees covered"
+        "person_skills": "Skill mappings",
+        "learning_enrolments": "Learning enrolments",
+        "note": "{country} current employees; rows across {people} people",
+        "noteHidden": "{country} current employees; the number of people is withheld"
       },
       "atp": {
-        "title": "ATP workforce plan",
-        "note": "Ending FTE by management level. Country scope, all clusters."
+        "title": "ATP ending FTE pyramid",
+        "note": "Ending FTE by career level (1 to 13; level 1 is the most senior), FY25 to FY27",
+        "hiddenYears": "{years} hidden"
       },
       "comparison": {
-        "title": "Market demand vs internal census",
+        "title": "Market demand vs internal census by role family",
         "supply": "Internal supply",
-        "demand": "External demand",
-        "note": "Market demand comes from external postings; zero demand everywhere means no market data for this scope, not zero demand."
+        "demand": "Market demand",
+        "note": "Internal headcount (supply) against external market demand, by role family."
       },
       "countryDiagnostics": "Country scope, all clusters.",
       "md": {
         "directors": "Managing directors",
         "average": "Overall average",
-        "benchmark": "Non-MD per MD (overall average {ratio})",
+        "benchmark": "Non-MD per MD (dashed line: overall average {ratio})",
         "low": "At/below overall average",
         "medium": "Within 1.3x average",
-        "high": "Beyond 1.3x average"
+        "high": "Beyond 1.3x average",
+        "metric": "Non-MD per MD",
+        "averageDetail": "Non-MD practitioners per MD",
+        "tiers": "MD ratio status by partner",
+        "partner": "{partner} ({count, plural, =1 {# MD} other {# MDs}} of {total})"
       },
       "pyramid": {
-        "noDemand": "No market demand data for this scope — demand is not shown.",
+        "noDemand": "Internal headcount by role family. Market posting data: Not available for this country. Demand is not shown.",
         "mappedFamilies": "Mapped role families",
         "mappedChange": "{change}",
-        "mappedChangePending": "The change is withheld until the past snapshots and today's count are measured the same way."
+        "mappedChangePending": "The change is withheld until the past snapshots and today's count are measured the same way.",
+        "mappedCaption": "Role families with mapped internal headcount"
       },
-      "diamond": {
-        "unknown": "{total} of the workforce has no client coverage recorded, so it is not ranked.",
-        "unknownUnavailable": "The total is withheld, because a share of the workforce with no client coverage recorded is not available."
-      }
+      "countryUnavailable": "{country} data: Not available",
+      "countryUnavailableNote": "Not available for this view and selected scope.",
+      "matrixCount": "Count",
+      "matrixNote": "Headcount by career level and industry scoped independently from the career pyramid. Select a cell to see its detail below; Other / Not shown captures unclassified industry records.",
+      "matrixSelectionNote": "Employee records in this career level and industry cell of the matrix above. The matrix is counted separately from the career pyramid, so its totals can differ from it.",
+      "matrixLevel": "Career level",
+      "matrixIndustry": "Industry",
+      "matrixRecords": "Workforce records",
+      "matrixLess": "Less",
+      "matrixMore": "More",
+      "matrixTotal": "Grand total: {total} records",
+      "matrixTotalHidden": "The grand total is withheld because some cells are hidden.",
+      "structureNote": "Current headcount by job family group and job family: structure, not movement over time. {total} eligible employees; the {groups} largest groups and {families} largest families are named and the rest sit in Other.",
+      "structureNoteHidden": "Current headcount by job family group and job family: structure, not movement over time. The {groups} largest groups and {families} largest families are named and the rest sit in Other.",
+      "structureRow": "{group} → {family}",
+      "structureHidden": "Links under 5 people are not drawn, and node figures leave them out.",
+      "roleTile": "{count} postings",
+      "roleRow": "{role}: {count} postings, change {change}",
+      "roleHidden": "{count, plural, =1 {# role is not shown because its count is withheld.} other {# roles are not shown because their counts are withheld.}}",
+      "roleKey": {
+        "label": "Month-over-month role demand change",
+        "growing": "0% or more: growing",
+        "steady": "−1% to −7%: steady",
+        "declining": "−8% or less: declining"
+      },
+      "worker": {
+        "employee": "Full-time",
+        "contingent": "Contingent"
+      },
+      "metric": {
+        "share": "Share of workforce",
+        "headcount": "Headcount",
+        "people": "People",
+        "span": "Employees covered"
+      },
+      "supOrg": {
+        "oneLevel": "Headcount of the {count} largest Supervisory Organization units, all at {level}",
+        "levels": "Headcount of the largest Supervisory Organization level 3 and 4 units"
+      },
+      "descriptions": {
+        "career": "Career-level basis (CL1-13), HR workforce base headcount",
+        "management": "Management-level group basis: Associate Directors sit in Senior Manager and Associate Managers in Consultant",
+        "tenure": "Hire-date basis, current HR workforce base",
+        "mobility": "Current HR workforce base; the mobility programme flag splits every employee, programmes count assignees only"
+      },
+      "notes": {
+        "partner": "Job-family detail per partner is not yet available; job family concentration on the Workforce Mix tab shows the firm-wide job mix.",
+        "keyTalent": "Predictive attrition: Not available for this scope. Use tenure bands plus manager-span pressure as the current retention lens."
+      },
+      "unknown": {
+        "partner": "{total} of the workforce has no Reinvention Partner recorded, so it is not ranked.",
+        "employeeType": "{total} of the workforce has no employee type recorded, so it is not ranked.",
+        "jobFamily": "{total} of the workforce has no job family recorded, so it is not ranked.",
+        "jobProfile": "{total} of the workforce has no job profile recorded, so it is not ranked.",
+        "industry": "{total} of the workforce has no industry recorded, so it is not ranked.",
+        "diamond": "{total} of the workforce has no client coverage recorded, so it is not ranked.",
+        "learning": "{total} of the learning rows map to no category, so they are not ranked.",
+        "roleFamily": "{total} people have no role family recorded, so they are not ranked.",
+        "industryClusters": "{total} people have no industry recorded or sit in no mapped cluster, so they are not ranked.",
+        "withheld": "Some of the workforce has no category recorded. The total is withheld, because part of this panel is hidden."
+      },
+      "decision": {
+        "title": "Supply-demand decision field: absorb vs hire",
+        "capabilities": "Capabilities",
+        "capability": "Capability",
+        "demand": "Market demand",
+        "supply": "Internal supply",
+        "decision": "Decision",
+        "supplyAxis": "Internal supply (%) ↑",
+        "demandAxis": "Market demand (%) →",
+        "size": "Bubble size: Internal headcount",
+        "left": "{count, plural, =1 {# capability is left out because its supply or demand is missing or withheld.} other {# capabilities are left out because their supply or demand is missing or withheld.}}",
+        "groups": {
+          "hireUrgently": "Hire urgently",
+          "defend": "Defend",
+          "monitor": "Monitor",
+          "deprioritize": "Deprioritize"
+        }
+      },
+      "structureFlow": "Flow"
     },
     "readiness": {
       "loading": "Loading skills readiness…",
       "loadError": "Skills readiness could not be loaded.",
       "scopeUnavailable": "Skills readiness data is not available for this scope.",
       "unavailable": "Not available",
-      "category": "Category",
       "missing": "—",
       "hidden": "Withheld",
       "notMeasured": "Not measured",
       "sections": "Skills readiness sections",
-      "verdict": "{country}: {belowTarget} of {measured, plural, =1 {1 measured capability is} other {# measured capabilities are}} below target",
+      "less": "Less",
+      "more": "More",
+      "capability": "Capability",
+      "people": "People",
+      "skill": "Skill",
+      "proficiency": "Proficiency",
+      "classification": "Classification",
+      "decision": "Decision",
+      "band": "Capability review",
+      "empty": {
+        "title": "{country}: skills readiness is not available yet",
+        "country": "No capability or learning rows are imported for this country."
+      },
+      "verdict": "{belowTarget, plural, =0 {{measured, plural, =1 {{country}: the one measured capability is at or above target} other {{country}: all # measured capabilities are at or above target}}} other {{country}: {belowTarget} of {measured, plural, =1 {# measured capability is} other {# measured capabilities are}} below target}}",
       "noVerdict": "{country}: no readiness verdict, as no capability has both a score and a target",
+      "learningVerdict": "{count, plural, =0 {{country} learning: no verdict, as no enrolment is recorded against a capability} =1 {{country} learning: enrolments recorded in one capability category} other {{country} learning: enrolments recorded in # capability categories}}",
+      "hero": {
+        "copy": "{country} readiness uses capability demand, current supply and learning evidence for the selected country. Conclusions remain limited to active sections.",
+        "noTarget": "{country} readiness uses the capability, supply and learning rows available for this scope. No capability has both a score and a target, so target comparisons and readiness decisions are not available.",
+        "learning": "{country} learning capability uses only the learning data imported for this country."
+      },
+      "decisions": {
+        "executive": {
+          "label": "Executive call",
+          "scale": {
+            "title": "Ready for selective scale",
+            "detail": "Use the readiness field to choose where to scale, not as permission to treat every capability as complete."
+          },
+          "focus": {
+            "title": "Focus the next capability sprint",
+            "detail": "Keep the capability plan tight until supply, demand and intervention owners agree the next move."
+          },
+          "none": {
+            "detail": "No current and target rows exist for this scope, so there is no readiness decision."
+          }
+        },
+        "sponsor": {
+          "label": "Sponsor watch",
+          "gap": {
+            "title": "{capability} needs an owner call",
+            "detail": "Current {current, number} against a target of {target, number}. Make the gap visible in leadership review until the accountable build, buy, borrow or rent move is clear."
+          },
+          "met": {
+            "title": "Every measured capability is at or above target",
+            "detail": "No capability with a readiness score is below its target for this scope; keep the closest under routine review."
+          },
+          "none": {
+            "detail": "No target rows exist for this scope to rank a gap for sponsor review."
+          }
+        },
+        "action": {
+          "label": "Actionability",
+          "ready": {
+            "title": "The map is deep enough to act",
+            "detail": "Prioritize targeted movement from the mapped capability relationships before adding another taxonomy pass."
+          },
+          "none": {
+            "detail": "No capability relationship rows with targets exist for this scope, so there is no actionability conclusion."
+          }
+        },
+        "learning": {
+          "label": "Learning lever",
+          "ready": {
+            "title": "Training can steer the gap",
+            "detail": "Route demand into learning pathways and validation checkpoints instead of waiting for a new reporting cycle."
+          },
+          "none": {
+            "detail": "No learning rows exist for this scope to support a training conclusion."
+          }
+        }
+      },
       "fdeTitle": "Forward Deployed Engineer capability",
       "fdePlanned": "Planned — awaiting an FDE capability planning source.",
       "current": "Current",
       "target": "Target",
-      "supplyAxis": "Internal supply (unique people)",
+      "supplyAxis": "Internal supply (people)",
       "demandAxis": "Market demand (job postings)",
+      "supplyColumn": "Internal supply",
+      "demandColumn": "Market demand",
       "tabs": {
         "capability": "Capability Review",
         "readiness": "Readiness Snapshot",
         "demandSupply": "Demand-Supply",
         "learning": "Learning Signals",
         "fde": "FDE",
-        "exploration": "Exploration"
+        "exploration": "Exploration Gallery"
       },
       "panels": {
         "roleFamily": "Role family comparison",
@@ -37714,51 +37956,11 @@
         "intervention": "Intervention feasibility",
         "coverage": "Learning coverage mix",
         "calendar": "Learning contributions",
-        "learningTotals": "Learning completion coverage",
-        "composition": "Capability composition",
         "scopeMatrix": "Capability x supported scope",
         "peer": "Peer market benchmark",
-        "outOfScope": "Out-of-scope skill signals"
+        "outOfScope": "Out-of-scope skill signals",
+        "validation": "Validation checkpoints"
       },
-      "fields": {
-        "mapped_supply": "Mapped supply",
-        "market_demand": "Market demand",
-        "ready_depth": "Ready depth",
-        "low_signal_count": "Low signal",
-        "specialist_supply": "Specialist supply",
-        "evidence_confidence_score": "Evidence confidence",
-        "evidence_freshness_days": "Evidence age (days)",
-        "people": "People",
-        "depth_per_person": "Depth per person",
-        "at_risk_people": "Capability holders",
-        "roster_exited": "Roster exited",
-        "terminated_12m": "Terminated in 12 months",
-        "at_risk_depth": "At-risk depth",
-        "people_count": "People",
-        "validated_supply": "Validated supply",
-        "available_supply": "Available supply",
-        "readiness_score": "Readiness",
-        "target_readiness_score": "Target readiness",
-        "demand_gap": "Demand gap",
-        "build_capacity_score": "Build",
-        "buy_market_supply_score": "Buy",
-        "borrow_partner_score": "Borrow",
-        "rent_vendor_score": "Rent",
-        "enrolment_count": "Enrolments",
-        "completions": "Completions",
-        "distinct_learners": "Distinct learners",
-        "total_hours": "Learning hours",
-        "total_completions": "Total completions",
-        "total_distinct_learners": "Distinct learners across the coverage window",
-        "gap_to_target": "Gap to target (pts)",
-        "intervention_feasibility": "Feasibility",
-        "confidence_score": "Confidence",
-        "classification_status": "Classification",
-        "capability_confidence": "Confidence",
-        "capability_review_status": "Review status",
-        "recommended_action": "Action"
-      },
-      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}",
       "ruleActions": {
         "train": "Train",
         "hire": "Hire",
@@ -37768,33 +37970,273 @@
         "notAssessed": "Not assessed"
       },
       "pillars": {
-        "title": "Readiness pillars",
-        "withheldRows": "{count, plural, one {# row is withheld: its counts are under five or unknown, so it is not counted in the totals above} other {# rows are withheld: their counts are under five or unknown, so they are not counted in the totals above}}",
+        "title": "Capability readiness by pillar",
+        "description": "Capabilities grouped into six pillars, each with a draft Train, Hire, Borrow/Rent or At risk call and the rule behind it.",
+        "draft": "Draft rules - pending review",
+        "draftNote": "The pillar mapping, thresholds and per-capability overrides are drafts held as data and are not final.",
+        "totals": "Totals across all pillars: {totals}.",
+        "withheldRows": "{count, plural, one {# capability is withheld from these totals: its counts are under five or unknown.} other {# capabilities are withheld from these totals: their counts are under five or unknown.}}",
         "pending": "Pillar outcomes have not been imported yet.",
-        "draft": "Draft — awaiting review. Rule actions may change.",
-        "average": "Average readiness {average}/100 ({measured} measured)",
-        "capability": "Capability",
+        "pillar": "Pillar",
+        "capabilities": "Capabilities",
+        "mean": "Mean readiness",
+        "detail": "Detail",
+        "average": "{average}/100 ({measured} measured)",
+        "view": "View",
+        "hide": "Hide",
+        "viewOne": "View {pillar}",
+        "hideOne": "Hide {pillar}",
+        "table": "{pillar} pillar capabilities",
         "readiness": "Readiness",
-        "target": "Target",
-        "demand": "Demand",
-        "supply": "Supply",
-        "action": "Rule action",
-        "overrideApplied": "Override applied",
-        "empty": "No capabilities in this pillar yet.",
-        "skillsPending": "Per-skill drill-down is pending until skill-level data is imported."
+        "call": "Draft call",
+        "why": "Why",
+        "empty": "No capability is mapped to the {pillar} pillar yet."
+      },
+      "terrain": {
+        "title": "Capability depth by proficiency level",
+        "description": "People mapped to each capability, by proficiency level. Unspecified sits apart and is not on the colour scale.",
+        "view": "Chart view",
+        "hint2d": "Drag to pan, Ctrl or Cmd and scroll to zoom, click a cell for its detail.",
+        "hint3d": "Drag to rotate, Shift-drag to pan, click a bar to fly to it.",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "reset": "Reset view",
+        "stage": "Capability depth chart. Arrow keys move between cells, plus and minus zoom, Escape resets the view. In 3D, Shift with the arrow keys rotates.",
+        "summary": "{count, plural, one {# capability} other {# capabilities}} by proficiency level. The table below holds every figure.",
+        "cell": "{capability} · {level} · {people, plural, one {# person} other {# people}}",
+        "cellUnknown": "{capability} · {level} · withheld or not reported",
+        "fewer": "Fewer",
+        "more": "More",
+        "unspecifiedKey": "Unspecified, not on the scale",
+        "missingKey": "— withheld or not reported",
+        "unknown": "—",
+        "rows": "{count, plural, one {# capability row} other {# capability rows}}",
+        "table": "Headcount by capability and proficiency level",
+        "capability": "Capability",
+        "selectTitle": "Select a cell",
+        "selectHint": "Click a cell, or focus the chart and use the arrow keys, to see its headcount, share and rank.",
+        "clear": "Clear",
+        "headcount": "Headcount",
+        "shareOfCapability": "Share of capability",
+        "shareOfLevel": "Share of level",
+        "shareOfUnspecified": "Share of all unspecified",
+        "rank": "Rank",
+        "rankOf": "{rank, number} of {count, number}",
+        "vsCapabilityAverage": "Vs capability average",
+        "vsLevelAverage": "Vs level average",
+        "levels": {
+          "beginner": "Beginner",
+          "intermediate": "Intermediate",
+          "advanced": "Advanced",
+          "expert": "Expert",
+          "master": "Master",
+          "unspecified": "Unspecified"
+        },
+        "short": {
+          "beginner": "Beg",
+          "intermediate": "Int",
+          "advanced": "Adv",
+          "expert": "Exp",
+          "master": "Mst",
+          "unspecified": "Unsp"
+        }
+      },
+      "matrix": {
+        "description": "One metric at a time. Capability by business unit is not shown without a validated joint mapping.",
+        "metric": "Capability matrix metric",
+        "readiness": "Readiness status",
+        "confidence": "Evidence confidence",
+        "scores": {
+          "readiness_score": "Readiness score (0-100)",
+          "evidence_confidence_score": "Evidence confidence score (0-100)"
+        },
+        "unknown": "— = not reported (unknown, not zero)",
+        "hint": "Select a cell to see its confidence and freshness.",
+        "pair": "Capability x scope",
+        "evidence": "Evidence confidence / freshness",
+        "evidenceValue": "{confidence} / {days}d old"
+      },
+      "depth": {
+        "deep": "Deep",
+        "adequate": "Adequate",
+        "healthy": "Healthy",
+        "watch": "Watch",
+        "risk": "Risk"
+      },
+      "specialist": {
+        "title": "Specialist share of mapped supply"
+      },
+      "peers": {
+        "selected": "{country} · selected",
+        "mapped": "{count, number} mapped",
+        "withheld": "Total withheld",
+        "none": "No rows imported",
+        "detail": "{depth} depth · {known, select, yes {{share}% specialists} other {specialists withheld}}",
+        "chart": "Mapped people by market and capability",
+        "topOf": "Top {shown} capabilities shown by combined mapped supply; the full comparison covers {count}.",
+        "leaf": "Market and capability"
+      },
+      "evidence": {
+        "title": "Evidence confidence by freshness",
+        "age": "Freshness (days)",
+        "confidence": "Evidence confidence /100",
+        "lowSignal": "Low-signal rows",
+        "average": "Capabilities · avg",
+        "assessed": "Assessed",
+        "selfReported": "Self-reported",
+        "partial": "Shares are not shown, because one or more evidence types are withheld or missing."
+      },
+      "career": {
+        "title": "Career-level readiness"
+      },
+      "breadth": {
+        "title": "Capabilities per person",
+        "summary": "Capabilities per person: {values}"
+      },
+      "risk": {
+        "title": "People holding each capability"
+      },
+      "chart": {
+        "up": "{axis} ↑",
+        "right": "{axis} →",
+        "size": "Bubble size: {measure}",
+        "points": "{title}: {count, plural, one {# point} other {# points}}",
+        "radarTitle": "Current against target"
+      },
+      "flow": {
+        "metric": "People",
+        "step": "Step",
+        "heuristic": "Indicative heuristic",
+        "note": "Skills are grouped into capability domains by keyword. The readiness chain (proficiency, readiness, action) is taken as recorded.",
+        "withheld": "{count, plural, one {# proficiency row is withheld and left out.} other {# proficiency rows are withheld and left out.}}",
+        "proficiency": "Proficiency: {value}",
+        "status": "Readiness: {value}",
+        "action": "Action: {value}",
+        "domains": {
+          "dataAi": "Data and AI Capability",
+          "cloudPlatform": "Cloud and Platform Capability",
+          "riskTrust": "Risk and Trust Capability",
+          "deliveryChange": "Delivery and Change Capability",
+          "operations": "Enterprise Operations Capability",
+          "clientIndustry": "Client and Industry Capability",
+          "core": "Core Workforce Capability"
+        }
+      },
+      "availability": {
+        "mapped": "Mapped",
+        "specialists": "Specialists",
+        "validated": "Validated",
+        "evidence": "Evidence",
+        "freshness": "Freshness",
+        "confidence": "Confidence",
+        "days": "{days, plural, one {# day} other {# days}}"
+      },
+      "pressure": {
+        "title": "Role signals",
+        "size": "Supply-demand gap"
+      },
+      "quadrant": {
+        "title": "Capabilities",
+        "demand": "Market demand (%)",
+        "supply": "Internal supply (%)",
+        "size": "Internal headcount",
+        "note": "Each figure is a share of the largest value among the eight capabilities with the most market demand; the top five are shown.",
+        "pending": "No demand-supply rows to rank yet.",
+        "unplotted": "{count, plural, one {# capability has no supply data and is not plotted.} other {# capabilities have no supply data and are not plotted.}}",
+        "withheld": "{count, plural, one {# capability has a count under five, so it is withheld: not ranked, plotted or decided.} other {# capabilities have counts under five, so they are withheld: not ranked, plotted or decided.}}"
+      },
+      "levers": {
+        "feasibility": "Feasibility",
+        "build": "Build",
+        "buy": "Buy",
+        "borrow": "Borrow",
+        "rent": "Rent",
+        "action": "Action"
+      },
+      "coverage": {
+        "enrolments": "Enrolments",
+        "confidence": "Classification confidence",
+        "level": "{level} confidence",
+        "levelUnknown": "Confidence not measured",
+        "unmapped": "{count, plural, one {# enrolment maps} other {# enrolments map}} to no capability category, so they are not ranked.",
+        "unmappedWithheld": "Some enrolments map to no capability category. Their total is not shown, because a part of it is withheld or missing.",
+        "withheld": "{count, plural, one {# category is withheld: its count is under five.} other {# categories are withheld: their counts are under five.}}",
+        "usual": "Categories are {state} unless tagged otherwise."
+      },
+      "calendar": {
+        "description": "Completed learning records by actual completion date.",
+        "year": "Contribution year",
+        "measure": "Contribution measure",
+        "completionsPerDay": "Completions per day",
+        "learnersPerDay": "Distinct learners per day",
+        "total": "{count, plural, one {# completion} other {# completions}} in {year}",
+        "totalWindow": "{count, plural, one {# completion} other {# completions}} in {year} (records {from} to {to})",
+        "grid": "Learning contributions calendar, scrolls sideways",
+        "day": "{date}: {count, plural, one {# completion} other {# completions}}",
+        "dayLearners": "{date}: {count, plural, one {# learner} other {# learners}}",
+        "dayUnknown": "{date}: none, or fewer than five",
+        "detail": "Scoped detail",
+        "grain": "Detail period",
+        "grains": {
+          "day": "Day",
+          "week": "Week",
+          "month": "Month"
+        },
+        "period": "Scoped detail date",
+        "completions": "Completions",
+        "learners": "Distinct learners",
+        "hours": "Hours (associated courses)",
+        "windowLearners": "Period distinct learners",
+        "learnersGrain": "Not available at this grain",
+        "notReported": "Not reported",
+        "withheld": "Withheld",
+        "caveat": "Hours reflect learning hours associated with courses completed on that date, not hours studied that day. The period distinct-learner figure is a fresh count across the full observed window, not a sum of daily distinct counts.",
+        "partial": "Days with fewer than five completions are withheld, so yearly, weekly and monthly sums leave them out."
+      },
+      "validation": {
+        "loadError": "The insights behind this module could not be loaded.",
+        "checkpoint": "Checkpoint",
+        "state": "Review state",
+        "action": "Action",
+        "validated": "Validated",
+        "review": "Review"
       },
       "exploration": {
         "empty": "No exploration charts in the latest diagnostics payload.",
-        "value": "Value"
+        "value": "Value",
+        "band": "Skills exploration",
+        "description": "Explores aggregate workforce distributions for planning review."
       },
-      "skillsGap": {
-        "supply": "Supply",
-        "demand": "Demand",
-        "decision": "Decision",
-        "quadrantNote": "Ranked by market demand (top 8), showing the top 5. Indexes are relative to the maxima within those 8.",
-        "quadrantPending": "No demand-supply rows to rank yet.",
-        "unplotted": "{count, plural, one {# capability has no supply data and is not plotted} other {# capabilities have no supply data and are not plotted}}",
-        "withheld": "{count, plural, one {# capability has a count under five, so it is withheld: not ranked, plotted or decided} other {# capabilities have counts under five, so they are withheld: not ranked, plotted or decided}}"
+      "notes": {
+        "capabilityBasis": "Capability basis: unique people mapped to each capability",
+        "depth": "Mapped people as a share of job postings, for the five capabilities with the most demand",
+        "topOf": "Top {shown} capabilities shown; the full list covers {count}.",
+        "specialist": "Specialist share is the share of mapped people at Advanced, Expert or Master level.",
+        "evidence": "Older evidence (higher freshness days) or lower confidence scores signal capabilities whose readiness numbers deserve a data-quality check before an owner acts.",
+        "career": "Ready depth is the proficiency-weighted supply per management-level band, widest band first. People per band: {bands}.",
+        "breadth": "How many distinct capabilities each person holds. Concentration on the left signals specialists; a long right tail signals multi-skilled generalists who can redeploy.",
+        "adjacency": "Capability pairs held by the same people, ranked by headcount. Pairs with large overlap are the natural build, borrow and redeploy corridors.",
+        "risk": "Everyone who held each capability at the snapshot, including people who have since left. A departure is felt most where few people hold a capability.",
+        "mix": "Whether proficiency evidence comes from self-reported skill records or formal assessments. A supply base with little assessed evidence depends on people's own reporting.",
+        "outOfScope": "Skill records excluded from the readiness rollup for this scope. They carry no readiness score here.",
+        "flowBasis": "Capability basis: unique people by recorded proficiency",
+        "availability": "Mapped people and specialists per capability, beside the validated supply and the evidence score, age and confidence behind each readiness row.",
+        "gap": "Current readiness is compared with a target only where a country mapping is present. Learning volume is supporting evidence, not proof of skill mastery.",
+        "defaultTarget": "Where no role target is set, the default target ({target}) is used.",
+        "pressure": "{count, plural, one {# role signal} other {# role signals}} for {country}, each placed by market demand and internal supply and coloured by its decision. The table names every dot.",
+        "levers": "Scores out of 100 for how far each lever can move the capability. They rank levers for review and are not a commitment to act.",
+        "validation": "Review state of the insights behind this module; Review means a checkpoint is still open."
+      },
+      "gapTarget": {
+        "default": "Default target ({target})",
+        "allDefault": "All {count} capabilities use the default target.",
+        "someDefault": "{count, plural, one {{names} uses} other {{names} use}} the default target.",
+        "unmeasured": "{count, plural, one {{names} has no job-posting demand here, so readiness is not measured and the radar leaves it out.} other {{names} have no job-posting demand here, so readiness is not measured and the radar leaves them out.}}",
+        "more": "{names} and {count} more",
+        "gap": "Gap (pts)",
+        "status": "Status",
+        "below": "Below",
+        "met": "Met"
       }
     },
     "market": {
@@ -37804,15 +38246,10 @@
       "unavailable": "Not available",
       "empty": "No aggregate evidence is available for this scope.",
       "hidden": "Withheld (<5)",
+      "withheld": "Withheld",
       "missing": "—",
-      "category": "Category",
-      "excluded": "Individual postings and individual reviews are excluded.",
       "ddssExcluded": "Individual demand roles are excluded.",
       "snapshot": "Snapshot: {date}",
-      "marketTitle": "Market Signals",
-      "pipelineTitle": "Demand Pipeline",
-      "clientsTitle": "Clients",
-      "clientsExcluded": "Named-client comparison, matched client workforce, highest-demand client, and client role lists are unavailable. This page shows aggregate sector coverage only.",
       "ddssTitle": "DDSS demand command view",
       "tabs": {
         "overview": "Overview",
@@ -37827,28 +38264,21 @@
         "competitor": "Competitor Watch",
         "action": "Action Intel"
       },
+      "rating": "{value} of 5",
+      "notMeasured": "Not measured",
+      "pooled": "Other (<5 each)",
+      "actions": {
+        "prioritize": "Prioritize: accelerate hiring or reskilling",
+        "investigate": "Investigate: review demand before committing hiring or reskilling",
+        "watch": "Watch: keep monitoring posting volume",
+        "notRanked": "Not ranked: postings have no priority sector",
+        "hold": "Hold: insufficient signal",
+        "validateSources": "Validate sources before acting",
+        "unavailable": "Not available"
+      },
+      "ddssDeviation": "In Betty Next, DDSS-SEA is a static page, not a module. BettyOS serves it as a module.",
+      "category": "Category",
       "panels": {
-        "clientSectorCoverage": "Company coverage by sector",
-        "clientSectorDemand": "Sector hiring demand",
-        "snapshot": "Market snapshot",
-        "workforce": "Workforce trend",
-        "locations": "Employees by location",
-        "flow": "Talent flow",
-        "sentiment": "Job-seeker sentiment",
-        "competitors": "Competitor watch",
-        "reviews": "Employer review pulse",
-        "subscores": "Sub-scores by country",
-        "reviewTrend": "Overall rating by quarter",
-        "tension": "Tension signals",
-        "postingKpis": "Job posting figures",
-        "flags": "Skill signal flags",
-        "sectorReview": "Sector tag review",
-        "salary": "Advertised pay by role family",
-        "salaryCoverage": "Advertised pay coverage",
-        "roleTrend": "Role demand heatmap",
-        "leadership": "Leadership confidence",
-        "qualitySentiment": "Talent sentiment",
-        "coverage": "Sentiment evidence coverage",
         "totals": "DDSS demand command view",
         "statuses": "Role status composition",
         "channels": "Fulfilment channel composition",
@@ -37862,20 +38292,6 @@
         "projections": "Projection analysis",
         "diagnostics": "Diagnostic evidence",
         "actions": "Action demand signals",
-        "families": "Role family demand",
-        "arrangement": "Work arrangement",
-        "employment": "Employment type",
-        "priorities": "Posting volume by priority signal",
-        "status": "Job status",
-        "source": "Source coverage by type",
-        "companies": "Top hiring companies",
-        "companySector": "Company sector",
-        "companyCountry": "Company country",
-        "skill": "Top skills",
-        "school": "Top schools",
-        "title": "Job title momentum",
-        "tenure": "Current vs former employees",
-        "benchmark": "Overall rating against other countries",
         "recruitingStatus": "Recruiting status mix",
         "recruitingSkills": "Recruiting skill demand",
         "recruitingClients": "Recruiting client hotspots",
@@ -37886,55 +38302,9 @@
         "hotspots": "Client demand hotspots",
         "clientPressure": "Priority client pressure",
         "ddssPressure": "Skills under DDSS pressure",
-        "actionChannels": "Action channel mix",
-        "employeeViews": "Employee-review segments",
-        "signalConfidence": "Market signal confidence",
-        "digest": "Market intelligence digest",
-        "takeaways": "Sentiment takeaways"
+        "actionChannels": "Action channel mix"
       },
       "fields": {
-        "employee_count": "Employees",
-        "open_job_count": "Open jobs",
-        "hire_count": "Hires",
-        "attrition_rate": "Attrition",
-        "one_year_growth_rate": "One-year growth",
-        "departure_count": "Departures",
-        "employee_share": "Share",
-        "one_year_hire_count": "Hires",
-        "flow_count": "People moved",
-        "net_change": "Net change",
-        "metric_value": "Respondents",
-        "demand_overlap_count": "People moved",
-        "talent_flow_share": "Share of moves",
-        "review_count": "Reviews",
-        "average_overall_rating": "Review rating",
-        "overall_avg": "Overall rating",
-        "work_life_balance_avg": "Work-life balance",
-        "culture_and_values_avg": "Culture and values",
-        "career_opportunities_avg": "Career opportunities",
-        "compensation_and_benefits_avg": "Compensation and benefits",
-        "senior_leadership_avg": "Senior leadership",
-        "recruiting_urgency_score": "Recruiting urgency",
-        "poaching_intensity_score": "Poaching intensity",
-        "tension_score": "Score",
-        "value_count": "Employees",
-        "posting_count": "Postings",
-        "company_count": "Companies",
-        "source_count": "Sources",
-        "skill_count": "Skills",
-        "ai_related_postings": "AI",
-        "data_related_postings": "Data",
-        "cloud_related_postings": "Cloud",
-        "security_related_postings": "Security",
-        "review_required_count": "Needs human review",
-        "auto_confirmed_count": "Auto-confirmed",
-        "pay_posting_count": "Postings with pay",
-        "pay_p25": "25th percentile",
-        "pay_median": "Median",
-        "pay_p75": "75th percentile",
-        "current_count": "Current 30 days",
-        "prior_count": "Prior 30 days",
-        "average_senior_leadership": "Senior leadership",
         "demand_roles": "Demand roles",
         "overdue_roles": "Overdue roles",
         "critical_roles": "Critical roles",
@@ -37949,42 +38319,532 @@
         "priority_account_count": "Priority account roles",
         "value": "Value",
         "aging_roles": "30+ aging",
-        "records": "Records",
-        "confidence_score": "Source confidence",
-        "score": "Rating",
-        "rating_count": "Ratings",
-        "diversity_and_inclusion_avg": "Diversity and inclusion",
-        "market_momentum_score": "Share of postings",
-        "suggested_action": "Suggested action"
+        "score": "Rating"
       },
-      "rating": "{value} of 5",
-      "notMeasured": "Not measured",
-      "pooled": "Other (<5 each)",
-      "actions": {
-        "prioritize": "Prioritize: accelerate hiring or reskilling",
-        "investigate": "Investigate: review demand before committing hiring or reskilling",
-        "watch": "Watch: keep monitoring posting volume",
-        "notRanked": "Not ranked: postings have no priority sector",
-        "hold": "Hold: insufficient signal",
-        "validateSources": "Validate sources before acting",
-        "unavailable": "Not available"
+      "country": "Country",
+      "sector": "Sector",
+      "roleFamily": "Role family",
+      "value": "Value",
+      "notSpecified": "Not specified",
+      "scoreWithCount": "{score} (n={count})",
+      "tabsLabel": "Market signals views",
+      "noData": "{country} data: Not available",
+      "noDataWithheld": "No job postings are loaded for {country}. Workforce, hiring and review figures are withheld under the disclosure policy.",
+      "noDataDetail": "No LinkedIn, Glassdoor or job-seeker survey figures are loaded for {country}.",
+      "snapshotTag": "Snapshot",
+      "aggregateTag": "Aggregate only",
+      "sectors": {
+        "mnc": "MNC clients",
+        "hps": "Health & public service",
+        "big": "Banking, insurance & GLCs"
       },
-      "depth": {
-        "title": "Market depth",
-        "jobPostings": "Job postings",
-        "glassdoorReviews": "Glassdoor employer reviews",
-        "talentFlowSentiment": "Talent flow & sentiment",
-        "signalQuality": "Signal quality",
-        "dataGallery": "Data gallery",
-        "sentimentWordCloud": "Sentiment word cloud",
-        "marketOutlook": "Market outlook run",
-        "rawTables": "Raw tables read",
-        "present": "Available",
-        "pending": "Pending — no Tables producer",
-        "note": "Depth items marked pending have a source endpoint but no BettyOS equivalent yet. Nothing here is estimated."
+      "coverage": "{country} figures cover {families}.",
+      "families": {
+        "headcount": "LinkedIn headcount and hiring",
+        "flow": "talent flow",
+        "reviews": "Glassdoor reviews",
+        "sentiment": "job-seeker sentiment",
+        "tension": "skill tension"
       },
-      "ddssDeviation": "In Betty Next, DDSS-SEA is a static page, not a module. BettyOS serves it as a module.",
-      "clientsPending": "Client identity needs an account/country visibility decision; named-client rows are not imported."
+      "verdict": {
+        "grew": "The company’s LinkedIn headcount in {country} grew by {count} over 12 months",
+        "fell": "The company’s LinkedIn headcount in {country} fell by {count} over 12 months",
+        "flat": "The company’s LinkedIn headcount in {country} was flat over 12 months",
+        "openJobs": "The company has {count, plural, one {# role} other {# roles}} open on LinkedIn in {country}",
+        "rating": "Glassdoor reviewers rate the company in {country} {rating} across {count, plural, one {# review} other {# reviews}}",
+        "tension": "{skill} has the highest talent-market tension in {country}, at {score} out of 100",
+        "withheld": "Job postings in {country}. Workforce, hiring and review figures are withheld",
+        "none": "No market verdict for {country}: no headcount, hiring, review or skill-tension figures are available"
+      },
+      "metrics": {
+        "employees": "Employees",
+        "respondents": "Respondents",
+        "people": "People",
+        "moved": "People moved",
+        "score": "Score",
+        "reviews": "Reviews",
+        "postings": "Postings"
+      },
+      "evidence": {
+        "employers": "{count, plural, one {# employer} other {# employers}}",
+        "competitors": "{count, plural, one {# competitor} other {# competitors}}",
+        "countries": "{count, plural, one {# country} other {# countries}}",
+        "quarters": "{count, plural, one {# quarter} other {# quarters}}",
+        "rows": "{count, plural, one {# row} other {# rows}}"
+      },
+      "kpis": {
+        "label": "{country} key figures",
+        "employees": "Employees",
+        "employeesDetail": "LinkedIn headcount, not the Betty workforce base",
+        "openJobs": "Open jobs",
+        "openJobsDetail": "Roles open on LinkedIn",
+        "attrition": "Attrition",
+        "attritionShare": "Share of headcount who left in 12 months",
+        "attritionDetail": "{count, plural, one {# person} other {# people}} left in 12 months",
+        "rating": "Review rating",
+        "ratingAverage": "Glassdoor average",
+        "ratingDetail": "Glassdoor average of {count, plural, one {# review} other {# reviews}}"
+      },
+      "workforce": {
+        "title": "Workforce trend",
+        "titleLocations": "Workforce trend and locations",
+        "description": "Headcount movement from the LinkedIn workforce report.",
+        "net": "Net change (12 months)",
+        "netShort": "Hires less departures",
+        "netDetail": "{hires} hires less {departures} departures",
+        "sixMonths": "Growth (6 months)",
+        "twelveMonths": "Growth (12 months)",
+        "change": "Change in headcount",
+        "movement": "Hires and departures (12 months)",
+        "movementLabel": "Hires and departures over 12 months: {hires} hires, {departures} departures",
+        "hires": "Hires",
+        "departures": "Departures",
+        "people": "People",
+        "byLocation": "Employees by location"
+      },
+      "flow": {
+        "title": "Talent flow",
+        "description": "Employers the company hired people from, and lost people to.",
+        "table": "Talent flow by employer",
+        "employer": "Employer",
+        "direction": "Direction",
+        "netChange": "Net change",
+        "gained": "Hired from",
+        "lost": "Departed to",
+        "balanced": "Balanced",
+        "hiredFrom": "Hired from",
+        "departedTo": "Departed to",
+        "hiredCount": "{count} hired from",
+        "departedCount": "{count} departed to",
+        "others": "Other employers ({count})",
+        "company": "Company, {country}",
+        "totals": "{gained} in, {lost} out",
+        "net": "Net {change}",
+        "diagram": "Talent flow for {company}: employers hired from, and employers departed to",
+        "note": "Counts are people who moved between the company and the employers shown.",
+        "noteCoverage": "Counts are people who moved between the company and the employers shown ({gained} of {hires} hires and {lost} of {departures} departures in 12 months).",
+        "cohorts": "Arrivals and departures are separate cohorts; no employer-to-employer path through the company is implied.",
+        "excluded": "{count, plural, one {# employer} other {# employers}} without a gross hire or departure count {count, plural, one {is} other {are}} left out.",
+        "withheld": "Moves by fewer than 5 people are left out of this flow.",
+        "tooFew": "Too few employers record gross hires or departures to draw the flow, so net change per employer is shown instead.",
+        "none": "No employer records enough moves to draw the flow.",
+        "netChart": "Net talent flow by employer",
+        "netRow": "{employer}: {change}"
+      },
+      "jobSeekers": {
+        "title": "Job-seeker sentiment",
+        "description": "Share of Michael Page Talent Trends respondents giving each answer."
+      },
+      "competitors": {
+        "title": "Competitor watch: people moved",
+        "titleAsOf": "Competitor watch: people moved, as of {month}",
+        "description": "People moving between the company and each competitor, a proxy for overlapping talent demand. Counted from the competitor-watch snapshot, separately from the talent flow above, so the figures can differ.",
+        "chart": "People moving to or from each competitor",
+        "table": "Competitor watch",
+        "name": "Competitor",
+        "share": "Share of moves"
+      },
+      "tension": {
+        "title": "Tension signals",
+        "description": "Skills ranked by recruiting urgency and poaching intensity, scored out of 100.",
+        "tag": "Actionable watch",
+        "chart": "Talent-market tension score",
+        "horizons": "Action horizon by skill"
+      },
+      "scores": {
+        "overall": "Overall",
+        "work_life_balance": "Work-life balance",
+        "culture_and_values": "Culture & values",
+        "diversity_and_inclusion": "Diversity & inclusion",
+        "career_opportunities": "Career opportunities",
+        "compensation_and_benefits": "Compensation & benefits",
+        "senior_leadership": "Senior leadership"
+      },
+      "pulse": {
+        "title": "Employer review pulse",
+        "description": "Glassdoor ratings and review volume by employee segment.",
+        "descriptionTotals": "Glassdoor ratings and review volume, overall and by employee segment.",
+        "reviewsDetail": "Glassdoor reviews in total",
+        "average": "Average rating",
+        "averageDetail": "Overall rating across all reviews",
+        "currentDetail": "Reviews by current employees",
+        "formerDetail": "Reviews by people who have left",
+        "ratings": "Average rating by employee segment",
+        "marker": "Rating (dashed line: overall rating {rating})",
+        "outOf": "Out of 5",
+        "overallRating": "Overall rating",
+        "counts": "Reviews by employee segment",
+        "noSegments": "Employee segments: Not available",
+        "noSegmentsDetail": "The Glassdoor review aggregate for {country} has no ratings or review counts by employee segment.",
+        "empty": "Employer reviews: Not available",
+        "emptyDetail": "No Glassdoor review ratings or employee-segment figures are loaded for {country}."
+      },
+      "subScores": {
+        "title": "Sub-scores by country",
+        "description": "Average Glassdoor rating out of 5, overall and by category, for the three imported countries. A category with fewer than {minimum} ratings is left blank."
+      },
+      "trend": {
+        "title": "Overall rating by quarter",
+        "description": "Average overall Glassdoor rating per quarter, last 12 quarters. A gap in a line means that quarter had fewer than {minimum} reviews.",
+        "quarter": "Quarter"
+      },
+      "tenure": {
+        "title": "Current vs former employees, {country}",
+        "description": "Average rating out of 5 from current (n={current}) and former (n={former}) employees.",
+        "current": "Current employees",
+        "former": "Former employees",
+        "gap": "Gap",
+        "tooFew": "Fewer than {minimum} reviews",
+        "table": "Current and former employee ratings by country"
+      },
+      "benchmark": {
+        "title": "Overall rating against other countries",
+        "titleOwn": "{country} overall rating against other countries",
+        "description": "Average overall Glassdoor rating out of 5 for the company. Other countries are a snapshot, limited to countries with at least {minimum} reviews; Singapore, Thailand and Indonesia come from the latest import.",
+        "liveOnly": "Average overall Glassdoor rating out of 5 for the company. Global benchmark data is not loaded, so only the imported countries are shown.",
+        "tag": "Global benchmark",
+        "average": "Average rating",
+        "own": "{country} (latest import, this page)",
+        "live": "{country} (latest import)",
+        "table": "Glassdoor ratings by country with review counts"
+      },
+      "signals": {
+        "linkedin": "LinkedIn Talent Insights — {country}",
+        "linkedinLead": "Workforce movement and talent-flow signals for {country}.",
+        "survey": "Michael Page — Talent Trends",
+        "surveyLead": "Job-seeker sentiment for {country}.",
+        "glassdoor": "Glassdoor employee reviews",
+        "glassdoorLead": "Market signals from Glassdoor employee reviews for {country}.",
+        "net": "Net talent flow by employer — {country}",
+        "skills": "Top skills — {country}",
+        "schools": "Top schools — {country}",
+        "titles": "Job-title signals — {country}",
+        "competitors": "People moving to or from each competitor — {country}",
+        "tension": "Talent-market tension — {country}",
+        "sentiment": "Market sentiment — {country}",
+        "segments": "Employee-review segments — {country}",
+        "headcount": "Headcount on LinkedIn",
+        "experience": "Median experience {years} years",
+        "hires": "Hires (12 months)",
+        "hiresShare": "{share} of headcount",
+        "joined": "People who joined",
+        "attrition": "Attrition (12 months)",
+        "attritionShare": "Share of headcount who left",
+        "left": "{count, plural, one {# person} other {# people}} left",
+        "empty": "Talent flow and sentiment: Not available",
+        "emptyDetail": "No LinkedIn, job-seeker survey or employee-segment figures are loaded for {country}."
+      },
+      "postings": {
+        "empty": "Job posting data: Not available",
+        "emptyDetail": "No postings from job sites are loaded for {country}.",
+        "noFigures": "Job posting figures: Not available",
+        "postings": "Job postings",
+        "companies": "Companies",
+        "sources": "Sources",
+        "skills": "Distinct skills",
+        "families": "Role family demand",
+        "clusters": "Skill cluster demand",
+        "arrangement": "Work arrangement",
+        "employment": "Employment type",
+        "notStated": "{missing} of {total} postings ({share}) don’t state one.",
+        "flags": "Skill signal flags",
+        "tags": {
+          "ai": "AI-related",
+          "data": "Data-related",
+          "cloud": "Cloud-related",
+          "security": "Security-related"
+        },
+        "priorities": "Posting volume by priority signal",
+        "status": "Job status",
+        "coverage": "Source coverage by type",
+        "employers": "Top hiring companies",
+        "employersDescription": "Postings by employer.",
+        "sector": "Company sector",
+        "sectorDescription": "Hiring companies by sector tag.",
+        "country": "Company country",
+        "countryDescription": "Hiring companies by headquarters country.",
+        "review": "Sector tag review",
+        "reviewDescription": "Postings whose sector tag still needs a reviewer, against those confirmed automatically.",
+        "needsReview": "Needs review",
+        "confirmed": "Confirmed",
+        "descriptions": {
+          "arrangement": "Postings by work arrangement.",
+          "clusters": "Postings by skill cluster.",
+          "coverage": "Postings by source type.",
+          "employment": "Postings by employment type.",
+          "families": "Postings by role family. Other is postings outside the named families.",
+          "flags": "Postings tagged AI, data, cloud or security related.",
+          "priorities": "Skill priority tagged on job postings.",
+          "status": "Postings by status."
+        },
+        "details": {
+          "postings": "Postings collected in this country",
+          "companies": "Employers with postings",
+          "sources": "Job sites supplying postings",
+          "skills": "Skills tagged on postings"
+        }
+      },
+      "pay": {
+        "title": "Advertised pay by role family",
+        "share": "{priced} of {total} postings ({share}) state pay.",
+        "shareHidden": "The number of postings that state pay is withheld (<5).",
+        "note": "Pay is per month, in each posting’s own currency. Postings don’t state a pay period. Pay above SGD 100,000 (converted) is read as annual and divided by 12; the rest is read as monthly.",
+        "empty": "Advertised pay: Not available",
+        "emptyDetail": "A role needs at least 5 priced postings in one currency to show a range.",
+        "currency": "Currency",
+        "median": "Median per month",
+        "middle": "Middle half",
+        "postings": "Postings with pay",
+        "range": "{low} to {high}"
+      },
+      "confidence": {
+        "title": "Market signal confidence",
+        "description": "How far the job-posting sources can be trusted: each source’s confidence rating, weighted by the postings it contributes.",
+        "blended": "Blended confidence",
+        "sources": "{count, plural, one {# job-posting source} other {# job-posting sources}}",
+        "empty": "Market signal confidence: Not available",
+        "emptyDetail": "No job-posting sources with a confidence rating are loaded for {country}."
+      },
+      "leadership": {
+        "title": "Leadership confidence",
+        "description": "Glassdoor reviewers’ rating of senior management.",
+        "rating": "Senior management rating",
+        "good": "Good",
+        "mixed": "Mixed",
+        "poor": "Poor",
+        "empty": "Leadership confidence: Not available",
+        "emptyDetail": "No Glassdoor senior-management rating is loaded for {country}."
+      },
+      "talentSentiment": {
+        "title": "Talent sentiment",
+        "description": "Employee reviews and talent survey responses for {country}.",
+        "rating": "Glassdoor overall rating",
+        "reviews": "{count, plural, one {# review} other {# reviews}}",
+        "survey": "Michael Page Talent Trends (% of respondents)",
+        "reason": "Reason to move: {reason}",
+        "empty": "Talent sentiment: Not available",
+        "emptyDetail": "No Glassdoor ratings or Michael Page Talent Trends responses are loaded for {country}."
+      },
+      "takeaways": {
+        "title": "Sentiment takeaways",
+        "description": "Glassdoor ratings by dimension, highest first.",
+        "place": "Rated {rating}, the {place, selectordinal, =1 {highest} one {#st highest} two {#nd highest} few {#rd highest} other {#th highest}} of {count} dimensions",
+        "lowest": "Rated {rating}, the lowest of {count} dimensions",
+        "positive": "Positive",
+        "negative": "Negative",
+        "empty": "The Glassdoor review aggregate has no ratings by dimension for {country}.",
+        "management": "Senior management"
+      },
+      "evidenceCoverage": {
+        "title": "Sentiment evidence coverage",
+        "description": "Records per source platform behind the sentiment readout.",
+        "total": "Total",
+        "partial": "Shares are not shown, because part of the evidence is withheld."
+      },
+      "digest": {
+        "title": "Market intelligence digest",
+        "description": "Posting demand by role family and sector, with a suggested action from its share of postings and source confidence.",
+        "share": "Share of postings",
+        "action": "Suggested action",
+        "allRoles": "All roles",
+        "noSector": "Other",
+        "empty": "No job-posting data by role family and sector is available for this scope."
+      },
+      "actionBasis": {
+        "prioritize": "Posting volume: {count, plural, one {# posting} other {# postings}} in this sector and role family (25 or more is Prioritize).",
+        "investigate": "Posting volume: {count, plural, one {# posting} other {# postings}} in this sector and role family (10 to 24 is Investigate).",
+        "watch": "Posting volume: {count, plural, one {# posting} other {# postings}} in this sector and role family (fewer than 10 is Watch).",
+        "notRanked": "Not ranked: postings without a priority sector (Other) are not compared by posting volume.",
+        "hold": "Rule-derived: zero postings in this sector for the current window.",
+        "validateSources": "Rule-derived: blended source confidence {confidence}% is below the 50% action threshold."
+      },
+      "segments": {
+        "table": "Employee review segments",
+        "filterLabel": "Filter employee review segments",
+        "filter": "Filter by segment",
+        "sortLabel": "Sort employee review segments",
+        "sort": "Sort by",
+        "segment": "Segment",
+        "reviews": "Reviews",
+        "overall": "Overall",
+        "current": "Current",
+        "former": "Former",
+        "workLife": "Work-life",
+        "none": "No employee review segments match. Try a different segment name.",
+        "showing": "Showing {shown} of {total}",
+        "more": "Load more"
+      },
+      "gallery": {
+        "groups": {
+          "competitors": "Competitor intelligence",
+          "skills": "Skills intelligence",
+          "snapshot": "Market snapshot",
+          "brand": "Brand perception",
+          "pressure": "Demand pressure"
+        },
+        "surveyShare": "Share of Michael Page survey respondents",
+        "flow": {
+          "title": "Competitor talent flow by company",
+          "description": "Shows the employers the company hires from and loses people to.",
+          "empty": "No talent moves are recorded for {country}.",
+          "company": "Company",
+          "gained": "Talent gained",
+          "lost": "Talent lost",
+          "note": "Arrivals and departures are separate cohorts, each scaled to its own total; no employer-to-employer path through the company is implied. Flows cover all of {country}, not one sector.",
+          "details": {
+            "gained": "Hires from the employers below",
+            "lost": "Departures to the employers below"
+          },
+          "charts": {
+            "gained": "Talent gained: {count} inbound",
+            "lost": "Talent lost: {count} outbound"
+          },
+          "lists": {
+            "gained": "Talent gained by employer ({groups} groups, share of {count})",
+            "lost": "Talent lost by employer ({groups} groups, share of {count})"
+          }
+        },
+        "flowByJob": {
+          "title": "Talent flow by level and job",
+          "description": "Shows talent moves by job title and level.",
+          "empty": "LinkedIn reports talent moves by employer only, not by job title or level."
+        },
+        "skills": {
+          "title": "Top skills in market",
+          "description": "Shows skill ranks and counts for the selected country.",
+          "empty": "No LinkedIn skill rankings are recorded for {country}."
+        },
+        "schools": {
+          "title": "Talent source schools",
+          "description": "Shows school ranks and counts for the selected country.",
+          "empty": "No LinkedIn school rankings are recorded for {country}."
+        },
+        "titles": {
+          "title": "Market title concentration",
+          "description": "Shows title ranks and counts for the selected country.",
+          "empty": "No LinkedIn job-title rankings are recorded for {country}."
+        },
+        "snapshot": {
+          "title": "Live market snapshot",
+          "description": "Shows employee, open-job, attrition, growth and net movement metrics by country.",
+          "empty": "No market figures are recorded for {country}.",
+          "employees": "Employees",
+          "openJobs": "Open jobs",
+          "hires": "Hires",
+          "attrition": "Attrition",
+          "growth": "Growth",
+          "net": "Net movement",
+          "details": {
+            "employees": "Headcount on LinkedIn",
+            "openJobs": "Roles open now",
+            "hires": "Joined in 12 months",
+            "attrition": "Left in 12 months",
+            "growth": "Headcount change, 12 months",
+            "net": "Hires less departures"
+          }
+        },
+        "jobs": {
+          "title": "Market snapshot: jobs and employment",
+          "description": "Shows open roles, AI skills, competitor overlap and employment rate for the selected country.",
+          "empty": "No market figures are recorded for {country}.",
+          "ai": "AI skills",
+          "aiDetail": "Employees listing an AI skill on LinkedIn",
+          "aiNone": "No AI skill among the top LinkedIn skills",
+          "overlap": "Competitor overlap",
+          "overlapDetail": "People moving between the company and named competitors",
+          "employment": "Employment rate",
+          "employmentNone": "No employment-rate source yet"
+        },
+        "preference": {
+          "title": "Skills-based hiring preference",
+          "description": "Shows the percentage of surveyed job seekers who prefer skills-based hiring.",
+          "empty": "No hiring-preference figures are recorded for {country}."
+        },
+        "news": {
+          "title": "Key news",
+          "description": "Shows market or policy news that may change capability demand.",
+          "empty": "No AI strategy or policy news is tracked for {country} yet."
+        },
+        "tradeOffs": {
+          "title": "Trade-offs talent will accept",
+          "description": "Shows the percentage of surveyed job seekers who would give up each factor for a new role.",
+          "empty": "No trade-off figures are recorded for {country}."
+        },
+        "reasons": {
+          "title": "Reasons talent will move",
+          "description": "Shows the percentage of surveyed job seekers who name each reason to move.",
+          "empty": "No reason-to-move figures are recorded for {country}."
+        },
+        "openness": {
+          "title": "Candidate openness to move",
+          "description": "Shows openness, fence-sitting and active-seeker percentages.",
+          "empty": "No job-search openness figures are recorded for {country}."
+        },
+        "sentiment": {
+          "title": "Market sentiment signals",
+          "description": "Shows every job-seeker survey figure for the selected country, highest first.",
+          "empty": "No job-seeker survey figures are recorded for {country}."
+        },
+        "pulse": {
+          "title": "Brand perception pulse",
+          "description": "Shows the employee-review count, overall and sub-ratings, and reviews by job title.",
+          "empty": "No employee-review figures are recorded for {country}.",
+          "titles": "Reviews by job title",
+          "period": "{first} to {last}",
+          "employees": "{current} current and {former} former employees",
+          "level": "Level with the overall rating",
+          "below": "{gap} below the overall rating",
+          "above": "{gap} above the overall rating"
+        },
+        "segments": {
+          "title": "Brand perception segments",
+          "description": "Shows employee reviews for the selected country by segment, in a sortable table of review counts and ratings.",
+          "empty": "No employee-review segments are recorded for {country}."
+        },
+        "dimensions": {
+          "title": "Brand dimension ranking",
+          "description": "Shows the percentage of positive, neutral and negative ratings for each employer-brand dimension, best-rated first.",
+          "empty": "No employer-brand dimension ratings are recorded for {country}."
+        },
+        "competitors": {
+          "title": "Competitor demand overlap",
+          "description": "Shows how many people moved between the company and each named competitor.",
+          "empty": "No competitor figures are recorded for {country}."
+        },
+        "monthly": {
+          "title": "Brand perception trend",
+          "description": "Shows the average employee-review rating by month.",
+          "empty": "No monthly review ratings are recorded for {country}."
+        },
+        "tension": {
+          "title": "Skill tension score",
+          "description": "Shows recruiting urgency and poaching intensity for each in-demand skill, scored out of 100.",
+          "empty": "No skill tension scores are recorded for {country}."
+        },
+        "brandCompetitors": {
+          "title": "Brand perception vs competitors",
+          "description": "Shows the company’s employee-review rating beside the people moving to and from each named competitor.",
+          "empty": "No review or competitor figures are recorded for {country}.",
+          "rating": "Employee rating",
+          "reviews": "From {count, plural, one {# employee review} other {# employee reviews}}"
+        },
+        "sectors": {
+          "title": "Sector demand pulse",
+          "description": "Shows job postings in each priority sector.",
+          "partial": "Partial totals: role groups with fewer than five postings in a sector are pooled and not counted here.",
+          "empty": "No sector job postings are recorded for {country}."
+        },
+        "matched": {
+          "title": "Market skills matched to company jobs",
+          "description": "Shows market skills matched to the company job titles that need them.",
+          "empty": "LinkedIn ranks skills and job titles separately, so market skills can’t be matched to company jobs yet."
+        },
+        "wheel": {
+          "title": "AI skill dependency wheel",
+          "description": "Shows skill adjacency so leaders can see which AI capabilities depend on surrounding delivery skills.",
+          "empty": "No AI skill-dependency figures are recorded for this scope."
+        }
+      }
     },
     "shell": {
       "product": "AI Futurist",
@@ -37994,6 +38854,7 @@
       "workspace": "Workspace",
       "assistant": "Assistant",
       "newChat": "New chat",
+      "openAskBetty": "Open Ask Betty",
       "library": "Library",
       "how": "How Betty works",
       "groups": {
@@ -38042,6 +38903,7 @@
         "signOut": "Sign out",
         "dataStatus": "Data status: {status}",
         "status": {
+          "withheld": "Withheld",
           "syncing": "Syncing",
           "unavailable": "Unavailable",
           "pending": "Pending",
@@ -38049,13 +38911,18 @@
           "snapshot": "Snapshot"
         },
         "statusHelp": {
+          "withheld": "Unavailable under disclosure policy",
           "syncing": "Betty is loading data for this scope.",
           "unavailable": "Betty could not load data for this scope.",
           "pending": "Data has not loaded for this scope.",
           "empty": "No data is available for this scope.",
           "snapshot": "Imported or synthetic snapshot data. This is not a live source connection."
         },
-        "bettySettings": "Betty settings"
+        "bettySettings": "Betty settings",
+        "singapore": "Singapore",
+        "asiaOceania": "Asia Oceania",
+        "asiaOceaniaScope": "All markets, all clusters",
+        "singaporeScope": "Singapore client group"
       }
     },
     "planning": {
@@ -38067,10 +38934,10 @@
       "loading": "Loading planning aggregates…",
       "loadError": "Planning aggregates could not load.",
       "scopeUnavailable": "No planning aggregate producer exists for this sector.",
-      "snapshot": "Snapshot: {date}",
+      "snapshot": "Data as of {date, date, medium}.",
       "empty": "No planning data is available for this scope.",
       "unavailable": "Not available",
-      "producerUnavailable": "Not available: no imported aggregate producer.",
+      "producerUnavailable": "The data for this panel has not been imported.",
       "excludedPanel": "Excluded: this panel contains named people, clients, or individual records.",
       "excluded": "Named people, owners, sponsors, client details and individual deal records are excluded.",
       "pooled": "Other (<5 each)",
@@ -38081,14 +38948,15 @@
       "period": "Period",
       "value": "Value",
       "cockpit": "Planning assumptions",
-      "joinerInput": "Explore FY27 joiner volume",
+      "joinerInput": "Plan the FY27 joiner mix",
       "joiners": "Joiners to plan for",
       "localOnly": "Inputs change this preview only. No plan, target or scenario is saved.",
       "mixUnavailable": "Starting lever mix: Not available",
+      "joinersUnavailable": "FY27 joiner total: Not available",
       "horizon": "Horizon",
       "months": "{count, plural, =1 {1 month} other {# months}}",
-      "attritionInput": "Attrition (%)",
-      "leadTime": "Hiring delay (months)",
+      "attritionInput": "Attrition",
+      "leadTime": "Hiring delay",
       "labels": {
         "build": "Build",
         "buy": "Buy",
@@ -38111,21 +38979,19 @@
         "lever-owners": "Lever Owners",
         "programme": "Programme",
         "headcount-model": "Headcount model",
-        "overview": "Overview",
         "fy27": "FY27 Q1–Q4",
         "fy28": "FY28 & beyond"
       },
       "panels": {
         "affordable": "FY27 affordable ceiling",
         "ceiling": "Affordable ceiling: carried versus new",
-        "bridge": "ATP workforce bridge",
         "partnerFte": "Ending FTE by reinvention partner",
         "attrition": "3-month attrition by reinvention partner",
         "leverOwners": "Lever owners",
         "leverMix": "FY27 lever mix",
         "joinerFlow": "Joiner flow",
         "inflow": "Joiners by lever",
-        "outflow": "Exit mix",
+        "outflow": "Exits being replaced",
         "strategy": "Strategy and executive summary",
         "business": "Business perspective",
         "plan": "The plan",
@@ -38138,17 +39004,10 @@
         "tracker": "Programme tracker",
         "swot": "SWOT explorer",
         "candidateCoverage": "DDSS candidate coverage",
-        "outcomeFlow": "Lever-to-outcome flow",
         "fulfillment": "Estimated candidate coverage by lever",
         "quadrant": "Demand and candidate coverage by skill cluster",
-        "budget": "Budget by quarter",
         "futurePyramid": "Future workforce pyramid",
-        "themeMap": "Theme map",
-        "themePipeline": "Pipeline by theme · FY27 Q1–Q4",
-        "themePipelineBeyond": "Pipeline by theme · FY28 & beyond",
-        "domainSkills": "Skill priorities by delivery domain",
-        "priorityPeople": "People by priority",
-        "themeCards": "Theme details",
+        "themePipeline": "Pipeline by theme",
         "trajectory": "Workforce trajectory · FTE",
         "careerMix": "Career mix · ending FTE",
         "periodJoiners": "Joiners and exits by period · FTE",
@@ -38156,11 +39015,12 @@
         "periodDetail": "Period detail",
         "careerDetail": "Career-level detail",
         "fiscalSummary": "Fiscal year summary",
-        "scenarioKpis": "Scenario estimates"
+        "scenarioKpis": "Scenario estimates",
+        "themeDetail": "Theme map, skill priorities and theme cards",
+        "careerPyramid": "Workforce pyramid"
       },
       "metricsSummary": "Metrics Summary",
-      "planningScope": "Planning scope",
-      "metricsUnavailable": "Not available: the frozen source reads a bundled workbook cube. No scoped aggregate Tables producer is imported.",
+      "metricsUnavailable": "The period and career-level figures behind this summary have not been imported.",
       "previous": "Previous planning views",
       "metricsTabs": {
         "overview": "Overview",
@@ -38172,7 +39032,8 @@
         "balanced": "Balanced",
         "buildLed": "Build-led",
         "speed": "Speed-to-market",
-        "cost": "Cost-guarded"
+        "cost": "Cost-guarded",
+        "label": "Workforce strategy preset"
       },
       "confidence": "Confidence",
       "confidenceLevels": {
@@ -38185,6 +39046,7 @@
         "title": "Scenario drafts",
         "empty": "No drafts saved in this browser yet.",
         "save": "Save current inputs as a draft",
+        "withheldNote": "These were saved in this browser before planning figures were withheld. They can’t be opened, but you can delete them.",
         "pending": "Drafts are stored in this browser only. Server persistence needs the planning API.",
         "conflictTitle": "Draft conflict",
         "keepMine": "Keep my draft",
@@ -38192,17 +39054,140 @@
         "delete": "Delete draft"
       },
       "owners": {
-        "pending": "No named lever owner is supplied by any imported aggregate. Owner assignment needs the planning API / approval workflow."
-      },
-      "jtbdCountries": {
-        "title": "Jobs to be Done by country",
-        "pending": "Per-country sections need a country-scoped M7 aggregate; the current aggregate is scoped to the page country only."
+        "pending": "No imported data names a lever owner yet.",
+        "lever": "Lever",
+        "owner": "Owner",
+        "share": "Share of joiners",
+        "joiners": "FY27 joiners"
       },
       "missionControl": {
         "title": "Mission control",
         "programmeNote": "Programme console: strategy, Build / Buy / Borrow / Rent split, per-skill targets and monthly progress.",
         "headcountNote": "Headcount model: SWOT explorer, lever sliders, assumptions, outcomes. Inputs change this preview only; nothing is saved."
-      }
+      },
+      "views": "Planning views",
+      "notAvailable": "{title}: Not available",
+      "planned": "{title}: Planned",
+      "seriesOf": "{label} ({series})",
+      "withheldList": "Withheld because a count is under five: {list}.",
+      "splitWithheld": "The joiner total and its split are withheld together, because a total or a lever share is missing, the shares do not add up to 100%, or one part is under five.",
+      "mixMissing": "No lever mix can be shown for this country: a share is missing, or a lever would hold fewer than five of the planned joiners.",
+      "noSkillGap": "No capability has a demand gap that can be shown for this country.",
+      "scenarioMix": "Your scenario mix",
+      "attritionBasis": "Attrition: ATP FY27",
+      "assumptionsFromAtp": "Attrition starts at the ATP FY27 total attrition rate. No time-to-fill data is loaded, so lever lead times are assumptions and no hiring delay is added. Set one to test a slower market.",
+      "assumptionsWithoutAtp": "No attrition is applied: there is no FY27 attrition rate for this country. No time-to-fill data is loaded, so lever lead times are assumptions and no hiring delay is added. Set one to test a slower market.",
+      "leverMixAxis": "Lever mix",
+      "ceilingBasis": "ATP FY27 hiring basis",
+      "ceilingHires": "Required FY27 hires",
+      "partnerChange": "FY26 to FY27 change by partner, in FTE",
+      "signedChange": "{label} {change}",
+      "partnerChangeNote": "Pills show the FY26 to FY27 change in FTE; a year without a value is left blank, not zero.",
+      "trackerPending": "Targets pending",
+      "metricsViews": "Talent Planning views",
+      "metricsFigures": {
+        "ending": "Ending FTE",
+        "joiners": "Total joiners",
+        "attrition": "Total attrition",
+        "average": "Average FTE"
+      },
+      "scenarioIntro": {
+        "programme": "The workforce story for this country: the strategy, the plan, the skills it needs, and how Build, Buy, Borrow and Rent close the gap, tracked month by month against targets.",
+        "headcount-model": "See how shifts in business conditions would move the lever mix, then test your own Build / Buy / Borrow / Rent / Bot mix and planning assumptions in the simulator below."
+      },
+      "figures": {
+        "ceiling": "FY27 affordable ceiling (FTE)",
+        "joiners": "FY27 gross joiners",
+        "joinersNote": "Attrition replacement plus net growth",
+        "attrition": "FY27 attrition to replace",
+        "attritionNote": "Voluntary, involuntary and non-regular exits",
+        "prior": "FY26 ending headcount",
+        "themes": "Themes",
+        "themesAcross": "{count, plural, =1 {Themes in 1 pillar} other {Themes across # pillars}}",
+        "fy27": "FY27 pipeline (Q1–Q4)",
+        "fy28": "FY28 & beyond pipeline",
+        "deals": "Priced deals across the themes"
+      },
+      "exits": {
+        "voluntaryShare": "Voluntary share of exits",
+        "otherShare": "Involuntary + non-regular share",
+        "otherNote": "The rest of FY27 total attrition, including non-regular exits"
+      },
+      "plannedTiles": {
+        "levelBreakdown": {
+          "label": "Management-level breakdown",
+          "note": "Planned — awaiting finer ATP extraction"
+        },
+        "finalMix": {
+          "label": "Final lever mix",
+          "note": "Planned — awaiting an agreed mix"
+        }
+      },
+      "leverHints": {
+        "build": "Reskill internally",
+        "buy": "Hire externally",
+        "borrow": "Contingent specialists",
+        "rent": "Managed service",
+        "bot": "Automate the work"
+      },
+      "joinerPresets": {
+        "label": "Joiner volume preset",
+        "quarter": "Quarter · {count}",
+        "half": "Half · {count}",
+        "full": "Full FY27 · {count}",
+        "stretch": "Stretch +25% · {count}"
+      },
+      "flow": {
+        "voluntary": "Voluntary attrition",
+        "other": "Involuntary + non-regular exits",
+        "lever": "{count} · {share}%",
+        "joining": "+{count} joining",
+        "ofExits": "{share} of exits",
+        "withheld": "The split is withheld at this volume, because a lever would fall under five joiners.",
+        "roles": "Role-level allocation: Not available for this country yet. Joiners are not ranked by role."
+      },
+      "skills": {
+        "skill": "Skill set",
+        "gap": "Demand gap",
+        "lever": "Recommended lever",
+        "short": "People short",
+        "supply": "Internal today",
+        "demand": "Market postings",
+        "supplyTitle": "Internal: where we are today",
+        "demandTitle": "External: market postings"
+      },
+      "pipeline": {
+        "quarterly": "Quarterly pipeline, stacked by theme",
+        "quarterlyPending": "Planned — awaiting a quarter for each priced deal",
+        "ranked": "Theme totals, ranked",
+        "rankedFor": "Theme totals, ranked, {period}",
+        "horizon": "Pipeline horizon",
+        "fy27": "FY27 pipeline",
+        "fy28": "FY28 & beyond pipeline",
+        "none": "No theme in this section has a priced deal in this horizon yet.",
+        "unpriced": "No priced deal in this horizon: {list}."
+      },
+      "descriptions": {
+        "attrition": "Voluntary and involuntary 3-month rates per partner, not FY27 exit counts.",
+        "leverOwners": "Each lever's owner and its share of FY27 joiners.",
+        "joinerInput": "Set how many joiners to plan for: the lever split and the exits they replace follow the volume. Presets run from a quarter of the FY27 plan to a 25% stretch.",
+        "skillsNeeded": "Capabilities with the widest gap between market demand and the people mapped to them today.",
+        "split": "Planned share of the workforce plan closed by each lever.",
+        "skillDrill": "Internal is everyone mapped to the skill today; external is open market demand from job postings. People short is what the postings ask for beyond the people mapped.",
+        "themePipeline": "Deals without a value (MOU, TBC) are not counted.",
+        "scenarioMix": "The sliders are your exploration, not a recommended or agreed mix; every change rebalances the others to 100%.",
+        "cockpit": "Horizon, attrition, hiring delay and confidence for your scenario."
+      },
+      "reasons": {
+        "plan": "No workforce planning moves are loaded for this country.",
+        "clientAsks": "What clients are asking for is not captured yet; no source is loaded.",
+        "bigBets": "No big bets are captured yet; no source is loaded.",
+        "positioning": "No curated positioning view is loaded.",
+        "swot": "No scenario reference set is loaded for this selection.",
+        "tracker": "No per-skill targets are loaded for this country. Once loaded, each monthly refresh shows progress against them here.",
+        "themeDetail": "These need themes, delivery domains and skill priorities to be imported; cards that name people, clients or single deals stay excluded."
+      },
+      "metricsPending": "Not shown yet: {list}."
     },
     "futureAction": {
       "titles": {
@@ -38270,7 +39255,7 @@
           "description": "No action register with a status per action (open, in progress, done) has been supplied, so readiness cannot be measured."
         },
         "watchlist": {
-          "title": "Priority action watchlist",
+          "title": "Aging roles by priority",
           "empty": "No aging-role data is available for this scope."
         },
         "watchlistRoles": {
@@ -38285,7 +39270,7 @@
         },
         "interventions": {
           "title": "Intervention link by level",
-          "description": "FY27 planned joiners and promotions (ATP) against FY26 learning, by career level (#341 M8.6).",
+          "description": "FY27 planned joiners and promotions (ATP) against FY26 learning, by career level.",
           "empty": "No ATP joiners or promotions, and no FY26 learning, exist for this country."
         },
         "futurePyramid": {
@@ -38306,19 +39291,7 @@
           "promotions": "FY27 promotions in",
           "learners": "FY26 learners",
           "hours": "FY26 learning hours"
-        },
-        "pyramid": {
-          "label": "Career level",
-          "people": "Current workforce"
         }
-      },
-      "seaGate": {
-        "title": "SEA gate — not enforced",
-        "note": "Betty Next gates this view to feature dashboard-skills, country SEA, industry all. BettyOS has no per-user feature gate; this view is shown to every Betty viewer. Owner decision needed."
-      },
-      "approvedInputs": {
-        "title": "Approved planning inputs",
-        "pending": "No approved country planning inputs are imported. Approved inputs need the planning API."
       },
       "lenses": {
         "label": "Skill lens",
@@ -38326,50 +39299,39 @@
         "lead": "Lead skills",
         "ap27": "Aspirational skills (AP27)",
         "pipe": "Logged demands (DDSS)",
-        "soft": "Soft skills",
-        "pending": "Lens data needs a future-skills aggregate producer; no producer is imported."
+        "soft": "Soft skills"
+      },
+      "sections": {
+        "readiness": "Action readiness by lane",
+        "watchlist": "Priority action watchlist",
+        "owners": "Owner matrix",
+        "future": "Future workforce shape"
+      },
+      "skills": {
+        "filter": "Filter",
+        "planned": "Planned",
+        "held": "Named client accounts are withheld in this view.",
+        "notAvailable": "Not available",
+        "empty": "No skills data is available.",
+        "emptyLens": "{lens} · selected countries",
+        "retryNote": "Try again to refresh the planning view."
       }
     },
     "aggregate": {
       "withheld": "Withheld",
       "notRecorded": "Not recorded",
       "status": {
-        "ported": "Ported",
-        "partial": "Partial",
-        "gap": "Gap",
-        "gated": "Gated",
-        "warn": "warn"
-      },
-      "reason": {
-        "producer": "No approved aggregate producer covers this panel yet.",
-        "narrative": "The source text is generated from row-level content. It is not reproduced here.",
-        "score": "The source score comes from row-level inputs. Only aggregate inputs are shown.",
-        "substitution": "A nearby aggregate stands in for the source value. The difference is listed in the parity notes.",
-        "gated": "This view needs owner-scoped rows. It is held until the parity decision in #100.",
-        "suppression": "Counts under five are withheld. Zero and missing values do not show as the source shows them.",
-        "rowText": "Row-level text and names are withheld. Only aggregate counts are shown."
-      },
-      "gated": {
-        "link": "Parity decision #100"
+        "warn": "Warning"
       },
       "scope": {
-        "allCountries": "All countries",
-        "includesSeaCards": "incl. SEA-wide cards"
+        "allCountries": "All countries"
       },
       "columns": {
-        "level": "Level",
-        "headcount": "Headcount",
-        "code": "Code",
-        "share": "Share",
         "measure": "Measure",
-        "postings": "Postings",
         "family": "Source family",
-        "files": "Source files",
         "findings": "Findings",
         "critical": "Critical findings",
         "status": "Status",
-        "severity": "Severity",
-        "checks": "Checks",
         "coverage": "Coverage",
         "cards": "Cards",
         "validation": "Validation",
@@ -38388,56 +39350,142 @@
     },
     "synthesis": {
       "title": "{country} Workforce Intelligence Report",
+      "kind": "Country report",
+      "sections": "Country report sections",
+      "subtitle": {
+        "home": "{country} workforce view for current planning decisions.",
+        "peer": "Country view benchmarked against available peer-market signals."
+      },
       "loading": "Loading the synthesis.",
       "loadError": "The synthesis could not be loaded.",
-      "scopeUnavailable": "Sector filters do not apply to the synthesis. Choose all sectors.",
-      "unavailable": "Not available: the synthesis aggregate is not imported yet.",
-      "panels": {
-        "hero": {
-          "includedWorkforce": "Included workforce",
-          "marketDemand": "Market demand",
+      "scopeUnavailable": "This report covers all clusters. Choose all sectors to see it.",
+      "unavailable": "No data is available for this report yet.",
+      "missing": {
+        "report": "Country report data: Not available",
+        "title": "{section} data: Not available",
+        "note": "No data is available for this section in the selected country and cluster."
+      },
+      "slide": "{title} slide",
+      "next": "Next section",
+      "chapters": {
+        "executive": {
+          "label": "Executive summary",
+          "title": "Executive summary"
+        },
+        "landscape": {
+          "label": "Talent Landscape",
+          "title": "M2 Talent Landscape"
+        },
+        "skills": {
+          "label": "Skills Readiness",
+          "title": "M3 Skills Readiness"
+        },
+        "market": {
+          "label": "Market Intelligence",
+          "title": "M4 Market Intelligence"
+        },
+        "planning": {
+          "label": "Talent Planning",
+          "title": "M5 Talent Planning"
+        },
+        "scenario": {
+          "label": "Scenario Planning",
+          "title": "M6 Scenario Planning"
+        },
+        "jobs": {
+          "label": "Jobs to be Done",
+          "title": "M7 Jobs to be Done"
+        }
+      },
+      "tabs": {
+        "label": "Report visualisation",
+        "briefing": {
+          "readout": "Briefing",
+          "visuals": "Evidence",
+          "basis": "Planning basis"
+        },
+        "cockpit": {
+          "readout": "Cockpit",
+          "visuals": "Visuals",
+          "basis": "Planning basis"
+        }
+      },
+      "explore": {
+        "label": "Explore more in {section}",
+        "eyebrow": "Continue analysis",
+        "destination": "{section} detail workspace",
+        "cta": "Explore more"
+      },
+      "metrics": {
+        "workforce": "Included workforce",
+        "workforceDetail": "Workforce records inside the selected report scope",
+        "demand": "Market demand",
+        "demandDetail": "External hiring and demand signals",
+        "readiness": "Readiness",
+        "readinessDetail": "Readiness evidence is under review",
+        "actions": "Actions",
+        "actionsDetail": "Build, buy, borrow, and rent queue",
+        "updated": "Last updated",
+        "updatedDetail": "Latest source snapshot"
+      },
+      "cockpit": {
+        "title": "Cockpit readout",
+        "backed": "Source-backed readout",
+        "signal": "Operating signal",
+        "risk": "Control risk",
+        "queue": "Action queue",
+        "confidence": "Confidence"
+      },
+      "readouts": {
+        "landscape": {
+          "summary": "Workforce shape is compared against peer country reports to show scale, readiness, and benchmark context.",
+          "signal": "{country} is the closest benchmark",
+          "signalPending": "Peer country benchmark is under review",
+          "risk": "Country mix can distort readiness if workforce scale and evidence status are not reviewed together.",
+          "next": "Use peer shape to decide where readiness or demand evidence needs deeper review.",
+          "confidence": "{count, plural, =1 {1 peer row} other {# peer rows}}"
+        },
+        "skills": {
+          "summary": "Readiness is summarized through capability coverage, evidence quality, and deployable workforce signals.",
+          "risk": "Capability gap risk remains under review.",
+          "next": "Prioritize capabilities with weak readiness or thin evidence before committing capacity."
+        },
+        "market": {
+          "summary": "Market movement is read beside internal readiness so demand pressure is not interpreted in isolation.",
+          "risk": "Demand pressure needs ongoing review",
+          "next": "Use rising market pressure to tune readiness, sourcing, and action priorities."
+        }
+      },
+      "peers": {
+        "title": "Comparable country reports",
+        "eyebrow": "Peer Comparison",
+        "label": "{country} · {code} / Monitored",
+        "status": "Monitored",
+        "workforce": "Workforce <value></value>",
+        "readiness": "Readiness: Not measured"
+      },
+      "fundamentals": {
+        "title": "Report facts",
+        "eyebrow": "Fundamentals"
+      },
+      "market": {
+        "title": "Readiness and market movement",
+        "eyebrow": "Performance",
+        "missing": "Sector movement: Not available"
+      },
+      "basis": {
+        "title": "{section} evidence",
+        "columns": {
+          "country": "Country",
+          "code": "Code",
+          "workforce": "Workforce",
           "readiness": "Readiness",
-          "actions": "Actions",
-          "lastUpdated": "Last updated"
-        },
-        "score": {
-          "workforceShape": "Workforce shape",
-          "readiness": "Readiness score",
-          "marketPressure": "Market pressure",
-          "actionCapacity": "Action capacity",
-          "evidenceQuality": "Evidence quality"
-        },
-        "signal": {
-          "capabilityAdvantage": "Capability advantage",
-          "actionLever": "Action lever",
-          "demandPocket": "Demand pocket",
-          "capabilityGap": "Capability gap",
-          "evidenceGap": "Evidence gap",
-          "actionBacklog": "Action backlog"
-        },
-        "peers": {
-          "countries": "Peer countries"
-        },
-        "trends": {
-          "rows": "Trends"
-        },
-        "intelligence": {
-          "updates": "Intelligence updates"
-        },
-        "fundamentals": {
-          "rows": "Fundamentals"
-        },
-        "chapter": {
-          "headcountMix": "Headcount mix",
-          "capabilityCoverage": "Capability coverage",
-          "demandSignals": "Demand signals",
-          "actionMix": "Action mix",
-          "sourceStatus": "Source status",
-          "evidenceCoverage": "Evidence coverage",
-          "governance": "Governance"
-        },
-        "conclusion": {
-          "narrative": "Conclusion"
+          "status": "Status",
+          "share": "Share",
+          "fundamental": "Fundamental",
+          "signal": "Signal",
+          "value": "Value",
+          "evidence": "Evidence"
         }
       }
     },
@@ -38445,9 +39493,14 @@
       "title": "Source Controls",
       "loading": "Loading source controls.",
       "loadError": "Source controls could not be loaded.",
-      "scopeUnavailable": "Sector filters do not apply to source controls. Choose all sectors.",
-      "unavailable": "Not available: the source controls aggregate is not imported yet.",
+      "notAvailable": "Source controls: Not available",
+      "scopeUnavailable": "Source controls cover all clusters. Choose all sectors to see them.",
+      "unavailable": "No source controls data is available yet.",
       "unsupported": "Source controls cover Singapore. Choose Singapore to see them.",
+      "held": {
+        "title": "Planned",
+        "note": "Single records and names are withheld. Only counts are shown."
+      },
       "panels": {
         "answers": {
           "questions": "Agent answers"
@@ -38473,9 +39526,6 @@
         },
         "freshness": {
           "byFamily": "Source freshness"
-        },
-        "pending": {
-          "notOnPage": "Not on this page yet"
         }
       }
     },
@@ -38544,6 +39594,8 @@
       "heroNote": "Build the workforce your ambition needs before the market asks for it.",
       "lede": "Markets change faster than traditional workforce planning can keep up. Betty is an AI workforce futurist. She reads external change as it happens: industry shifts, emerging technologies, talent supply and demand, and evolving skills requirements. Then she tests those signals against your internal workforce data and business priorities. <b>Betty shows what your workforce needs today, which capability gaps will matter next, and where talent risks are building.</b> She recommends how to create future-ready talent, whether to build, buy, borrow or rent, with the evidence attached.",
       "heroDetail": "Betty is not a dashboard. Each country has its own futurist, and a human team reviews and owns every plan. One narrative flow replaces fragmented HR reporting, manual strategy synthesis and ad hoc market research, so leaders move from reactive reporting to proactive workforce strategy.",
+      "takeTour": "Take the guided tour",
+      "exploreModel": "Explore the 3D model",
       "footer": "Let there be change.",
       "challenges": {
         "heading": "Betty's three challenge statements",
@@ -38639,7 +39691,7 @@
       }
     },
     "accountVisionSingapore": {
-      "rowsHeld": "Named accounts, rival firms and account commentary are held to the rows view. Counts under 5 show as <5.",
+      "rowsHeld": "Named accounts, rival firms and account commentary are withheld. Counts under 5 show as <5.",
       "snapshot": {
         "heading": "Singapore account vision: where we win and what we need",
         "table": {
@@ -38854,7 +39906,6 @@
         "singapore": "Singapore"
       },
       "figures": {
-        "title": "Figures",
         "gated": "Account figures stay withheld until their data source is connected."
       },
       "snapshot": {
@@ -38898,6 +39949,13 @@
           "commercial": "Client and commercial leadership",
           "seniorLeaders": "Senior banking, ERP and defence leaders",
           "surge": "Contract surge and partner capacity"
+        },
+        "columns": {
+          "skill": "Skill",
+          "demand": "Demand signal",
+          "supply": "Market supply",
+          "moves": "Competitor and client moves",
+          "soWhat": "So what"
         }
       },
       "coverage": {
@@ -38931,6 +39989,18 @@
           "industryDepth": "Industry depth",
           "seniorLeadership": "Senior client leadership",
           "analystPipeline": "AI-native analyst pipeline"
+        }
+      },
+      "blank": "Not available",
+      "markets": {
+        "all": "AO",
+        "greaterChina": "Greater China",
+        "southeastAsia": "Southeast Asia",
+        "anz": "Australia and New Zealand",
+        "short": {
+          "greaterChina": "GC",
+          "southeastAsia": "SEA",
+          "anz": "ANZ"
         }
       }
     },
@@ -39005,7 +40075,8 @@
             "lead": "Many people are stuck in level.",
             "text": "Many people have been at their level for a long time, matching the known weakness on promotion speed. As of 1 Oct 2026."
           }
-        }
+        },
+        "jump": "Findings"
       },
       "open": {
         "number": "02",
@@ -39780,8 +40851,7 @@
           "rows": "Raw rows",
           "sha": "SHA-256"
         },
-        "empty": "No source files are in Tables yet.",
-        "pendingNote": "Normalised, skipped and error row counts are not imported; only the raw row count is available."
+        "empty": "No source files are in Tables yet."
       },
       "knowledgeBase": {
         "title": "Knowledge base",
@@ -39794,21 +40864,7 @@
         "pendingBody": "Raising a data request — with a file and a staged preview — needs the data-requests backend, which does not exist in BettyOS. Until then, use the file-drop on the General tab once its upload backend exists."
       },
       "discrepancies": {
-        "title": "Data discrepancies",
-        "body": "Quality findings rolled up per source family, from the imported data-quality aggregate. Individual findings are not imported, so this is a per-family summary, not the per-finding list.",
-        "columns": {
-          "family": "Source family",
-          "rows": "Raw rows",
-          "findings": "Findings",
-          "status": "Quality"
-        },
-        "status": {
-          "pass": "Pass",
-          "warn": "Warning",
-          "fail": "Fail",
-          "unknown": "Unknown"
-        },
-        "empty": "No data-quality rows are in Tables yet."
+        "title": "Data discrepancies"
       },
       "admin": {
         "pendingTitle": "Not available yet",
@@ -40059,7 +41115,7 @@
         "businessLabel": "Where data comes from",
         "businessIntro": "Follow each client file to what Betty learns from it and the pages that show it. Click any box for a plain-English explanation.",
         "guidedTourLabel": "Guided tour",
-        "guidedTourIntro": "Follow a synthetic example from a source to a Betty view. The tour does not show client data or live processing status.",
+        "guidedTourIntro": "Watch files become dashboards, then an answer in Ask Betty. It plays on its own; use the dots or arrows to jump between steps.",
         "region": "Diagram views",
         "diagram": "Diagram",
         "technicalLabel": "Technical data flow",
@@ -40069,33 +41125,35 @@
         "threeLabel": "3D model",
         "threeIntro": "The same story as a 3D model you can move around. Drag to rotate, scroll to zoom, or click a part to jump to its step."
       },
-      "explainer": {
-        "frameTitle": "Guided tour: a sample data flow",
-        "eyebrow": "A synthetic example",
-        "heading": "From source to a useful view",
-        "summary": "Follow a made-up example as information moves through a Betty view.",
-        "disclaimer": "This tour uses synthetic labels. It does not show client data or live processing status.",
-        "flowLabel": "Example data flow",
-        "stepsLabel": "Tour steps",
-        "stepPosition": "Step {current} of {total}",
-        "previous": "Previous",
-        "next": "Next",
-        "restart": "Start over",
+      "guided": {
+        "label": "Guided tour: how Betty works",
+        "stage": "The parts of Betty, from source files to the person who asks",
+        "parts": {
+          "topicDrawers": "Topic drawers",
+          "pages": "Betty's pages"
+        },
         "steps": {
-          "source": {
-            "stage": "Source",
-            "title": "Start with an input",
-            "body": "A synthetic example begins with a file or another connected source."
+          "filed": {
+            "title": "Filed by topic",
+            "body": "The pressed files are staged into {topics} topic drawers.",
+            "tip": "Files about the same thing end up in the same drawer."
           },
-          "prepare": {
-            "stage": "Prepare",
-            "title": "Shape the information",
-            "body": "The information is organized into fields that a Betty view can read."
+          "modules": {
+            "title": "Pages switch on",
+            "body": "Betty's pages read the staged tables, so each one lights up in turn.",
+            "tip": "Every page reads the same staged data."
           },
-          "explore": {
-            "stage": "Explore",
-            "title": "Read the result",
-            "body": "A Betty view presents a summary or diagram to help you explore the information."
+          "tables": {
+            "tip": "The dashed outline is the database."
+          },
+          "documents": {
+            "tip": "Same database, a second place to look."
+          },
+          "vectors": {
+            "tip": "Nearby vectors mean similar meaning."
+          },
+          "read": {
+            "tip": "The blue outlines show what Betty can read from."
           }
         }
       },
@@ -40572,11 +41630,11 @@
       "steps": {
         "betty-pipeline": {
           "title": "Demand Pipeline",
-          "body": "Use the tabs to review country market signals. Individual postings and reviews remain excluded."
+          "body": "Review hiring demand, employer ratings and talent movement by country. This page shows the same signals as Market."
         },
         "betty-clients": {
           "title": "Clients",
-          "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
+          "body": "Review sector demand and employer signals by country. This page shows the same signals as Market."
         },
         "betty-synthesis": {
           "title": "Executive Synthesis",

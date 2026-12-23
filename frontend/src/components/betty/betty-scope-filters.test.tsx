@@ -87,6 +87,15 @@ describe("BettyScopeFilters", () => {
       });
     },
   );
+  it("keeps the open tab when the country changes on any page", () => {
+    nav.search = "country=SG&sector=all&tab=maturity";
+    mountScope();
+    fireEvent.change(screen.getByLabelText(/scope\.country/), { target: { value: "TH" } });
+    expect(nav.replace).toHaveBeenCalledWith("/betty?country=TH&sector=all&tab=maturity", {
+      scroll: false,
+    });
+  });
+
   it("keeps the Landscape tab when changing sector", () => {
     nav.pathname = "/betty/landscape";
     nav.search = "country=SG&sector=all&tab=risk";

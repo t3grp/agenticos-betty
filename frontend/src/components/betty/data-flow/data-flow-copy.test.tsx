@@ -204,10 +204,7 @@ describe("technical data flow copy", () => {
       screen.queryByRole("tab", { name: messages.betty.dataFlow.views.technicalLabel }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.heading }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.steps.source.title }),
+      screen.getByRole("heading", { name: messages.betty.dataFlow.tour.steps.arrive.title }),
     ).toBeInTheDocument();
   });
 

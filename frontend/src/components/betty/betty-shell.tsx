@@ -1,10 +1,26 @@
 "use client";
 
-import { Suspense, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Library, Network } from "lucide-react";
-import { usePathname } from "@/lib/locale-navigation";
-import { bettyModuleForPath } from "@/lib/betty/modules";
+import { Library, MessageCircle, Network } from "lucide-react";
+import { Link, usePathname } from "@/lib/locale-navigation";
+import {
+  BETTY_SEARCH_MODULES,
+  bettyModuleForPath,
+  bettyModulePath,
+  type BettyModuleId,
+} from "@/lib/betty/modules";
+import { bettyScopeQuery, parseBettyScope } from "@/lib/betty/scope";
+import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { BettyHeader } from "./betty-header";
 import { BettyModuleNav } from "./betty-module-nav";
 
@@ -18,6 +34,29 @@ function readShortcutHint(): string | null {
 }
 const serverShortcutHint = (): null => null;
 const openSearch = () => window.dispatchEvent(new Event("command-palette:open"));
+
+/** Pages betty-next shows without its floating Ask Betty button: the chat itself and the admin pages. */
+const WITHOUT_LAUNCHER: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>([
+  "chat",
+  "settings",
+  "internal",
+  "architecture",
+]);
+
+/** betty-next's floating Ask Betty button. The chat is a page here, so it is a link. */
+function AskBettyLauncher() {
+  const t = useTranslations("betty.shell");
+  const query = bettyScopeQuery(parseBettyScope(useSearchParams()));
+  return (
+    <Link
+      href={`${bettyModulePath("chat")}?${query}`}
+      className="betty-ask-launcher"
+      aria-label={t("openAskBetty")}
+    >
+      <MessageCircle aria-hidden="true" size={20} />
+    </Link>
+  );
+}
 
 /** Native frame follows the frozen workspace. The existing access gate owns authorization. */
 export function BettyShell({
@@ -38,6 +77,18 @@ export function BettyShell({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
+  const setSearchGroup = useCommandPaletteStore((state) => state.setPageGroup);
+  // Registered from inside the access gate, so Betty's labels reach only a caller who may read them.
+  useEffect(() => {
+    setSearchGroup({
+      heading: t("sectionLabel"),
+      items: BETTY_SEARCH_MODULES.map(({ module, labelKey }) => ({
+        label: t(`shell.nav.${labelKey}`),
+        href: bettyModulePath(module),
+      })),
+    });
+    return () => setSearchGroup(null);
+  }, [setSearchGroup, t]);
   function close() {
     setOpen(false);
     toggle.current?.focus();
@@ -137,20 +188,32 @@ export function BettyShell({
                 <Library aria-hidden="true" size={20} />
                 <span>{t("shell.library")}</span>
               </button>
-              <button type="button" disabled className="betty-nav-entry">
+              <Link
+                href={bettyModulePath("data-flow")}
+                className="betty-nav-entry"
+                aria-current={currentModule === "data-flow" ? "page" : undefined}
+              >
                 <Network aria-hidden="true" size={20} />
                 <span>{t("shell.how")}</span>
-              </button>
+              </Link>
             </div>
           </div>
         </div>
       </aside>
       <section className="betty-main-pane">
-        {currentModule ? <BettyHeader moduleId={currentModule} /> : null}
+        {/* betty-next gives this full-height page its own heading and no toolbar. */}
+        {currentModule && currentModule !== "data-flow" ? (
+          <BettyHeader moduleId={currentModule} />
+        ) : null}
         <div id="main-dashboard-content" className="betty-content">
           <Suspense fallback={null}>{children}</Suspense>
         </div>
       </section>
+      {currentModule && WITHOUT_LAUNCHER.has(currentModule) ? null : (
+        <Suspense fallback={null}>
+          <AskBettyLauncher />
+        </Suspense>
+      )}
     </div>
   );
 }

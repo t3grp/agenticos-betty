@@ -15,7 +15,14 @@ export function BettyAccountVisionSingaporeLive({
   const { data, isError } = useBettySingaporeDemand();
   return (
     <>
-      {isError ? <p role="alert">{t("loadError")}</p> : null}
+      {isError ? (
+        <p
+          role="alert"
+          className="rounded-[10px] border border-[var(--betty-border-strong)] bg-[var(--betty-surface)] px-4 py-2 text-[13px] leading-[18px]"
+        >
+          {t("loadError")}
+        </p>
+      ) : null}
       <BettyAccountVisionSingapore view={view} demand={data} />
     </>
   );

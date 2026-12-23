@@ -45,6 +45,7 @@ import { usePublicConfig } from "@/components/public-config/public-config-provid
 import { apiClient } from "@/lib/api-client";
 import { DIALOG_COMMAND } from "@/lib/dialog-sizes";
 import { ROUTES } from "@/lib/constants";
+import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { useSidebarStore } from "@/stores/sidebar-store";
 import { qk } from "@/lib/query-keys";
 import { cn, isAppAdmin } from "@/lib/utils";
@@ -188,6 +189,7 @@ export function CommandPalette() {
     ...(showChat ? [conversations] : []),
   ].filter((query) => query.isError);
 
+  const pageGroup = useCommandPaletteStore((state) => state.pageGroup);
   const go = (href: string) => {
     useSidebarStore.getState().close();
     changeOpen(false, false);
@@ -286,6 +288,19 @@ export function CommandPalette() {
             <PaletteItem icon={Plus} label={t("startNewChat")} onSelect={() => go(ROUTES.CHAT)} />
           )}
         </Group>
+
+        {pageGroup && (
+          <Group heading={pageGroup.heading}>
+            {pageGroup.items.map((item) => (
+              <PaletteItem
+                key={item.href}
+                icon={ArrowRight}
+                label={item.label}
+                onSelect={() => go(item.href)}
+              />
+            ))}
+          </Group>
+        )}
 
         {/* Where the reader was, before every page they could go: the chat
             they left is the likeliest jump. */}

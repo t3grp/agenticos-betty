@@ -6,11 +6,16 @@ import { READINESS_TABLE_FIXTURES } from "./readiness-fixtures";
 import { buildMarketData } from "./market";
 import { marketFixtureRows } from "./market-fixtures";
 
+// i18n-exempt: Imported ATP metric key, not UI copy.
+const ENDING_FTE = "Ending FTE";
+// i18n-exempt: Imported attrition metric key, not UI copy.
+const VOLUNTARY = "Voluntary attrition";
+
 // i18n-exempt: synthetic data labels, never production copy.
 export const PLANNING_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]> = {
   atpKpis: [
-    { label: "Ending FTE", metric: "Ending FTE", period: "FY27", count: 1200, unit: "count" },
-    { label: "Ending FTE", metric: "Ending FTE", period: "FY26", count: 1100, unit: "count" },
+    { label: ENDING_FTE, metric: ENDING_FTE, period: "FY27", count: 1200, unit: "count" },
+    { label: ENDING_FTE, metric: ENDING_FTE, period: "FY26", count: 1100, unit: "count" },
     { label: "Total Joiners", metric: "Total Joiners", period: "FY27", count: 240, unit: "count" },
     {
       label: "Total Attrition",
@@ -28,10 +33,10 @@ export const PLANNING_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]>
     },
   ],
   partnerFte: [
-    { label: "Technology", metric: "Ending FTE", period: "FY25", count: 480, unit: "count" },
-    { label: "Technology", metric: "Ending FTE", period: "FY26", count: 500, unit: "count" },
-    { label: "Technology", metric: "Ending FTE", period: "FY27", count: 600, unit: "count" },
-    { label: "Operations", metric: "Ending FTE", period: "FY27", count: 400, unit: "count" },
+    { label: "Technology", metric: ENDING_FTE, period: "FY25", count: 480, unit: "count" },
+    { label: "Technology", metric: ENDING_FTE, period: "FY26", count: 500, unit: "count" },
+    { label: "Technology", metric: ENDING_FTE, period: "FY27", count: 600, unit: "count" },
+    { label: "Operations", metric: ENDING_FTE, period: "FY27", count: 400, unit: "count" },
   ],
   currentPyramid: [
     { label: "MD", count: 100, unit: "count" },
@@ -41,7 +46,7 @@ export const PLANNING_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]>
   partnerAttrition: [
     {
       label: "Technology",
-      metric: "Voluntary attrition",
+      metric: VOLUNTARY,
       period: "3 months",
       count: 600,
       value: 0.04,
@@ -49,7 +54,7 @@ export const PLANNING_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]>
     },
     {
       label: "Operations",
-      metric: "Voluntary attrition",
+      metric: VOLUNTARY,
       period: "3 months",
       count: 400,
       value: 0.03,

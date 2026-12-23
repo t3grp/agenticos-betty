@@ -18,15 +18,11 @@ import type {
   TallyCell,
 } from "@/lib/betty/account-vision-rows";
 
-type PanelProps = {
-  testId: string;
-  heading: string;
-  children?: ReactNode;
-};
+import { CoverageBlock, Field, Matrix, Slide } from "./betty-account-vision-parts";
 
-const CELL = "py-2 pr-3 align-top text-sm text-[var(--betty-text)]";
 const CALLOUT =
-  "border-l-2 border-[var(--betty-border)] pl-4 text-sm font-semibold text-[var(--betty-text)]";
+  "border-l-2 border-[var(--betty-accent-500)] pl-4 text-[13px] leading-[18px] font-semibold";
+const RULED = "border-t border-[var(--betty-border)] pt-4";
 const BLANK: null[] = [null, null, null];
 
 /**
@@ -50,21 +46,6 @@ const FAMILIES: { slug: string; aspirational?: boolean; unmapped?: boolean }[] =
   { slug: "machine", aspirational: true },
 ];
 
-/** The Panel of betty-account-vision.tsx: the same frame and the same gated note. */
-function Panel({ testId, heading, children }: PanelProps) {
-  const t = useTranslations("betty.accountVision");
-  return (
-    <section
-      data-testid={testId}
-      className="grid min-w-0 gap-3 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4"
-    >
-      <h2 className="text-base font-semibold text-[var(--betty-text)]">{heading}</h2>
-      {children}
-      <p className="text-[var(--betty-text-muted)]">{t("figures.gated")}</p>
-    </section>
-  );
-}
-
 /** A block with its heading and caption over whatever it holds. */
 function Part({
   title,
@@ -76,59 +57,23 @@ function Part({
   children: ReactNode;
 }) {
   return (
-    <section className="grid gap-2">
-      <h3 className="text-sm font-semibold text-[var(--betty-text)]">{title}</h3>
+    <section className={`grid min-w-0 content-start gap-3 ${RULED}`}>
+      <h3 className="text-[13px] leading-[18px] font-semibold">{title}</h3>
       {caption ? <p className="text-xs text-[var(--betty-text-muted)]">{caption}</p> : null}
       {children}
     </section>
   );
 }
 
-/** A plain table. Its header row is the heads it is given; a null head stays blank. */
-function Matrix({ heads, children }: { heads: ReactNode[]; children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left">
-        <thead>
-          <tr className="text-xs text-[var(--betty-text-muted)]">
-            {heads.map((head, i) => (
-              <th key={i} scope="col">
-                {head}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>
-  );
-}
-
-/** A row: its label, then one cell per column. A null cell stays blank. */
-function Row({ label, cells }: { label: ReactNode; cells: ReactNode[] }) {
-  return (
-    <tr className="border-t border-[var(--betty-border)]">
-      <th scope="row" className={`${CELL} font-medium`}>
-        {label}
-      </th>
-      {cells.map((cell, i) => (
-        <td key={i} className={CELL}>
-          {cell}
-        </td>
-      ))}
-    </tr>
-  );
-}
-
 /** A recommendation card: name and tagline, plus a bullet where its copy survives gating. */
 function Card({ name, tagline, bullet }: { name: string; tagline: string; bullet?: ReactNode }) {
   return (
-    <article className="grid content-start gap-2">
+    <article className="grid content-start gap-2 text-[13px] leading-[18px]">
       <header className="grid gap-1">
-        <h4 className="text-sm font-semibold text-[var(--betty-text)]">{name}</h4>
+        <h4 className="font-semibold">{name}</h4>
         <p className="text-xs text-[var(--betty-text-muted)]">{tagline}</p>
       </header>
-      {bullet ? <p className={CELL}>{bullet}</p> : null}
+      {bullet ? <p>{bullet}</p> : null}
     </article>
   );
 }
@@ -137,7 +82,7 @@ function Card({ name, tagline, bullet }: { name: string; tagline: string; bullet
 function Rich({ value }: { value: Lead }) {
   return (
     <>
-      <strong>{value.lead}</strong>
+      <strong className="font-semibold">{value.lead}</strong>
       {value.rest}
     </>
   );
@@ -159,12 +104,7 @@ function rowsOf(view: SingaporeView): SingaporeRows | null {
 /** The snapshot: the cluster table, the coverage table, the recommendation and the callouts. */
 function SnapshotSection({ rows }: { rows: SingaporeRows | null }) {
   const t = useTranslations("betty.accountVisionSingapore.snapshot");
-  const clusterHeads = [
-    null,
-    t("table.clusters.hps"),
-    t("table.clusters.big"),
-    t("table.clusters.mnc"),
-  ];
+  const clusters = [t("table.clusters.hps"), t("table.clusters.big"), t("table.clusters.mnc")];
   const asks = rows
     ? [
         <Rich key="hps" value={rows.snapshot.asks.hps} />,
@@ -176,28 +116,29 @@ function SnapshotSection({ rows }: { rows: SingaporeRows | null }) {
     ? [rows.snapshot.skills.hps, rows.snapshot.skills.big, rows.snapshot.skills.mnc]
     : BLANK;
   return (
-    <Panel testId="betty-account-vision-singapore-snapshot" heading={t("heading")}>
+    <Slide number={1} testId="betty-account-vision-singapore-snapshot" heading={t("heading")}>
       <Part title={t("table.title")} caption={t("table.caption")}>
-        <Matrix heads={clusterHeads}>
-          <Row label={t("table.rows.accounts")} cells={BLANK} />
-          <Row label={t("table.rows.asks")} cells={asks} />
-          <Row label={t("table.rows.skills")} cells={skills} />
-          <Row label={t("table.rows.gaps")} cells={BLANK} />
-        </Matrix>
+        <Matrix
+          label={t("table.title")}
+          heads={[null, ...clusters]}
+          rows={[
+            { key: "accounts", label: t("table.rows.accounts"), cells: BLANK },
+            { key: "asks", label: t("table.rows.asks"), cells: asks },
+            { key: "skills", label: t("table.rows.skills"), cells: skills },
+            { key: "gaps", label: t("table.rows.gaps"), cells: BLANK },
+          ]}
+        />
       </Part>
-      <Part title={t("coverage.heading")}>
-        <Matrix heads={clusterHeads}>
-          <Row label={t("coverage.rows.dc")} cells={BLANK} />
-          <Row label={t("coverage.rows.ie")} cells={BLANK} />
-          <Row label={t("coverage.rows.song")} cells={BLANK} />
-          <Row label={t("coverage.rows.sce")} cells={BLANK} />
-          <Row label={t("coverage.rows.fin")} cells={BLANK} />
-          <Row label={t("coverage.rows.tal")} cells={BLANK} />
-          <Row label={t("coverage.rows.cyber")} cells={BLANK} />
-        </Matrix>
-      </Part>
+      <CoverageBlock
+        testId="betty-account-vision-singapore-coverage"
+        heading={t("coverage.heading")}
+        capabilities={(["dc", "ie", "song", "sce", "fin", "tal", "cyber"] as const).map((key) =>
+          t(`coverage.rows.${key}`),
+        )}
+        rows={clusters}
+      />
       <Part title={t("recommendation.title")} caption={t("recommendation.caption")}>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-x-6 gap-y-4 md:grid-cols-2 xl:grid-cols-4">
           <Card
             name={t("recommendation.cards.buy.name")}
             tagline={t("recommendation.cards.buy.tagline")}
@@ -218,11 +159,11 @@ function SnapshotSection({ rows }: { rows: SingaporeRows | null }) {
           />
         </div>
       </Part>
-      <div className="grid gap-3 border-t border-[var(--betty-border)] pt-4 md:grid-cols-2">
+      <div className={`grid gap-x-6 gap-y-4 md:grid-cols-2 ${RULED}`}>
         <h4 className={CALLOUT}>{t("callouts.aspiration")}</h4>
         <h4 className={CALLOUT}>{t("callouts.positioning")}</h4>
       </div>
-    </Panel>
+    </Slide>
   );
 }
 
@@ -252,37 +193,35 @@ function FamiliesTable({ demand }: { demand?: SingaporeDemand | null }) {
   ];
   return (
     <Part title={t("title")} caption={caption}>
-      <Matrix heads={heads}>
-        {FAMILIES.map(({ slug, aspirational, unmapped }) => {
+      <Matrix
+        label={t("title")}
+        heads={heads}
+        rows={FAMILIES.map(({ slug, aspirational, unmapped }) => {
           const cells = demand?.families[slug];
-          return (
-            <Row
-              key={slug}
-              label={
-                <>
-                  {t(`rows.${slug}.name`)}
-                  {aspirational ? (
-                    <span className="ml-2 text-xs text-[var(--betty-text-muted)]">
-                      {t("aspirational")}
-                    </span>
-                  ) : null}
-                </>
-              }
-              cells={[
-                cells?.share == null
-                  ? null
-                  : format.number(cells.share / 100, { style: "percent" }),
-                count(cells?.open),
-                null,
-                count(cells?.critical),
-                count(cells?.over90),
-                null,
-                unmapped ? null : t(`rows.${slug}.pod`),
-              ]}
-            />
-          );
+          return {
+            key: slug,
+            label: (
+              <>
+                {t(`rows.${slug}.name`)}
+                {aspirational ? (
+                  <span className="block text-xs font-normal text-[var(--betty-text-muted)]">
+                    {t("aspirational")}
+                  </span>
+                ) : null}
+              </>
+            ),
+            cells: [
+              cells?.share == null ? null : format.number(cells.share / 100, { style: "percent" }),
+              count(cells?.open),
+              null,
+              count(cells?.critical),
+              count(cells?.over90),
+              null,
+              unmapped ? null : t(`rows.${slug}.pod`),
+            ],
+          };
         })}
-      </Matrix>
+      />
     </Part>
   );
 }
@@ -293,11 +232,15 @@ function ToolsTable({ tools }: { tools: SingaporeRows["demand"]["tools"] }) {
   const heads = [t("columns.name"), t("columns.framework"), t("columns.open")];
   return (
     <Part title={t("title")}>
-      <Matrix heads={heads}>
-        {tools.map((tool) => (
-          <Row key={tool.name} label={tool.name} cells={[tool.framework, null]} />
-        ))}
-      </Matrix>
+      <Matrix
+        label={t("title")}
+        heads={heads}
+        rows={tools.map((tool) => ({
+          key: tool.name,
+          label: tool.name,
+          cells: [tool.framework, null],
+        }))}
+      />
     </Part>
   );
 }
@@ -313,15 +256,15 @@ function AccountsTable({ accounts }: { accounts: SingaporeRows["demand"]["accoun
   ];
   return (
     <Part title={t("title")}>
-      <Matrix heads={heads}>
-        {accounts.map((account) => (
-          <Row
-            key={account.name}
-            label={account.name}
-            cells={[account.ambition ?? null, null, account.read]}
-          />
-        ))}
-      </Matrix>
+      <Matrix
+        label={t("title")}
+        heads={heads}
+        rows={accounts.map((account) => ({
+          key: account.name,
+          label: account.name,
+          cells: [account.ambition, null, account.read],
+        }))}
+      />
     </Part>
   );
 }
@@ -331,10 +274,14 @@ function AccountsAggregate({ counts }: { counts: SingaporeCounts["demand"] }) {
   const t = useTranslations("betty.accountVisionSingapore.demand.accounts");
   return (
     <Part title={t("aggregate.title")}>
-      <Matrix heads={[null, t("aggregate.count")]}>
-        <Row label={t("aggregate.total")} cells={[counts.accounts]} />
-        <Row label={t("aggregate.withAmbition")} cells={[counts.withAmbition]} />
-      </Matrix>
+      <Matrix
+        label={t("aggregate.title")}
+        heads={[null, t("aggregate.count")]}
+        rows={[
+          { key: "total", label: t("aggregate.total"), cells: [counts.accounts] },
+          { key: "ambition", label: t("aggregate.withAmbition"), cells: [counts.withAmbition] },
+        ]}
+      />
     </Part>
   );
 }
@@ -343,7 +290,7 @@ function AccountsAggregate({ counts }: { counts: SingaporeCounts["demand"] }) {
 function DemandSection({ view, demand }: { view: SingaporeView; demand?: SingaporeDemand | null }) {
   const t = useTranslations("betty.accountVisionSingapore.demand");
   return (
-    <Panel testId="betty-account-vision-singapore-demand" heading={t("title")}>
+    <Slide number={2} testId="betty-account-vision-singapore-demand" heading={t("title")}>
       <FamiliesTable demand={demand} />
       {view.mode === "rows" ? (
         <>
@@ -353,10 +300,8 @@ function DemandSection({ view, demand }: { view: SingaporeView; demand?: Singapo
       ) : (
         <AccountsAggregate counts={view.counts.demand} />
       )}
-      <div className="border-t border-[var(--betty-border)] pt-4">
-        <h4 className={CALLOUT}>{t("soWhat.title")}</h4>
-      </div>
-    </Panel>
+      <h3 className={CALLOUT}>{t("soWhat.title")}</h3>
+    </Slide>
   );
 }
 
@@ -374,22 +319,22 @@ function RivalsTable({ rivals }: { rivals: SingaporeRows["positioning"]["rivals"
   ];
   return (
     <Part title={t("rivals.title")} caption={t("rivals.caption")}>
-      <Matrix heads={heads}>
-        {rivals.map((rival) => (
-          <Row
-            key={rival.account}
-            label={rival.account}
-            cells={[
-              t(`rivals.classes.${rival.tier}`),
-              null,
-              rival.advisory ?? null,
-              rival.localIt ?? null,
-              rival.globalIt ?? null,
-              rival.price ?? null,
-            ]}
-          />
-        ))}
-      </Matrix>
+      <Matrix
+        label={t("rivals.title")}
+        heads={heads}
+        rows={rivals.map((rival) => ({
+          key: rival.account,
+          label: rival.account,
+          cells: [
+            t(`rivals.classes.${rival.tier}`),
+            null,
+            rival.advisory,
+            rival.localIt,
+            rival.globalIt,
+            rival.price,
+          ],
+        }))}
+      />
     </Part>
   );
 }
@@ -408,16 +353,22 @@ function RivalsAggregate({ counts }: { counts: SingaporeCounts }) {
   ];
   return (
     <Part title={t("rivals.title")} caption={t("rivals.caption")}>
-      <Matrix heads={heads}>
-        {counts.tiers.map(({ tier, ...tallied }) => (
-          <Row
-            key={tier}
-            label={t(`rivals.classes.${tier}`)}
-            cells={tallyCells(tallied, withheld)}
-          />
-        ))}
-        <Row label={t("rivals.aggregate.total")} cells={tallyCells(counts.total, withheld)} />
-      </Matrix>
+      <Matrix
+        label={t("rivals.title")}
+        heads={heads}
+        rows={[
+          ...counts.tiers.map(({ tier, ...tallied }) => ({
+            key: tier,
+            label: t(`rivals.classes.${tier}`),
+            cells: tallyCells(tallied, withheld),
+          })),
+          {
+            key: "total",
+            label: t("rivals.aggregate.total"),
+            cells: tallyCells(counts.total, withheld),
+          },
+        ]}
+      />
     </Part>
   );
 }
@@ -425,20 +376,10 @@ function RivalsAggregate({ counts }: { counts: SingaporeCounts }) {
 /** A position card: its group name, then the fields its copy keeps. */
 function PositionCard({ group, children }: { group: string; children: ReactNode }) {
   return (
-    <article className="grid content-start gap-3">
-      <h4 className="text-sm font-semibold text-[var(--betty-text)]">{group}</h4>
+    <article className="grid content-start gap-3 text-[13px] leading-[18px]">
+      <h4 className="font-semibold">{group}</h4>
       <dl className="grid gap-3">{children}</dl>
     </article>
-  );
-}
-
-/** One field of a card: its label, then its copy. A withheld field is not rendered at all. */
-function PositionField({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-1">
-      <dt className="text-xs text-[var(--betty-text-muted)]">{label}</dt>
-      <dd className="text-sm text-[var(--betty-text)]">{children}</dd>
-    </div>
   );
 }
 
@@ -448,29 +389,27 @@ function PositionRead({ cards }: { cards: SingaporeRows["positioning"]["cards"] 
   return (
     <>
       <Part title={t("positionTitle")} caption={t("positionCaption")}>
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-x-6 gap-y-4 lg:grid-cols-3">
           <PositionCard group={t("cards.advisory.group")}>
-            <PositionField label={t("cards.fields.where")}>{cards.advisory.where}</PositionField>
-            <PositionField label={t("cards.fields.clients")}>
-              {cards.advisory.clients}
-            </PositionField>
-            <PositionField label={t("cards.fields.position")}>
-              <strong>{cards.advisory.positionStrong}</strong> {cards.advisory.positionText}
-            </PositionField>
-            <PositionField label={t("cards.fields.fix")}>{cards.advisory.fix}</PositionField>
+            <Field label={t("cards.fields.where")}>{cards.advisory.where}</Field>
+            <Field label={t("cards.fields.clients")}>{cards.advisory.clients}</Field>
+            <Field label={t("cards.fields.position")} strong>
+              {cards.advisory.positionStrong} {cards.advisory.positionText}
+            </Field>
+            <Field label={t("cards.fields.fix")}>{cards.advisory.fix}</Field>
           </PositionCard>
           <PositionCard group={t("cards.local.group")}>
-            <PositionField label={t("cards.fields.where")}>{cards.local.where}</PositionField>
-            <PositionField label={t("cards.fields.clients")}>{cards.local.clients}</PositionField>
+            <Field label={t("cards.fields.where")}>{cards.local.where}</Field>
+            <Field label={t("cards.fields.clients")}>{cards.local.clients}</Field>
           </PositionCard>
           <PositionCard group={t("cards.global.group")}>
-            <PositionField label={t("cards.fields.where")}>{cards.global.where}</PositionField>
-            <PositionField label={t("cards.fields.clients")}>{cards.global.clients}</PositionField>
-            <PositionField label={t("cards.fields.fix")}>{cards.global.fix}</PositionField>
+            <Field label={t("cards.fields.where")}>{cards.global.where}</Field>
+            <Field label={t("cards.fields.clients")}>{cards.global.clients}</Field>
+            <Field label={t("cards.fields.fix")}>{cards.global.fix}</Field>
           </PositionCard>
         </div>
       </Part>
-      <div className="grid gap-3 border-t border-[var(--betty-border)] pt-4 md:grid-cols-2">
+      <div className={`grid gap-x-6 gap-y-4 md:grid-cols-2 ${RULED}`}>
         <h4 className={CALLOUT}>{t("callouts.strongest")}</h4>
         <h4 className={CALLOUT}>{t("callouts.exposed")}</h4>
       </div>
@@ -482,7 +421,7 @@ function PositionRead({ cards }: { cards: SingaporeRows["positioning"]["cards"] 
 function PositioningSection({ view }: { view: SingaporeView }) {
   const t = useTranslations("betty.accountVisionSingapore.positioning");
   return (
-    <Panel testId="betty-account-vision-singapore-positioning" heading={t("title")}>
+    <Slide number={3} testId="betty-account-vision-singapore-positioning" heading={t("title")}>
       {view.mode === "rows" ? (
         <>
           <RivalsTable rivals={view.rows.positioning.rivals} />
@@ -491,7 +430,7 @@ function PositioningSection({ view }: { view: SingaporeView }) {
       ) : (
         <RivalsAggregate counts={view.counts} />
       )}
-    </Panel>
+    </Slide>
   );
 }
 
@@ -502,12 +441,8 @@ export function BettyAccountVisionSingapore({
   view: SingaporeView;
   demand?: SingaporeDemand | null;
 }) {
-  const t = useTranslations("betty.accountVisionSingapore");
   return (
-    <div className="grid min-w-0 gap-6">
-      {view.mode === "aggregate" ? (
-        <p className="text-sm text-[var(--betty-text-muted)]">{t("rowsHeld")}</p>
-      ) : null}
+    <div className="grid min-w-0 gap-4">
       <SnapshotSection rows={rowsOf(view)} />
       <DemandSection view={view} demand={demand} />
       <PositioningSection view={view} />

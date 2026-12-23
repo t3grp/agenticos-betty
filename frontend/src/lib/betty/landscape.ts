@@ -47,6 +47,8 @@ export type LandscapeData = {
    * or when no family qualifies.
    */
   mappedRoleFamilies: number | null;
+  /** The level every listed Sup-Org unit shares, when they share one. */
+  supOrgLevel?: string;
   /** Live mix rollups, when imported: cross-check on the composition rows. */
   mixRollups?: {
     serviceLine: LandscapePoint[];
@@ -85,6 +87,12 @@ export function landscapePoint(label: string, count: unknown, percent?: unknown)
         ? Number(percent)
         : null,
   };
+}
+
+/** A count that must stay hidden: one to four people, or one the import withheld. Zero holds nobody. */
+function isHiddenCount(value: unknown): boolean {
+  const missing = value == null || value === "";
+  return landscapeCount(value) === null && (missing || Number(value) !== 0);
 }
 
 const DIAGNOSTIC_PANELS: Record<string, string> = {
@@ -148,10 +156,12 @@ export function buildLandscapeData(input: {
     industry: "industry",
     learning: "learning",
   };
+  const mixCounts: Record<string, unknown[]> = {};
   for (const row of input.demographics) {
     const panel = mixPanels[String(row.mix_type)];
-    if (panel)
-      (panels[panel] ??= []).push(landscapePoint(String(row.label), row.count, row.percent));
+    if (!panel) continue;
+    (panels[panel] ??= []).push(landscapePoint(String(row.label), row.count, row.percent));
+    (mixCounts[panel] ??= []).push(row.count);
   }
   if (input.diagnostics !== null) {
     const diagnostics = diagnosticsSchema.parse(input.diagnostics);
@@ -160,6 +170,7 @@ export function buildLandscapeData(input: {
         // i18n-exempt: exact imported workbook chart title used as a data key.
         chart.title === "Client and diamond coverage" ? "diamond" : DIAGNOSTIC_PANELS[chart.id];
       if (!panel) continue;
+      mixCounts[panel] = chart.rows.map((row) => row.count);
       panels[panel] = chart.rows.slice(0, 10).map((row) => {
         const count = landscapeCount(row.count);
         return landscapePoint(
@@ -170,6 +181,15 @@ export function buildLandscapeData(input: {
       });
     }
   }
+  // The visible shares and the headcount on the page give back a hidden row, so one withholds them all.
+  for (const panel of Object.values(mixPanels))
+    if (mixCounts[panel]?.some(isHiddenCount))
+      panels[panel] = panels[panel]!.map((row) => ({
+        ...row,
+        count: null,
+        percent: null,
+        withheld: true,
+      }));
   const links = (column: string): LandscapeLink[] =>
     parseLandscapeRows(input.structure[column]).map((row) => ({
       source: String(row.source),
@@ -313,10 +333,18 @@ function aggregatePoint(
   };
 }
 
-/** Apply already suppressed aggregate cells without reconstructing hidden totals. */
+/** Contract end bands as the import names them, in time order. */
+export const CONTRACT_END_BANDS = ["d0_30", "d31_60", "d61_90"] as const;
+
+/**
+ * Apply already suppressed aggregate cells without reconstructing hidden totals.
+ * `ownsDemographics` is false for a country the native tables do not cover: its tenure,
+ * employee type and industry stay as the demographic rollup gave them.
+ */
 export function attachLandscapeNative(
   data: LandscapeData,
   rows: LandscapeNativeRows,
+  ownsDemographics = true,
 ): LandscapeData {
   const ordered = [...rows.career].sort((a, b) => Number(a.sort_order) - Number(b.sort_order));
   for (const [metric, panel] of [
@@ -325,6 +353,7 @@ export function attachLandscapeNative(
     ["employee_type", "employeeType"],
     ["industry", "industry"],
   ] as const) {
+    if (metric !== "career" && !ownsDemographics) continue;
     data.panels[panel] = ordered
       .filter((row) => row.metric === metric)
       .map((row) => aggregatePoint(String(row.label), row, "current_count", "percent"));
@@ -339,6 +368,7 @@ export function attachLandscapeNative(
     .sort((a, b) => Number(b.headcount ?? -1) - Number(a.headcount ?? -1))
     .slice(0, 10);
   const oneLevel = new Set(units.map((row) => row.level)).size === 1;
+  if (oneLevel) data.supOrgLevel = String(units[0]!.level);
   const names = units.map((row) =>
     splitSupOrgName((oneLevel ? "" : String(row.level) + ": ") + String(row.org_unit)),
   );
@@ -423,6 +453,7 @@ export function attachLandscapeNative(
         .map((row) => aggregatePoint(String(row.label), row, "count")),
       endBands: rows.contractor
         .filter((row) => row.metric === "end_band")
+        .sort((a, b) => endBandOrder(a.label) - endBandOrder(b.label))
         .map((row) => aggregatePoint(String(row.label), row, "count")),
     };
   }
@@ -447,6 +478,10 @@ export function attachLandscapeMixRollups(
   if (points.workerType.length) data.panels.workerType = points.workerType;
   if (points.industryClusters.length) data.panels.industryClusters = points.industryClusters;
   return data;
+}
+
+function endBandOrder(label: unknown): number {
+  return CONTRACT_END_BANDS.findIndex((band) => band === label);
 }
 
 function visibleNativeCount(row: BettyRow | undefined, column: string): number | null {

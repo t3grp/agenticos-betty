@@ -32,7 +32,7 @@ export function BettyScopeFilters() {
   const landscape = pathname.endsWith("/landscape") || pathname.endsWith("/executive-landscape");
 
   function update(next: BettyScope) {
-    const params = new URLSearchParams(landscape ? search.toString() : "");
+    const params = new URLSearchParams(search.toString());
     new URLSearchParams(bettyScopeQuery(next)).forEach((value, key) => params.set(key, value));
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
     setOpen(false);

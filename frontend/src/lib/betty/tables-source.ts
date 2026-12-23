@@ -16,6 +16,7 @@
 import { getTable, listTables, queryRecords } from "@/lib/tables-api";
 import type { CellValue, ColumnDef, FilterOp, RecordQuery, TableRead } from "@/types/tables";
 
+import { releasedSlices } from "./people-disclosure";
 import type { BettyScope } from "./scope";
 import type { BettyBootstrapResponse, BettyInsight, BettyScopeCountry } from "./types";
 import {
@@ -80,7 +81,8 @@ function columnFor(table: TableRead, label: string): ColumnDef {
 
 /**
  * Records of one Betty table as rows keyed by column label. Asks for at most 100
- * records. `columns` limits the cells returned to those labels.
+ * records. `columns` limits the cells returned to those labels. A withheld people table or
+ * column is refused before any request, and a mixed table is asked for its released slices only.
  */
 export async function readBettyRows(
   sourceName: string,
@@ -92,10 +94,15 @@ export async function readBettyRows(
     skip?: number;
   },
 ): Promise<BettyRow[]> {
+  const slices = releasedSlices(sourceName, options.columns);
+  const filters: RowFilter[] = [
+    ...(options.filters ?? []),
+    ...(slices ? [{ column: "slice_key", op: "in" as const, value: [...slices] }] : []),
+  ];
   const table = await resolveBettyTable(sourceName);
   const query: RecordQuery = {
     columns: options.columns.map((label) => columnFor(table, label).id),
-    filters: (options.filters ?? []).map((filter) => ({
+    filters: filters.map((filter) => ({
       column_id: columnFor(table, filter.column).id,
       op: filter.op,
       value: filter.value,
@@ -411,6 +418,9 @@ export async function fetchBettyLandscapeFromTables(scope: BettyScope): Promise<
     matrix,
   });
   const native = {} as LandscapeNativeRows;
+  // Singapore stays with the native tables even when they hold nothing: an empty snapshot is withheld.
+  // So does a picked cluster, because the country's mixes are not the cluster's.
+  let ownsDemographics = scope.country === "SG" || scope.sector !== "all";
   await Promise.all(
     (Object.keys(LANDSCAPE_NATIVE_TABLES) as (keyof LandscapeNativeRows)[]).map(async (key) => {
       if (key === "mdRatio" && scope.sector !== "all") {
@@ -419,19 +429,19 @@ export async function fetchBettyLandscapeFromTables(scope: BettyScope): Promise<
       }
       const table = LANDSCAPE_NATIVE_TABLES[key];
       const sector = key === "contractor" || key === "content" ? "all" : scope.sector;
-      native[key] = latestLandscapeSnapshot(
-        await landscapeRows(
-          table.name,
-          [...table.columns, "snapshot_at", "scope_marker"],
-          [
-            { column: "country_code", op: "eq", value: scope.country },
-            { column: "sector_scope", op: "eq", value: sector },
-          ],
-        ),
+      const rows = await landscapeRows(
+        table.name,
+        [...table.columns, "snapshot_at", "scope_marker"],
+        [
+          { column: "country_code", op: "eq", value: scope.country },
+          { column: "sector_scope", op: "eq", value: sector },
+        ],
       );
+      if (key === "career" && rows.length > 0) ownsDemographics = true;
+      native[key] = latestLandscapeSnapshot(rows);
     }),
   );
-  const complete = attachLandscapeNative(data, native);
+  const complete = attachLandscapeNative(data, native, ownsDemographics);
   return scope.sector === "all" ? attachLandscapeSupplements(complete, scope.country) : complete;
 }
 

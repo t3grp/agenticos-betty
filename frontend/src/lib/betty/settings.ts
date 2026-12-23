@@ -97,19 +97,12 @@ function cellText(value: CellValue | undefined): string {
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
 
-function cellNumber(value: CellValue | undefined): number | null {
-  if (value == null || value === "") return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
 export type BettySettingsDataSource = {
   sourceFileId: string;
   sourceFamily: string;
   snapshotDate: string;
   ingestedAt: string;
   fileSha256: string;
-  rawRowCount: number | null;
 };
 
 export function parseDataSourceRow(row: BettyRow): BettySettingsDataSource {
@@ -119,7 +112,6 @@ export function parseDataSourceRow(row: BettyRow): BettySettingsDataSource {
     snapshotDate: cellText(row.snapshot_date),
     ingestedAt: cellText(row.ingested_at),
     fileSha256: cellText(row.file_sha256),
-    rawRowCount: cellNumber(row.raw_row_count),
   };
 }
 
@@ -127,20 +119,14 @@ export function parseDataSourceRow(row: BettyRow): BettySettingsDataSource {
  * The imported source_files rows, newest snapshot first. Bounded at 1,000
  * rows like the other Betty aggregate reads; more than that is an error,
  * not a truncated catalogue. Exactly 1,000 rows is legitimate: the page
- * past the bound is only fetched to prove it is empty.
+ * past the bound is only fetched to prove it is empty. A file's row count is withheld under the
+ * people disclosure policy, so it is not asked for.
  */
 export async function fetchBettySettingsDataSources(): Promise<BettySettingsDataSource[]> {
   const rows: BettyRow[] = [];
   for (let skip = 0; skip <= 1_000; skip += 100) {
     const page = await readBettyRows("source_files", {
-      columns: [
-        "source_file_id",
-        "source_family",
-        "snapshot_date",
-        "ingested_at",
-        "file_sha256",
-        "raw_row_count",
-      ],
+      columns: ["source_file_id", "source_family", "snapshot_date", "ingested_at", "file_sha256"],
       sort: { column: "snapshot_date", direction: "desc" },
       limit: 100,
       skip,
@@ -156,38 +142,4 @@ export async function fetchBettySettingsDataSources(): Promise<BettySettingsData
   }
   // i18n-exempt: diagnostic, never displayed as UI copy.
   throw new Error("Betty · source_files exceeds the Settings paging bound (1,000 rows)");
-}
-
-export type BettyDataQualityStatus = "pass" | "warn" | "fail" | "unknown";
-
-export type BettySettingsDataQualityRow = {
-  sourceFamily: string;
-  rawRowCount: number | null;
-  findingCount: number | null;
-  qualityStatus: BettyDataQualityStatus;
-};
-
-export function parseDataQualityRow(row: BettyRow): BettySettingsDataQualityRow {
-  const status = cellText(row.quality_status);
-  return {
-    sourceFamily: cellText(row.source_family),
-    rawRowCount: cellNumber(row.raw_row_count),
-    findingCount: cellNumber(row.finding_count),
-    // Anything else is unknown: defaulting to pass would show an invented status as real.
-    qualityStatus: status === "pass" || status === "warn" || status === "fail" ? status : "unknown",
-  };
-}
-
-/**
- * The imported data-quality rollup, one row per source family. This is the
- * only data-quality read BettyOS has: the per-finding rows behind it
- * (data_quality_findings) are not imported.
- */
-export async function fetchBettySettingsDataQuality(): Promise<BettySettingsDataQualityRow[]> {
-  const rows = await readBettyRows("agg_data_quality_by_source_family", {
-    columns: ["source_family", "raw_row_count", "finding_count", "quality_status"],
-    sort: { column: "source_family", direction: "asc" },
-    limit: 100,
-  });
-  return rows.map(parseDataQualityRow);
 }

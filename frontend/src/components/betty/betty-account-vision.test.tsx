@@ -30,15 +30,13 @@ const panelHeadings: Array<[string, string]> = [
   ["snapshot", copy.snapshot.title],
   ["levers", copy.levers.title],
   ["scarcity", copy.scarcity.title],
-  ["coverage", copy.coverage.heading],
   ["graduates", copy.graduates.title],
 ];
 
 const rowLabels: Array<[string, string[]]> = [
   ["snapshot", Object.values(copy.snapshot.rows)],
   ["levers", Object.values(copy.levers.names)],
-  ["scarcity", [...Object.values(copy.levers.names), ...Object.values(copy.scarcity.skills)]],
-  ["coverage", Object.values(copy.coverage.rows)],
+  ["scarcity", Object.values(copy.scarcity.skills)],
   ["graduates", Object.values(copy.graduates.rows)],
 ];
 
@@ -70,53 +68,89 @@ describe("BettyAccountVision", () => {
     expect(container.textContent).not.toContain("betty.accountVision.");
   });
 
-  it("shows the gated figures state", () => {
-    renderView();
-    const gated = screen.getByTestId("betty-account-vision-gated");
-    expect(gated.textContent).toContain(copy.figures.gated);
-  });
-
-  it.each(["snapshot", "levers", "scarcity", "coverage", "graduates"])(
-    "keeps the figures of the %s panel gated",
-    (panel) => {
-      renderView();
-      const section = screen.getByTestId(`betty-account-vision-${panel}`);
-      expect(section.textContent).toContain(copy.figures.gated);
+  it.each(["asia-oceania", "singapore"] as const)(
+    "says once, under the deck switch, that the %s figures are withheld",
+    (deck) => {
+      renderView(deck);
+      const notice = screen.getByTestId("betty-account-vision-gated");
+      expect(notice).toHaveTextContent(copy.figures.gated);
+      expect(document.body.textContent?.split(copy.figures.gated)).toHaveLength(2);
+      expect(notice.textContent?.includes(copySg.rowsHeld)).toBe(deck === "singapore");
     },
   );
+
+  it("numbers the four slides and keeps the coverage inside the first", () => {
+    renderView();
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    expect(headings.map((heading) => heading.textContent?.[0])).toEqual(["1", "2", "3", "4"]);
+    const snapshot = screen.getByTestId("betty-account-vision-snapshot");
+    expect(
+      within(snapshot).getByRole("heading", { level: 3, name: copy.coverage.heading }),
+    ).toBeInTheDocument();
+  });
+
+  it("reads coverage with markets down and capabilities across, a dash in every cell", () => {
+    renderView();
+    const table = screen.getByRole("table", { name: copy.coverage.heading });
+    const heads = within(table).getAllByRole("columnheader").slice(1);
+    expect(heads.map((head) => head.textContent)).toEqual(Object.values(copy.coverage.rows));
+    expect(
+      within(table)
+        .getAllByRole("rowheader")
+        .map((head) => head.textContent),
+    ).toEqual(["AO", "GC", "SEA", "ANZ"]);
+    const cells = within(table).getAllByRole("cell");
+    expect(cells).toHaveLength(28);
+    expect(new Set(cells.map((cell) => cell.textContent))).toEqual(new Set(["—Not available"]));
+  });
 
   it.each(panelHeadings)("renders the %s panel heading as an h2", (panel, heading) => {
     renderView();
     const section = screen.getByTestId(`betty-account-vision-${panel}`);
     const h2 = within(section).getByRole("heading", { level: 2, name: heading });
-    expect(h2.textContent).toBe(heading);
+    expect(h2.textContent).toContain(heading);
   });
 
   it.each(rowLabels)("renders the %s row labels", (panel, labels) => {
     renderView();
     const section = screen.getByTestId(`betty-account-vision-${panel}`);
-    for (const label of labels) {
-      expect(within(section).getByText(label).textContent).toBe(label);
-    }
+    const table = within(section).getAllByRole("table")[0]!;
+    const headers = within(table).getAllByRole("rowheader");
+    expect(headers.map((header) => header.textContent)).toEqual(labels);
   });
 
-  it("renders the levers column labels", () => {
+  it("puts the three markets across the levers, each with its plan, demand and move", () => {
     renderView();
-    const headers = screen.getAllByRole("columnheader");
-    expect(headers.map((header) => header.textContent)).toEqual([
+    const table = screen.getByRole("table", { name: copy.levers.title });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual([
       copy.levers.lever,
-      copy.levers.plan,
-      copy.levers.demand,
-      copy.levers.move,
+      copy.markets.greaterChina,
+      copy.markets.southeastAsia,
+      copy.markets.anz,
     ]);
+    expect(within(table).getAllByText(copy.levers.plan)).toHaveLength(12);
+  });
+
+  it("names the lever before each scarce skill", () => {
+    renderView();
+    const table = screen.getByRole("table", { name: copy.scarcity.title });
+    const row = within(table)
+      .getByRole("rowheader", { name: copy.scarcity.skills.surge })
+      .closest("tr");
+    expect(row?.firstElementChild?.textContent).toBe(copy.levers.names.rent);
   });
 
   it("renders the coverage band legend", () => {
     renderView();
     const panel = screen.getByTestId("betty-account-vision-coverage");
-    expect(panel.textContent).toContain(copy.coverage.bands.label);
-    const legend = within(panel).getByText(copy.coverage.bands.from70).closest("ul");
-    const items = Array.from(legend?.querySelectorAll("li") ?? [], (item) => item.textContent);
+    const legend = within(panel).getByRole("list", { name: copy.coverage.bands.label });
+    const items = within(legend)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
     expect(items).toEqual([
       copy.coverage.bands.from70,
       copy.coverage.bands.from55,
@@ -156,13 +190,12 @@ describe("BettyAccountVision", () => {
     expect(screen.queryByTestId("betty-account-vision-singapore-snapshot")).toBeNull();
   });
 
-  it("renders the Singapore deck under the same h1 without the gated figures", () => {
+  it("renders the Singapore deck under the same h1", () => {
     renderView("singapore");
     const headings = screen.getAllByRole("heading", { level: 1 });
     expect(headings.map((heading) => heading.textContent)).toEqual([copy.title]);
     expect(screen.getByTestId("betty-account-vision-singapore-snapshot")).toBeTruthy();
     expect(screen.queryByTestId("betty-account-vision-snapshot")).toBeNull();
-    expect(screen.queryByTestId("betty-account-vision-gated")).toBeNull();
   });
 
   it("hands the live demand read to the Singapore families table", () => {

@@ -30,16 +30,26 @@ import type { ReadinessData } from "@/lib/betty/readiness";
 import type { ActionData } from "@/lib/betty/future-action";
 import type { MarketData } from "@/lib/betty/market";
 import type { Phase3Data } from "@/lib/betty/phase3";
+import type { SynthesisData } from "@/lib/betty/synthesis";
+import { isWithheldBettyModule } from "@/lib/betty/people-disclosure";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import { BettyScopeFilters } from "./betty-scope-filters";
 
 type HeaderData =
-  BettyBootstrapResponse | LandscapeData | ReadinessData | MarketData | ActionData | Phase3Data;
-type HeaderStatus = "syncing" | "unavailable" | "pending" | "empty" | "snapshot";
+  | BettyBootstrapResponse
+  | LandscapeData
+  | ReadinessData
+  | MarketData
+  | ActionData
+  | Phase3Data
+  | SynthesisData;
+type HeaderStatus = "withheld" | "syncing" | "unavailable" | "pending" | "empty" | "snapshot";
 
 function containsEvidence(data: HeaderData): boolean {
   if ("spine" in data) return data.spine.length > 0;
   if ("slices" in data) return Object.values(data.slices).some((rows) => rows.length > 0);
+  if ("hero" in data)
+    return Object.values(data.hero).some((cell) => cell.kind === "value" || cell.kind === "date");
   if ("panels" in data)
     return (
       Object.values(data.panels).some((rows) => rows.length > 0) ||
@@ -51,36 +61,49 @@ function containsEvidence(data: HeaderData): boolean {
   );
 }
 
+/** Reference pages read no scoped figures, so betty-next shows no data status on them. */
+const STATIC_MODULES: ReadonlySet<BettyModuleId> = new Set([
+  "architecture",
+  "data-flow",
+  "internal",
+  "into-the-future",
+  "account-vision",
+  "insights-to-be-tested",
+  "jobs-research",
+]);
+
 /** Observe the module's existing query. This header does not issue another request or invent a live state. */
 function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
   const t = useTranslations("betty.shell.header");
   const client = useQueryClient();
   const scope = parseBettyScope(useSearchParams());
-  const isFutureAction = moduleId === "into-the-future" || moduleId === "action";
   const queryKey =
     moduleId === "exec"
-      ? qk.betty.bootstrap(scope.country, scope.sector)
+      ? qk.betty.landscape(scope.country, "all")
       : moduleId === "landscape"
         ? qk.betty.landscape(scope.country, scope.sector)
         : ["readiness", "skills-gap", "reskilling"].includes(moduleId)
           ? qk.betty.readiness(scope.country, scope.sector)
           : ["automation", "scenario", "jtbd"].includes(moduleId)
             ? qk.betty.planning(moduleId, scope.country, scope.sector)
-            : isFutureAction
+            : moduleId === "action"
               ? qk.betty.futureAction(moduleId, scope.country, scope.sector)
               : moduleId === "phase3"
                 ? qk.betty.phase3()
-                : qk.betty.market(moduleId, scope.country, scope.sector);
+                : moduleId === "synthesis"
+                  ? qk.betty.synthesis(scope.country)
+                  : qk.betty.market(moduleId, scope.country, scope.sector);
   const query = useSyncExternalStore(
     (notify) => client.getQueryCache().subscribe(notify),
     () => client.getQueryState<HeaderData>(queryKey),
     () => undefined,
   );
-  if (moduleId === "jobs-research" || !BETTY_BUILT_MODULES.has(moduleId)) return null;
-  // The future-action page creates its query on mount; before that the module reports no state.
-  if (isFutureAction && !query) return null;
-  const status: HeaderStatus =
-    query?.fetchStatus === "fetching"
+  const withheld = isWithheldBettyModule(moduleId) && moduleId !== "internal";
+  if (!withheld && (STATIC_MODULES.has(moduleId) || !BETTY_BUILT_MODULES.has(moduleId)))
+    return null;
+  const status: HeaderStatus = withheld
+    ? "withheld"
+    : query?.fetchStatus === "fetching"
       ? "syncing"
       : query?.status === "error"
         ? "unavailable"
@@ -105,6 +128,7 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
 
 function BettyProfileMenu() {
   const t = useTranslations("betty.shell.header");
+  const whatsNew = useTranslations("betty.whatsNew");
   const { user, logout } = useAuth();
   if (!user) return null;
   return (
@@ -130,6 +154,9 @@ function BettyProfileMenu() {
         <DropdownMenuItem asChild>
           <Link href="/apps/betty/settings">{t("bettySettings")}</Link>
         </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/apps/betty/whats-new">{whatsNew("title")}</Link>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => useUnsavedChangesStore.getState().leave(() => void logout())}
@@ -141,35 +168,44 @@ function BettyProfileMenu() {
   );
 }
 
+/** Toolbar titles that follow the rail label rather than the module's own title, as in betty-next. */
+const TITLE_KEYS: Partial<Record<BettyModuleId, string>> = {
+  exec: "exec",
+  landscape: "landscape",
+  readiness: "readiness",
+  market: "market",
+  automation: "planning",
+  scenario: "scenario",
+  jtbd: "jobs",
+  "ddss-sea": "demand",
+  "into-the-future": "future",
+};
+
 /** Frozen control order with the existing native account and notification actions. */
 export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
   const t = useTranslations("betty");
   const reasonId = useId();
   const navigationModule = bettyNavigationModule(moduleId);
-  const planningLabel =
-    navigationModule === "automation"
-      ? "planning"
-      : navigationModule === "scenario"
-        ? "scenario"
-        : navigationModule === "jtbd"
-          ? "jobs"
-          : undefined;
+  const titleKey = TITLE_KEYS[navigationModule];
+  const deck = useSearchParams().get("deck");
+  const withheld = isWithheldBettyModule(moduleId) ? t("state.withheld") : null;
+  const accountDeck =
+    moduleId === "account-vision" ? (deck === "singapore" ? "singapore" : "asiaOceania") : null;
   return (
     <header className="betty-toolbar" data-boardui-workspace-toolbar>
       <div className="betty-toolbar-heading">
         <p className="betty-toolbar-title" data-testid="betty-toolbar-title">
-          {["skills-gap", "reskilling"].includes(navigationModule)
-            ? t("shell.nav.readiness")
-            : ["pipeline", "clients"].includes(navigationModule)
-              ? t("shell.nav.market")
-              : ["exec", "landscape", "readiness", "market"].includes(navigationModule)
-                ? t(`shell.nav.${navigationModule}`)
-                : planningLabel
-                  ? t(`shell.nav.${planningLabel}`)
-                  : moduleId === "ddss-sea"
-                    ? t("shell.nav.demand")
-                    : t(`modules.${moduleId}.title`)}
+          {accountDeck
+            ? t(`shell.header.${accountDeck}`)
+            : titleKey
+              ? t(`shell.nav.${titleKey}`)
+              : t(`modules.${moduleId}.title`)}
         </p>
+        {accountDeck ? (
+          <p className="text-xs text-[var(--betty-text-muted)]">
+            {t(`shell.header.${accountDeck}Scope`)}
+          </p>
+        ) : null}
       </div>
       <div
         className="betty-toolbar-controls"
@@ -183,26 +219,26 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
               className="betty-header-control"
               aria-disabled="true"
               aria-describedby={`${reasonId}-export`}
-              title={t("shell.header.exportUnavailable")}
+              title={withheld ?? t("shell.header.exportUnavailable")}
             >
               <span className="betty-control-label">{t("shell.header.export")}</span>
               <ChevronDown aria-hidden="true" size={18} />
             </button>
             <span id={`${reasonId}-export`} className="sr-only">
-              {t("shell.header.exportUnavailable")}
+              {withheld ?? t("shell.header.exportUnavailable")}
             </span>
             <button
               type="button"
               className="betty-header-control"
               aria-disabled="true"
               aria-describedby={`${reasonId}-save`}
-              title={t("shell.header.saveUnavailable")}
+              title={withheld ?? t("shell.header.saveUnavailable")}
             >
               <Bookmark aria-hidden="true" size={18} />
               <span className="betty-control-label">{t("shell.header.save")}</span>
             </button>
             <span id={`${reasonId}-save`} className="sr-only">
-              {t("shell.header.saveUnavailable")}
+              {withheld ?? t("shell.header.saveUnavailable")}
             </span>
           </>
         )}

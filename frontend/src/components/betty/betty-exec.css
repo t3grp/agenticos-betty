@@ -1,0 +1,85 @@
+/* Category hues and heat tones for Executive and Landscape, from betty-next's betty-accent.css. */
+.betty-section [data-category="brand"] {
+  --category: var(--betty-accent-500);
+  --category-text: var(--betty-accent-700);
+  --category-soft: var(--betty-accent-200);
+}
+.betty-section [data-category="cost"] {
+  --category: #155dfc;
+  --category-text: #1447e6;
+  --category-soft: #bedbff;
+}
+.betty-section [data-category="attrition"] {
+  --category: #e60076;
+  --category-text: #a3004c;
+  --category-soft: #fccee8;
+}
+.betty-section [data-category="skills"] {
+  --category: #009689;
+  --category-text: #005f5a;
+  --category-soft: #96f7e4;
+}
+.dark .betty-section [data-category="brand"] {
+  --category: var(--betty-accent-400);
+  --category-text: var(--betty-accent-300);
+  --category-soft: var(--betty-accent-900);
+}
+.dark .betty-section [data-category="cost"] {
+  --category: #51a2ff;
+  --category-text: #8ec5ff;
+  --category-soft: #1c398e;
+}
+.dark .betty-section [data-category="attrition"] {
+  --category: #fb64b6;
+  --category-text: #fda5d5;
+  --category-soft: #861043;
+}
+.dark .betty-section [data-category="skills"] {
+  --category: #00d5be;
+  --category-text: #46ecd5;
+  --category-soft: #0b4f4a;
+}
+.betty-panel[data-category] {
+  box-shadow:
+    inset 0 3px 0 var(--category),
+    var(--betty-shadow-card);
+}
+button.betty-panel:hover {
+  border-color: var(--betty-accent-500);
+}
+
+.betty-chip[data-tone="soft"] {
+  color: var(--betty-text-muted);
+  background: var(--betty-page);
+}
+
+.betty-tone-fill {
+  fill: var(--betty-chart-track);
+}
+.betty-tone-fill[data-tone="none"] {
+  fill: var(--betty-page);
+}
+.betty-tone-fill[data-tone="good"] {
+  fill: #d8f999;
+}
+.betty-tone-fill[data-tone="risk"] {
+  fill: #ffccd3;
+}
+.dark .betty-tone-fill[data-tone="good"] {
+  fill: rgb(25 46 3 / 60%);
+}
+.dark .betty-tone-fill[data-tone="risk"] {
+  fill: rgb(77 2 24 / 60%);
+}
+
+/* Figures inside a panel drop the strip's own frame and line up with the panel's text. */
+.betty-panel-metrics {
+  margin-inline: -20px;
+  overflow: hidden;
+}
+.betty-panel-metrics .betty-metrics {
+  margin: 0 -2px -2px 0;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}

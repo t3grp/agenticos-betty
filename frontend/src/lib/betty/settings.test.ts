@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  fetchBettySettingsDataQuality,
   fetchBettySettingsDataSources,
-  parseDataQualityRow,
   parseDataSourceRow,
   resolveSettingsTab,
   visibleSettingsTabs,
@@ -49,7 +47,7 @@ describe("resolveSettingsTab", () => {
 });
 
 describe("parseDataSourceRow", () => {
-  it("reads the imported source_files columns and tolerates missing numbers", () => {
+  it("reads the imported source_files columns and never the withheld row count", () => {
     expect(
       parseDataSourceRow({
         source_file_id: "f1",
@@ -65,39 +63,7 @@ describe("parseDataSourceRow", () => {
       snapshotDate: "2026-01-31",
       ingestedAt: "2026-02-01T00:00:00Z",
       fileSha256: "abc123",
-      rawRowCount: 42,
     });
-    expect(parseDataSourceRow({ raw_row_count: "not-a-number" }).rawRowCount).toBeNull();
-  });
-});
-
-describe("parseDataQualityRow", () => {
-  it("reads the aggregate columns and keeps a recognised status", () => {
-    expect(
-      parseDataQualityRow({
-        source_family: "employee_headcount",
-        raw_row_count: 100,
-        finding_count: 2,
-        quality_status: "warn",
-      }),
-    ).toEqual({
-      sourceFamily: "employee_headcount",
-      rawRowCount: 100,
-      findingCount: 2,
-      qualityStatus: "warn",
-    });
-  });
-
-  it.each(["pass", "warn", "fail"] as const)("keeps the recognised status %s", (status) => {
-    expect(parseDataQualityRow({ quality_status: status }).qualityStatus).toBe(status);
-  });
-
-  it("shows a missing status as unknown, never as pass", () => {
-    expect(parseDataQualityRow({ source_family: "payroll" }).qualityStatus).toBe("unknown");
-  });
-
-  it.each(["unknown", "", "PASS", "passed"])("shows the status %j as unknown", (status) => {
-    expect(parseDataQualityRow({ quality_status: status }).qualityStatus).toBe("unknown");
   });
 });
 
@@ -118,6 +84,7 @@ describe("fetchBettySettingsDataSources", () => {
         skip: 0,
       }),
     );
+    expect(readBettyRows.mock.lastCall?.[1].columns).not.toContain("raw_row_count");
   });
 
   it("accepts exactly 1,000 rows and rejects 1,001", async () => {
@@ -157,31 +124,5 @@ describe("fetchBettySettingsDataSources", () => {
       "exceeds the Settings paging bound",
     );
     expect(readBettyRows).toHaveBeenCalledTimes(11);
-  });
-});
-
-describe("fetchBettySettingsDataQuality", () => {
-  it("reads the per-family aggregate, one row per source family", async () => {
-    readBettyRows.mockResolvedValueOnce([
-      {
-        source_family: "employee_headcount",
-        raw_row_count: 100,
-        finding_count: 0,
-        quality_status: "pass",
-      },
-    ]);
-    const rows = await fetchBettySettingsDataQuality();
-    expect(rows).toEqual([
-      {
-        sourceFamily: "employee_headcount",
-        rawRowCount: 100,
-        findingCount: 0,
-        qualityStatus: "pass",
-      },
-    ]);
-    expect(readBettyRows).toHaveBeenCalledWith(
-      "agg_data_quality_by_source_family",
-      expect.objectContaining({ limit: 100 }),
-    );
   });
 });
