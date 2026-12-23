@@ -33,8 +33,18 @@ export function marketMetricNumber(row: MarketRow, metric: MarketMetric): number
   return value;
 }
 
-export function BettyMarketPanel({ panel, rows }: { panel: MarketPanel; rows: MarketRow[] }) {
+export function BettyMarketPanel({
+  panel,
+  rows,
+  withheld = false,
+}: {
+  panel: MarketPanel;
+  rows: MarketRow[];
+  /** The panel's slice may not be read, so its gap is a policy and not missing data. */
+  withheld?: boolean;
+}) {
   const t = useTranslations("betty.market");
+  const policy = useTranslations("betty.state")("withheld");
   const title = t(`panels.${panel.id}`);
   const first = panel.metrics[0]!;
   const label = (row: MarketRow) =>
@@ -55,7 +65,9 @@ export function BettyMarketPanel({ panel, rows }: { panel: MarketPanel; rows: Ma
     <article className="betty-panel">
       <h2 className="mb-4 font-semibold">{title}</h2>
       {rows.length === 0 ? (
-        <p className="text-sm text-[var(--betty-text-muted)]">{t("unavailable")}</p>
+        <p className="text-sm text-[var(--betty-text-muted)]">
+          {withheld ? policy : t("unavailable")}
+        </p>
       ) : (
         <>
           {points.length > 1 && (

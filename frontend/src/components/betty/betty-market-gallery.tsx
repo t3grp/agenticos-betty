@@ -24,7 +24,7 @@ type Props = { data: MarketData; country: string };
 
 /** Every chart in one two-column gallery, in betty-next's order. A chart without figures says why. */
 export function MarketGallery({ data, country }: Props) {
-  const { t, country: name, sector } = useMarketText();
+  const { t, country: name, sector, withheld } = useMarketText();
   const { slices } = data;
   const signals = (type: string) =>
     bars(
@@ -52,29 +52,44 @@ export function MarketGallery({ data, country }: Props) {
     kind: "value",
   });
   const sectors = sectorDemand(slices.sectorPulse ?? []).slice(0, 5);
-  const charts: { key: string; group: string; body: ReactNode }[] = [
+  /** Small role groups arrive as one pooled row without a sector, so no sector total holds them. */
+  const pooled = (slices.sectorPulse ?? []).some((row) => row.values._pooled === true);
+  /** `from` names the slices a chart draws. Without it the chart has no source to withhold. */
+  const charts: { key: string; group: string; from?: string[]; body: ReactNode }[] = [
     {
       key: "flow",
       group: "competitors",
+      from: ["talentFlow"],
       body:
         flow.gained.total + flow.lost.total > 0 ? (
           <GalleryFlow flow={flow} country={country} />
         ) : null,
     },
     { key: "flowByJob", group: "competitors", body: null },
-    { key: "skills", group: "skills", body: signals("skill") },
-    { key: "schools", group: "skills", body: signals("school") },
-    { key: "titles", group: "skills", body: signals("title") },
-    { key: "snapshot", group: "snapshot", body: metrics ? <Snapshot row={metrics} /> : null },
-    { key: "jobs", group: "snapshot", body: metrics ? <Jobs data={data} /> : null },
-    { key: "preference", group: "brand", body: answers("hiring_preference") },
+    { key: "skills", group: "skills", from: ["rankedSignals"], body: signals("skill") },
+    { key: "schools", group: "skills", from: ["rankedSignals"], body: signals("school") },
+    { key: "titles", group: "skills", from: ["rankedSignals"], body: signals("title") },
+    {
+      key: "snapshot",
+      group: "snapshot",
+      from: ["countryMetrics"],
+      body: metrics ? <Snapshot row={metrics} /> : null,
+    },
+    {
+      key: "jobs",
+      group: "snapshot",
+      from: ["countryMetrics"],
+      body: metrics ? <Jobs data={data} /> : null,
+    },
+    { key: "preference", group: "brand", from: ["sentiment"], body: answers("hiring_preference") },
     { key: "news", group: "snapshot", body: null },
-    { key: "tradeOffs", group: "brand", body: answers("sacrifice_factor") },
-    { key: "reasons", group: "brand", body: answers("reason_to_move") },
-    { key: "openness", group: "brand", body: answers("job_search_openness") },
+    { key: "tradeOffs", group: "brand", from: ["sentiment"], body: answers("sacrifice_factor") },
+    { key: "reasons", group: "brand", from: ["sentiment"], body: answers("reason_to_move") },
+    { key: "openness", group: "brand", from: ["sentiment"], body: answers("job_search_openness") },
     {
       key: "sentiment",
       group: "brand",
+      from: ["sentiment"],
       body:
         survey.length > 0 ? (
           <MarketRanked
@@ -89,20 +104,28 @@ export function MarketGallery({ data, country }: Props) {
     {
       key: "pulse",
       group: "brand",
+      from: ["glassdoorCountries"],
       body: reviews ? <Pulse data={data} country={country} row={reviews} /> : null,
     },
     {
       key: "segments",
       group: "brand",
+      from: ["glassdoorEmployeeViews"],
       body: views.length > 0 ? <MarketReviewTable rows={views} /> : null,
     },
-    { key: "dimensions", group: "brand", body: null },
-    { key: "competitors", group: "competitors", body: bars(competitors.slice(0, 8)) },
-    { key: "monthly", group: "brand", body: null },
-    { key: "tension", group: "pressure", body: bars(tension.slice(0, 8)) },
+    { key: "dimensions", group: "brand", from: ["glassdoorCountries"], body: null },
+    {
+      key: "competitors",
+      group: "competitors",
+      from: ["competitorWatch"],
+      body: bars(competitors.slice(0, 8)),
+    },
+    { key: "monthly", group: "brand", from: ["glassdoorCountries"], body: null },
+    { key: "tension", group: "pressure", from: ["tensionScores"], body: bars(tension.slice(0, 8)) },
     {
       key: "brandCompetitors",
       group: "brand",
+      from: ["glassdoorCountries", "competitorWatch"],
       body:
         reviews || competitors.length > 0 ? (
           <BrandCompetitors row={reviews} rows={competitors} />
@@ -111,25 +134,39 @@ export function MarketGallery({ data, country }: Props) {
     {
       key: "sectors",
       group: "pressure",
-      body: bars(sectors.map((item) => ({ ...item, label: sector(item.label) }))),
+      from: ["sectorPulse"],
+      body:
+        sectors.length > 0 ? (
+          <>
+            {bars(sectors.map((item) => ({ ...item, label: sector(item.label) })))}
+            {pooled ? (
+              <p className="text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
+                {t("gallery.sectors.partial")}
+              </p>
+            ) : null}
+          </>
+        ) : null,
     },
     { key: "matched", group: "skills", body: null },
     { key: "wheel", group: "skills", body: null },
   ];
   return (
     <div className="grid items-start gap-7 md:grid-cols-2">
-      {charts.map(({ key, group, body }) => (
+      {charts.map(({ key, group, from, body }) => (
         <MarketCard
           key={key}
           title={t(`gallery.${key}.title`)}
           description={t(`gallery.${key}.description`)}
           tag={t(`gallery.groups.${group}`)}
         >
-          {body ?? (
-            <BettyState kind="empty" title={t("unavailable")}>
-              {t(`gallery.${key}.empty`, { country: name(country) })}
-            </BettyState>
-          )}
+          {body ??
+            (from && withheld(...from) ? (
+              <BettyState kind="empty" title={withheld(...from)!} />
+            ) : (
+              <BettyState kind="empty" title={t("unavailable")}>
+                {t(`gallery.${key}.empty`, { country: name(country) })}
+              </BettyState>
+            ))}
         </MarketCard>
       ))}
     </div>

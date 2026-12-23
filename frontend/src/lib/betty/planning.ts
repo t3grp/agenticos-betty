@@ -1,5 +1,5 @@
 import { latestLandscapeSnapshot } from "./landscape";
-import { isReleasedBettyTable } from "./people-disclosure";
+import { isReleasedBettyTable, PeopleDisclosureError } from "./people-disclosure";
 import type { BettyScope } from "./scope";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 import {
@@ -40,6 +40,14 @@ export function buildPlanningData(rows: BettyRow[], country: string): PlanningDa
   );
   return { ...data, skills: emptyReadiness(), demand: emptyMarket() };
 }
+
+/** Releasing one table must not break a page that also reads withheld ones: those stay empty. */
+const emptyIfWithheld =
+  <T>(empty: () => T) =>
+  (error: unknown): T => {
+    if (error instanceof PeopleDisclosureError) return empty();
+    throw error;
+  };
 
 /**
  * Existing aggregate producers supply skills and DDSS; raw facts are never read by the browser.
@@ -84,11 +92,15 @@ export async function fetchBettyPlanning(
   const data = buildPlanningData(rows, scope.country);
   if (moduleId === "scenario") {
     [data.skills, data.demand] = await Promise.all([
-      fetchBettyReadiness(scope),
+      fetchBettyReadiness(scope).catch(emptyIfWithheld(emptyReadiness)),
       fetchBettyMarket("ddss-sea", scope),
     ]);
   }
-  if (moduleId === "scenario" && scope.country === "SG") {
+  if (
+    moduleId === "scenario" &&
+    scope.country === "SG" &&
+    isReleasedBettyTable("agg_sg_landscape_career")
+  ) {
     const career: BettyRow[] = [];
     for (let skip = 0; skip < 2000; skip += 100) {
       const page = await readBettyRows("agg_sg_landscape_career", {

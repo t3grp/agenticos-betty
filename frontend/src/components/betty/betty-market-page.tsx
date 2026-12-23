@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import type { MarketData } from "@/lib/betty/market";
 import { marketNumber } from "@/lib/betty/market";
-import { MARKET_TABS } from "@/lib/betty/market-panels";
+import { MARKET_TABS, OVERVIEW_SLICES } from "@/lib/betty/market-panels";
 import { hasCountryEvidence } from "@/lib/betty/market-view";
 import { MarketEmpty } from "./betty-market-empty";
 import { MarketGallery } from "./betty-market-gallery";
@@ -52,12 +52,14 @@ export function MarketPage({
   /** Anchor for the product tour. */
   tour?: string;
 }) {
-  const { t, number, country: name } = useMarketText();
+  const { t, number, locale, country: name, withheld } = useMarketText();
   if (!hasCountryEvidence(data))
     return (
       <div data-tour={tour}>
         <MarketEmpty title={t("noData", { country: name(country) })}>
-          {t("noDataDetail", { country: name(country) })}
+          {t(withheld(...OVERVIEW_SLICES) ? "noDataWithheld" : "noDataDetail", {
+            country: name(country),
+          })}
         </MarketEmpty>
       </div>
     );
@@ -85,6 +87,15 @@ export function MarketPage({
       <div role="tabpanel" aria-label={t(`tabs.${tab}`)} className="grid min-w-0 gap-4">
         <Panel data={data} country={country} />
       </div>
+      {data.snapshot && !Number.isNaN(Date.parse(data.snapshot)) ? (
+        <p className="text-xs text-[var(--betty-text-muted)]">
+          {t("snapshot", {
+            date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(
+              new Date(data.snapshot),
+            ),
+          })}
+        </p>
+      ) : null}
     </article>
   );
 }

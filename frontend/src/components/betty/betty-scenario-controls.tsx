@@ -146,9 +146,9 @@ export function BettyScenarioLayout({
     <>
       {cards.swot}
       {cards.scenarioKpis}
-      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-3">
-        <div className="grid min-w-0 gap-4">{controls}</div>
-        <div className="grid min-w-0 gap-4 xl:col-span-2">
+      <div className={`grid min-w-0 items-start gap-4 ${controls ? "xl:grid-cols-3" : ""}`}>
+        {controls ? <div className="grid min-w-0 gap-4">{controls}</div> : null}
+        <div className={`grid min-w-0 gap-4 ${controls ? "xl:col-span-2" : ""}`}>
           {cards.candidateCoverage}
           {cards.fulfillment}
         </div>

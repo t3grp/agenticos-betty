@@ -9,6 +9,7 @@ import {
   type AggregateCell,
   type AggregateRow,
 } from "./native-aggregate";
+import { isReleasedBettySlice } from "./people-disclosure";
 import type { BettyCountryCode } from "./types";
 
 /**
@@ -65,6 +66,14 @@ function rowFor(
 
 function sliceRows(rows: readonly AggregateRow[], slice: string): AggregateRow[] {
   return rows.filter((row) => row.slice === slice);
+}
+
+/** The latest snapshot date. A date that may not be read is withheld, not missing. */
+function snapshotCell(rows: readonly AggregateRow[], country: string): AggregateCell {
+  const date = textValue(rowFor(rows, country, "freshness", "latest"), "latest_snapshot_date");
+  return date === null && !isReleasedBettySlice("agg_synthesis_native", "freshness")
+    ? WITHHELD
+    : dateCell(date);
 }
 
 /**
@@ -149,9 +158,7 @@ function fundamentalsTable(
     },
     {
       label: "sourceStatus",
-      value: dateCell(
-        textValue(rowFor(scoped, country, "freshness", "latest"), "latest_snapshot_date"),
-      ),
+      value: snapshotCell(scoped, country),
       detail: "",
       detailKey: "latestSnapshot",
     },
@@ -168,9 +175,7 @@ export function buildSynthesisData(
     hero: {
       includedWorkforce: countCell(rowFor(scoped, country, "headcount", "employees")),
       marketDemand: countCell(rowFor(scoped, country, "marketDemand", "postings")),
-      lastUpdated: dateCell(
-        textValue(rowFor(scoped, country, "freshness", "latest"), "latest_snapshot_date"),
-      ),
+      lastUpdated: snapshotCell(scoped, country),
     },
     fundamentals: fundamentalsTable(scoped, country),
     ...peerRead(rows, country),

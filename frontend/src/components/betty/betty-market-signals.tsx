@@ -9,6 +9,17 @@ import { MarketEmpty } from "./betty-market-empty";
 import { MarketNetFlow } from "./betty-market-flow";
 import { MarketCard, MarketRanked, useMarketText, type RankedProps } from "./betty-market-parts";
 
+/** Every slice this tab draws. */
+const SIGNAL_SLICES = [
+  "countryMetrics",
+  "talentFlow",
+  "rankedSignals",
+  "competitorWatch",
+  "tensionScores",
+  "sentiment",
+  "glassdoorEmployeeViews",
+];
+
 type Props = { data: MarketData; country: string };
 
 function SourceSection({
@@ -33,7 +44,7 @@ function SourceSection({
 
 /** Talent Flow & Sentiment: every figure under the source it comes from. */
 export function MarketSignals({ data, country }: Props) {
-  const { t, country: name } = useMarketText();
+  const { t, country: name, withheld } = useMarketText();
   const { slices } = data;
   const place = { country: name(country) };
   const ranked = (type: string) =>
@@ -95,8 +106,14 @@ export function MarketSignals({ data, country }: Props) {
     { name: (item) => item.label },
   );
   const linkedin = Boolean(slices.countryMetrics?.length) || net.length > 0 || movement.length > 0;
-  if (!linkedin && !sentiment && !segments)
-    return <MarketEmpty title={t("signals.empty")}>{t("signals.emptyDetail", place)}</MarketEmpty>;
+  if (!linkedin && !sentiment && !segments) {
+    const policy = withheld(...SIGNAL_SLICES);
+    return policy ? (
+      <MarketEmpty title={policy} />
+    ) : (
+      <MarketEmpty title={t("signals.empty")}>{t("signals.emptyDetail", place)}</MarketEmpty>
+    );
+  }
   return (
     <>
       {linkedin ? (

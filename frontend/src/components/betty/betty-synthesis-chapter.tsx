@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 
 import { BETTY_APP_PATH } from "@/lib/betty/modules";
+import { isReleasedBettyTable } from "@/lib/betty/people-disclosure";
 import { bettyScopeQuery, type BettyScope } from "@/lib/betty/scope";
 import { Link } from "@/lib/locale-navigation";
 
@@ -21,6 +22,14 @@ export const REPORT_CHAPTERS = [
   { id: "m7-jobs-to-be-done", key: "jobs", page: "jtbd" },
 ] as const;
 export type ReportChapter = (typeof REPORT_CHAPTERS)[number];
+
+/** The table behind a chapter the report has no figures for. */
+const CHAPTER_TABLE: Partial<Record<ReportChapter["key"], string>> = {
+  executive: "insight_card_stream",
+  planning: "agg_planning_native",
+  scenario: "agg_planning_native",
+  jobs: "agg_planning_native",
+};
 
 /** What a chapter's three tabs show. A chapter with no content reads "Not available" on each. */
 export type ChapterContent = { readout: ReactNode; visuals: ReactNode; basis: ReactNode };
@@ -69,6 +78,9 @@ export function ReportChapterSection({
   const briefing = chapter.key === "executive";
   const section = t(`chapters.${chapter.key}.label`);
   const title = t(`chapters.${chapter.key}.title`);
+  const policy = useTranslations("betty.state")("withheld");
+  const table = CHAPTER_TABLE[chapter.key];
+  const withheld = table !== undefined && !isReleasedBettyTable(table);
   return (
     <section
       id={chapter.id}
@@ -100,7 +112,7 @@ export function ReportChapterSection({
         ) : (
           <div className="betty-panel">
             <BettyState kind="empty" title={t("missing.title", { section })}>
-              {t("missing.note")}
+              {withheld ? policy : t("missing.note")}
             </BettyState>
           </div>
         )}

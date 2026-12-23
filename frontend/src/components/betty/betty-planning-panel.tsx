@@ -4,7 +4,7 @@ import type { MarketRow } from "@/lib/betty/market";
 import { planningMetric, LEVERS, type PlanningData } from "@/lib/betty/planning";
 import type { PlanningPanel } from "@/lib/betty/planning-panels";
 import { rankedRows } from "@/lib/betty/planning-views";
-import { BettyStateRow } from "./betty-planning-parts";
+import { BettyStateRow, usePlanningWithheld } from "./betty-planning-parts";
 import { PLANNING_VIEWS, PlanningCard } from "./betty-planning-views";
 
 const TRANSLATED = [
@@ -26,6 +26,7 @@ export function BettyPlanningPanel({
   data?: PlanningData;
 }) {
   const t = useTranslations("betty.planning");
+  const withheld = usePlanningWithheld();
   const View = data && !panel.reason ? PLANNING_VIEWS[panel.id] : undefined;
   if (View) return <View panel={panel} rows={rows} data={data!} />;
   const title = t(`panels.${panel.id}`);
@@ -37,7 +38,7 @@ export function BettyPlanningPanel({
           ? t("excludedPanel")
           : panel.reason
             ? t(`reasons.${panel.id}`)
-            : null}
+            : withheld}
       </BettyStateRow>
     );
   }

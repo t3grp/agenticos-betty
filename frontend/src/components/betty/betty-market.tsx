@@ -4,12 +4,19 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyMarket } from "@/hooks/use-betty-market";
 import type { MarketModule } from "@/lib/betty/market";
-import { DDSS_PANELS, DDSS_TABS, MARKET_TABS } from "@/lib/betty/market-panels";
+import { DDSS_PANELS, DDSS_TABS, MARKET_TABS, OVERVIEW_SLICES } from "@/lib/betty/market-panels";
+import { isReleasedBettySlice } from "@/lib/betty/people-disclosure";
 import { parseBettyScope } from "@/lib/betty/scope";
 import { MarketEmpty } from "./betty-market-empty";
 import { MarketPage } from "./betty-market-page";
 import { BettyMarketPanel } from "./betty-market-panel";
 import { BettyPageSkeleton, BettyState } from "./betty-state";
+
+const DEFAULT_TAB = OVERVIEW_SLICES.some((slice) =>
+  isReleasedBettySlice("agg_market_native", slice),
+)
+  ? "overview"
+  : "postings";
 
 export function BettyMarket({
   moduleId,
@@ -50,7 +57,7 @@ export function BettyMarket({
       <MarketPage
         data={query.data}
         country={scope.country}
-        tab={MARKET_TABS.find((tab) => tab === candidate) ?? "overview"}
+        tab={MARKET_TABS.find((tab) => tab === candidate) ?? DEFAULT_TAB}
         onTab={select}
         tour={moduleId === "market" ? undefined : `betty-${moduleId}`}
       />
@@ -87,6 +94,9 @@ export function BettyMarket({
           <BettyMarketPanel
             key={panel.id}
             panel={panel}
+            withheld={
+              panel.imported !== false && !isReleasedBettySlice("agg_ddss_native", panel.slice)
+            }
             rows={query.data.slices[panel.slice] ?? []}
           />
         ))}

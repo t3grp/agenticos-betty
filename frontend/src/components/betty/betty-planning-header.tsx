@@ -4,6 +4,7 @@ import type { PlanningData, PlanningModule } from "@/lib/betty/planning";
 import { pipelineFigures, talentFigures, type PlanningFigure } from "@/lib/betty/planning-views";
 import { BettyMetrics } from "./betty-charts";
 import { formatCount } from "./betty-planning-charts";
+import { usePlanningWithheld } from "./betty-planning-parts";
 import { BettyTabs, type BettyTab } from "./betty-tabs";
 
 const MONEY = new Intl.NumberFormat("en-US", {
@@ -28,15 +29,19 @@ export function BettyPlanningHeader({
   onSelect: (tab: string) => void;
 }) {
   const t = useTranslations("betty.planning");
+  // The headcount intro invites the reader to a simulator that is not there while withheld.
+  const withheld = usePlanningWithheld();
   return (
     <>
       <header data-tour={`betty-${moduleId}`}>
         <h1 className="text-2xl font-semibold">{t(`titles.${moduleId}`)}</h1>
-        {moduleId === "scenario" && active !== "" && (
-          <p className="mt-2 max-w-2xl text-sm text-[var(--betty-text-muted)]">
-            {t(`scenarioIntro.${active}`)}
-          </p>
-        )}
+        {moduleId === "scenario" &&
+          active !== "" &&
+          !(withheld && active === "headcount-model") && (
+            <p className="mt-2 max-w-2xl text-sm text-[var(--betty-text-muted)]">
+              {t(`scenarioIntro.${active}`)}
+            </p>
+          )}
       </header>
       {moduleId === "automation" && <TalentFigures data={data} />}
       {moduleId === "jtbd" && tabs.length > 0 && <PipelineFigures data={data} />}

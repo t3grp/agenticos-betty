@@ -11,9 +11,12 @@ import {
 } from "./betty-market-review-panels";
 
 export function MarketReviews({ data, country }: { data: MarketData; country: string }) {
-  const { t, country: name } = useMarketText();
+  const { t, country: name, withheld } = useMarketText();
+  const policy = withheld("glassdoorCountries", "glassdoorEmployeeViews");
   if (!data.slices.glassdoorCountries?.length && !data.slices.glassdoorEmployeeViews?.length)
-    return (
+    return policy ? (
+      <MarketEmpty title={policy} />
+    ) : (
       <MarketEmpty title={t("pulse.empty")}>
         {t("pulse.emptyDetail", { country: name(country) })}
       </MarketEmpty>

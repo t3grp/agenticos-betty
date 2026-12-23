@@ -68,7 +68,7 @@ function Confidence({ data, country }: Props) {
 }
 
 function Leadership({ data, country }: Props) {
-  const { t, rating, country: name } = useMarketText();
+  const { t, rating, country: name, withheld } = useMarketText();
   const { average } = reviewScore(
     reviewSegment(data.slices.glassdoorCountries, country, "all"),
     "senior_leadership",
@@ -76,7 +76,7 @@ function Leadership({ data, country }: Props) {
   if (average === null)
     return (
       <MarketNote title={t("leadership.empty")}>
-        {t("leadership.emptyDetail", { country: name(country) })}
+        {withheld("glassdoorCountries") ?? t("leadership.emptyDetail", { country: name(country) })}
       </MarketNote>
     );
   const shown = Math.round(average * 10) / 10;
@@ -104,7 +104,7 @@ function Leadership({ data, country }: Props) {
 
 /** A rating out of five and survey shares are different measures: side by side, never blended. */
 function Sentiment({ data, country }: Props) {
-  const { t, rating, country: name } = useMarketText();
+  const { t, rating, country: name, withheld } = useMarketText();
   const { average, count } = reviewScore(
     reviewSegment(data.slices.glassdoorCountries, country, "all"),
     "overall",
@@ -116,7 +116,8 @@ function Sentiment({ data, country }: Props) {
   if (average === null && survey.length === 0)
     return (
       <MarketNote title={t("talentSentiment.empty")}>
-        {t("talentSentiment.emptyDetail", { country: name(country) })}
+        {withheld("glassdoorCountries", "sentiment") ??
+          t("talentSentiment.emptyDetail", { country: name(country) })}
       </MarketNote>
     );
   const answer = (item: RankedRow) =>
@@ -157,7 +158,7 @@ function Sentiment({ data, country }: Props) {
 }
 
 function Takeaways({ data, country }: Props) {
-  const { t, rating, country: name } = useMarketText();
+  const { t, rating, country: name, withheld } = useMarketText();
   const row = reviewSegment(data.slices.glassdoorCountries, country, "all");
   const ranked = SCORE_FIELDS.filter((field) => field !== "overall")
     .flatMap((field) => {
@@ -197,7 +198,7 @@ function Takeaways({ data, country }: Props) {
         </ul>
       ) : (
         <p role="status" className="text-sm text-[var(--betty-text-muted)]">
-          {t("takeaways.empty", { country: name(country) })}
+          {withheld("glassdoorCountries") ?? t("takeaways.empty", { country: name(country) })}
         </p>
       )}
     </MarketCard>

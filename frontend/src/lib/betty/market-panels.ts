@@ -5,6 +5,8 @@ export type MarketMetric = {
   unit: "count" | "percent" | "score" | "number" | "days" | "signed";
 };
 export type MarketPanel = {
+  /** False where no import fills the slice, so its gap is missing data and not a policy. */
+  imported?: false;
   minimumCount?: number;
   id: string;
   slice: string;
@@ -14,6 +16,20 @@ export type MarketPanel = {
   /** The rows are bands with an order of their own, so the bars are not ranked. */
   ordered?: boolean;
 };
+/** What the Market overview draws. While all of it is withheld the page opens on Job Postings. */
+export const OVERVIEW_SLICES = [
+  "countryMetrics",
+  "workforceTrend",
+  "workforceLocations",
+  "talentFlow",
+  "competitorWatch",
+  "sentiment",
+  "tensionScores",
+  "glassdoorCountries",
+  "glassdoorSegments",
+  "glassdoorEmployeeViews",
+];
+
 export const MARKET_TABS = [
   "overview",
   "reviews",
@@ -179,6 +195,7 @@ export const DDSS_PANELS: MarketPanel[] = [
   {
     id: "quality",
     slice: "dataQuality",
+    imported: false,
     labels: ["label"],
     metrics: [{ field: "value", unit: "count" }],
     tabs: ["overview"],
@@ -186,6 +203,7 @@ export const DDSS_PANELS: MarketPanel[] = [
   {
     id: "projections",
     slice: "projection",
+    imported: false,
     labels: ["label"],
     metrics: [
       {
@@ -198,6 +216,7 @@ export const DDSS_PANELS: MarketPanel[] = [
   {
     id: "diagnostics",
     slice: "diagnostics",
+    imported: false,
     labels: ["label"],
     metrics: [
       {

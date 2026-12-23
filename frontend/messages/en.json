@@ -37704,7 +37704,7 @@
         "spanDetail": "employees under managers with {band} · Span control and tenure shelves frame the retention cleanup."
       },
       "postings": "Postings",
-      "roleTrendNote": "Live job postings by role, from Market Signals. Tile size is postings in the latest 30 days; colour is the change against the 30 days before.",
+      "roleTrendNote": "Job postings by role, from Market Signals. Tile size is postings in the latest 30 days; colour is the change against the 30 days before.",
       "roleSnapshotNote": "Top {count} roles by job postings from Market Signals, {start} to {end}. Tile size is postings. There is no earlier month to compare yet, so no change is shown.",
       "contractor": {
         "title": "Contractor capacity",
@@ -38246,6 +38246,7 @@
       "unavailable": "Not available",
       "empty": "No aggregate evidence is available for this scope.",
       "hidden": "Withheld (<5)",
+      "withheld": "Withheld",
       "missing": "—",
       "ddssExcluded": "Individual demand roles are excluded.",
       "snapshot": "Snapshot: {date}",
@@ -38328,6 +38329,7 @@
       "scoreWithCount": "{score} (n={count})",
       "tabsLabel": "Market signals views",
       "noData": "{country} data: Not available",
+      "noDataWithheld": "No job postings are loaded for {country}. Workforce, hiring and review figures are withheld under the disclosure policy.",
       "noDataDetail": "No LinkedIn, Glassdoor or job-seeker survey figures are loaded for {country}.",
       "snapshotTag": "Snapshot",
       "aggregateTag": "Aggregate only",
@@ -38351,6 +38353,7 @@
         "openJobs": "The company has {count, plural, one {# role} other {# roles}} open on LinkedIn in {country}",
         "rating": "Glassdoor reviewers rate the company in {country} {rating} across {count, plural, one {# review} other {# reviews}}",
         "tension": "{skill} has the highest talent-market tension in {country}, at {score} out of 100",
+        "withheld": "Job postings in {country}. Workforce, hiring and review figures are withheld",
         "none": "No market verdict for {country}: no headcount, hiring, review or skill-tension figures are available"
       },
       "metrics": {
@@ -38555,7 +38558,7 @@
         "status": "Job status",
         "coverage": "Source coverage by type",
         "employers": "Top hiring companies",
-        "employersDescription": "Live postings by employer.",
+        "employersDescription": "Postings by employer.",
         "sector": "Company sector",
         "sectorDescription": "Hiring companies by sector tag.",
         "country": "Company country",
@@ -38565,18 +38568,18 @@
         "needsReview": "Needs review",
         "confirmed": "Confirmed",
         "descriptions": {
-          "arrangement": "Live postings by work arrangement.",
-          "clusters": "Live postings by skill cluster.",
-          "coverage": "Live postings by source type.",
-          "employment": "Live postings by employment type.",
-          "families": "Live postings by role family. Other is postings outside the named families.",
+          "arrangement": "Postings by work arrangement.",
+          "clusters": "Postings by skill cluster.",
+          "coverage": "Postings by source type.",
+          "employment": "Postings by employment type.",
+          "families": "Postings by role family. Other is postings outside the named families.",
           "flags": "Postings tagged AI, data, cloud or security related.",
-          "priorities": "Skill priority tagged on live job postings.",
-          "status": "Live postings by status."
+          "priorities": "Skill priority tagged on job postings.",
+          "status": "Postings by status."
         },
         "details": {
-          "postings": "Live postings in this country",
-          "companies": "Employers with live postings",
+          "postings": "Postings collected in this country",
+          "companies": "Employers with postings",
           "sources": "Job sites supplying postings",
           "skills": "Skills tagged on postings"
         }
@@ -38828,6 +38831,7 @@
         "sectors": {
           "title": "Sector demand pulse",
           "description": "Shows job postings in each priority sector.",
+          "partial": "Partial totals: role groups with fewer than five postings in a sector are pooled and not counted here.",
           "empty": "No sector job postings are recorded for {country}."
         },
         "matched": {
@@ -39042,6 +39046,7 @@
         "title": "Scenario drafts",
         "empty": "No drafts saved in this browser yet.",
         "save": "Save current inputs as a draft",
+        "withheldNote": "These were saved in this browser before planning figures were withheld. They can’t be opened, but you can delete them.",
         "pending": "Drafts are stored in this browser only. Server persistence needs the planning API.",
         "conflictTitle": "Draft conflict",
         "keepMine": "Keep my draft",

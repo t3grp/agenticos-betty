@@ -5,4 +5,6 @@
  */
 export const isWithheldBettyModule = () => false;
 export const isReleasedBettyTable = () => true;
+export const isReleasedBettySlice = () => true;
+export class PeopleDisclosureError extends Error {}
 export const releasedSlices = () => null;

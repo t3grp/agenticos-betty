@@ -12,6 +12,7 @@ import { BettyPipeline } from "./betty-pipeline";
 const hook = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-market", () => ({ useBettyMarket: hook }));
+vi.mock("@/lib/betty/people-disclosure", () => import("@/test-utils/people-disclosure-lifted"));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
 
 const load = (data: MarketData) => hook.mockReturnValue({ isPending: false, isError: false, data });
@@ -46,7 +47,7 @@ describe("Market Signals page", () => {
       "All charts",
     ]);
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByText(/2026-11-16/)).not.toBeInTheDocument();
+    expect(screen.getByText("Snapshot: Nov 16, 2026")).toBeInTheDocument();
   });
 
   it("keeps the country in the address when the tab changes", () => {

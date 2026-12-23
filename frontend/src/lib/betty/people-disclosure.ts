@@ -106,6 +106,12 @@ export function isReleasedBettyTable(sourceName: string): boolean {
   return Object.hasOwn(RELEASED_TABLES, sourceName);
 }
 
+/** Whether a slice of this table may be read, so an empty panel can say it is withheld. */
+export function isReleasedBettySlice(sourceName: string, slice: string): boolean {
+  if (!isReleasedBettyTable(sourceName)) return false;
+  return RELEASED_TABLES[sourceName]!.slices?.includes(slice) ?? true;
+}
+
 /**
  * The slices a read of this table must be limited to, or null when it needs no limit.
  * Throws for a withheld table or column, before anything is requested.

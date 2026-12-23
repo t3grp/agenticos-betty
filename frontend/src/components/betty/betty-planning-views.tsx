@@ -31,6 +31,7 @@ import {
   BettyPlannedTiles,
   BettySegments,
   BettyStateRow,
+  usePlanningWithheld,
 } from "./betty-planning-parts";
 
 type ViewProps = { panel: PlanningPanel; rows: MarketRow[]; data: PlanningData };
@@ -73,11 +74,12 @@ const figure = (value: number) => ({ value, withheld: false });
 
 function Ceiling({ data }: ViewProps) {
   const t = useTranslations("betty.planning");
+  const withheld = usePlanningWithheld();
   const plan = releasedPlan(data);
   if (!plan)
     return (
       <BettyStateRow title={t("notAvailable", { title: t("panels.affordable") })}>
-        {t("splitWithheld")}
+        {withheld ?? t("splitWithheld")}
       </BettyStateRow>
     );
   return (
@@ -292,12 +294,13 @@ const SKILL_ROWS = 8;
 
 function SkillsNeeded({ rows }: ViewProps) {
   const t = useTranslations("betty.planning");
+  const withheld = usePlanningWithheld();
   const name = usePlanningLabel();
   const gaps = rankedRows(rows);
   if (gaps.length === 0)
     return (
       <BettyStateRow title={t("notAvailable", { title: t("panels.skillsNeeded") })}>
-        {t("noSkillGap")}
+        {withheld ?? t("noSkillGap")}
       </BettyStateRow>
     );
   return (
@@ -337,11 +340,12 @@ function SkillsNeeded({ rows }: ViewProps) {
 
 function LeverSplit({ data }: ViewProps) {
   const t = useTranslations("betty.planning");
+  const withheld = usePlanningWithheld();
   const mix = releasedMix(data);
   if (!mix)
     return (
       <BettyStateRow title={t("notAvailable", { title: t("panels.split") })}>
-        {t("mixMissing")}
+        {withheld ?? t("mixMissing")}
       </BettyStateRow>
     );
   return (

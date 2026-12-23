@@ -42,7 +42,7 @@ export function MarketOverview({ data, country }: Props) {
 }
 
 function KeyFigures({ data, country }: Props) {
-  const { t, locale, figure, number, rating, country: name } = useMarketText();
+  const { t, locale, figure, number, rating, country: name, withheld } = useMarketText();
   const { slices } = data;
   const has = (slice: string) => (slices[slice]?.length ?? 0) > 0;
   const metrics = slices.countryMetrics?.[0];
@@ -64,8 +64,14 @@ function KeyFigures({ data, country }: Props) {
       key: "employees",
       value: figure(metrics, "employee_count"),
       detail: t("kpis.employeesDetail"),
+      from: "countryMetrics",
     },
-    { key: "openJobs", value: figure(metrics, "open_job_count"), detail: t("kpis.openJobsDetail") },
+    {
+      key: "openJobs",
+      value: figure(metrics, "open_job_count"),
+      detail: t("kpis.openJobsDetail"),
+      from: "countryMetrics",
+    },
     {
       key: "attrition",
       value: attrition === null ? figure(metrics, "attrition_rate") : number(attrition, "percent"),
@@ -73,11 +79,13 @@ function KeyFigures({ data, country }: Props) {
         departures === null
           ? t("kpis.attritionShare")
           : t("kpis.attritionDetail", { count: departures }),
+      from: "countryMetrics",
     },
     {
       key: "rating",
       value: rating(average),
       detail: count === null ? t("kpis.ratingAverage") : t("kpis.ratingDetail", { count }),
+      from: "glassdoorCountries",
     },
   ];
   // Betty-next writes the list without a comma before "and".
@@ -93,15 +101,16 @@ function KeyFigures({ data, country }: Props) {
         </p>
       ) : null}
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(({ key, value, detail }) => {
+        {cards.map(({ key, value, detail, from }) => {
           const missing = value === t("unavailable");
+          const gap = t(withheld(from) ? "withheld" : "unavailable");
           return (
             <div key={key} className="betty-panel flex flex-col gap-1">
               <dt className="flex min-h-6 items-start justify-between gap-3 text-[13px] leading-[18px] font-medium text-[var(--betty-text-muted)]">
                 {t(`kpis.${key}`)}
-                {missing ? <span className="betty-chip">{t("unavailable")}</span> : null}
+                {missing ? <span className="betty-chip">{gap}</span> : null}
               </dt>
-              <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+              <dd className="text-2xl font-semibold tabular-nums">{missing ? gap : value}</dd>
               {missing ? null : (
                 <dd className="text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
                   {detail}

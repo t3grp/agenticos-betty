@@ -1,6 +1,14 @@
 "use client";
+import { useTranslations } from "next-intl";
 import { useId, type ReactNode } from "react";
+import { isReleasedBettyTable } from "@/lib/betty/people-disclosure";
 import "./betty-planning.css";
+
+/** The policy line while the planning figures are withheld, otherwise null. */
+export function usePlanningWithheld(): string | null {
+  const t = useTranslations("betty.state");
+  return isReleasedBettyTable("agg_planning_native") ? null : t("withheld");
+}
 
 /** One line for a panel that is not the page's subject: its name and why it is empty. */
 export function BettyStateRow({

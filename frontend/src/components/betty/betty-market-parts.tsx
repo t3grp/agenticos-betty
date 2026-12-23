@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useId } from "react";
 import { isHiddenCount, type RankedRow, type Score } from "@/lib/betty/market-view";
 import { marketNumber, marketWithheld, type MarketRow } from "@/lib/betty/market";
+import { isReleasedBettySlice } from "@/lib/betty/people-disclosure";
 import { isNotStated, regionName, sectorKey, sentenceCase } from "@/lib/betty/market-labels";
 import { BettyBarList } from "./betty-charts";
 import { marketMetricText } from "./betty-market-panel";
@@ -14,6 +15,7 @@ export type MarketUnit = "count" | "percent" | "score" | "signed";
 /** Every way the market screens turn a stored value into words, in the reader's language. */
 export function useMarketText() {
   const t = useTranslations("betty.market");
+  const policy = useTranslations("betty.state")("withheld");
   const locale = useLocale();
   const number = (value: number | null, unit: MarketUnit = "count") =>
     value === null ? t("unavailable") : marketMetricText(value, unit);
@@ -21,6 +23,9 @@ export function useMarketText() {
     t,
     locale,
     number,
+    /** The policy line when every slice behind a panel is withheld; null when one may be read. */
+    withheld: (...slices: string[]) =>
+      slices.every((slice) => !isReleasedBettySlice("agg_market_native", slice)) ? policy : null,
     rating: (value: number | null) =>
       value === null ? t("unavailable") : t("rating", { value: marketMetricText(value, "score") }),
     country: (code: string) => regionName(locale, code),

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecordQuery } from "@/types/tables";
 import { BETTY_MODULE_IDS } from "./modules";
 import {
+  isReleasedBettySlice,
   isReleasedBettyTable,
   isWithheldBettyModule,
   PeopleDisclosureError,
@@ -149,5 +150,14 @@ describe("people disclosure policy", () => {
     const { emptyPlanning, fetchBettyPlanning } = await import("./planning");
     expect(await fetchBettyPlanning("scenario", SG)).toEqual(emptyPlanning());
     expect(api.listTables).not.toHaveBeenCalled();
+  });
+});
+
+describe("isReleasedBettySlice", () => {
+  it("follows the reviewed list, and withholds what is not on it", () => {
+    expect(isReleasedBettySlice("agg_market_native", "postingKpis")).toBe(true);
+    expect(isReleasedBettySlice("agg_market_native", "talentFlow")).toBe(false);
+    expect(isReleasedBettySlice("agg_sg_account_vision_native", "anything")).toBe(true);
+    expect(isReleasedBettySlice("agg_planning_native", "levers")).toBe(false);
   });
 });

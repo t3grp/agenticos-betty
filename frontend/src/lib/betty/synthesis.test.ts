@@ -101,10 +101,11 @@ describe("buildSynthesisData", () => {
     expect(buildSynthesisData(rows, "ID").closestPeer).toBe("TH");
   });
 
-  it("returns withheld values for a country with no headcount and no snapshot", () => {
+  it("withholds a missing headcount, and a snapshot date the policy keeps back", () => {
     const data = buildSynthesisData(fixture(), "ID");
     expect(data.hero.includedWorkforce).toEqual({ kind: "withheld" });
-    expect(data.hero.lastUpdated).toEqual({ kind: "notRecorded" });
+    expect(data.hero.lastUpdated).toEqual({ kind: "withheld" });
+    expect(data.fundamentals.at(-1)?.value).toEqual({ kind: "withheld" });
   });
 });
 

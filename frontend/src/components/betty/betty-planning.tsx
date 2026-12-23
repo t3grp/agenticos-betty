@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import { useBettyPlanning } from "@/hooks/use-betty-planning";
 import { marketNumber } from "@/lib/betty/market";
 import type { PlanningModule } from "@/lib/betty/planning";
-import { isReleasedBettyTable } from "@/lib/betty/people-disclosure";
 import { PLANNING_PANELS, PLANNING_TABS } from "@/lib/betty/planning-panels";
 import { releasedMix, releasedPlan } from "@/lib/betty/planning-views";
 import { BETTY_COUNTRIES, parseBettyScope } from "@/lib/betty/scope";
@@ -15,6 +14,7 @@ import { BettyPlanningMetrics } from "./betty-planning-metrics";
 import { BettyPlanningPanel } from "./betty-planning-panel";
 import { BettyPlanningInputs } from "./betty-planning-inputs";
 import { BettyScenarioLayout } from "./betty-scenario-controls";
+import { usePlanningWithheld } from "./betty-planning-parts";
 import { BettyPageSkeleton, BettyState } from "./betty-state";
 import type { BettyTab } from "./betty-tabs";
 import { derivedPlanning, planningJoiners } from "@/lib/betty/planning-derived";
@@ -42,6 +42,7 @@ export function BettyPlanning({
 }) {
   const t = useTranslations("betty.planning");
   const tBetty = useTranslations("betty");
+  const withheld = usePlanningWithheld();
   const search = useSearchParams();
   const scope = parseBettyScope(search);
   const query = useBettyPlanning(moduleId, scope);
@@ -130,7 +131,8 @@ export function BettyPlanning({
   );
   const headcount = moduleId === "scenario" && active === "headcount-model";
   const country = BETTY_COUNTRIES.find((item) => item.code === scope.country)!;
-  const inputs = (moduleId === "automation" || headcount) && (
+  // Sliders with nothing to move would only look broken, so they go while the figures are withheld.
+  const inputs = (moduleId === "automation" || (headcount && !withheld)) && (
     <BettyPlanningInputs
       mix={currentMix}
       onMix={setMix}
@@ -169,12 +171,7 @@ export function BettyPlanning({
     <>
       {empty && (
         <div className="betty-panel">
-          <BettyState
-            kind="empty"
-            title={
-              isReleasedBettyTable("agg_planning_native") ? t("empty") : tBetty("state.withheld")
-            }
-          />
+          <BettyState kind="empty" title={withheld ?? t("empty")} />
         </div>
       )}
       {headcount ? (
