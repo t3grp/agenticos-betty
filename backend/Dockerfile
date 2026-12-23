@@ -119,6 +119,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-core libreoffice-writer libreoffice-calc libreoffice-impress \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-pol \
     git ca-certificates ffmpeg tini postgresql-client \
+    && apt-get install -y --only-upgrade --no-install-recommends login.defs passwd \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # What `gssapi` loads at run time, for an image built with the `kerberos` extra.
