@@ -119,7 +119,7 @@ export function planningFixtureRows(country = "SG"): BettyRow[] {
       sector_scope: "all",
       slice_key: "__scope__",
       row_key: "__scope__",
-      payload: "{}",
+      payload: JSON.stringify({ planning: 2 }),
       withheld: false,
       snapshot_at: "2026-11-16T00:00:00Z",
       scope_marker: true,

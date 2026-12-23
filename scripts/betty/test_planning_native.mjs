@@ -22,7 +22,11 @@ const data = (rows, slice, country = "SG") =>
   rows
     .filter((r) => r.country_code === country && r.slice_key === slice)
     .map((r) => r.payload);
-check((await read()).length === 4, "empty scopes retain four markers");
+const empty = await read();
+check(
+  empty.length === 4 && empty.every((row) => row.scope_marker && row.payload.planning === 2),
+  "empty scopes publish four current planning markers",
+);
 await db.exec(
   "insert into betty_workforce.source_files values('new','atp_hc_fact','2026-11-16','other'),('old','atp_hc_fact','2026-01-01','other')",
 );

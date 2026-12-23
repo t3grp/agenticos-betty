@@ -7,12 +7,13 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, distinct, func, select, update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.virtual_table import VirtualTableOutbox, VirtualTableRecordHistory
+from app.db.models.virtual_table import VirtualTable, VirtualTableOutbox, VirtualTableRecordHistory
 from app.db.models.virtual_table_trigger import (
     TableTriggerAdmission,
     VirtualTableTrigger,
     VirtualTableTriggerRevision,
 )
+from app.repositories import betty_planning
 
 CREATED_EVENT = "table.record.created"
 UPDATED_EVENT = "table.record.updated"
@@ -224,6 +225,13 @@ async def creation_snapshot(
             VirtualTableRecordHistory.record_id == record_id,
             VirtualTableRecordHistory.revision == revision,
             VirtualTableRecordHistory.operation == "create",
+            select(VirtualTable.id)
+            .where(
+                VirtualTable.id == VirtualTableRecordHistory.table_id,
+                VirtualTable.organization_id == VirtualTableRecordHistory.organization_id,
+                VirtualTable.name != betty_planning.TABLE_NAME,
+            )
+            .exists(),
         )
     )
     return result.scalar_one_or_none()

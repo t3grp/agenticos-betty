@@ -4106,7 +4106,7 @@ tables:
       ), packed as materialized (
        select country_code,'all'::text as sector_scope,slice_key,md5(payload::text) as row_key,payload,withheld,transaction_timestamp()::text as snapshot_at,false as scope_marker from payloads
        union all
-       select country_code,'all','__scope__','__scope__','{}'::jsonb,false,transaction_timestamp()::text,true from countries
+       select country_code,'all','__scope__','__scope__',jsonb_build_object('planning',2),false,transaction_timestamp()::text,true from countries
       ), sized as materialized (
        select *,octet_length(jsonb_build_object('country_code',country_code,'sector_scope',sector_scope,'slice_key',slice_key,'row_key',row_key,'payload',payload::text,'withheld',withheld,'snapshot_at',snapshot_at,'scope_marker',scope_marker)::text)+1000 as record_bytes from packed
       )

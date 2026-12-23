@@ -1235,6 +1235,7 @@ async def get_record_cells_by_ids(
     table_id: UUID,
     organization_id: UUID,
     keys: Sequence[str],
+    extra: ColumnElement[bool] | None = None,
 ) -> list[RecordCells]:
     """The records among `record_ids` with only their cells under `keys`, in no set order.
 
@@ -1253,7 +1254,10 @@ async def get_record_cells_by_ids(
             record.created_by,
             record.updated_by,
             _projected(keys),
-        ).where(_among(record_ids, table_id, organization_id))
+        ).where(
+            _among(record_ids, table_id, organization_id),
+            *([] if extra is None else [extra]),
+        )
     )
     return [RecordCells(*row) for row in result.all()]
 

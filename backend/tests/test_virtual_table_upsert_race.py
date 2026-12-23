@@ -31,6 +31,7 @@ def _record(revision: int):
 def service(monkeypatch) -> tuple[RecordOperations, AuthContext, SimpleNamespace]:
     ctx = AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role="owner")
     table = SimpleNamespace(
+        name="Orders",
         id=uuid.uuid4(),
         organization_id=ctx.organization_id,
         owner_user_id=ctx.user_id,

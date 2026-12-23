@@ -275,6 +275,7 @@ def test_a_projected_read_keeps_the_cells_that_decide_linked_project_access() ->
 
 async def test_linked_table_access_carries_the_linked_tables_policy(monkeypatch):
     table = SimpleNamespace(
+        name="Linked",
         id=_OTHER_TABLE,
         organization_id=_ORG,
         schema_version=1,

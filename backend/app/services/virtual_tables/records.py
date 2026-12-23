@@ -29,6 +29,7 @@ from uuid import UUID
 
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
+from sqlalchemy import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.audience import for_no_person, run_impersonated
@@ -46,7 +47,7 @@ from app.core.field_errors import field_problems
 from app.core.permissions import AuthContext, Perm
 from app.db.locks import LockScope, try_hold_name
 from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
-from app.repositories import resource_grant_repo, virtual_table_repo
+from app.repositories import betty_planning, resource_grant_repo, virtual_table_repo
 from app.repositories import virtual_table_relation as relation_repo
 from app.repositories import virtual_table_trigger as trigger_repo
 from app.repositories.virtual_table import FilterClause, RecordCells, SearchClause, SortClause
@@ -107,6 +108,7 @@ from app.services.virtual_tables.record_access import (
 )
 from app.services.virtual_tables.record_sources import source_for
 from app.services.virtual_tables.row_policy import (
+    may_create_row,
     may_edit_row,
     may_view_row,
     parse_policy,
@@ -535,7 +537,9 @@ class _BoundWalk:
         targets: Mapping[UUID, frozenset[UUID]],
         reached: frozenset[UUID],
         deadline: ReadDeadline,
+        extra: ColumnElement[bool] | None = None,
     ) -> None:
+        self._extra = extra
         self._db = db
         self._ctx = ctx
         self._table_id = table_id
@@ -591,6 +595,7 @@ class _BoundWalk:
             table_id=self._table_id,
             organization_id=self._ctx.organization_id,
             keys=keys,
+            extra=self._extra,
         )
         by_id = {cell.id: cell for cell in cells}
         # A record deleted since the sizes were read is left out.
@@ -742,8 +747,12 @@ class RecordOperations(Operations):
                     self.db, target_id, organization_id=ctx.organization_id
                 )
                 await arm_if_set(self.db, deadline)
-                allowed = table is not None and await resolve_access(
-                    self.db, ctx, table, Perm.TABLES_VIEW, resource_type=TABLE
+                allowed = (
+                    table is not None
+                    and table.name != betty_planning.TABLE_NAME
+                    and await resolve_access(
+                        self.db, ctx, table, Perm.TABLES_VIEW, resource_type=TABLE
+                    )
                 )
                 policy = None
                 if allowed and table is not None:
@@ -918,6 +927,8 @@ class RecordOperations(Operations):
             },
             targets=reached.linked,
             reached=reached.columns,
+            # The snapshot can be withdrawn between sizing and loading.
+            extra=extra if table.name == betty_planning.TABLE_NAME else None,
             deadline=deadline,
         )
         records: list[dict[str, Any]] = []
@@ -1131,6 +1142,8 @@ class RecordOperations(Operations):
             if not replayed:
                 await quotas.enforce_storage(self.db, ctx, table.id)
         if replayed:
+            if table.name == betty_planning.TABLE_NAME:
+                raise NotFoundError(message="Record not found", details={"table_id": table.id})
             await self._authorize_batch_replay(ctx, table, data, result)
         return result, replayed
 
@@ -1685,6 +1698,8 @@ class RecordOperations(Operations):
         # Worked out after the receipt, never stored in it: a replay shows what the
         # linked records say now, as any other read would.
         if replayed:
+            if table.name == betty_planning.TABLE_NAME:
+                raise NotFoundError(message="Record not found", details={"table_id": table.id})
             current = await virtual_table_repo.get_record(
                 self.db,
                 outcome.record.id,
@@ -1764,6 +1779,15 @@ class RecordOperations(Operations):
     ) -> RecordRead:
         """One record with its links named and its lookups and rollups worked out."""
         columns = await self._columns(table)
+        # A no-op or update can return a full stored record, unlike batch import.
+        if (
+            table.name == betty_planning.TABLE_NAME
+            and isinstance(record, RecordRead)
+            and not await may_view_row(
+                self.db, ctx, table, columns, record.values, record_id=record.id
+            )
+        ):
+            raise NotFoundError(message="Record not found", details={"record_id": record.id})
         records = await read_through(self.db, ctx, columns, [record])
         return (await with_record_access(self.db, ctx, table, columns, records))[0]
 
@@ -1834,8 +1858,12 @@ class RecordOperations(Operations):
             target = await virtual_table_repo.get_table(
                 self.db, column.link_table_id, organization_id=ctx.organization_id
             )
-            if target is None or not await resolve_access(
-                self.db, ctx, target, Perm.TABLES_VIEW, resource_type=TABLE
+            if (
+                target is None
+                or target.name == betty_planning.TABLE_NAME
+                or not await resolve_access(
+                    self.db, ctx, target, Perm.TABLES_VIEW, resource_type=TABLE
+                )
             ):
                 problems.append(
                     (f"{field_prefix}.{column.id}", "The linked table cannot be reached")
@@ -1956,7 +1984,7 @@ class RecordOperations(Operations):
         # What is created must be visible to its creator: a row assigned to
         # someone else is refused here, not created and then hidden.
         policy = parse_policy(table.row_policy)
-        if not await may_view_row(self.db, ctx, table, columns, merged):
+        if not await may_create_row(self.db, ctx, table, columns, merged):
             if policy is not None and policy.rule == "grants":
                 raise AuthorizationError(message=_ROW_WRITE_DENIED, details={"table_id": table.id})
             raise NotFoundError(message="Record not found", details={"table_id": table.id})
@@ -2053,6 +2081,12 @@ class RecordOperations(Operations):
         )
         if not await can_write_record(self.db, ctx, table, record.id, columns, baseline):
             raise NotFoundError(message="Record not found", details={"table_id": table.id})
+        # Never republish retained payloads by patching only a timestamp
+        # or slice. The keyed importer supplies a complete row on each refresh.
+        if table.name == betty_planning.TABLE_NAME and set(values) != {
+            str(column.id) for column in columns
+        }:
+            raise NotFoundError(message="Record not found", details={"record_id": record.id})
         self._check_revision(record, expected_revision)
         before = dict(record.values)
         values = await place_pictures(self.db, ctx, table, columns, values, self._picture_copies)
