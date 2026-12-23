@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/en.json";
-import { buildWatchlist, emptyAction } from "@/lib/betty/future-action";
+import { emptyAction } from "@/lib/betty/future-action";
 import { buildSynthesisData } from "@/lib/betty/synthesis";
 import { planningFixtureData } from "@/lib/betty/planning-fixtures";
 import { qk } from "@/lib/query-keys";
@@ -46,7 +46,10 @@ function mount(
   return client;
 }
 
-const landscape = (headcount: number | null) => ({ panels: {}, metrics: { headcount } });
+const market = (postings: number | null) => ({
+  slices: { postingKpis: postings === null ? [] : [{ key: "all", values: {}, withheld: false }] },
+  snapshot: null,
+});
 
 describe("BettyHeader", () => {
   it("keeps Executive-only export controls focusable and clearly unavailable", () => {
@@ -57,7 +60,7 @@ describe("BettyHeader", () => {
       "true",
     );
     expect(screen.getByRole("button", { name: "Export" })).toHaveAccessibleDescription(
-      "Export is not available in BettyOS.",
+      "Unavailable under disclosure policy",
     );
     expect(screen.getByRole("button", { name: "Native notifications" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Betty profile menu" })).toHaveTextContent("Account");
@@ -113,11 +116,11 @@ describe("BettyHeader", () => {
   });
   it("observes the existing module query without fetching or claiming a live connection", async () => {
     const client = new QueryClient();
-    const queryKey = qk.betty.landscape("SG", "all");
+    const queryKey = qk.betty.market("market", "SG", "all");
     const fetch = vi.fn();
     client.setQueryDefaults(queryKey, { queryFn: fetch });
-    client.setQueryData(queryKey, landscape(12));
-    mount("exec", client);
+    client.setQueryData(queryKey, market(12));
+    mount("market", client);
     expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
     expect(screen.queryByText("Live")).not.toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
@@ -135,14 +138,14 @@ describe("BettyHeader", () => {
   });
   it("keeps an empty successful response distinct from a pending query", () => {
     const client = new QueryClient();
-    client.setQueryData(qk.betty.landscape("SG", "all"), landscape(null));
-    mount("exec", client);
+    client.setQueryData(qk.betty.market("market", "SG", "all"), market(null));
+    mount("market", client);
     expect(screen.getByLabelText("Data status: Not available")).toBeInTheDocument();
   });
-  it.each(["scenario", "jtbd"] as const)("observes the merged %s query", (id) => {
+  it("observes the merged scenario query", () => {
     const client = new QueryClient();
-    client.setQueryData(qk.betty.planning(id, "SG", "all"), planningFixtureData());
-    mount(id, client);
+    client.setQueryData(qk.betty.planning("scenario", "SG", "all"), planningFixtureData());
+    mount("scenario", client);
     expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
   });
   it("keeps Talent Planning's source header free of scope and status controls", () => {
@@ -160,20 +163,26 @@ describe("BettyHeader", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
-  it.each(["into-the-future", "action"] as const)(
-    "shows no status chip for %s until its own query exists",
-    (id) => {
-      mount(id);
-      expect(screen.queryByLabelText(/^Data status:/)).not.toBeInTheDocument();
-    },
-  );
-  it("reports the action query's own snapshot instead of a pending market query", () => {
+  it.each([
+    "exec",
+    "landscape",
+    "readiness",
+    "skills-gap",
+    "reskilling",
+    "jtbd",
+    "action",
+    "insights-to-be-tested",
+  ] as const)("shows %s as withheld, whatever its query holds", (id) => {
     const client = new QueryClient();
-    const data = emptyAction(true);
-    data.slices.watchlist = buildWatchlist([{ priority: "Priority 1", roles: 12 }]);
-    client.setQueryData(qk.betty.futureAction("action", "SG", "all"), data);
-    mount("action", client);
-    expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
+    client.setQueryData(qk.betty.landscape("SG", "all"), {
+      panels: {},
+      metrics: { headcount: 12 },
+    });
+    mount(id, client);
+    expect(screen.getByLabelText("Data status: Withheld")).toHaveAttribute(
+      "title",
+      "Unavailable under disclosure policy",
+    );
   });
   it("shows no status chip for into-the-future, whose page reads no scoped figures", () => {
     const client = new QueryClient();

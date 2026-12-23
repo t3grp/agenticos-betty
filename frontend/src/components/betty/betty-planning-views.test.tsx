@@ -10,6 +10,7 @@ import { BettyPlanningPanel } from "./betty-planning-panel";
 const hook = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-planning", () => ({ useBettyPlanning: hook }));
+vi.mock("@/lib/betty/people-disclosure", () => import("@/test-utils/people-disclosure-lifted"));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, string | number>) =>

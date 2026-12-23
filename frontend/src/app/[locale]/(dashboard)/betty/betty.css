@@ -634,6 +634,17 @@
   overflow-wrap: anywhere;
   padding-inline: 0;
 }
+/* A withheld page, as betty-next's rail marks it. */
+.betty-nav-entry .betty-nav-dot {
+  position: relative;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--betty-border);
+}
 .betty-nav-entry:not(:disabled):hover {
   background: var(--betty-border);
   color: var(--betty-text);

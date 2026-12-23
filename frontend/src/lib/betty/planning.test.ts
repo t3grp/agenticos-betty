@@ -19,6 +19,7 @@ import { derivedPlanning, planningJoiners } from "./planning-derived";
 import { readBettyRows, type BettyRow } from "./tables-source";
 import { emptyReadiness, fetchBettyReadiness } from "./readiness";
 import { emptyMarket, fetchBettyMarket } from "./market";
+vi.mock("./people-disclosure", () => import("@/test-utils/people-disclosure-lifted"));
 vi.mock("./tables-source", () => ({
   readBettyRows: vi.fn(),
   BettyTableError: class extends Error {},

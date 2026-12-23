@@ -36408,7 +36408,8 @@
   },
   "betty": {
     "state": {
-      "retry": "Try again"
+      "retry": "Try again",
+      "withheld": "Unavailable under disclosure policy"
     },
     "chart": {
       "showAll": "Show all {count}",
@@ -38898,6 +38899,7 @@
         "signOut": "Sign out",
         "dataStatus": "Data status: {status}",
         "status": {
+          "withheld": "Withheld",
           "syncing": "Syncing",
           "unavailable": "Unavailable",
           "pending": "Pending",
@@ -38905,6 +38907,7 @@
           "snapshot": "Snapshot"
         },
         "statusHelp": {
+          "withheld": "Unavailable under disclosure policy",
           "syncing": "Betty is loading data for this scope.",
           "unavailable": "Betty could not load data for this scope.",
           "pending": "Data has not loaded for this scope.",
@@ -40843,8 +40846,7 @@
           "rows": "Raw rows",
           "sha": "SHA-256"
         },
-        "empty": "No source files are in Tables yet.",
-        "pendingNote": "Normalised, skipped and error row counts are not imported; only the raw row count is available."
+        "empty": "No source files are in Tables yet."
       },
       "knowledgeBase": {
         "title": "Knowledge base",
@@ -40857,21 +40859,7 @@
         "pendingBody": "Raising a data request — with a file and a staged preview — needs the data-requests backend, which does not exist in BettyOS. Until then, use the file-drop on the General tab once its upload backend exists."
       },
       "discrepancies": {
-        "title": "Data discrepancies",
-        "body": "Quality findings rolled up per source family, from the imported data-quality aggregate. Individual findings are not imported, so this is a per-family summary, not the per-finding list.",
-        "columns": {
-          "family": "Source family",
-          "rows": "Raw rows",
-          "findings": "Findings",
-          "status": "Quality"
-        },
-        "status": {
-          "pass": "Pass",
-          "warn": "Warning",
-          "fail": "Fail",
-          "unknown": "Unknown"
-        },
-        "empty": "No data-quality rows are in Tables yet."
+        "title": "Data discrepancies"
       },
       "admin": {
         "pendingTitle": "Not available yet",

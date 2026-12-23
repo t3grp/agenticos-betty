@@ -16,6 +16,7 @@
 import { getTable, listTables, queryRecords } from "@/lib/tables-api";
 import type { CellValue, ColumnDef, FilterOp, RecordQuery, TableRead } from "@/types/tables";
 
+import { releasedSlices } from "./people-disclosure";
 import type { BettyScope } from "./scope";
 import type { BettyBootstrapResponse, BettyInsight, BettyScopeCountry } from "./types";
 import {
@@ -80,7 +81,8 @@ function columnFor(table: TableRead, label: string): ColumnDef {
 
 /**
  * Records of one Betty table as rows keyed by column label. Asks for at most 100
- * records. `columns` limits the cells returned to those labels.
+ * records. `columns` limits the cells returned to those labels. A withheld people table or
+ * column is refused before any request, and a mixed table is asked for its released slices only.
  */
 export async function readBettyRows(
   sourceName: string,
@@ -92,10 +94,15 @@ export async function readBettyRows(
     skip?: number;
   },
 ): Promise<BettyRow[]> {
+  const slices = releasedSlices(sourceName, options.columns);
+  const filters: RowFilter[] = [
+    ...(options.filters ?? []),
+    ...(slices ? [{ column: "slice_key", op: "in" as const, value: [...slices] }] : []),
+  ];
   const table = await resolveBettyTable(sourceName);
   const query: RecordQuery = {
     columns: options.columns.map((label) => columnFor(table, label).id),
-    filters: (options.filters ?? []).map((filter) => ({
+    filters: filters.map((filter) => ({
       column_id: columnFor(table, filter.column).id,
       op: filter.op,
       value: filter.value,

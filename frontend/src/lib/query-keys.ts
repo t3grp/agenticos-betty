@@ -208,7 +208,6 @@ export const qk = {
     internal: () => ["betty", "internal"] as const,
     executiveAi: () => ["betty", "executiveAi"] as const,
     settingsDataSources: () => ["betty", "settings", "data-sources"] as const,
-    settingsDataQuality: () => ["betty", "settings", "data-quality"] as const,
     accountVisionDemand: () => ["betty", "accountVisionDemand"] as const,
     phase3: () => ["betty", "phase3"] as const,
     phase3Status: () => ["betty", "phase3", "status"] as const,

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useBettyPlanning } from "@/hooks/use-betty-planning";
 import { marketNumber } from "@/lib/betty/market";
 import type { PlanningModule } from "@/lib/betty/planning";
+import { isReleasedBettyTable } from "@/lib/betty/people-disclosure";
 import { PLANNING_PANELS, PLANNING_TABS } from "@/lib/betty/planning-panels";
 import { releasedMix, releasedPlan } from "@/lib/betty/planning-views";
 import { BETTY_COUNTRIES, parseBettyScope } from "@/lib/betty/scope";
@@ -168,7 +169,12 @@ export function BettyPlanning({
     <>
       {empty && (
         <div className="betty-panel">
-          <BettyState kind="empty" title={t("empty")} />
+          <BettyState
+            kind="empty"
+            title={
+              isReleasedBettyTable("agg_planning_native") ? t("empty") : tBetty("state.withheld")
+            }
+          />
         </div>
       )}
       {headcount ? (

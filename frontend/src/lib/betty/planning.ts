@@ -1,4 +1,5 @@
 import { latestLandscapeSnapshot } from "./landscape";
+import { isReleasedBettyTable } from "./people-disclosure";
 import type { BettyScope } from "./scope";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 import {
@@ -40,12 +41,17 @@ export function buildPlanningData(rows: BettyRow[], country: string): PlanningDa
   return { ...data, skills: emptyReadiness(), demand: emptyMarket() };
 }
 
-/** Existing aggregate producers supply skills and DDSS; raw facts are never read by the browser. */
+/**
+ * Existing aggregate producers supply skills and DDSS; raw facts are never read by the browser.
+ * While the planning aggregate is withheld this asks for nothing, so Scenario planning shows its
+ * panels without figures, as betty-next does.
+ */
 export async function fetchBettyPlanning(
   moduleId: PlanningModule,
   scope: BettyScope,
 ): Promise<PlanningData> {
-  if (scope.sector !== "all") return emptyPlanning();
+  if (scope.sector !== "all" || !isReleasedBettyTable("agg_planning_native"))
+    return emptyPlanning();
   const rows: BettyRow[] = [];
   let complete = false;
   for (let skip = 0; skip < 2000; skip += 100) {

@@ -10,6 +10,7 @@ import type { BettyRow } from "./tables-source";
 
 const api = vi.hoisted(() => ({ listTables: vi.fn(), getTable: vi.fn(), queryRecords: vi.fn() }));
 vi.mock("@/lib/tables-api", () => api);
+vi.mock("./people-disclosure", () => import("@/test-utils/people-disclosure-lifted"));
 let tables: Record<string, BettyRow[]>;
 const schemas: Record<string, string[]> = {
   source_files: [

@@ -10,6 +10,7 @@ import { BettyFutureAction } from "@/components/betty/betty-future-action";
 import { BettyPlanning } from "@/components/betty/betty-planning";
 import { BettyMarket } from "@/components/betty/betty-market";
 import { BettySynthesis } from "@/components/betty/betty-synthesis";
+import { bettyModuleView } from "@/components/betty/betty-withheld";
 import type { Locale } from "@/lib/locales";
 import { loadHeldCopy } from "@/lib/betty/account-vision-held-copy";
 import { enforceBetty } from "@/lib/betty-enforce";
@@ -29,15 +30,15 @@ export default async function BettyModulePage({
   // The Executive module lives at /betty; every other built-in module gets its own page as it lands.
   if (module === "exec" || !isBettyModuleId(module) || BETTY_HIDDEN_MODULES.has(module)) notFound();
   if (module === "readiness" || module === "skills-gap" || module === "reskilling")
-    return <BettyReadiness />;
+    return bettyModuleView(module, <BettyReadiness />);
   if (module === "market" || module === "pipeline" || module === "clients" || module === "ddss-sea")
     return <BettyMarket moduleId={module} />;
   if (module === "automation" || module === "scenario" || module === "jtbd")
-    return <BettyPlanning moduleId={module} />;
+    return bettyModuleView(module, <BettyPlanning moduleId={module} />);
   if (module === "into-the-future" || module === "action")
-    return <BettyFutureAction moduleId={module} />;
+    return bettyModuleView(module, <BettyFutureAction moduleId={module} />);
   if (module === "synthesis") return <BettySynthesis />;
-  if (module === "internal") return <BettyInternal />;
+  if (module === "internal") return bettyModuleView(module, <BettyInternal />);
   if (module === "account-vision") {
     const { deck } = await searchParams;
     return (
@@ -49,7 +50,7 @@ export default async function BettyModulePage({
     );
   }
   if (module === "insights-to-be-tested")
-    return <BettyInsightsToBeTested heldCopy={loadHeldCopy()} />;
+    return bettyModuleView(module, <BettyInsightsToBeTested heldCopy={loadHeldCopy()} />);
   if (module === "architecture") return <BettyArchitecture />;
   return <BettyComingSoon moduleId={module} />;
 }

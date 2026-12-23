@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useBettyPlanning } from "@/hooks/use-betty-planning";
 import { useBettyScenarioDrafts } from "@/hooks/use-betty-scenario-drafts";
 import { detectDraftConflict } from "@/lib/betty/planning";
+import { isReleasedBettyTable } from "@/lib/betty/people-disclosure";
 import { parseBettyScope } from "@/lib/betty/scope";
 import { BettyPlanning, type PlanningSimulatorState } from "./betty-planning";
 
@@ -13,9 +14,11 @@ import { BettyPlanning, type PlanningSimulatorState } from "./betty-planning";
  * below the panels is read-only: a draft is a browser-local copy of the
  * simulator inputs as the user has set them (lever mix, joiners, assumptions),
  * and server persistence + the planning API (12 routes in source) do not exist
- * in BettyOS.
+ * in BettyOS. A draft holds a lever mix and a joiner count, so there is nothing to
+ * save while the planning figures are withheld and the workspace stays off.
  */
 export function BettyScenario() {
+  if (!isReleasedBettyTable("agg_planning_native")) return <BettyPlanning moduleId="scenario" />;
   return (
     <BettyPlanning moduleId="scenario">
       {(simulator) => <BettyScenarioWorkspace simulator={simulator} />}

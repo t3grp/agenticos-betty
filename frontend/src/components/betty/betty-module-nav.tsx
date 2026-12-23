@@ -28,6 +28,7 @@ import {
   bettyNavigationModule,
   type BettyModuleId,
 } from "@/lib/betty/modules";
+import { isWithheldBettyModule } from "@/lib/betty/people-disclosure";
 
 type NavEntry = {
   key: string;
@@ -98,10 +99,12 @@ export function BettyModuleNav({ researchEnabled = false }: { researchEnabled?: 
     const isCurrent = page
       ? pathname === href || pathname === `${BETTY_LEGACY_PATH}/${page}`
       : activeModule === module;
+    const withheld = module && isWithheldBettyModule(module) ? t("state.withheld") : undefined;
     const content = (
       <>
         <Icon aria-hidden="true" />
         <span>{label}</span>
+        {withheld ? <span aria-hidden="true" className="betty-nav-dot" /> : null}
       </>
     );
     return page || (module && BETTY_BUILT_MODULES.has(module)) ? (
@@ -109,6 +112,7 @@ export function BettyModuleNav({ researchEnabled = false }: { researchEnabled?: 
         key={key}
         href={href}
         className="betty-nav-entry"
+        title={withheld}
         aria-current={isCurrent ? "page" : undefined}
       >
         {content}

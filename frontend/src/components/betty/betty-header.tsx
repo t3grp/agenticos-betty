@@ -31,6 +31,7 @@ import type { ActionData } from "@/lib/betty/future-action";
 import type { MarketData } from "@/lib/betty/market";
 import type { Phase3Data } from "@/lib/betty/phase3";
 import type { SynthesisData } from "@/lib/betty/synthesis";
+import { isWithheldBettyModule } from "@/lib/betty/people-disclosure";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import { BettyScopeFilters } from "./betty-scope-filters";
 
@@ -42,7 +43,7 @@ type HeaderData =
   | ActionData
   | Phase3Data
   | SynthesisData;
-type HeaderStatus = "syncing" | "unavailable" | "pending" | "empty" | "snapshot";
+type HeaderStatus = "withheld" | "syncing" | "unavailable" | "pending" | "empty" | "snapshot";
 
 function containsEvidence(data: HeaderData): boolean {
   if ("spine" in data) return data.spine.length > 0;
@@ -97,11 +98,12 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
     () => client.getQueryState<HeaderData>(queryKey),
     () => undefined,
   );
-  if (STATIC_MODULES.has(moduleId) || !BETTY_BUILT_MODULES.has(moduleId)) return null;
-  // The action page creates its query on mount; before that the module reports no state.
-  if (moduleId === "action" && !query) return null;
-  const status: HeaderStatus =
-    query?.fetchStatus === "fetching"
+  const withheld = isWithheldBettyModule(moduleId) && moduleId !== "internal";
+  if (!withheld && (STATIC_MODULES.has(moduleId) || !BETTY_BUILT_MODULES.has(moduleId)))
+    return null;
+  const status: HeaderStatus = withheld
+    ? "withheld"
+    : query?.fetchStatus === "fetching"
       ? "syncing"
       : query?.status === "error"
         ? "unavailable"
@@ -186,6 +188,7 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
   const navigationModule = bettyNavigationModule(moduleId);
   const titleKey = TITLE_KEYS[navigationModule];
   const deck = useSearchParams().get("deck");
+  const withheld = isWithheldBettyModule(moduleId) ? t("state.withheld") : null;
   const accountDeck =
     moduleId === "account-vision" ? (deck === "singapore" ? "singapore" : "asiaOceania") : null;
   return (
@@ -216,26 +219,26 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
               className="betty-header-control"
               aria-disabled="true"
               aria-describedby={`${reasonId}-export`}
-              title={t("shell.header.exportUnavailable")}
+              title={withheld ?? t("shell.header.exportUnavailable")}
             >
               <span className="betty-control-label">{t("shell.header.export")}</span>
               <ChevronDown aria-hidden="true" size={18} />
             </button>
             <span id={`${reasonId}-export`} className="sr-only">
-              {t("shell.header.exportUnavailable")}
+              {withheld ?? t("shell.header.exportUnavailable")}
             </span>
             <button
               type="button"
               className="betty-header-control"
               aria-disabled="true"
               aria-describedby={`${reasonId}-save`}
-              title={t("shell.header.saveUnavailable")}
+              title={withheld ?? t("shell.header.saveUnavailable")}
             >
               <Bookmark aria-hidden="true" size={18} />
               <span className="betty-control-label">{t("shell.header.save")}</span>
             </button>
             <span id={`${reasonId}-save`} className="sr-only">
-              {t("shell.header.saveUnavailable")}
+              {withheld ?? t("shell.header.saveUnavailable")}
             </span>
           </>
         )}
