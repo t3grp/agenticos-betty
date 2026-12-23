@@ -79,6 +79,7 @@ from app.db.models.virtual_table_relation import (
     VirtualTableRecordLink,
     VirtualTableRelation,
 )
+from app.repositories import betty_planning
 from app.repositories import virtual_table_relation as relation_repo
 from app.repositories._search import contains_ci
 from app.repositories._visibility import reached_by_scope
@@ -409,7 +410,12 @@ async def list_tables_visible(
                     func.coalesce(VirtualTableRecord.updated_at, VirtualTableRecord.created_at)
                 )
             )
-            .where(VirtualTableRecord.table_id == VirtualTable.id)
+            # Ordering precedes the per-table visibility check. Retired
+            # planning writes must not move the card in this list.
+            .where(
+                VirtualTableRecord.table_id == VirtualTable.id,
+                VirtualTable.name != betty_planning.TABLE_NAME,
+            )
             .correlate(VirtualTable)
             .scalar_subquery()
         )

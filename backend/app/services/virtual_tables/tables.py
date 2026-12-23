@@ -1060,6 +1060,9 @@ class TableOperations(Operations):
         table = await self._load_table(ctx, table_id, Perm.TABLES_EDIT)
         self._ensure_live(table)
         await self._ensure_manages_board(ctx, table)
+        # A conversion preview samples retained cells before any write.
+        if table.name == betty_planning.TABLE_NAME:
+            raise BadRequestError(message="The planning import schema is fixed")
         if data.expected_version != table.schema_version:
             raise SchemaVersionConflictError(
                 expected_version=data.expected_version, current_version=table.schema_version

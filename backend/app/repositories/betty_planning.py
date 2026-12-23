@@ -43,6 +43,7 @@ def current_rows(table: VirtualTable, columns: Sequence[ColumnDef]) -> ColumnEle
     if (
         table.archived_at is not None
         or len(columns) != len(_COLUMNS)
+        or any(column.fill is not None for column in columns)
         or {c.label: c.type for c in columns if not c.archived} != _COLUMNS
     ):
         return false()
@@ -53,6 +54,7 @@ def current_rows(table: VirtualTable, columns: Sequence[ColumnDef]) -> ColumnEle
     # The import serializes its JSONB cell as text. The version flag excludes
     # pre-policy imports, even a legacy marker with a seemingly recent date.
     valid = and_(
+        or_(marker.cell_meta.is_(None), marker.cell_meta == {}),
         marker.external_id == func.concat(country, "|all|__scope__|__scope__"),
         marker.values[keys["sector_scope"]].astext == "all",
         marker.values[keys["slice_key"]].astext == "__scope__",
@@ -83,6 +85,8 @@ def current_rows(table: VirtualTable, columns: Sequence[ColumnDef]) -> ColumnEle
     return and_(
         row.organization_id == table.organization_id,
         row.table_id == table.id,
+        # An old agent note or source link can survive a keyed refresh.
+        or_(row.cell_meta.is_(None), row.cell_meta == {}),
         scope.in_(("SG", "TH", "MY", "ID")),
         row.values[keys["sector_scope"]].astext == "all",
         row.external_id == func.concat(scope, "|all|", kind, "|", key),

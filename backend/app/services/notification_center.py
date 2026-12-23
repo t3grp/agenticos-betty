@@ -36,6 +36,7 @@ from app.db.models.notification_route import NotificationRoute
 from app.db.models.user import NotificationPreference
 from app.repositories import agent_run as agent_run_repo
 from app.repositories import artifact as artifact_repo
+from app.repositories import betty_planning
 from app.repositories import knowledge_base as knowledge_base_repo
 from app.repositories import member as member_repo
 from app.repositories import notification as notification_repo
@@ -1491,6 +1492,8 @@ class NotificationCenterService:
             for table in await virtual_table_repo.get_tables_by_ids(
                 self.db, sorted(table_ids), organization_id=ctx.organization_id
             )
+            # Stored mentions and fill notices can quote an earlier publication.
+            if table.name != betty_planning.TABLE_NAME
         }
         datasets, _ = await criterion_source_access(
             self.db,

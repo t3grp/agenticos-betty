@@ -16,14 +16,18 @@ from app.schemas.virtual_table import (
     RecordCreate,
     RecordExportQuery,
     RecordQuery,
+    RecordRestore,
     RecordSort,
     RecordUpdate,
+    SchemaUpdate,
     TableCreate,
     TableRead,
+    TableScope,
     TableUpdate,
 )
 from app.services.virtual_tables import ReadDeadline, VirtualTableService
 from app.services.virtual_tables.computed import linked_table_access
+from app.services.virtual_tables.record_sources import from_agent
 from tests.integration.virtual_table_support import cid, column, ctx_for, make_org, make_user
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
@@ -95,15 +99,19 @@ async def test_unfiltered_reads_exclude_legacy_and_withdrawn_plans(db: AsyncSess
         ctx, table.id, released, operation_key="planning-release"
     )
     record_id = receipt.record.id
+    marker_key = "SG|all|__scope__|__scope__"
+    published = await service.get_record_by_external_id(reader, table.id, marker_key)
+    await refresh(_row(table, "published", "themeMap", "theme", {"label": "retired"}))
     assert (await service.get_record(reader, table.id, record_id)).values == released.values
-    await refresh(_row(table, "published", "atpKpisV2", "joiners", {"count": 100}))
-    assert (await service.count_records(reader, table.id, RecordCountQuery())).count == 3
+    with from_agent(None):
+        await refresh(_row(table, "published", "atpKpisV2", "joiners", {"count": 100}))
+    assert (await service.count_records(reader, table.id, RecordCountQuery())).count == 4
     # A matching stamp in another country has no authority without its own marker.
     stray = _row(table, "published", "leversV2", "borrow", {"value": 10})
     stray.external_id = "TH|all|leversV2|borrow"
     stray.values[cid(table, "country_code")] = "TH"
     await refresh(stray)
-    assert (await service.count_records(reader, table.id, RecordCountQuery())).count == 3
+    assert (await service.count_records(reader, table.id, RecordCountQuery())).count == 4
 
     # Same marker key, no replacement lever. Retain the old rows and inject
     # legacy slices with the new timestamp so a date-only guard cannot pass.
@@ -113,6 +121,54 @@ async def test_unfiltered_reads_exclude_legacy_and_withdrawn_plans(db: AsyncSess
         _row(table, "withdrawn", "atpKpis", "joiners", {"count": 37}),
         _row(table, "withdrawn", "themeMap", "theme", {"label": "safe"}),
     )
+    # Both keys remain visible, but neither an earlier payload nor the
+    # marker that would re-enable the retired rows may be recovered.
+    marker = await service.get_record_by_external_id(ctx, table.id, marker_key)
+    theme = await service.get_record_by_external_id(reader, table.id, "SG|all|themeMap|theme")
+    assert marker.id == published.id and marker.revision == published.revision + 1
+    assert theme.revision == 2 and theme.values[cid(table, "payload")] == '{"label": "safe"}'
+    for current in (marker, theme):
+        for who in (reader, ctx):
+            with pytest.raises(NotFoundError):
+                await service.list_revisions(who, table.id, current.id)
+        with pytest.raises(NotFoundError, match="Table not found"):
+            await service.restore_revision(
+                ctx,
+                table.id,
+                current.id,
+                current.revision - 1,
+                RecordRestore(expected_revision=current.revision),
+            )
+    assert (await service.get_record(reader, table.id, marker.id)).revision == marker.revision
+    retype = SchemaUpdate(
+        expected_version=table.schema_version,
+        columns=[
+            column(item.label, "integer" if item.label == "payload" else item.type, id=item.id)
+            for item in table.columns
+        ],
+    )
+    with pytest.raises(BadRequestError, match="planning import schema is fixed"):
+        await service.preview_schema(ctx, table.id, retype)
+
+    media = await virtual_table_repo.create_media(
+        db, organization_id=org.id, table_id=table.id, mime_type="image/png", data=b"retired"
+    )
+    with pytest.raises(NotFoundError):
+        await service.read_image(reader, table.id, media.id)
+    with pytest.raises(NotFoundError, match="Table not found"):
+        await service.read_record_file(reader, table.id, theme.id, table.columns[0].id, uuid4())
+    with pytest.raises(NotFoundError):
+        await service.list_comments(reader, table.id, theme.id)
+    with pytest.raises(NotFoundError):
+        await service.comment_answers(ctx, table.id, theme.id)
+    with pytest.raises(NotFoundError):
+        await service.fill_status(reader, table.id, table.columns[0].id)
+    with pytest.raises(NotFoundError):
+        await service.linked_from(reader, table.id, record_id)
+    imports = await service.list_imports(reader, table.id)
+    assert imports.records == 2 and not imports.imports
+    agents = await service.list_tables(reader, search=_NAME, scope=TableScope.AGENTS)
+    assert not agents.items and agents.scopes.agents == 0
     retained = await virtual_table_repo.get_record(
         db, record_id, table_id=table.id, organization_id=org.id
     )
@@ -163,6 +219,19 @@ async def test_unfiltered_reads_exclude_legacy_and_withdrawn_plans(db: AsyncSess
     with pytest.raises(BadRequestError):
         await service.update_table(ctx, table.id, TableUpdate(name="Unrestricted"))
 
+    # Metadata is outside the keyed import and may quote the previous payload.
+    stored = await virtual_table_repo.get_record(
+        db, theme.id, table_id=table.id, organization_id=org.id
+    )
+    assert stored is not None
+    stored.cell_meta = {
+        payload: {"state": "failed", "note": "retired", "filled_at": "2026-01-01T00:00:00Z"}
+    }
+    await db.flush()
+    assert (await service.count_records(reader, table.id, RecordCountQuery())).count == 1
+    with pytest.raises(NotFoundError):
+        await service.get_record(reader, table.id, theme.id)
+
     # Neither the old snapshot nor independent records are a fallback.
     await refresh(_row(table, "withdrawn", _SCOPE, _SCOPE, {}))
     assert not (await service.list_records(ctx, table.id, RecordQuery())).items
@@ -177,3 +246,14 @@ async def test_unfiltered_reads_exclude_legacy_and_withdrawn_plans(db: AsyncSess
     note = RecordCreate(values={cid(ordinary, "Note"): "ordinary"})
     created = await service.create_record(ctx, ordinary.id, note)
     assert (await service.get_record(reader, ordinary.id, created.record.id)).values == note.values
+    assert (await service.list_revisions(reader, ordinary.id, created.record.id)).items
+    assert not (await service.list_comments(reader, ordinary.id, created.record.id)).items
+    preview = await service.preview_schema(
+        ctx,
+        ordinary.id,
+        SchemaUpdate(
+            expected_version=ordinary.schema_version,
+            columns=[column("Note", "integer", id=ordinary.columns[0].id)],
+        ),
+    )
+    assert preview.columns[0].unconvertible == 1

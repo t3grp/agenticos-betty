@@ -25,7 +25,7 @@ import io
 import logging
 import math
 import re
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, tzinfo
 from uuid import UUID
@@ -41,7 +41,7 @@ from app.core.permissions import AuthContext, Perm
 from app.db.models.table_import import ImportState, ImportStop, TableImport
 from app.db.models.virtual_table import VirtualTable
 from app.db.session import get_worker_db_context
-from app.repositories import table_import_repo, virtual_table_repo
+from app.repositories import betty_planning, table_import_repo, virtual_table_repo
 from app.repositories.table_column_fill import Runner
 from app.schemas.virtual_table import (
     IMPORT_EXTERNAL_ID,
@@ -491,9 +491,13 @@ class ImportOperations(Operations):
         """The table's latest imports, and how many more records it holds."""
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
         limit = settings.TABLES_MAX_RECORDS_PER_TABLE
-        rows = await table_import_repo.recent(
-            self.db, organization_id=ctx.organization_id, table_id=table.id, limit=RECENT_IMPORTS
-        )
+        # File import reports retain failures and totals across publications.
+        # Keep the filtered capacity read, independent of the keyed batch API.
+        rows: Sequence[TableImport] = ()
+        if table.name != betty_planning.TABLE_NAME:
+            rows = await table_import_repo.recent(
+                self.db, organization_id=ctx.organization_id, table_id=table.id, limit=RECENT_IMPORTS
+            )
         held = await virtual_table_repo.count_records(
             self.db,
             table_id=table.id,
@@ -526,6 +530,7 @@ class ImportOperations(Operations):
                 imports already hold as much file storage as they may.
         """
         table = await self._load_table(ctx, table_id, Perm.TABLES_EDIT, lock=True)
+        self._deny_planning_history(table)
         self._ensure_live(table)
         runner = runner_for(ctx)
         if runner is None:
@@ -626,6 +631,7 @@ class ImportOperations(Operations):
         self, ctx: AuthContext, table_id: UUID, import_id: UUID, perm: Perm
     ) -> tuple[VirtualTable, TableImport]:
         table = await self._load_table(ctx, table_id, perm)
+        self._deny_planning_history(table)
         row = await table_import_repo.get(
             self.db,
             import_id,
