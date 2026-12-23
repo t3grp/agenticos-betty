@@ -20,7 +20,14 @@ import { isRemainderCategory } from "@/lib/betty/landscape-supplements";
 
 export type ChartUnit = "count" | "percent" | "ratio";
 /** A null value is withheld or missing: `text` says which, and nothing is drawn for it. */
-export type ChartItem = { label: string; value: number | null; text?: string };
+export type ChartItem = {
+  label: string;
+  value: number | null;
+  text?: string;
+  /** Shown in place of the formatted value. */
+  figure?: string;
+  color?: string;
+};
 
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const fixed = new Intl.NumberFormat("en-US", {
@@ -115,11 +122,12 @@ export function RankedBars({
           <ul aria-label={title} className="grid gap-1">
             {shown.map((row, index) => {
               const tone =
-                row.label === highlight
+                row.color ??
+                (row.label === highlight
                   ? "var(--betty-chart-1)"
                   : isRemainderCategory(row.label)
                     ? "var(--betty-chart-2)"
-                    : (color ?? "var(--betty-text)");
+                    : (color ?? "var(--betty-text)"));
               return (
                 <li
                   key={`${row.label}-${index}`}
@@ -140,7 +148,7 @@ export function RankedBars({
                     {row.label}
                   </span>
                   <span className="relative shrink-0 font-medium tabular-nums">
-                    {row.value === null ? row.text : format(row.value)}
+                    {row.value === null ? row.text : row.figure || format(row.value)}
                   </span>
                 </li>
               );
@@ -181,7 +189,7 @@ const LINE = 14;
 /** The most columns one series can show at 390px; more become a list there. */
 const PHONE_COLUMNS = 6;
 
-function wrap(label: string, width: number, most: number): string[] {
+export function wrapLabel(label: string, width: number, most: number): string[] {
   const lines: string[] = [];
   for (const word of label.split(" ").filter(Boolean)) {
     const last = lines.at(-1);
@@ -207,7 +215,7 @@ function AxisLabel({
   column: boolean;
 }) {
   const label = String(payload?.value ?? "");
-  const lines = wrap(label, width, column ? 3 : 2);
+  const lines = wrapLabel(label, width, column ? 3 : 2);
   const first = column ? 11 : (-(lines.length - 1) * LINE) / 2;
   return (
     <text
@@ -266,7 +274,7 @@ export function AxisBars({
   const cap = Math.max(72, Math.min(220, Math.round(width * 0.4)));
   const labels = Math.min(cap, Math.max(72, longest * CHAR + 12));
   const slot = Math.max(4, Math.floor(((width - 60) / Math.max(1, drawn.length) - 4) / CHAR));
-  const lines = Math.max(1, ...drawn.map(({ label }) => wrap(label, slot, 3).length));
+  const lines = Math.max(1, ...drawn.map(({ label }) => wrapLabel(label, slot, 3).length));
   const need = drawn.length * (series.length * 24 + 14) + 40;
   const height = columns ? 256 : (HEIGHTS.find((step) => step >= need) ?? 384);
   const tick = { fontSize: 11, fill: MUTED };

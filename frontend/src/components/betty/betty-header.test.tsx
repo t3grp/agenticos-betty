@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/en.json";
-import { fixtureBootstrap } from "@/lib/betty/fixtures";
 import { buildWatchlist, emptyAction } from "@/lib/betty/future-action";
 import { planningFixtureData } from "@/lib/betty/planning-fixtures";
 import { qk } from "@/lib/query-keys";
@@ -45,6 +44,8 @@ function mount(
   );
   return client;
 }
+
+const landscape = (headcount: number | null) => ({ panels: {}, metrics: { headcount } });
 
 describe("BettyHeader", () => {
   it("keeps Executive-only export controls focusable and clearly unavailable", () => {
@@ -107,10 +108,10 @@ describe("BettyHeader", () => {
   });
   it("observes the existing module query without fetching or claiming a live connection", async () => {
     const client = new QueryClient();
-    const queryKey = qk.betty.bootstrap("SG", "all");
+    const queryKey = qk.betty.landscape("SG", "all");
     const fetch = vi.fn();
     client.setQueryDefaults(queryKey, { queryFn: fetch });
-    client.setQueryData(queryKey, fixtureBootstrap("SG", "all"));
+    client.setQueryData(queryKey, landscape(12));
     mount("exec", client);
     expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
     expect(screen.queryByText("Live")).not.toBeInTheDocument();
@@ -129,10 +130,7 @@ describe("BettyHeader", () => {
   });
   it("keeps an empty successful response distinct from a pending query", () => {
     const client = new QueryClient();
-    const data = fixtureBootstrap("SG", "all");
-    data.data.insights = [];
-    data.data.scope.countries = [];
-    client.setQueryData(qk.betty.bootstrap("SG", "all"), data);
+    client.setQueryData(qk.betty.landscape("SG", "all"), landscape(null));
     mount("exec", client);
     expect(screen.getByLabelText("Data status: Not available")).toBeInTheDocument();
   });

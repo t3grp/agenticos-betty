@@ -44,6 +44,9 @@
     inset 0 3px 0 var(--category),
     var(--betty-shadow-card);
 }
+button.betty-panel:hover {
+  border-color: var(--betty-accent-500);
+}
 
 .betty-chip[data-tone="soft"] {
   color: var(--betty-text-muted);

@@ -37391,40 +37391,11 @@
       }
     },
     "executive": {
-      "title": "Executive",
       "tabs": {
         "maturity": "AI Maturity",
         "aiFirst": "AI First",
         "ariaLabel": "Executive summary views"
       },
-      "subtitle": "{country} · {sector}",
-      "kpi": {
-        "source": "Source headcount",
-        "scoped": "In scope",
-        "excluded": "Excluded",
-        "pending": "Insights pending review"
-      },
-      "scopeChart": {
-        "title": "Headcount in scope",
-        "note": "Share of source headcount the scope reconciles. Excluded records are shown, not dropped.",
-        "aria": "Stacked bar: in-scope headcount against excluded headcount for the selected country.",
-        "inScope": "In scope",
-        "excluded": "Excluded"
-      },
-      "confidenceChart": {
-        "title": "Insights by confidence",
-        "aria": "Bar chart: number of insights at each confidence level.",
-        "count": "{count, plural, =1 {# insight} other {# insights}}"
-      },
-      "insights": {
-        "title": "Strategic takeaways",
-        "empty": "No insights for this scope.",
-        "evidence": "Evidence",
-        "recommendation": "Recommended action",
-        "confidence": "Confidence",
-        "review": "Review state"
-      },
-      "footer": "Source: {source}. Generated {time} SGT.",
       "scopeUnavailable": "Sector evidence is not available for this scope.",
       "ai": {
         "estimateNote": "Some figures on this view are estimates.",
@@ -37441,18 +37412,18 @@
           "scope": "Regional ({scope})",
           "priorityQuestions": "Priority questions",
           "dataGaps": "Data gaps",
-          "dataGapsDetail": "Questions with a Betty AI data gap.",
           "meanConfidence": "Mean confidence",
           "meanConfidenceDetail": "Mean of the published confidence values.",
           "questions": "Questions",
           "filterQuestions": "Filter questions",
           "filterAll": "All {count}",
-          "confidence": "Confidence {value}%",
+          "confidence": "Data confidence",
           "dataGap": "Betty AI data gap",
           "noQuestionsMatch": "No questions match this filter.",
           "sourceBoth": "Internal + external data",
           "sourceInternal": "Internal data",
-          "sourceExternal": "External data"
+          "sourceExternal": "External data",
+          "review": "Review"
         },
         "maturity": {
           "ariaLabel": "AI maturity",
@@ -37468,17 +37439,35 @@
           "atLevel": "{count} at L{level}",
           "strengths": "Strengths",
           "watch": "Watch",
-          "dimensions": "Dimensions",
-          "dimension": "Dimension",
-          "levelHeading": "Level",
-          "trend": "Trend",
-          "confidence": "Confidence",
           "priorityGap": "Priority gap",
           "working": "What's working",
           "fixing": "What needs fixing",
-          "programmes": "Adoption steps and programmes",
-          "literacy": "Literacy: {label}",
-          "fluency": "Fluency: {label}"
+          "countryCopy": "AI maturity data for {country}: Not available yet.",
+          "levelShort": "L{level}",
+          "levelOf": "Level {level} of 5 · {tag}",
+          "confidence": "{level} confidence",
+          "insight": "Key insight",
+          "completions": "course completions",
+          "dumbbell": "Dumbbell profile",
+          "radar": "AI maturity by dimension",
+          "radarNote": "Current level on each of the {count} dimensions. The outer ring is Level 5 · Leader.",
+          "currentLevel": "Current level",
+          "dimensions": "AI maturity dimensions",
+          "dimensionsNote": "Select a dimension to see its level and Singapore detail.",
+          "back": "All {count} dimensions",
+          "position": "Dimension {position} of {total}",
+          "status": {
+            "risk": "Gap",
+            "watch": "Scaling",
+            "good": "Strength"
+          },
+          "rubric": "The rubric · 5 maturity levels",
+          "asIs": "As-is · Singapore",
+          "programmeMetric": "Completions",
+          "distribution": "{title} distribution",
+          "evidence": "Evidence status",
+          "planned": "Planned",
+          "plannedNote": "Planned — awaiting Singapore detail for this dimension. The current level is available."
         },
         "rubric": {
           "literacy": {
@@ -37529,6 +37518,106 @@
           "up": "↑ Improving",
           "down": "↓ Declining",
           "flat": "→ Steady"
+        }
+      },
+      "summary": {
+        "title": "{country}: {count, plural, =0 {no evidence in 4 categories} =4 {evidence in all 4 categories, none rated} other {evidence in # of 4 categories, none rated}}",
+        "titlePartial": "{country} workforce evidence",
+        "copy": "{country} workforce signals. Missing components stay marked Planned or Not available.",
+        "copyNone": "Not available: workforce data for {country}.",
+        "people": "{country} · {count, number} people",
+        "countryScope": "Country scope, all clusters.",
+        "partial": "Some of the evidence could not be loaded.",
+        "missing": "Not available.",
+        "notAvailable": "Not available",
+        "notLoaded": "Could not be loaded",
+        "hidden": "Hidden",
+        "notMeasured": "Not measured",
+        "overview": "Overview · four categories",
+        "viewDetail": "View detail",
+        "sectionPrefix": "Section {index}: ",
+        "categories": {
+          "brand": "Brand & market position",
+          "cost": "Workforce cost & efficiency",
+          "attrition": "Attrition & retention",
+          "skills": "Talent & skills"
+        },
+        "tags": {
+          "brand": "Hiring conversion · employer rating · talent won",
+          "cost": "Cost · shape · leadership ratio",
+          "attrition": "Voluntary · involuntary · key talent · tenure",
+          "skills": "Readiness · hiring demand · build vs. buy"
+        },
+        "stats": {
+          "offer": "Offer acceptance",
+          "campus": "Campus yield",
+          "voluntary": "Voluntary",
+          "involuntary": "Involuntary",
+          "keyTalent": "Key talent",
+          "coverage": "Skills coverage"
+        },
+        "measures": {
+          "offer": "Market-competitive offer acceptance",
+          "campus": "Campus intern offer acceptance & yield",
+          "costPerHire": "Cost per hire",
+          "voluntary": "Voluntary attrition 3M",
+          "keyTalentAttrition": "Key-talent voluntary attrition 3M",
+          "keyTalentRetention": "Key-talent retention"
+        },
+        "pyramidNote": "Current headcount, by level",
+        "pyramid": "Workforce pyramid — {country}",
+        "headcount": "Headcount",
+        "evp": {
+          "title": "Employer value proposition (EVP)",
+          "caption": "overall employee rating",
+          "captionReviews": "overall employee rating · {count, plural, one {# review} other {# reviews}}",
+          "dimensions": "Employee rating by dimension",
+          "scale": "Rating out of 5",
+          "scaleReference": "Rating out of 5 · dashed line is the overall rating",
+          "labels": {
+            "career_opportunities": "Career opportunities",
+            "compensation_and_benefits": "Compensation & benefits",
+            "culture_and_values": "Culture & values",
+            "diversity_and_inclusion": "Diversity & inclusion",
+            "senior_leadership": "Senior leadership",
+            "work_life_balance": "Work-life balance"
+          }
+        },
+        "won": {
+          "title": "Talent won from competitors",
+          "caption": "gross hires from tracked employers, LinkedIn talent flow",
+          "metric": "Hires won",
+          "withheld": "Moves under five are withheld and not counted."
+        },
+        "mdRatio": {
+          "title": "MD ratio by reinvention partner",
+          "metric": "Non-MD per MD"
+        },
+        "readiness": {
+          "title": "Skills readiness / capability coverage",
+          "detail": "readiness · {capability} under review",
+          "open": "Open M3 Skills Readiness"
+        },
+        "sectors": {
+          "hps": "Health & Public Service",
+          "mnc": "MNC Clients",
+          "big": "Banking, Insurance & GLC"
+        },
+        "pressure": {
+          "title": "Market pressure by sector",
+          "note": "External job postings for each sector's most-posted roles, five at most, from the market intelligence feed.",
+          "metric": "Job postings"
+        },
+        "outcome": {
+          "title": "Outcome evidence — readiness vs. FY27 target",
+          "note": "Current capability readiness against its FY27 target, widest shortfall first.",
+          "current": "Current",
+          "target": "FY27 target",
+          "withheld": "{count, plural, one {# capability is withheld: its counts are under five or unknown.} other {# capabilities are withheld: their counts are under five or unknown.}}"
+        },
+        "strategy": {
+          "title": "{country} strategy sections: Not available",
+          "body": "Key sectors, workforce planning categories and strategic workforce findings: Not available for {country}."
         }
       }
     },

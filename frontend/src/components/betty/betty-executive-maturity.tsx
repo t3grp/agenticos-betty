@@ -1,347 +1,503 @@
 "use client";
 
+import { useState, type ReactNode } from "react";
+import { ArrowLeft, Check, TriangleAlert } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { useBettyExecutiveAi } from "@/hooks/use-betty-executive-ai";
-import { formatBettyTimestamp } from "@/lib/betty/format";
 import {
   buildMaturityRubricNames,
+  MATURITY_LEVEL_ORDER,
+  type AiInsights,
+  type AiInsightsColumn,
   type AiMaturityDimension,
   type MaturityPosture,
 } from "@/lib/betty/executive-ai";
+import { formatBettyTimestamp } from "@/lib/betty/format";
 import type { BettyCountryCode } from "@/lib/betty/types";
 
-const card =
-  "grid content-start gap-1 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4";
+import { BettyMetrics } from "./betty-charts";
+import { RankedBars, type ChartItem } from "./betty-exec-charts";
+import { BettyHero, KpiCards, Panel, type Kpi } from "./betty-exec-parts";
+import { MaturityRadar } from "./betty-maturity-radar";
+import { BettyPageSkeleton, BettyState } from "./betty-state";
 
-/**
- * The source trend label (`sg-ai-insights.tsx`): up improves, down declines, flat is steady.
- * A dimension with no recorded trend reads as unknown, never as steady.
- */
-function trendLabel(
-  trend: AiMaturityDimension["trend"],
-  labels: { up: string; down: string; flat: string; unknown: string },
-): string {
-  if (trend === "up") return labels.up;
-  if (trend === "down") return labels.down;
-  if (trend === "flat") return labels.flat;
-  return labels.unknown;
-}
+const PURPLE = "var(--betty-chart-1)";
+const PINK = "var(--betty-pink)";
+/** The top of betty-next's dumbbell scale; a larger share stretches it. */
+const DUMBBELL_MAX = 56;
+
+const levelTone = (level: number) => (level <= 2 ? "risk" : level === 3 ? "watch" : "good");
 
 function PostureCards({ posture }: { posture: MaturityPosture }) {
-  const t = useTranslations("betty");
-  const overallTag = t(`executive.ai.levels.${posture.overallTag}`);
-  const detail =
-    posture.top === posture.bottom
-      ? overallTag
-      : t(posture.uneven ? "executive.ai.maturity.unevenRange" : "executive.ai.maturity.range", {
-          levelTag: overallTag,
-          bottom: posture.bottom,
-          top: posture.top,
-        });
-  const cards = [
-    {
-      label: t("executive.ai.maturity.overallPosture"),
-      value: t("executive.ai.maturity.level", { level: posture.overall }),
-      detail,
-    },
-    ...(posture.strengths.length
+  const t = useTranslations("betty.executive.ai");
+  const overallTag = t(`levels.${posture.overallTag}`);
+  const group = (label: string, rows: AiMaturityDimension[]): Kpi[] =>
+    rows.length
       ? [
           {
-            label: t("executive.ai.maturity.strengths"),
-            value: t("executive.ai.maturity.atLevel", {
-              count: posture.strengths.length,
-              level: posture.strengths[0]?.level ?? posture.overall,
-            }),
-            detail: posture.strengths
-              .map((row) => t(`executive.ai.rubric.${row.key}.name`))
-              .join(" · "),
+            label,
+            value: t("maturity.atLevel", { count: rows.length, level: rows[0]!.level }),
+            detail: rows.map((row) => t(`rubric.${row.key}.name`)).join(" · "),
           },
         ]
-      : []),
-    ...(posture.watch.length
-      ? [
-          {
-            label: t("executive.ai.maturity.watch"),
-            value: t("executive.ai.maturity.atLevel", {
-              count: posture.watch.length,
-              level: posture.watch[0]?.level ?? posture.overall,
-            }),
-            detail: posture.watch
-              .map((row) => t(`executive.ai.rubric.${row.key}.name`))
-              .join(" · "),
-          },
-        ]
-      : []),
-  ];
+      : [];
   return (
-    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      {cards.map((item) => (
-        <div key={item.label} className={card}>
-          <dt className="text-xs text-[var(--betty-text-muted)]">{item.label}</dt>
-          <dd className="text-2xl font-semibold text-[var(--betty-text)] tabular-nums">
-            {item.value}
-          </dd>
-          <dd className="text-xs text-[var(--betty-text-muted)]">{item.detail}</dd>
+    <KpiCards
+      cards={[
+        {
+          label: t("maturity.overallPosture"),
+          value: t("maturity.level", { level: posture.overall }),
+          detail:
+            posture.top === posture.bottom
+              ? overallTag
+              : t(posture.uneven ? "maturity.unevenRange" : "maturity.range", {
+                  levelTag: overallTag,
+                  bottom: posture.bottom,
+                  top: posture.top,
+                }),
+        },
+        ...group(t("maturity.strengths"), posture.strengths),
+        ...group(t("maturity.watch"), posture.watch),
+      ]}
+    />
+  );
+}
+
+/** Trend, confidence and the priority-gap flag. A dimension with no trend reads as unknown, never as steady. */
+function useDimensionStatus() {
+  const t = useTranslations("betty.executive.ai");
+  return (row: AiMaturityDimension) =>
+    [
+      row.trend ? t(`trends.${row.trend}`) : t("trendUnknown"),
+      row.confidence ? t("maturity.confidence", { level: row.confidence }) : null,
+      row.priorityGap ? t("maturity.priorityGap") : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+}
+
+function InsightList({
+  title,
+  risk = false,
+  items,
+}: {
+  title: string;
+  risk?: boolean;
+  items: readonly string[];
+}) {
+  const Icon = risk ? TriangleAlert : Check;
+  const tone = risk ? "risk" : "good";
+  return (
+    <Panel
+      title={
+        <span className="flex items-center gap-2">
+          {title}
+          <span className="betty-chip" data-tone={tone}>
+            {items.length}
+          </span>
+        </span>
+      }
+    >
+      <ul>
+        {items.map((item) => (
+          <li
+            key={item}
+            className="flex gap-3 border-b border-[var(--betty-border)] py-3 text-[13px] leading-[18px] font-semibold last:border-b-0"
+          >
+            <span
+              aria-hidden="true"
+              className="betty-chip mt-1 size-5 shrink-0 justify-center"
+              style={{ padding: 0, borderRadius: 999 }}
+              data-tone={tone}
+            >
+              <Icon size={12} />
+            </span>
+            {item}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function DumbbellPanel({ insights }: { insights: AiInsights }) {
+  const t = useTranslations("betty.executive.ai");
+  if (!insights.dumbbell.length) return null;
+  const completions = insights.columns
+    .find((column) => column.key === "literacy")
+    ?.metrics.find((metric) => /^completions$/i.test(metric.label))?.value;
+  return (
+    <article className="betty-panel grid items-center gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(230px,0.9fr)]">
+      <div className="min-w-0">
+        <h2 className="text-xl font-semibold">{t("maturity.insight")}</h2>
+        <p className="mt-2 text-[var(--betty-text-muted)]">{t("valueUnavailable")}</p>
+        {completions ? (
+          <p className="mt-4 flex flex-wrap items-baseline gap-2 border-t border-[var(--betty-border)] pt-4 text-xs text-[var(--betty-text-muted)]">
+            <strong className="text-xl font-semibold text-[var(--betty-text)] tabular-nums">
+              {completions}
+            </strong>
+            {t("maturity.completions")}
+          </p>
+        ) : null}
+      </div>
+      <RankedBars
+        title={t("maturity.dumbbell")}
+        showTitle
+        sort={false}
+        unit="percent"
+        metricLabel=""
+        limit={insights.dumbbell.length}
+        max={Math.max(DUMBBELL_MAX, ...insights.dumbbell.map((step) => step.pct ?? 0))}
+        rows={insights.dumbbell.map((step) => ({
+          label: [step.name, step.note || step.label].filter(Boolean).join(" · "),
+          value: step.pct,
+          text: t("valueUnavailable"),
+          color: /^fluency$/i.test(step.name) ? PINK : PURPLE,
+        }))}
+      />
+    </article>
+  );
+}
+
+function DimensionCards({
+  dimensions,
+  onOpen,
+}: {
+  dimensions: readonly AiMaturityDimension[];
+  onOpen: (key: string) => void;
+}) {
+  const t = useTranslations("betty.executive.ai");
+  const status = useDimensionStatus();
+  return (
+    <section className="grid min-w-0 gap-3" aria-labelledby="betty-maturity-dimensions">
+      <div>
+        <h2 id="betty-maturity-dimensions" className="text-base font-semibold">
+          {t("maturity.dimensions")}
+        </h2>
+        <p className="mt-1 text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
+          {t("maturity.dimensionsNote")}
+        </p>
+      </div>
+      <ul className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {dimensions.map((row) => (
+          <li key={row.key} className="flex min-w-0">
+            <button
+              type="button"
+              onClick={() => onOpen(row.key)}
+              className="betty-panel flex w-full cursor-pointer flex-col gap-2 text-left"
+            >
+              <span className="flex items-start justify-between gap-3">
+                <span className="text-base font-semibold">{t(`rubric.${row.key}.name`)}</span>
+                <span className="betty-chip shrink-0" data-tone={levelTone(row.level)}>
+                  {t("maturity.levelShort", { level: row.level })}
+                </span>
+              </span>
+              {/* Two lines reserved, so a one-word wrap does not push a level below its neighbours'. */}
+              <span className="min-h-8 text-xs text-[var(--betty-text-muted)]">
+                {t(`rubric.${row.key}.sub`)}
+              </span>
+              <span className="text-[13px] leading-[18px] font-medium">
+                {t("maturity.levelOf", { level: row.level, tag: t(`levels.${row.levelTag}`) })}
+              </span>
+              <span className="text-xs text-[var(--betty-text-muted)]">{status(row)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const PROGRAMME_COLORS = {
+  literacy: [PURPLE, "var(--betty-accent-700)", "var(--betty-accent-400)", "var(--betty-chart-2)"],
+  fluency: [PINK, PURPLE, "var(--betty-accent-700)", PINK, "var(--betty-accent-400)"],
+};
+
+function ColumnDetail({
+  column,
+  insights,
+  risk,
+}: {
+  column: AiInsightsColumn;
+  insights: AiInsights;
+  risk: boolean;
+}) {
+  const t = useTranslations("betty.executive.ai");
+  const programmes =
+    column.key === "literacy" || column.key === "fluency" ? insights[column.key] : [];
+  const colors = PROGRAMME_COLORS[column.key === "fluency" ? "fluency" : "literacy"];
+  const missing = t("valueUnavailable");
+  const distribution: ChartItem[] = column.bars.map((bar) => ({
+    label: bar.label,
+    value: bar.value,
+    text: missing,
+    figure: bar.text,
+  }));
+  return (
+    <>
+      {column.metrics.length ? (
+        <BettyMetrics items={column.metrics.map((metric) => ({ key: metric.label, ...metric }))} />
+      ) : null}
+      {programmes.length ? (
+        <div className="px-4">
+          <RankedBars
+            title={column.listTitle}
+            showTitle
+            unit="count"
+            metricLabel={t("maturity.programmeMetric")}
+            limit={programmes.length}
+            rows={programmes.map((row, index) => ({
+              ...row,
+              text: missing,
+              color: colors[index % colors.length],
+            }))}
+          />
         </div>
-      ))}
-    </dl>
+      ) : column.list.length ? (
+        <Panel title={column.listTitle}>
+          <ul className="grid gap-2 text-xs text-[var(--betty-text-muted)]">
+            {column.list.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+      {distribution.length ? (
+        <div className="px-4">
+          <RankedBars
+            title={t("maturity.distribution", { title: column.title })}
+            showTitle
+            unit="percent"
+            metricLabel=""
+            limit={distribution.length}
+            max={100}
+            color={risk ? PINK : PURPLE}
+            rows={distribution}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function DimensionDetail({
+  row,
+  position,
+  total,
+  insights,
+  onBack,
+}: {
+  row: AiMaturityDimension;
+  position: number;
+  total: number;
+  insights: AiInsights | null;
+  onBack: () => void;
+}) {
+  const t = useTranslations("betty.executive.ai");
+  const status = useDimensionStatus();
+  const column = insights?.columns.find((entry) => entry.key === row.key);
+  const tone = levelTone(row.level);
+  return (
+    <div className="grid min-w-0 gap-6">
+      <button type="button" className="betty-header-control w-fit gap-1.5 px-3" onClick={onBack}>
+        <ArrowLeft aria-hidden="true" size={16} />
+        {t("maturity.back", { count: total })}
+      </button>
+      <article className="betty-panel flex flex-wrap items-start justify-between gap-6">
+        <div className="min-w-0 flex-1 basis-80">
+          <h2 className="text-xl font-semibold">{t(`rubric.${row.key}.name`)}</h2>
+          <p className="mt-2 max-w-2xl text-sm text-[var(--betty-text-muted)]">
+            {t(`rubric.${row.key}.sub`)}
+          </p>
+          <p className="mt-3 text-xs text-[var(--betty-text-faint)]">
+            {t("maturity.position", { position, total })}
+          </p>
+        </div>
+        <div className="flex min-w-48 flex-col gap-2 border-l border-[var(--betty-border)] pl-5">
+          <span className="betty-chip w-fit" data-tone={tone}>
+            {`${t("maturity.levelShort", { level: row.level })} · ${t(`maturity.status.${tone}`)}`}
+          </span>
+          <b className="text-[13px] leading-[18px] font-medium">
+            {t("maturity.levelOf", { level: row.level, tag: t(`levels.${row.levelTag}`) })}
+          </b>
+          <span className="text-xs text-[var(--betty-text-muted)]">{status(row)}</span>
+        </div>
+      </article>
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]">
+        <Panel title={t("maturity.rubric")}>
+          <ol className="grid gap-2">
+            {MATURITY_LEVEL_ORDER.map((tag, index) => {
+              const level = index + 1;
+              const current = level === row.level;
+              return (
+                <li
+                  key={tag}
+                  aria-current={current ? "step" : undefined}
+                  className={`flex items-center gap-3 rounded-[10px] px-3 py-2 ${current ? "bg-[var(--betty-accent-50)] dark:bg-[var(--betty-accent-950)]" : level > row.level ? "opacity-70" : ""}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-full border border-[var(--betty-border-strong)] text-xs font-semibold text-[var(--betty-text-muted)]"
+                  >
+                    {level}
+                  </span>
+                  <span className="min-w-0 flex-1 text-sm font-medium">{t(`levels.${tag}`)}</span>
+                  {current ? (
+                    <span className="betty-chip">{t("maturity.currentLevel")}</span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+        </Panel>
+        <section className="grid min-w-0 gap-4" aria-labelledby="betty-maturity-as-is">
+          <h3 id="betty-maturity-as-is" className="-mb-1 text-base font-semibold">
+            {t("maturity.asIs")}
+          </h3>
+          {column && insights ? (
+            <ColumnDetail column={column} insights={insights} risk={tone === "risk"} />
+          ) : (
+            <dl className="grid">
+              <div className="betty-panel grid gap-1">
+                <dt className="text-[13px] leading-[18px] font-medium text-[var(--betty-text-muted)]">
+                  {t("maturity.evidence")}
+                </dt>
+                <dd className="text-2xl font-semibold">{t("maturity.planned")}</dd>
+                <dd className="text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
+                  {t("maturity.plannedNote")}
+                </dd>
+              </div>
+            </dl>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }
 
 /**
- * AI Maturity: talent and culture, from the AI reference aggregate.
- * Source: `executive-ai-maturity.tsx` + `sg-ai-insights.tsx`. Only Singapore has
- * maturity data; other countries get the source's not-available panel. The radar
- * and bar charts of SgAiInsights are not ported (no BettyOS chart primitive for
- * them); their rows render as lists. Per-dimension notes, SG insights and tags
- * are not in the aggregate and stay pending.
+ * AI Maturity from the AI reference aggregate, laid out as betty-next's `executive-ai-maturity.tsx`
+ * and `sg-ai-insights.tsx`. Only Singapore has maturity data. The written insight, the rubric
+ * indicators and the per-dimension signal are not in the aggregate, so they stay out.
  */
-export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode }) {
+export function BettyExecutiveMaturity({
+  country,
+  tabs,
+}: {
+  country: BettyCountryCode;
+  tabs: ReactNode;
+}) {
   const t = useTranslations("betty");
   const locale = useLocale();
-  const rubricNames = buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`));
-  const query = useBettyExecutiveAi(rubricNames);
+  const query = useBettyExecutiveAi(
+    buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`)),
+  );
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+
+  const frame = (copy: string, body: ReactNode) => (
+    <section className="grid min-w-0 gap-4" aria-label={t("executive.ai.maturity.ariaLabel")}>
+      <BettyHero
+        id="betty-maturity-title"
+        title={t("executive.ai.maturity.title")}
+        copy={copy}
+        tabs={tabs}
+      />
+      {body}
+    </section>
+  );
 
   if (country !== "SG") {
-    const countryName = t(`countries.${country}`);
-    return (
-      <section aria-label={t("executive.ai.maturity.ariaLabel")} className="grid gap-3">
-        <h2 className="text-base font-semibold text-[var(--betty-text)]">
-          {t("executive.ai.maturity.countryUnavailableTitle", { country: countryName })}
-        </h2>
-        <p className="text-sm text-[var(--betty-text-muted)]">
-          {t("executive.ai.maturity.countryUnavailableBody", { country: countryName })}
-        </p>
-      </section>
+    const name = t(`countries.${country}`);
+    return frame(
+      t("executive.ai.maturity.countryCopy", { country: name }),
+      <div className="betty-panel">
+        <BettyState
+          kind="empty"
+          title={t("executive.ai.maturity.countryUnavailableTitle", { country: name })}
+        >
+          {t("executive.ai.maturity.countryUnavailableBody", { country: name })}
+        </BettyState>
+      </div>,
     );
   }
-  if (query.isPending) {
-    return (
-      <p role="status" className="text-sm text-[var(--betty-text-muted)]">
-        {t("loading")}
-      </p>
+  if (query.isPending) return <BettyPageSkeleton label={t("loading")} />;
+  const summary = t("executive.ai.maturity.summary");
+  if (query.isError)
+    return frame(
+      summary,
+      <div className="betty-panel">
+        <BettyState kind="error" title={t("loadError")} onRetry={() => void query.refetch()} />
+      </div>,
     );
-  }
-  if (query.isError) {
-    return (
-      <p role="alert" className="text-sm text-[var(--betty-text-muted)]">
-        {t("loadError")}
-      </p>
-    );
-  }
   const data = query.data;
-  const maturity = data?.maturity ?? null;
-  const insights = data?.insights ?? null;
-  if (data === null || maturity === null) {
-    return (
-      <section aria-label={t("executive.ai.maturity.ariaLabel")} className="grid gap-3">
-        <h2 className="text-base font-semibold text-[var(--betty-text)]">
-          {t("executive.ai.maturity.unavailableTitle")}
-        </h2>
-        <p className="text-sm text-[var(--betty-text-muted)]">
+  if (!data?.maturity)
+    return frame(
+      summary,
+      <div className="betty-panel">
+        <BettyState kind="empty" title={t("executive.ai.maturity.unavailableTitle")}>
           {t("executive.ai.aggregateUnavailable")}
-        </p>
-      </section>
+        </BettyState>
+      </div>,
     );
-  }
 
-  return (
-    <section aria-label={t("executive.ai.maturity.ariaLabel")} className="grid gap-6">
-      <header className="grid gap-1">
-        <h2 className="text-2xl font-semibold tracking-tight text-[var(--betty-text)]">
-          {t("executive.ai.maturity.title")}
-        </h2>
-        <p className="text-sm text-[var(--betty-text-muted)]">
-          {t("executive.ai.maturity.summary")}
+  const { dimensions, posture } = data.maturity;
+  const { insights } = data;
+  const active = dimensions.findIndex((row) => row.key === activeKey);
+  return frame(
+    summary,
+    <>
+      {data.isEstimate ? (
+        <p>
+          <span className="betty-chip">{t("executive.ai.estimateNote")}</span>
         </p>
-        {data.isEstimate ? (
-          <p>
-            <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs font-medium text-[var(--betty-text-muted)]">
-              {t("executive.ai.estimateNote")}
-            </span>
-          </p>
-        ) : null}
-      </header>
-
-      <PostureCards posture={maturity.posture} />
-
-      <article className="betty-panel grid gap-3">
-        <h3 className="text-base font-semibold text-[var(--betty-text)]">
-          {t("executive.ai.maturity.dimensions")}
-        </h3>
-        <div className="overflow-x-auto">
-          <table className="betty-table">
-            <thead>
-              <tr className="text-left text-[var(--betty-text-muted)]">
-                <th scope="col" className="pb-3 font-normal">
-                  {t("executive.ai.maturity.dimension")}
-                </th>
-                <th scope="col" className="pb-3 text-right font-normal">
-                  {t("executive.ai.maturity.levelHeading")}
-                </th>
-                <th scope="col" className="pb-3 text-right font-normal">
-                  {t("executive.ai.maturity.trend")}
-                </th>
-                <th scope="col" className="pb-3 text-right font-normal">
-                  {t("executive.ai.maturity.confidence")}
-                </th>
-                <th scope="col" className="pb-3 text-right font-normal">
-                  {t("executive.ai.maturity.priorityGap")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {maturity.dimensions.map((row) => (
-                <tr key={row.key} className="border-t border-[var(--betty-border)]">
-                  <th scope="row" className="py-3 pr-3 text-left font-normal">
-                    <span className="block font-medium text-[var(--betty-text)]">
-                      {t(`executive.ai.rubric.${row.key}.name`)}
-                    </span>
-                    <span className="block text-xs text-[var(--betty-text-muted)]">
-                      {t(`executive.ai.rubric.${row.key}.sub`)}
-                    </span>
-                  </th>
-                  <td className="py-3 pl-4 text-right whitespace-nowrap tabular-nums">
-                    L{row.level} · {t(`executive.ai.levels.${row.levelTag}`)}
-                  </td>
-                  <td className="py-3 pl-4 text-right whitespace-nowrap">
-                    {trendLabel(row.trend, {
-                      up: t("executive.ai.trends.up"),
-                      down: t("executive.ai.trends.down"),
-                      flat: t("executive.ai.trends.flat"),
-                      unknown: t("executive.ai.trendUnknown"),
-                    })}
-                  </td>
-                  <td className="py-3 pl-4 text-right whitespace-nowrap">
-                    {row.confidence ?? "—"}
-                  </td>
-                  <td className="py-3 pl-4 text-right whitespace-nowrap">
-                    {row.priorityGap ? t("executive.ai.maturity.priorityGap") : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </article>
-
-      {insights === null ? null : (
-        <>
-          {insights.columns.map((column) => (
-            <article key={column.key} className="betty-panel grid gap-3">
-              <h3 className="text-base font-semibold text-[var(--betty-text)]">{column.title}</h3>
-              <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {column.metrics.map((metric) => (
-                  <div key={metric.label} className="grid gap-1">
-                    <dt className="text-xs text-[var(--betty-text-muted)]">{metric.label}</dt>
-                    <dd className="text-xl font-semibold text-[var(--betty-text)] tabular-nums">
-                      {metric.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              <h4 className="text-sm font-semibold text-[var(--betty-text)]">{column.listTitle}</h4>
-              <ul className="grid list-disc gap-1 pl-4 text-sm text-[var(--betty-text-muted)]">
-                {column.list.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-              <ul className="grid gap-2">
-                {column.bars.map((bar) => (
-                  <li key={bar.label} className="flex flex-wrap justify-between gap-2 text-sm">
-                    <span className="text-[var(--betty-text)]">{bar.label}</span>
-                    <span className="text-[var(--betty-text-muted)]">
-                      {bar.text} · {bar.value ?? t("executive.ai.valueUnavailable")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          ))}
-
-          {insights.working.length + insights.fixing.length === 0 ? null : (
-            <div className="grid gap-6 xl:grid-cols-2">
-              {(
-                [
-                  ["working", insights.working],
-                  ["fixing", insights.fixing],
-                ] as const
-              ).map(([title, items]) =>
-                items.length ? (
-                  <article key={title} className="betty-panel grid content-start gap-3">
-                    <h3 className="text-base font-semibold text-[var(--betty-text)]">
-                      {t(`executive.ai.maturity.${title}`)}
-                    </h3>
-                    <ul className="grid list-disc gap-1 pl-4 text-sm text-[var(--betty-text-muted)]">
-                      {items.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </article>
-                ) : null,
-              )}
+      ) : null}
+      <PostureCards posture={posture} />
+      {active >= 0 ? (
+        <DimensionDetail
+          row={dimensions[active]!}
+          position={active + 1}
+          total={dimensions.length}
+          insights={insights}
+          onBack={() => setActiveKey(null)}
+        />
+      ) : (
+        <div className="grid min-w-0 gap-6">
+          {insights ? <DumbbellPanel insights={insights} /> : null}
+          <Panel
+            title={t("executive.ai.maturity.radar")}
+            description={t("executive.ai.maturity.radarNote", { count: dimensions.length })}
+          >
+            <MaturityRadar
+              title={t("executive.ai.maturity.currentLevel")}
+              points={dimensions.map((row) => ({
+                label: t(`executive.ai.rubric.${row.key}.name`),
+                level: row.level,
+              }))}
+            />
+          </Panel>
+          {insights && insights.working.length + insights.fixing.length > 0 ? (
+            <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+              {insights.working.length ? (
+                <InsightList title={t("executive.ai.maturity.working")} items={insights.working} />
+              ) : null}
+              {insights.fixing.length ? (
+                <InsightList
+                  title={t("executive.ai.maturity.fixing")}
+                  items={insights.fixing}
+                  risk
+                />
+              ) : null}
             </div>
-          )}
-
-          {insights.dumbbell.length === 0 &&
-          insights.literacy.length === 0 &&
-          insights.fluency.length === 0 ? null : (
-            <article className="betty-panel grid gap-3">
-              <h3 className="text-base font-semibold text-[var(--betty-text)]">
-                {t("executive.ai.maturity.programmes")}
-              </h3>
-              <ul className="grid gap-2">
-                {insights.dumbbell.map((step) => (
-                  <li key={step.name} className="flex flex-wrap justify-between gap-2 text-sm">
-                    <span className="text-[var(--betty-text)]">
-                      {step.name} — {step.label}
-                    </span>
-                    <span className="text-[var(--betty-text-muted)]">
-                      {step.pct === null ? t("executive.ai.valueUnavailable") : `${step.pct}%`}
-                      {step.note ? ` · ${step.note}` : ""}
-                    </span>
-                  </li>
-                ))}
-                {insights.literacy.map((row) => (
-                  <li
-                    key={`literacy-${row.label}`}
-                    className="flex flex-wrap justify-between gap-2 text-sm"
-                  >
-                    <span className="text-[var(--betty-text)]">
-                      {t("executive.ai.maturity.literacy", { label: row.label })}
-                    </span>
-                    <span className="text-[var(--betty-text-muted)] tabular-nums">
-                      {row.value ?? t("executive.ai.valueUnavailable")}
-                    </span>
-                  </li>
-                ))}
-                {insights.fluency.map((row) => (
-                  <li
-                    key={`fluency-${row.label}`}
-                    className="flex flex-wrap justify-between gap-2 text-sm"
-                  >
-                    <span className="text-[var(--betty-text)]">
-                      {t("executive.ai.maturity.fluency", { label: row.label })}
-                    </span>
-                    <span className="text-[var(--betty-text-muted)] tabular-nums">
-                      {row.value ?? t("executive.ai.valueUnavailable")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          )}
-        </>
+          ) : null}
+          <DimensionCards dimensions={dimensions} onOpen={setActiveKey} />
+        </div>
       )}
-
       {data.refreshedAt === null ? null : (
         <p className="text-xs text-[var(--betty-text-faint)]">
-          {t("executive.ai.refreshed", {
-            time: formatBettyTimestamp(locale, data.refreshedAt),
-          })}
+          {t("executive.ai.refreshed", { time: formatBettyTimestamp(locale, data.refreshedAt) })}
         </p>
       )}
-    </section>
+    </>,
   );
 }

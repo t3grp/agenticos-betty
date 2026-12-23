@@ -78,7 +78,7 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
   const isFutureAction = moduleId === "into-the-future" || moduleId === "action";
   const queryKey =
     moduleId === "exec"
-      ? qk.betty.bootstrap(scope.country, scope.sector)
+      ? qk.betty.landscape(scope.country, "all")
       : moduleId === "landscape"
         ? qk.betty.landscape(scope.country, scope.sector)
         : ["readiness", "skills-gap", "reskilling"].includes(moduleId)
