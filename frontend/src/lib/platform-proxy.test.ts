@@ -77,13 +77,44 @@ describe("platformProxy", () => {
     expect(backend.forwarded().url).toBe(`${BACKEND}/api/v1/agents/abc/versions?limit=5`);
   });
 
-  it("refuses encoded path separators before forwarding", async () => {
+  it.each([
+    "/api/agents/%2f..%2fadmin?limit=5",
+    "/api/agents/a%2Fb",
+    "/api/conversations/c%2F1/tool-calls/call_1/app",
+    "/api/conversations/c-1/tool-calls/call%2F1",
+    "/api/conversations/c-1/tool-calls/call%2F1/other",
+    "/api/conversations/c-1/tool-calls/call_1/app/approvals/a%2Fb",
+    "/api/conversations/c-1/drafts/call%2F1/app",
+    "/api/agents/c-1/tool-calls/call%2F1/app",
+    "/api/conversations/c-1/tool-calls/..%2F1/app",
+    "/api/conversations/c-1/tool-calls/call%2F..%2F1/app",
+    "/api/conversations/c-1/tool-calls/call%2F%2e%2E/app",
+    "/api/conversations/c-1/tool-calls/call%2F./app/tools-call",
+    "/api/conversations/c-1/tool-calls/call%2F%ZZ/app",
+  ])("refuses %s before forwarding", async (path) => {
     const backend = backendReplies("{}");
 
-    const response = await platformProxy().GET(request("/api/agents/%2f..%2fadmin?limit=5"));
+    const response = await platformProxy().GET(request(path));
 
     expect(response.status).toBe(404);
     expect(backend.calls()).toBe(0);
+  });
+
+  it.each([
+    ["POST", ""],
+    ["POST", "/tools-call"],
+    ["POST", "/resources-read"],
+    ["GET", "/approvals/a-1"],
+  ] as const)("keeps a slash inside a tool-call ID on %s /app%s", async (method, suffix) => {
+    const backend = backendReplies("{}");
+    const path = `/conversations/c-1/tool-calls/${encodeURIComponent("call/1?x")}/app${suffix}`;
+
+    const response = await platformProxy()[method](
+      request(`/api${path}?message_id=m-1`, { method }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(backend.forwarded().url).toBe(`${BACKEND}/api/v1${path}?message_id=m-1`);
   });
 
   it("forwards the Drive folder listing to the backend's sync-sources route", async () => {
