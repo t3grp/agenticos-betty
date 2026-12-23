@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/en.json";
 import { buildWatchlist, emptyAction } from "@/lib/betty/future-action";
+import { buildSynthesisData } from "@/lib/betty/synthesis";
 import { planningFixtureData } from "@/lib/betty/planning-fixtures";
 import { qk } from "@/lib/query-keys";
 import type { BettyModuleId } from "@/lib/betty/modules";
@@ -174,10 +175,29 @@ describe("BettyHeader", () => {
     mount("action", client);
     expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
   });
-  it("reports into-the-future's empty aggregate as not available", () => {
+  it("shows no status chip for into-the-future, whose page reads no scoped figures", () => {
     const client = new QueryClient();
     client.setQueryData(qk.betty.futureAction("into-the-future", "SG", "all"), emptyAction());
     mount("into-the-future", client);
+    expect(screen.queryByLabelText(/^Data status:/)).not.toBeInTheDocument();
+  });
+  it("reads the synthesis status from the report's own figures", () => {
+    const client = new QueryClient();
+    const row = {
+      country: "SG",
+      slice: "headcount",
+      key: "employees",
+      withheld: false,
+      values: { count: 60 },
+    };
+    client.setQueryData(qk.betty.synthesis("SG"), buildSynthesisData([row], "SG"));
+    mount("synthesis", client);
+    expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
+  });
+  it("reports a synthesis with every figure withheld as not available", () => {
+    const client = new QueryClient();
+    client.setQueryData(qk.betty.synthesis("SG"), buildSynthesisData([], "SG"));
+    mount("synthesis", client);
     expect(screen.getByLabelText("Data status: Not available")).toBeInTheDocument();
   });
   it("keeps the pending chip for an existing market module", () => {

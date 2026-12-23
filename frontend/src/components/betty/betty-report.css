@@ -1,0 +1,62 @@
+/* Report surfaces shared by Synthesis and Account Vision, from betty-next's workspace.module.css
+ * and account-vision-view.module.css. */
+
+/* A figure strip inside a panel is panel content: the dividers stay, the second frame goes. */
+.betty-panel .betty-metrics {
+  margin-inline: -20px;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* The deck's tables are rules and alignment: no header band, a hairline under every row. */
+.betty-vision-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 13px;
+  line-height: 18px;
+}
+.betty-vision-table :is(th, td) {
+  padding: 12px;
+  border-bottom: 1px solid var(--betty-border);
+  font-weight: 400;
+  vertical-align: top;
+}
+.betty-vision-table thead th {
+  padding-top: 0;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.15px;
+  color: var(--betty-text-muted);
+}
+.betty-vision-table tbody th {
+  font-weight: 600;
+}
+.betty-vision-table tr > :first-child {
+  padding-inline-start: 0;
+}
+.betty-vision-table tr > :last-child {
+  padding-inline-end: 0;
+}
+.betty-vision-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.betty-vision-table[data-coverage] :is(thead th, td):not(:first-child) {
+  padding-inline: 4px;
+  text-align: center;
+}
+.betty-vision-table[data-coverage] tbody > tr > * {
+  vertical-align: middle;
+}
+
+/* The small purple label above a heading; lighter in dark mode, where the ramp's 700 would sink. */
+.betty-section {
+  --betty-kicker: var(--betty-accent-700);
+}
+.dark .betty-section {
+  --betty-kicker: var(--betty-accent-300);
+}

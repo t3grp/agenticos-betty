@@ -1,172 +1,166 @@
 "use client";
+import "./betty-report.css";
+
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { useBettySynthesis } from "@/hooks/use-betty-synthesis";
-import type { AggregateCell } from "@/lib/betty/native-aggregate";
-import { parseBettyScope } from "@/lib/betty/scope";
-import {
-  isSynthesisTableId,
-  SYNTHESIS_ALL_COUNTRY_PANELS,
-  SYNTHESIS_PANELS,
-  SYNTHESIS_SEA_CARD_PANELS,
-  type SynthesisData,
-  type SynthesisPanel,
-} from "@/lib/betty/synthesis";
+import { parseBettyScope, type BettyScope } from "@/lib/betty/scope";
+import type { SynthesisData } from "@/lib/betty/synthesis";
 
-import {
-  AggregatePanel,
-  AggregateTableView,
-  CellText,
-  GatedNotice,
-  MetricCard,
-} from "./betty-aggregate-parts";
+import { CellText } from "./betty-aggregate-parts";
+import { BettyMetrics } from "./betty-charts";
+import { BettyPageSkeleton, BettyState } from "./betty-state";
+import { REPORT_CHAPTERS, ReportChapterSection } from "./betty-synthesis-chapter";
+import { useChapterContent } from "./betty-synthesis-panels";
 
-/**
- * The report's blocks, in source order (`country-report-view.tsx`: hero, scores,
- * signals, peers, trends, intelligence, fundamentals, the seven chapters,
- * conclusion). The nav links each block to its first panel.
- */
-const SYNTHESIS_BLOCKS: readonly { id: string; firstPanel: string }[] = [
-  { id: "hero", firstPanel: "hero.includedWorkforce" },
-  { id: "score", firstPanel: "score.workforceShape" },
-  { id: "signal", firstPanel: "signal.capabilityAdvantage" },
-  { id: "peers", firstPanel: "peers.countries" },
-  { id: "trends", firstPanel: "trends.rows" },
-  { id: "intelligence", firstPanel: "intelligence.updates" },
-  { id: "fundamentals", firstPanel: "fundamentals.rows" },
-  { id: "chapter", firstPanel: "chapter.headcountMix" },
-  { id: "conclusion", firstPanel: "conclusion.narrative" },
-];
-
-const SYNTHESIS_COUNTRIES = ["SG", "TH", "MY", "ID"] as const;
-
-function heroCell(data: SynthesisData, id: string): AggregateCell | null {
-  if (id === "hero.includedWorkforce") return data.hero.includedWorkforce;
-  if (id === "hero.marketDemand") return data.hero.marketDemand;
-  if (id === "hero.lastUpdated") return data.hero.lastUpdated;
-  return null;
+/** The chapter in view, from the scroll position, or the one just picked in the chapter bar. */
+function useActiveChapter() {
+  const [active, setActive] = useState<string>(REPORT_CHAPTERS[0].id);
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const top = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((left, right) => right.intersectionRatio - left.intersectionRatio)[0];
+        if (top) setActive(top.target.id);
+      },
+      { rootMargin: "-18% 0px -45% 0px", threshold: [0, 0.05, 0.15, 0.3] },
+    );
+    for (const { id } of REPORT_CHAPTERS) {
+      const section = document.getElementById(id);
+      if (section) observer.observe(section);
+    }
+    return () => observer.disconnect();
+  }, []);
+  return [active, setActive] as const;
 }
 
-function SynthesisPanelView({ panel, data }: { panel: SynthesisPanel; data: SynthesisData }) {
+function ChapterBar({ country }: { country: string }) {
   const t = useTranslations("betty.synthesis");
-  const tSourceCopy = useTranslations("betty.sourceCopy");
-  const title = t(`panels.${panel.id}`);
-  if (panel.status === "gated") {
-    return (
-      <AggregatePanel title={title} status="gated" reason="gated">
-        <GatedNotice />
-      </AggregatePanel>
-    );
-  }
-  if (panel.id.startsWith("hero.")) {
-    return (
-      <MetricCard
-        title={title}
-        status={panel.status}
-        reason={panel.reason}
-        cell={heroCell(data, panel.id)}
-      />
-    );
-  }
-  if (panel.id === "fundamentals.rows") {
-    return (
-      <AggregatePanel title={title} status={panel.status} reason={panel.reason}>
-        <dl className="grid gap-3">
-          {data.fundamentals.map((row) => (
-            <div
-              key={row.label}
-              className="grid gap-1 border-t border-[var(--betty-border)] pt-3 first:border-t-0 first:pt-0"
-            >
-              <dt className="text-xs text-[var(--betty-text-muted)]">
-                {tSourceCopy(`synthesis.fundamentals.${row.label}`)}
-              </dt>
-              <dd className="text-xl font-semibold text-[var(--betty-text)] tabular-nums">
-                {row.value.kind === "sourceCopy" ? (
-                  tSourceCopy(`synthesis.values.${row.value.key}`)
-                ) : (
-                  <CellText cell={row.value} />
-                )}
-              </dd>
-              <dd className="text-sm text-[var(--betty-text-muted)]">
-                {row.detailKey ? tSourceCopy(`synthesis.details.${row.detailKey}`) : row.detail}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </AggregatePanel>
-    );
-  }
-  const table = isSynthesisTableId(panel.id) ? data.tables[panel.id] : null;
+  const tCopy = useTranslations("betty.sourceCopy.synthesis");
+  const [active, setActive] = useActiveChapter();
   return (
-    <AggregatePanel
-      title={title}
-      status={panel.status}
-      reason={panel.reason}
-      allCountries={isSynthesisTableId(panel.id) && SYNTHESIS_ALL_COUNTRY_PANELS.includes(panel.id)}
-      includesSeaCards={
-        isSynthesisTableId(panel.id) && SYNTHESIS_SEA_CARD_PANELS.includes(panel.id)
-      }
-    >
-      {table === null ? null : <AggregateTableView table={table} caption={title} />}
-    </AggregatePanel>
+    <nav aria-label={t("sections")} className="grid min-w-0 gap-4">
+      <div className="border-b border-[var(--betty-border)] pb-4">
+        <p className="text-xs font-medium text-[var(--betty-kicker)]">{t("kind")}</p>
+        <p className="mt-2 text-lg font-bold">{country}</p>
+      </div>
+      <div
+        role="group"
+        aria-label={tCopy("reportChapters")}
+        className="flex overflow-x-auto border-y border-[var(--betty-border)] bg-[var(--betty-surface)]"
+      >
+        {REPORT_CHAPTERS.map(({ id, key }) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            aria-current={active === id ? "true" : undefined}
+            onClick={() => setActive(id)}
+            className={`min-w-[172px] border-r border-[var(--betty-border)] px-3 py-3 text-sm font-bold hover:bg-[var(--betty-page)] lg:min-w-0 lg:border-r-0 lg:border-b ${active === id ? "bg-[color-mix(in_srgb,var(--betty-accent-500)_6%,transparent)] text-[var(--betty-kicker)]" : ""}`}
+          >
+            {t(`chapters.${key}.label`)}
+          </a>
+        ))}
+      </div>
+    </nav>
   );
 }
 
-/** The country report, as aggregate panels. Every panel of the source report appears, ported or not. */
-export function BettySynthesis() {
+function ReportHero({
+  data,
+  country,
+  home,
+}: {
+  data: SynthesisData;
+  country: string;
+  home: boolean;
+}) {
   const t = useTranslations("betty.synthesis");
-  const tBetty = useTranslations("betty");
-  const tSourceCopy = useTranslations("betty.sourceCopy");
-  const scope = parseBettyScope(useSearchParams());
-  const query = useBettySynthesis(scope.country);
-  if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
-  if (query.isPending) return <p role="status">{t("loading")}</p>;
-  if (query.isError) return <p role="alert">{t("loadError")}</p>;
-  const data = query.data;
-  if (data === null) return <p role="status">{t("unavailable")}</p>;
+  const review = useTranslations("betty.sourceCopy.synthesis.values")("coverageReview");
+  const metric = (key: string, value: ReactNode) => ({
+    key,
+    label: t(`metrics.${key}`),
+    value,
+    detail: t(`metrics.${key}Detail`),
+  });
   return (
-    <section className="min-w-0 space-y-6">
-      <header data-tour="betty-synthesis" className="grid gap-3">
-        <h1 className="text-2xl font-semibold">
-          {t("title", { country: tBetty(`countries.${scope.country}`) })}
-        </h1>
-        {/* The source report's country select; BettyOS scope is the same countries (?country=), MY included. */}
-        <p className="flex flex-wrap gap-2">
-          {SYNTHESIS_COUNTRIES.map((code) => (
-            <a
-              key={code}
-              href={`?country=${code}&sector=all`}
-              aria-current={scope.country === code ? "page" : undefined}
-              className={
-                scope.country === code
-                  ? "rounded-full bg-[var(--betty-accent-500)] px-3 py-1 text-xs font-medium text-white"
-                  : "rounded-full border border-[var(--betty-border)] px-3 py-1 text-xs font-medium text-[var(--betty-text)]"
-              }
-            >
-              {tBetty(`countries.${code}`)}
-            </a>
-          ))}
-        </p>
-        <nav aria-label={tSourceCopy("synthesis.reportChapters")} className="flex flex-wrap gap-2">
-          {SYNTHESIS_BLOCKS.map((block) => (
-            <a
-              key={block.id}
-              href={`#betty-synthesis-${block.firstPanel}`}
-              className="rounded-full border border-[var(--betty-border)] px-3 py-1 text-xs font-medium text-[var(--betty-accent-500)]"
-            >
-              {t(`panels.${block.firstPanel}`)}
-            </a>
-          ))}
-        </nav>
-      </header>
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        {SYNTHESIS_PANELS.map((panel) => (
-          <div key={panel.id} id={`betty-synthesis-${panel.id}`} className="min-w-0 scroll-mt-24">
-            <SynthesisPanelView panel={panel} data={data} />
-          </div>
+    <div className="border-b border-[var(--betty-border)] pb-6">
+      <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--betty-kicker)]">
+        <span>{t("kind")}</span>
+        <span aria-hidden="true" className="size-1 rounded-full bg-[var(--betty-accent-500)]" />
+        <span>{country}</span>
+      </p>
+      <h1
+        data-tour="betty-synthesis"
+        className="mt-3 max-w-[16ch] text-[32px] leading-[44px] font-semibold sm:max-w-[18ch]"
+      >
+        {t("title", { country })}
+      </h1>
+      <p className="mt-2 max-w-3xl text-sm text-[var(--betty-text-muted)]">
+        {home ? t("subtitle.home", { country }) : t("subtitle.peer")}
+      </p>
+      <div className="mt-5">
+        <BettyMetrics
+          items={[
+            metric("workforce", <CellText cell={data.hero.includedWorkforce} />),
+            metric("demand", <CellText cell={data.hero.marketDemand} />),
+            metric("readiness", review),
+            metric("actions", review),
+            metric("updated", <CellText cell={data.hero.lastUpdated} />),
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
+function Report({ data, scope }: { data: SynthesisData; scope: BettyScope }) {
+  const country = useTranslations("betty.countries")(scope.country);
+  const content = useChapterContent(data);
+  return (
+    <section className="mx-auto grid w-full max-w-[1180px] min-w-0 gap-6 pt-1">
+      <ChapterBar country={country} />
+      <div className="grid min-w-0 gap-8">
+        <ReportHero data={data} country={country} home={scope.country === "SG"} />
+        {REPORT_CHAPTERS.map((chapter, index) => (
+          <ReportChapterSection
+            key={chapter.id}
+            chapter={chapter}
+            content={content[chapter.key] ?? null}
+            next={REPORT_CHAPTERS[index + 1]}
+            scope={scope}
+          />
         ))}
       </div>
     </section>
   );
+}
+
+/**
+ * The country report: a figure strip and seven chapters. The written conclusion and the insight
+ * headlines come from row-level content, so this view leaves them out.
+ */
+export function BettySynthesis() {
+  const t = useTranslations("betty.synthesis");
+  const scope = parseBettyScope(useSearchParams());
+  const query = useBettySynthesis(scope.country);
+  const missing = (note: string) => (
+    <div className="betty-panel">
+      <BettyState kind="empty" title={t("missing.report")}>
+        {note}
+      </BettyState>
+    </div>
+  );
+  if (scope.sector !== "all") return missing(t("scopeUnavailable"));
+  if (query.isPending) return <BettyPageSkeleton label={t("loading")} />;
+  if (query.isError)
+    return (
+      <div className="betty-panel">
+        <BettyState kind="error" title={t("loadError")} onRetry={() => void query.refetch()} />
+      </div>
+    );
+  if (query.data === null) return missing(t("unavailable"));
+  return <Report key={scope.country} data={query.data} scope={scope} />;
 }

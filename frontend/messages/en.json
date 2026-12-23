@@ -37386,7 +37386,8 @@
           "workforceSplitUnderReview": "Workforce split is under review",
           "capabilityEvidenceLimited": "Capability evidence is limited in the current report scope",
           "externalSignalsLimited": "External market signals are limited in the current report scope",
-          "actionOptionsLimited": "Build, buy, borrow, and rent options are limited in the current report scope"
+          "actionOptionsLimited": "Build, buy, borrow, and rent options are limited in the current report scope",
+          "latestSnapshot": "Latest source snapshot"
         }
       }
     },
@@ -38905,7 +38906,9 @@
         },
         "bettySettings": "Betty settings",
         "singapore": "Singapore",
-        "asiaOceania": "Asia Oceania"
+        "asiaOceania": "Asia Oceania",
+        "asiaOceaniaScope": "All markets, all clusters",
+        "singaporeScope": "Singapore client group"
       }
     },
     "planning": {
@@ -39274,66 +39277,45 @@
           "hours": "FY26 learning hours"
         }
       },
-      "seaGate": {
-        "title": "SEA gate — not enforced",
-        "note": "Betty Next gates this view to feature dashboard-skills, country SEA, industry all. BettyOS has no per-user feature gate; this view is shown to every Betty viewer. Owner decision needed."
-      },
       "lenses": {
         "label": "Skill lens",
         "all": "All lenses",
         "lead": "Lead skills",
         "ap27": "Aspirational skills (AP27)",
         "pipe": "Logged demands (DDSS)",
-        "soft": "Soft skills",
-        "pending": "Lens data needs a future-skills aggregate producer; no producer is imported."
+        "soft": "Soft skills"
       },
       "sections": {
         "readiness": "Action readiness by lane",
         "watchlist": "Priority action watchlist",
         "owners": "Owner matrix",
         "future": "Future workforce shape"
+      },
+      "skills": {
+        "filter": "Filter",
+        "planned": "Planned",
+        "held": "Named client accounts are withheld in this view.",
+        "notAvailable": "Not available",
+        "empty": "No skills data is available.",
+        "emptyLens": "{lens} · selected countries",
+        "retryNote": "Try again to refresh the planning view."
       }
     },
     "aggregate": {
       "withheld": "Withheld",
       "notRecorded": "Not recorded",
       "status": {
-        "ported": "Ported",
-        "partial": "Partial",
-        "gap": "Gap",
-        "gated": "Gated",
-        "warn": "warn"
-      },
-      "reason": {
-        "producer": "No approved aggregate producer covers this panel yet.",
-        "narrative": "The source text is generated from row-level content. It is not reproduced here.",
-        "score": "The source score comes from row-level inputs. Only aggregate inputs are shown.",
-        "substitution": "A nearby aggregate stands in for the source value. The difference is listed in the parity notes.",
-        "gated": "This view needs owner-scoped rows. It is held until the parity decision in #100.",
-        "suppression": "Counts under five are withheld. Zero and missing values do not show as the source shows them.",
-        "rowText": "Row-level text and names are withheld. Only aggregate counts are shown."
-      },
-      "gated": {
-        "link": "Parity decision #100"
+        "warn": "Warning"
       },
       "scope": {
-        "allCountries": "All countries",
-        "includesSeaCards": "incl. SEA-wide cards"
+        "allCountries": "All countries"
       },
       "columns": {
-        "level": "Level",
-        "headcount": "Headcount",
-        "code": "Code",
-        "share": "Share",
         "measure": "Measure",
-        "postings": "Postings",
         "family": "Source family",
-        "files": "Source files",
         "findings": "Findings",
         "critical": "Critical findings",
         "status": "Status",
-        "severity": "Severity",
-        "checks": "Checks",
         "coverage": "Coverage",
         "cards": "Cards",
         "validation": "Validation",
@@ -39352,56 +39334,142 @@
     },
     "synthesis": {
       "title": "{country} Workforce Intelligence Report",
+      "kind": "Country report",
+      "sections": "Country report sections",
+      "subtitle": {
+        "home": "{country} workforce view for current planning decisions.",
+        "peer": "Country view benchmarked against available peer-market signals."
+      },
       "loading": "Loading the synthesis.",
       "loadError": "The synthesis could not be loaded.",
-      "scopeUnavailable": "Sector filters do not apply to the synthesis. Choose all sectors.",
-      "unavailable": "Not available: the synthesis aggregate is not imported yet.",
-      "panels": {
-        "hero": {
-          "includedWorkforce": "Included workforce",
-          "marketDemand": "Market demand",
+      "scopeUnavailable": "This report covers all clusters. Choose all sectors to see it.",
+      "unavailable": "No data is available for this report yet.",
+      "missing": {
+        "report": "Country report data: Not available",
+        "title": "{section} data: Not available",
+        "note": "No data is available for this section in the selected country and cluster."
+      },
+      "slide": "{title} slide",
+      "next": "Next section",
+      "chapters": {
+        "executive": {
+          "label": "Executive summary",
+          "title": "Executive summary"
+        },
+        "landscape": {
+          "label": "Talent Landscape",
+          "title": "M2 Talent Landscape"
+        },
+        "skills": {
+          "label": "Skills Readiness",
+          "title": "M3 Skills Readiness"
+        },
+        "market": {
+          "label": "Market Intelligence",
+          "title": "M4 Market Intelligence"
+        },
+        "planning": {
+          "label": "Talent Planning",
+          "title": "M5 Talent Planning"
+        },
+        "scenario": {
+          "label": "Scenario Planning",
+          "title": "M6 Scenario Planning"
+        },
+        "jobs": {
+          "label": "Jobs to be Done",
+          "title": "M7 Jobs to be Done"
+        }
+      },
+      "tabs": {
+        "label": "Report visualisation",
+        "briefing": {
+          "readout": "Briefing",
+          "visuals": "Evidence",
+          "basis": "Planning basis"
+        },
+        "cockpit": {
+          "readout": "Cockpit",
+          "visuals": "Visuals",
+          "basis": "Planning basis"
+        }
+      },
+      "explore": {
+        "label": "Explore more in {section}",
+        "eyebrow": "Continue analysis",
+        "destination": "{section} detail workspace",
+        "cta": "Explore more"
+      },
+      "metrics": {
+        "workforce": "Included workforce",
+        "workforceDetail": "Workforce records inside the selected report scope",
+        "demand": "Market demand",
+        "demandDetail": "External hiring and demand signals",
+        "readiness": "Readiness",
+        "readinessDetail": "Readiness evidence is under review",
+        "actions": "Actions",
+        "actionsDetail": "Build, buy, borrow, and rent queue",
+        "updated": "Last updated",
+        "updatedDetail": "Latest source snapshot"
+      },
+      "cockpit": {
+        "title": "Cockpit readout",
+        "backed": "Source-backed readout",
+        "signal": "Operating signal",
+        "risk": "Control risk",
+        "queue": "Action queue",
+        "confidence": "Confidence"
+      },
+      "readouts": {
+        "landscape": {
+          "summary": "Workforce shape is compared against peer country reports to show scale, readiness, and benchmark context.",
+          "signal": "{country} is the closest benchmark",
+          "signalPending": "Peer country benchmark is under review",
+          "risk": "Country mix can distort readiness if workforce scale and evidence status are not reviewed together.",
+          "next": "Use peer shape to decide where readiness or demand evidence needs deeper review.",
+          "confidence": "{count, plural, =1 {1 peer row} other {# peer rows}}"
+        },
+        "skills": {
+          "summary": "Readiness is summarized through capability coverage, evidence quality, and deployable workforce signals.",
+          "risk": "Capability gap risk remains under review.",
+          "next": "Prioritize capabilities with weak readiness or thin evidence before committing capacity."
+        },
+        "market": {
+          "summary": "Market movement is read beside internal readiness so demand pressure is not interpreted in isolation.",
+          "risk": "Demand pressure needs ongoing review",
+          "next": "Use rising market pressure to tune readiness, sourcing, and action priorities."
+        }
+      },
+      "peers": {
+        "title": "Comparable country reports",
+        "eyebrow": "Peer Comparison",
+        "label": "{country} · {code} / Monitored",
+        "status": "Monitored",
+        "workforce": "Workforce <value></value>",
+        "readiness": "Readiness: Not measured"
+      },
+      "fundamentals": {
+        "title": "Report facts",
+        "eyebrow": "Fundamentals"
+      },
+      "market": {
+        "title": "Readiness and market movement",
+        "eyebrow": "Performance",
+        "missing": "Sector movement: Not available"
+      },
+      "basis": {
+        "title": "{section} evidence",
+        "columns": {
+          "country": "Country",
+          "code": "Code",
+          "workforce": "Workforce",
           "readiness": "Readiness",
-          "actions": "Actions",
-          "lastUpdated": "Last updated"
-        },
-        "score": {
-          "workforceShape": "Workforce shape",
-          "readiness": "Readiness score",
-          "marketPressure": "Market pressure",
-          "actionCapacity": "Action capacity",
-          "evidenceQuality": "Evidence quality"
-        },
-        "signal": {
-          "capabilityAdvantage": "Capability advantage",
-          "actionLever": "Action lever",
-          "demandPocket": "Demand pocket",
-          "capabilityGap": "Capability gap",
-          "evidenceGap": "Evidence gap",
-          "actionBacklog": "Action backlog"
-        },
-        "peers": {
-          "countries": "Peer countries"
-        },
-        "trends": {
-          "rows": "Trends"
-        },
-        "intelligence": {
-          "updates": "Intelligence updates"
-        },
-        "fundamentals": {
-          "rows": "Fundamentals"
-        },
-        "chapter": {
-          "headcountMix": "Headcount mix",
-          "capabilityCoverage": "Capability coverage",
-          "demandSignals": "Demand signals",
-          "actionMix": "Action mix",
-          "sourceStatus": "Source status",
-          "evidenceCoverage": "Evidence coverage",
-          "governance": "Governance"
-        },
-        "conclusion": {
-          "narrative": "Conclusion"
+          "status": "Status",
+          "share": "Share",
+          "fundamental": "Fundamental",
+          "signal": "Signal",
+          "value": "Value",
+          "evidence": "Evidence"
         }
       }
     },
@@ -39409,9 +39477,14 @@
       "title": "Source Controls",
       "loading": "Loading source controls.",
       "loadError": "Source controls could not be loaded.",
-      "scopeUnavailable": "Sector filters do not apply to source controls. Choose all sectors.",
-      "unavailable": "Not available: the source controls aggregate is not imported yet.",
+      "notAvailable": "Source controls: Not available",
+      "scopeUnavailable": "Source controls cover all clusters. Choose all sectors to see them.",
+      "unavailable": "No source controls data is available yet.",
       "unsupported": "Source controls cover Singapore. Choose Singapore to see them.",
+      "held": {
+        "title": "Planned",
+        "note": "Single records and names are withheld. Only counts are shown."
+      },
       "panels": {
         "answers": {
           "questions": "Agent answers"
@@ -39437,9 +39510,6 @@
         },
         "freshness": {
           "byFamily": "Source freshness"
-        },
-        "pending": {
-          "notOnPage": "Not on this page yet"
         }
       }
     },
@@ -39605,7 +39675,7 @@
       }
     },
     "accountVisionSingapore": {
-      "rowsHeld": "Named accounts, rival firms and account commentary are held to the rows view. Counts under 5 show as <5.",
+      "rowsHeld": "Named accounts, rival firms and account commentary are withheld. Counts under 5 show as <5.",
       "snapshot": {
         "heading": "Singapore account vision: where we win and what we need",
         "table": {
@@ -39820,7 +39890,6 @@
         "singapore": "Singapore"
       },
       "figures": {
-        "title": "Figures",
         "gated": "Account figures stay withheld until their data source is connected."
       },
       "snapshot": {
@@ -39864,6 +39933,13 @@
           "commercial": "Client and commercial leadership",
           "seniorLeaders": "Senior banking, ERP and defence leaders",
           "surge": "Contract surge and partner capacity"
+        },
+        "columns": {
+          "skill": "Skill",
+          "demand": "Demand signal",
+          "supply": "Market supply",
+          "moves": "Competitor and client moves",
+          "soWhat": "So what"
         }
       },
       "coverage": {
@@ -39897,6 +39973,18 @@
           "industryDepth": "Industry depth",
           "seniorLeadership": "Senior client leadership",
           "analystPipeline": "AI-native analyst pipeline"
+        }
+      },
+      "blank": "Not available",
+      "markets": {
+        "all": "AO",
+        "greaterChina": "Greater China",
+        "southeastAsia": "Southeast Asia",
+        "anz": "Australia and New Zealand",
+        "short": {
+          "greaterChina": "GC",
+          "southeastAsia": "SEA",
+          "anz": "ANZ"
         }
       }
     },

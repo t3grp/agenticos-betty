@@ -47,8 +47,8 @@ type HeaderStatus = "syncing" | "unavailable" | "pending" | "empty" | "snapshot"
 function containsEvidence(data: HeaderData): boolean {
   if ("spine" in data) return data.spine.length > 0;
   if ("slices" in data) return Object.values(data.slices).some((rows) => rows.length > 0);
-  if ("tables" in data)
-    return Object.values(data.tables).some((table) => (table?.rows.length ?? 0) > 0);
+  if ("hero" in data)
+    return Object.values(data.hero).some((cell) => cell.kind === "value" || cell.kind === "date");
   if ("panels" in data)
     return (
       Object.values(data.panels).some((rows) => rows.length > 0) ||
@@ -65,6 +65,7 @@ const STATIC_MODULES: ReadonlySet<BettyModuleId> = new Set([
   "architecture",
   "data-flow",
   "internal",
+  "into-the-future",
   "account-vision",
   "insights-to-be-tested",
   "jobs-research",
@@ -75,7 +76,6 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
   const t = useTranslations("betty.shell.header");
   const client = useQueryClient();
   const scope = parseBettyScope(useSearchParams());
-  const isFutureAction = moduleId === "into-the-future" || moduleId === "action";
   const queryKey =
     moduleId === "exec"
       ? qk.betty.landscape(scope.country, "all")
@@ -85,7 +85,7 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
           ? qk.betty.readiness(scope.country, scope.sector)
           : ["automation", "scenario", "jtbd"].includes(moduleId)
             ? qk.betty.planning(moduleId, scope.country, scope.sector)
-            : isFutureAction
+            : moduleId === "action"
               ? qk.betty.futureAction(moduleId, scope.country, scope.sector)
               : moduleId === "phase3"
                 ? qk.betty.phase3()
@@ -98,8 +98,8 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
     () => undefined,
   );
   if (STATIC_MODULES.has(moduleId) || !BETTY_BUILT_MODULES.has(moduleId)) return null;
-  // The future-action page creates its query on mount; before that the module reports no state.
-  if (isFutureAction && !query) return null;
+  // The action page creates its query on mount; before that the module reports no state.
+  if (moduleId === "action" && !query) return null;
   const status: HeaderStatus =
     query?.fetchStatus === "fetching"
       ? "syncing"
@@ -198,6 +198,11 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
               ? t(`shell.nav.${titleKey}`)
               : t(`modules.${moduleId}.title`)}
         </p>
+        {accountDeck ? (
+          <p className="text-xs text-[var(--betty-text-muted)]">
+            {t(`shell.header.${accountDeck}Scope`)}
+          </p>
+        ) : null}
       </div>
       <div
         className="betty-toolbar-controls"

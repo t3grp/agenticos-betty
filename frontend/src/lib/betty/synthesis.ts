@@ -1,8 +1,6 @@
 import {
   countCell,
-  countTable,
   dateCell,
-  familyGroups,
   formatCount,
   isMissingBettyTable,
   publishedCount,
@@ -10,72 +8,8 @@ import {
   textValue,
   type AggregateCell,
   type AggregateRow,
-  type AggregateTable,
-  type PanelReason,
-  type PanelStatus,
 } from "./native-aggregate";
 import type { BettyCountryCode } from "./types";
-
-export type SynthesisPanel = { id: string; status: PanelStatus; reason: PanelReason | null };
-
-/**
- * Every panel of betty-next's country report (`lib/betty/country-report.ts`, pinned at
- * a62994725), in source order. `ported` and `partial` panels render from the approved
- * aggregate; `gap` panels state why they are not ported; `gated` panels link to #100.
- */
-export const SYNTHESIS_PANELS: readonly SynthesisPanel[] = [
-  { id: "hero.includedWorkforce", status: "ported", reason: null },
-  { id: "hero.marketDemand", status: "partial", reason: "substitution" },
-  { id: "hero.readiness", status: "gap", reason: "producer" },
-  { id: "hero.actions", status: "gated", reason: "gated" },
-  { id: "hero.lastUpdated", status: "partial", reason: "substitution" },
-  { id: "score.workforceShape", status: "gap", reason: "score" },
-  { id: "score.readiness", status: "gap", reason: "score" },
-  { id: "score.marketPressure", status: "gap", reason: "score" },
-  { id: "score.actionCapacity", status: "gated", reason: "gated" },
-  { id: "score.evidenceQuality", status: "partial", reason: "score" },
-  { id: "signal.capabilityAdvantage", status: "gap", reason: "narrative" },
-  { id: "signal.actionLever", status: "gated", reason: "gated" },
-  { id: "signal.demandPocket", status: "gap", reason: "narrative" },
-  { id: "signal.capabilityGap", status: "gap", reason: "narrative" },
-  { id: "signal.evidenceGap", status: "gap", reason: "narrative" },
-  { id: "signal.actionBacklog", status: "gated", reason: "gated" },
-  { id: "peers.countries", status: "partial", reason: "producer" },
-  { id: "trends.rows", status: "gap", reason: "producer" },
-  { id: "intelligence.updates", status: "gap", reason: "narrative" },
-  { id: "fundamentals.rows", status: "partial", reason: "substitution" },
-  { id: "chapter.headcountMix", status: "partial", reason: "substitution" },
-  { id: "chapter.capabilityCoverage", status: "gap", reason: "producer" },
-  { id: "chapter.demandSignals", status: "partial", reason: "producer" },
-  { id: "chapter.actionMix", status: "gated", reason: "gated" },
-  { id: "chapter.sourceStatus", status: "partial", reason: "substitution" },
-  { id: "chapter.evidenceCoverage", status: "partial", reason: "substitution" },
-  { id: "chapter.governance", status: "partial", reason: "substitution" },
-  { id: "conclusion.narrative", status: "gap", reason: "narrative" },
-];
-
-export const SYNTHESIS_TABLE_IDS = [
-  "chapter.headcountMix",
-  "peers.countries",
-  "chapter.demandSignals",
-  "chapter.sourceStatus",
-  "chapter.evidenceCoverage",
-  "chapter.governance",
-] as const;
-export type SynthesisTableId = (typeof SYNTHESIS_TABLE_IDS)[number];
-
-/** Panels whose rows are all-country figures, repeated under each country. */
-export const SYNTHESIS_ALL_COUNTRY_PANELS: readonly SynthesisTableId[] = [
-  "chapter.sourceStatus",
-  "chapter.governance",
-];
-
-/** Panels whose counts also include the SEA-wide cards, beside the country in the filter. */
-export const SYNTHESIS_SEA_CARD_PANELS: readonly SynthesisTableId[] = ["chapter.evidenceCoverage"];
-
-export function isSynthesisTableId(id: string): id is SynthesisTableId {
-  return (SYNTHESIS_TABLE_IDS as readonly string[]).includes(id);
-}
 
 /**
  * One row of the source report's fundamentals (`country-report.ts`
@@ -88,7 +22,8 @@ export type SynthesisFundamentalDetailKey =
   | "workforceSplitUnderReview"
   | "capabilityEvidenceLimited"
   | "externalSignalsLimited"
-  | "actionOptionsLimited";
+  | "actionOptionsLimited"
+  | "latestSnapshot";
 export type SynthesisSourceCopyCell = { kind: "sourceCopy"; key: "coverageReview" };
 export type SynthesisFundamental = {
   label: SynthesisFundamentalLabel;
@@ -97,26 +32,25 @@ export type SynthesisFundamental = {
   detailKey?: SynthesisFundamentalDetailKey;
 };
 
+export type SynthesisPeer = {
+  code: BettyCountryCode;
+  headcount: AggregateCell;
+  share: AggregateCell;
+};
+
 export type SynthesisData = {
   hero: {
     includedWorkforce: AggregateCell;
     marketDemand: AggregateCell;
     lastUpdated: AggregateCell;
   };
-  tables: Record<SynthesisTableId, AggregateTable>;
   fundamentals: SynthesisFundamental[];
+  /** The other countries, in the source report's order. */
+  peers: SynthesisPeer[];
+  /** The peer whose headcount is nearest the selected country's, or null when any headcount is withheld. */
+  closestPeer: BettyCountryCode | null;
 };
 
-// i18n-exempt: source level labels; they match the aggregate's own labels and display as the source gives them.
-const LEVEL_ORDER: readonly string[] = [
-  "MD",
-  "Senior Manager",
-  "Manager",
-  "Consultant",
-  "Associate",
-  "Analyst",
-  "Unclassified",
-];
 const COUNTRIES: readonly BettyCountryCode[] = ["SG", "TH", "MY", "ID"];
 const WITHHELD: AggregateCell = { kind: "withheld" };
 
@@ -133,50 +67,40 @@ function sliceRows(rows: readonly AggregateRow[], slice: string): AggregateRow[]
   return rows.filter((row) => row.slice === slice);
 }
 
-function levelRank(label: string): number {
-  const index = LEVEL_ORDER.indexOf(label);
-  return index === -1 ? LEVEL_ORDER.length : index;
-}
-
-/** Headcount and share per country. A share needs every country's count, so one withheld count withholds all shares. */
-function peerTable(rows: readonly AggregateRow[]): AggregateTable {
+/**
+ * Every other country's headcount and share. A share needs every country's count, so one withheld
+ * count withholds all shares, and the nearest peer too.
+ */
+function peerRead(
+  rows: readonly AggregateRow[],
+  country: BettyCountryCode,
+): Pick<SynthesisData, "peers" | "closestPeer"> {
   const headcounts = COUNTRIES.map((code) => ({
     code,
     count: publishedCount(rowFor(rows, code, "headcount", "employees")),
   }));
-  const visible = headcounts.flatMap((entry) => (entry.count === null ? [] : [entry.count]));
-  const total =
-    visible.length === headcounts.length ? visible.reduce((sum, count) => sum + count, 0) : null;
+  const visible = headcounts.flatMap(({ code, count }) =>
+    count === null ? [] : [{ code, count }],
+  );
+  const complete = visible.length === headcounts.length;
+  const total = visible.reduce((sum, { count }) => sum + count, 0);
+  const own = visible.find(({ code }) => code === country)?.count ?? 0;
   const share = new Intl.NumberFormat("en-SG", { style: "percent", maximumFractionDigits: 0 });
+  const nearest = visible
+    .filter(({ code }) => code !== country)
+    .sort((left, right) => Math.abs(left.count - own) - Math.abs(right.count - own))[0];
   return {
-    columns: ["code", "headcount", "share"],
-    rows: headcounts.map((entry): { label: string; cells: AggregateCell[] } => ({
-      label: entry.code,
-      cells: [
-        entry.count === null ? WITHHELD : { kind: "value", text: formatCount(entry.count) },
-        entry.count === null || total === null
-          ? WITHHELD
-          : { kind: "value", text: share.format(entry.count / total) },
-      ],
-    })),
-  };
-}
-
-/** Source status per family. `warn` is the only status shown: it needs a visible critical count, and `pass` would disclose zero. */
-function sourceStatusTable(rows: readonly AggregateRow[]): AggregateTable {
-  return {
-    columns: ["family", "files", "findings", "critical", "status"],
-    rows: familyGroups(sliceRows(rows, "dataStatus")).map(
-      ({ family, metrics }): { label: string; cells: AggregateCell[] } => ({
-        label: family,
-        cells: [
-          countCell(metrics.files),
-          countCell(metrics.findings),
-          countCell(metrics.critical),
-          publishedCount(metrics.critical) === null ? WITHHELD : { kind: "key", key: "warn" },
-        ],
-      }),
-    ),
+    peers: headcounts
+      .filter(({ code }) => code !== country)
+      .map(({ code, count }) => ({
+        code,
+        headcount: count === null ? WITHHELD : { kind: "value", text: formatCount(count) },
+        share:
+          count === null || !complete
+            ? WITHHELD
+            : { kind: "value", text: share.format(count / total) },
+      })),
+    closestPeer: complete && nearest ? nearest.code : null,
   };
 }
 
@@ -229,6 +153,7 @@ function fundamentalsTable(
         textValue(rowFor(scoped, country, "freshness", "latest"), "latest_snapshot_date"),
       ),
       detail: "",
+      detailKey: "latestSnapshot",
     },
   ];
 }
@@ -248,32 +173,7 @@ export function buildSynthesisData(
       ),
     },
     fundamentals: fundamentalsTable(scoped, country),
-    tables: {
-      "chapter.headcountMix": countTable(
-        ["level", "headcount"],
-        sliceRows(scoped, "headcountMix").sort(
-          (left, right) => levelRank(left.key) - levelRank(right.key),
-        ),
-        (row) => row.key,
-      ),
-      "peers.countries": peerTable(rows),
-      "chapter.demandSignals": countTable(
-        ["measure", "postings"],
-        sliceRows(scoped, "marketDemand"),
-        (row) => textValue(row, "label") ?? row.key,
-      ),
-      "chapter.sourceStatus": sourceStatusTable(scoped),
-      "chapter.evidenceCoverage": countTable(
-        ["coverage", "cards"],
-        sliceRows(scoped, "evidence"),
-        (row) => textValue(row, "label") ?? row.key,
-      ),
-      "chapter.governance": countTable(
-        ["severity", "checks"],
-        sliceRows(scoped, "governance"),
-        (row) => row.key,
-      ),
-    },
+    ...peerRead(rows, country),
   };
 }
 

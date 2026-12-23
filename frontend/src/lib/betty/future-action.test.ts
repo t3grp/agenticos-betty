@@ -9,7 +9,6 @@ import {
   FUTURE_ACTION_PANELS,
   FUTURE_SKILLS_LENSES,
   packedSlice,
-  seaGateStatus,
 } from "./future-action";
 import { readBettyRows, type BettyRow } from "./tables-source";
 
@@ -53,14 +52,8 @@ describe("future and action registry", () => {
       "gated",
     ]);
   });
-  it("lists the four source skill lenses and leaves the SEA gate unenforced", () => {
+  it("lists the four source skill lenses", () => {
     expect([...FUTURE_SKILLS_LENSES]).toEqual(["lead", "ap27", "pipe", "soft"]);
-    expect(seaGateStatus()).toEqual({
-      enforced: false,
-      feature: "dashboard-skills",
-      country: "SEA",
-      industry: "all",
-    });
   });
 });
 
