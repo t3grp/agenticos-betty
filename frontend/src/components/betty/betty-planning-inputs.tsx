@@ -1,150 +1,85 @@
 "use client";
 import { useTranslations } from "next-intl";
-import {
-  rebalanceScenarioLevers,
-  SCENARIO_PRESETS,
-  LEVERS,
-  type LeverMix,
-} from "@/lib/betty/planning";
+import type { ReactNode } from "react";
+import type { LeverMix } from "@/lib/betty/planning";
 import type { ScenarioAssumptions } from "@/lib/betty/planning-simulator";
+import { joinerPresets } from "@/lib/betty/planning-views";
+import { formatCount, PlanningNote } from "./betty-planning-charts";
+import { BettySegments, BettySlider } from "./betty-planning-parts";
+import { PlanningCard } from "./betty-planning-views";
+import { BettyScenarioControls } from "./betty-scenario-controls";
 
 export function BettyPlanningInputs({
   mix,
   onMix,
   joiners,
   onJoiners,
+  planned,
   ceiling,
   assumptions,
   onAssumptions,
+  attritionFromAtp,
   scenario,
+  children,
 }: {
   mix: LeverMix | null;
   onMix: (mix: LeverMix) => void;
   joiners: number | null;
   onJoiners: (n: number) => void;
+  /** The imported FY27 joiner total the presets are shares of. */
+  planned: number | null;
   ceiling: number;
   assumptions: ScenarioAssumptions;
   onAssumptions: (value: ScenarioAssumptions) => void;
+  attritionFromAtp: boolean;
   scenario: boolean;
+  /** What moves with the joiner volume. */
+  children?: ReactNode;
 }) {
   const t = useTranslations("betty.planning");
+  if (scenario)
+    return (
+      <BettyScenarioControls
+        mix={mix}
+        onMix={onMix}
+        assumptions={assumptions}
+        onAssumptions={onAssumptions}
+        attritionFromAtp={attritionFromAtp}
+      />
+    );
+  const range = { min: 1, max: ceiling, step: 1 };
+  const presets = planned === null ? [] : joinerPresets(planned, range);
   return (
-    <section className="space-y-4 rounded-xl border border-[var(--betty-border)] p-5">
-      <h2 className="font-semibold">{t(scenario ? "cockpit" : "joinerInput")}</h2>
-      <p className="text-xs text-[var(--betty-text-muted)]">{t("localOnly")}</p>
-      {!scenario && (
-        <label className="grid gap-2 text-sm">
-          {t("joiners")}
-          <input
-            aria-label={t("joiners")}
-            type="range"
-            min={1}
-            max={ceiling}
-            value={joiners ?? 1}
-            onChange={(e) => onJoiners(Number(e.target.value))}
-          />
-          <output>{joiners ?? t("missing")}</output>
-        </label>
-      )}
-      {scenario &&
-        (mix ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {LEVERS.map((key) => (
-              <label key={key} className="grid gap-2 text-sm">
-                {t(`labels.${key}`)}
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={mix[key]}
-                  onChange={(e) => onMix(rebalanceScenarioLevers(mix, key, Number(e.target.value)))}
-                />
-                <output>{mix[key]}%</output>
-              </label>
-            ))}
+    <PlanningCard title={t("joinerInput")} description={t("descriptions.joinerInput")}>
+      <div className="grid min-w-0 gap-4">
+        {joiners !== null && planned !== null ? (
+          <div className="grid gap-3">
+            <BettySlider
+              label={t("joiners")}
+              {...range}
+              value={joiners}
+              text={formatCount(joiners)}
+              onChange={onJoiners}
+            />
+            <div className="betty-presets">
+              <BettySegments
+                chips
+                label={t("joinerPresets.label")}
+                options={presets.map(({ key, value }) => ({
+                  id: String(value),
+                  label: t(`joinerPresets.${key}`, { count: formatCount(value) }),
+                }))}
+                value={String(joiners)}
+                onChange={(value) => onJoiners(Number(value))}
+              />
+            </div>
+            {children}
           </div>
         ) : (
-          <p>{t("mixUnavailable")}</p>
-        ))}
-      {scenario && mix && (
-        <div className="flex flex-wrap gap-2">
-          {Object.entries(SCENARIO_PRESETS).map(([id, value]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onMix(value)}
-              className="rounded-lg border border-[var(--betty-border)] px-3 py-2 text-sm"
-            >
-              {t(`presets.${id}`)}
-            </button>
-          ))}
-        </div>
-      )}
-      {scenario && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="grid gap-2 text-sm">
-            {t("horizon")}
-            <select
-              value={assumptions.horizon}
-              onChange={(e) => onAssumptions({ ...assumptions, horizon: e.target.value })}
-            >
-              {[3, 6, 9, 12, 24, 36].map((months) => (
-                // i18n-exempt: Source simulator control value; the visible option label is translated.
-                <option key={months} value={`${months} months`}>
-                  {t("months", { count: months })}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="grid gap-2 text-sm">
-            {t("attritionInput")}
-            <input
-              type="number"
-              min={0}
-              max={50}
-              value={assumptions.attrition}
-              onChange={(e) =>
-                onAssumptions({
-                  ...assumptions,
-                  attrition: Math.max(0, Math.min(50, Number(e.target.value))),
-                })
-              }
-            />
-          </label>
-          <label className="grid gap-2 text-sm">
-            {t("leadTime")}
-            <input
-              type="number"
-              min={0}
-              max={12}
-              value={assumptions.leadTime}
-              onChange={(e) =>
-                onAssumptions({
-                  ...assumptions,
-                  leadTime: Math.max(0, Math.min(12, Number(e.target.value))),
-                })
-              }
-            />
-          </label>
-          <label className="grid gap-2 text-sm">
-            {t("confidence")}
-            <select
-              value={assumptions.confidence}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === "High" || value === "Medium" || value === "Low")
-                  onAssumptions({ ...assumptions, confidence: value });
-              }}
-            >
-              {(["High", "Medium", "Low"] as const).map((value) => (
-                <option key={value} value={value}>
-                  {t(`confidenceLevels.${value}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-    </section>
+          <p className="text-sm">{t("mixUnavailable")}</p>
+        )}
+        <PlanningNote>{t("localOnly")}</PlanningNote>
+      </div>
+    </PlanningCard>
   );
 }

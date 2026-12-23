@@ -38917,10 +38917,10 @@
       "loading": "Loading planning aggregates…",
       "loadError": "Planning aggregates could not load.",
       "scopeUnavailable": "No planning aggregate producer exists for this sector.",
-      "snapshot": "Snapshot: {date}",
+      "snapshot": "Data as of {date, date, medium}.",
       "empty": "No planning data is available for this scope.",
       "unavailable": "Not available",
-      "producerUnavailable": "Not available: no imported aggregate producer.",
+      "producerUnavailable": "The data for this panel has not been imported.",
       "excludedPanel": "Excluded: this panel contains named people, clients, or individual records.",
       "excluded": "Named people, owners, sponsors, client details and individual deal records are excluded.",
       "pooled": "Other (<5 each)",
@@ -38931,14 +38931,14 @@
       "period": "Period",
       "value": "Value",
       "cockpit": "Planning assumptions",
-      "joinerInput": "Explore FY27 joiner volume",
+      "joinerInput": "Plan the FY27 joiner mix",
       "joiners": "Joiners to plan for",
       "localOnly": "Inputs change this preview only. No plan, target or scenario is saved.",
       "mixUnavailable": "Starting lever mix: Not available",
       "horizon": "Horizon",
       "months": "{count, plural, =1 {1 month} other {# months}}",
-      "attritionInput": "Attrition (%)",
-      "leadTime": "Hiring delay (months)",
+      "attritionInput": "Attrition",
+      "leadTime": "Hiring delay",
       "labels": {
         "build": "Build",
         "buy": "Buy",
@@ -38961,21 +38961,19 @@
         "lever-owners": "Lever Owners",
         "programme": "Programme",
         "headcount-model": "Headcount model",
-        "overview": "Overview",
         "fy27": "FY27 Q1–Q4",
         "fy28": "FY28 & beyond"
       },
       "panels": {
         "affordable": "FY27 affordable ceiling",
         "ceiling": "Affordable ceiling: carried versus new",
-        "bridge": "ATP workforce bridge",
         "partnerFte": "Ending FTE by reinvention partner",
         "attrition": "3-month attrition by reinvention partner",
         "leverOwners": "Lever owners",
         "leverMix": "FY27 lever mix",
         "joinerFlow": "Joiner flow",
         "inflow": "Joiners by lever",
-        "outflow": "Exit mix",
+        "outflow": "Exits being replaced",
         "strategy": "Strategy and executive summary",
         "business": "Business perspective",
         "plan": "The plan",
@@ -38988,17 +38986,10 @@
         "tracker": "Programme tracker",
         "swot": "SWOT explorer",
         "candidateCoverage": "DDSS candidate coverage",
-        "outcomeFlow": "Lever-to-outcome flow",
         "fulfillment": "Estimated candidate coverage by lever",
         "quadrant": "Demand and candidate coverage by skill cluster",
-        "budget": "Budget by quarter",
         "futurePyramid": "Future workforce pyramid",
-        "themeMap": "Theme map",
-        "themePipeline": "Pipeline by theme · FY27 Q1–Q4",
-        "themePipelineBeyond": "Pipeline by theme · FY28 & beyond",
-        "domainSkills": "Skill priorities by delivery domain",
-        "priorityPeople": "People by priority",
-        "themeCards": "Theme details",
+        "themePipeline": "Pipeline by theme",
         "trajectory": "Workforce trajectory · FTE",
         "careerMix": "Career mix · ending FTE",
         "periodJoiners": "Joiners and exits by period · FTE",
@@ -39006,11 +38997,12 @@
         "periodDetail": "Period detail",
         "careerDetail": "Career-level detail",
         "fiscalSummary": "Fiscal year summary",
-        "scenarioKpis": "Scenario estimates"
+        "scenarioKpis": "Scenario estimates",
+        "themeDetail": "Theme map, skill priorities and theme cards",
+        "careerPyramid": "Workforce pyramid"
       },
       "metricsSummary": "Metrics Summary",
-      "planningScope": "Planning scope",
-      "metricsUnavailable": "Not available: the frozen source reads a bundled workbook cube. No scoped aggregate Tables producer is imported.",
+      "metricsUnavailable": "The period and career-level figures behind this summary have not been imported.",
       "previous": "Previous planning views",
       "metricsTabs": {
         "overview": "Overview",
@@ -39022,7 +39014,8 @@
         "balanced": "Balanced",
         "buildLed": "Build-led",
         "speed": "Speed-to-market",
-        "cost": "Cost-guarded"
+        "cost": "Cost-guarded",
+        "label": "Workforce strategy preset"
       },
       "confidence": "Confidence",
       "confidenceLevels": {
@@ -39042,17 +39035,140 @@
         "delete": "Delete draft"
       },
       "owners": {
-        "pending": "No named lever owner is supplied by any imported aggregate. Owner assignment needs the planning API / approval workflow."
-      },
-      "jtbdCountries": {
-        "title": "Jobs to be Done by country",
-        "pending": "Per-country sections need a country-scoped M7 aggregate; the current aggregate is scoped to the page country only."
+        "pending": "No imported data names a lever owner yet.",
+        "lever": "Lever",
+        "owner": "Owner",
+        "share": "Share of joiners",
+        "joiners": "FY27 joiners"
       },
       "missionControl": {
         "title": "Mission control",
         "programmeNote": "Programme console: strategy, Build / Buy / Borrow / Rent split, per-skill targets and monthly progress.",
         "headcountNote": "Headcount model: SWOT explorer, lever sliders, assumptions, outcomes. Inputs change this preview only; nothing is saved."
-      }
+      },
+      "views": "Planning views",
+      "notAvailable": "{title}: Not available",
+      "planned": "{title}: Planned",
+      "seriesOf": "{label} ({series})",
+      "withheldList": "Withheld because a count is under five: {list}.",
+      "splitWithheld": "The joiner total and its split are withheld together, because one part is missing or under five.",
+      "mixMissing": "No lever mix that can be shown is loaded for this country.",
+      "noSkillGap": "No capability has a demand gap that can be shown for this country.",
+      "scenarioMix": "Your scenario mix",
+      "attritionBasis": "Attrition: ATP FY27",
+      "assumptionsFromAtp": "Attrition starts at the ATP FY27 total attrition rate. No time-to-fill data is loaded, so lever lead times are assumptions and no hiring delay is added. Set one to test a slower market.",
+      "assumptionsWithoutAtp": "No attrition is applied: there is no FY27 attrition rate for this country. No time-to-fill data is loaded, so lever lead times are assumptions and no hiring delay is added. Set one to test a slower market.",
+      "leverMixAxis": "Lever mix",
+      "ceilingBasis": "ATP FY27 hiring basis",
+      "ceilingHires": "Required FY27 hires",
+      "partnerChange": "FY26 to FY27 change by partner, in FTE",
+      "signedChange": "{label} {change}",
+      "partnerChangeNote": "Pills show the FY26 to FY27 change in FTE; a year without a value is left blank, not zero.",
+      "trackerPending": "Targets pending",
+      "metricsViews": "Talent Planning views",
+      "metricsFigures": {
+        "ending": "Ending FTE",
+        "joiners": "Total joiners",
+        "attrition": "Total attrition",
+        "average": "Average FTE"
+      },
+      "scenarioIntro": {
+        "programme": "The workforce story for this country: the strategy, the plan, the skills it needs, and how Build, Buy, Borrow and Rent close the gap, tracked month by month against targets.",
+        "headcount-model": "See how shifts in business conditions would move the lever mix, then test your own Build / Buy / Borrow / Rent / Bot mix and planning assumptions in the simulator below."
+      },
+      "figures": {
+        "ceiling": "FY27 affordable ceiling (FTE)",
+        "joiners": "FY27 gross joiners",
+        "joinersNote": "Attrition replacement plus net growth",
+        "attrition": "FY27 attrition to replace",
+        "attritionNote": "Voluntary, involuntary and non-regular exits",
+        "prior": "FY26 ending headcount",
+        "themes": "Themes",
+        "themesAcross": "{count, plural, =1 {Themes in 1 pillar} other {Themes across # pillars}}",
+        "fy27": "FY27 pipeline (Q1–Q4)",
+        "fy28": "FY28 & beyond pipeline",
+        "deals": "Priced deals across the themes"
+      },
+      "exits": {
+        "voluntaryShare": "Voluntary share of exits",
+        "otherShare": "Involuntary + non-regular share",
+        "otherNote": "The rest of FY27 total attrition, including non-regular exits"
+      },
+      "plannedTiles": {
+        "levelBreakdown": {
+          "label": "Management-level breakdown",
+          "note": "Planned — awaiting finer ATP extraction"
+        },
+        "finalMix": {
+          "label": "Final lever mix",
+          "note": "Planned — awaiting an agreed mix"
+        }
+      },
+      "leverHints": {
+        "build": "Reskill internally",
+        "buy": "Hire externally",
+        "borrow": "Contingent specialists",
+        "rent": "Managed service",
+        "bot": "Automate the work"
+      },
+      "joinerPresets": {
+        "label": "Joiner volume preset",
+        "quarter": "Quarter · {count}",
+        "half": "Half · {count}",
+        "full": "Full FY27 · {count}",
+        "stretch": "Stretch +25% · {count}"
+      },
+      "flow": {
+        "voluntary": "Voluntary attrition",
+        "other": "Involuntary + non-regular exits",
+        "lever": "{count} · {share}%",
+        "joining": "+{count} joining",
+        "ofExits": "{share} of exits",
+        "withheld": "The split is withheld at this volume, because a lever would fall under five joiners.",
+        "roles": "Role-level allocation: Not available for this country yet. Joiners are not ranked by role."
+      },
+      "skills": {
+        "skill": "Skill set",
+        "gap": "Demand gap",
+        "lever": "Recommended lever",
+        "short": "People short",
+        "supply": "Internal today",
+        "demand": "Market postings",
+        "supplyTitle": "Internal: where we are today",
+        "demandTitle": "External: market postings"
+      },
+      "pipeline": {
+        "quarterly": "Quarterly pipeline, stacked by theme",
+        "quarterlyPending": "Planned — awaiting a quarter for each priced deal",
+        "ranked": "Theme totals, ranked",
+        "rankedFor": "Theme totals, ranked, {period}",
+        "horizon": "Pipeline horizon",
+        "fy27": "FY27 pipeline",
+        "fy28": "FY28 & beyond pipeline",
+        "none": "No theme in this section has a priced deal in this horizon yet.",
+        "unpriced": "No priced deal in this horizon: {list}."
+      },
+      "descriptions": {
+        "attrition": "Voluntary and involuntary 3-month rates per partner, not FY27 exit counts.",
+        "leverOwners": "Each lever's owner and its share of FY27 joiners.",
+        "joinerInput": "Set how many joiners to plan for: the lever split and the exits they replace follow the volume. Presets run from a quarter of the FY27 plan to a 25% stretch.",
+        "skillsNeeded": "Capabilities with the widest gap between market demand and available supply.",
+        "split": "Planned share of the workforce plan closed by each lever.",
+        "skillDrill": "Internal is the bench we have today; external is open market demand from job postings.",
+        "themePipeline": "Deals without a value (MOU, TBC) are not counted.",
+        "scenarioMix": "The sliders are your exploration, not a recommended or agreed mix; every change rebalances the others to 100%.",
+        "cockpit": "Horizon, attrition, hiring delay and confidence for your scenario."
+      },
+      "reasons": {
+        "plan": "No workforce planning moves are loaded for this country.",
+        "clientAsks": "What clients are asking for is not captured yet; no source is loaded.",
+        "bigBets": "No big bets are captured yet; no source is loaded.",
+        "positioning": "No curated positioning view is loaded.",
+        "swot": "No scenario reference set is loaded for this selection.",
+        "tracker": "No per-skill targets are loaded for this country. Once loaded, each monthly refresh shows progress against them here.",
+        "themeDetail": "These need themes, delivery domains and skill priorities to be imported; cards that name people, clients or single deals stay excluded."
+      },
+      "metricsPending": "Not shown yet: {list}."
     },
     "futureAction": {
       "titles": {
@@ -39120,7 +39236,7 @@
           "description": "No action register with a status per action (open, in progress, done) has been supplied, so readiness cannot be measured."
         },
         "watchlist": {
-          "title": "Priority action watchlist",
+          "title": "Aging roles by priority",
           "empty": "No aging-role data is available for this scope."
         },
         "watchlistRoles": {
@@ -39135,7 +39251,7 @@
         },
         "interventions": {
           "title": "Intervention link by level",
-          "description": "FY27 planned joiners and promotions (ATP) against FY26 learning, by career level (#341 M8.6).",
+          "description": "FY27 planned joiners and promotions (ATP) against FY26 learning, by career level.",
           "empty": "No ATP joiners or promotions, and no FY26 learning, exist for this country."
         },
         "futurePyramid": {
@@ -39156,19 +39272,11 @@
           "promotions": "FY27 promotions in",
           "learners": "FY26 learners",
           "hours": "FY26 learning hours"
-        },
-        "pyramid": {
-          "label": "Career level",
-          "people": "Current workforce"
         }
       },
       "seaGate": {
         "title": "SEA gate — not enforced",
         "note": "Betty Next gates this view to feature dashboard-skills, country SEA, industry all. BettyOS has no per-user feature gate; this view is shown to every Betty viewer. Owner decision needed."
-      },
-      "approvedInputs": {
-        "title": "Approved planning inputs",
-        "pending": "No approved country planning inputs are imported. Approved inputs need the planning API."
       },
       "lenses": {
         "label": "Skill lens",
@@ -39178,6 +39286,12 @@
         "pipe": "Logged demands (DDSS)",
         "soft": "Soft skills",
         "pending": "Lens data needs a future-skills aggregate producer; no producer is imported."
+      },
+      "sections": {
+        "readiness": "Action readiness by lane",
+        "watchlist": "Priority action watchlist",
+        "owners": "Owner matrix",
+        "future": "Future workforce shape"
       }
     },
     "aggregate": {

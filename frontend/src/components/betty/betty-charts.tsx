@@ -212,6 +212,8 @@ export function BettyBars({
   stacked = false,
   max,
   height,
+  labelWidth,
+  gap,
 }: {
   label: string;
   rows: readonly ({ label: string } & Record<string, string | number | null>)[];
@@ -221,6 +223,10 @@ export function BettyBars({
   stacked?: boolean;
   max?: number;
   height?: number;
+  /** Room for the category names beside horizontal bars. */
+  labelWidth?: number;
+  /** Space on each side of a category's bars. */
+  gap?: string;
 }) {
   const [width, setWidth] = useState(0);
   // Before the first measurement, assume a phone so no label is lost.
@@ -229,10 +235,12 @@ export function BettyBars({
   const seriesColor = (item: BettySeries, index: number) =>
     item.color ??
     (series.length === 1 ? INK : BETTY_CHART_COLORS[index % BETTY_CHART_COLORS.length]!);
-  const axis = Math.min(
-    Math.max(72, longest * TICK_CHAR + 12),
-    Math.max(72, Math.min(220, Math.round(plot * 0.4))),
-  );
+  const axis =
+    labelWidth ??
+    Math.min(
+      Math.max(72, longest * TICK_CHAR + 12),
+      Math.max(72, Math.min(220, Math.round(plot * 0.4))),
+    );
   const tickCount = Math.max(3, Math.min(6, Math.floor((plot - (columns ? 48 : axis) - 16) / 80)));
   const size =
     height ??
@@ -253,6 +261,7 @@ export function BettyBars({
             data={[...rows]}
             layout={columns ? "horizontal" : "vertical"}
             margin={{ top: 8, right: columns ? 8 : 24, bottom: 0, left: 0 }}
+            barCategoryGap={gap}
           >
             <CartesianGrid vertical={false} />
             {columns ? (

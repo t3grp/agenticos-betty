@@ -6,7 +6,6 @@ import {
   detectDraftConflict,
   emptyPlanning,
   fetchBettyPlanning,
-  jtbdCountrySections,
   leverOwnerWorkflow,
   planningMetric,
   planningMix,
@@ -415,35 +414,6 @@ describe("planning aggregate adapter and arithmetic", () => {
       ["bot", null, "pending", true],
     ]);
     expect(leverOwnerWorkflow(emptyPlanning()).every((row) => row.mixKnown === false)).toBe(true);
-  });
-  it("groups JTBD themes by their stamped country, skipping rows without one", () => {
-    expect(jtbdCountrySections(planningFixtureData()).map((section) => section.country)).toEqual([
-      "SG",
-    ]);
-    const unscoped = planningFixtureData();
-    unscoped.slices.themeMap = unscoped.slices.themeMap!.map((row) => ({
-      ...row,
-      values: { ...row.values, country_code: undefined },
-    }));
-    expect(jtbdCountrySections(unscoped)).toEqual([]);
-    const data = planningFixtureData();
-    data.slices.themeMap = [
-      { key: "sg", withheld: false, values: { label: "growth", country_code: "SG", count: 8 } },
-      { key: "th", withheld: false, values: { label: "growth", country_code: "TH", count: 5 } },
-      {
-        key: "sg2",
-        withheld: false,
-        values: { label: "lighthouse", country_code: "SG", count: 3 },
-      },
-      { key: "none", withheld: false, values: { label: "growth", count: 1 } },
-    ];
-    expect(jtbdCountrySections(data)).toEqual([
-      {
-        country: "SG",
-        themes: [data.slices.themeMap![0], data.slices.themeMap![2]],
-      },
-      { country: "TH", themes: [data.slices.themeMap![1]] },
-    ]);
   });
   it("saves browser-local scenario drafts and recovers from snapshot conflicts", () => {
     const draft = createScenarioDraft({

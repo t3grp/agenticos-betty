@@ -16,9 +16,9 @@ describe("dedicated future and action views", () => {
   it("renders Into the Future with 5 tabs, 4 lenses, and the unenforced SEA gate note", () => {
     render(<BettyIntoTheFuture />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("titles.into-the-future");
-    expect(screen.getByRole("group", { name: "tabsLabel.into-the-future" })).toBeInTheDocument();
+    expect(screen.getByRole("tablist", { name: "tabsLabel.into-the-future" })).toBeInTheDocument();
     for (const tab of ["country", "rp", "cluster", "account", "navigate"])
-      expect(screen.getByRole("button", { name: `tabs.${tab}` })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: `tabs.${tab}` })).toBeInTheDocument();
     expect(screen.getByText("seaGate.title")).toBeInTheDocument();
     expect(screen.getByText("seaGate.note")).toBeInTheDocument();
     expect(screen.getByText("lenses.label")).toBeInTheDocument();
@@ -32,13 +32,11 @@ describe("dedicated future and action views", () => {
     expect(screen.getByText("lenses.pending")).toBeInTheDocument();
     expect(hook).toHaveBeenCalledWith("into-the-future", { country: "SG", sector: "all" });
   });
-  it("renders Action with its tabs and the pending approved-inputs pipeline", () => {
+  it("renders Action with its five tabs", () => {
     render(<BettyAction />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("titles.action");
     for (const tab of ["readiness", "watchlist", "owners", "interventions", "future"])
-      expect(screen.getByRole("button", { name: `tabs.${tab}` })).toBeInTheDocument();
-    expect(screen.getByText("approvedInputs.title")).toBeInTheDocument();
-    expect(screen.getByText("approvedInputs.pending")).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: `tabs.${tab}` })).toBeInTheDocument();
     expect(hook).toHaveBeenCalledWith("action", { country: "SG", sector: "all" });
   });
 });

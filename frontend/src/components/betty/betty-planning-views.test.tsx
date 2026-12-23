@@ -42,25 +42,26 @@ describe("dedicated planning views", () => {
     expect(screen.queryByText("Draft 1")).not.toBeInTheDocument();
     expect(screen.getByText("drafts.empty")).toBeInTheDocument();
   });
-  it("renders Automation lever owners as pending for every lever", () => {
+  it("shows lever owners on their own tab, with every owner still open", () => {
     render(<BettyAutomation />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("titles.automation");
-    expect(screen.getByText("panels.leverOwners")).toBeInTheDocument();
-    const owners = within(screen.getByLabelText("panels.leverOwners"));
-    for (const lever of ["build", "buy", "borrow", "rent", "bot"])
-      expect(owners.getByText(`labels.${lever}`)).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "panels.leverOwners" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /tabs.lever-owners/ }));
+    const owners = within(screen.getByRole("table", { name: "panels.leverOwners" }));
+    expect(owners.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(
+      ["build", "buy", "borrow", "rent", "bot"].map((lever) => `labels.${lever}`),
+    );
     expect(owners.getAllByText("unavailable")).toHaveLength(5);
-    expect(owners.getByText("owners.pending")).toBeInTheDocument();
+    expect(owners.getByText("40.0%")).toBeInTheDocument();
     expect(hook).toHaveBeenCalledWith("automation", { country: "SG", sector: "all" });
   });
-  it("renders JTBD per-country sections for the page country, cross-country pending", () => {
+  it("renders Jobs to be Done with a tab and a theme count per section", () => {
     render(<BettyJtbd />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("titles.jtbd");
-    expect(screen.getByText("jtbdCountries.title")).toBeInTheDocument();
-    const countries = within(screen.getByLabelText("jtbdCountries.title"));
-    expect(countries.getByText("SG")).toBeInTheDocument();
-    expect(countries.getByText("Synthetic growth")).toBeInTheDocument();
-    expect(countries.getByText("jtbdCountries.pending")).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Synthetic growth8",
+      "Synthetic lighthouse5",
+    ]);
     expect(screen.getByText("excluded")).toBeInTheDocument();
     expect(hook).toHaveBeenCalledWith("jtbd", { country: "SG", sector: "all" });
   });
@@ -68,12 +69,12 @@ describe("dedicated planning views", () => {
   it("saves the simulator values the user edited, not the imported starting point", () => {
     const imported = planningMix(planningFixtureData());
     render(<BettyScenario />);
-    fireEvent.click(screen.getByRole("button", { name: "tabs.headcount-model" }));
+    fireEvent.click(screen.getByRole("tab", { name: "tabs.headcount-model" }));
     fireEvent.change(screen.getAllByRole("slider")[0]!, { target: { value: "60" } });
     fireEvent.change(screen.getByLabelText("attritionInput"), { target: { value: "7" } });
     fireEvent.change(screen.getByLabelText("leadTime"), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("horizon"), { target: { value: "24 months" } });
-    fireEvent.change(screen.getByLabelText("confidence"), { target: { value: "Low" } });
+    fireEvent.click(screen.getByRole("button", { name: "confidenceLevels.Low" }));
     fireEvent.click(screen.getByRole("button", { name: "drafts.save" }));
     const [draft] = storedDrafts();
     expect(draft?.mix?.build).toBe(60);
@@ -130,8 +131,7 @@ describe("planning view states", () => {
       const { unmount } = render(view);
       expect(screen.getByRole("status")).toHaveTextContent("loading");
       expect(screen.queryByText("drafts.title")).not.toBeInTheDocument();
-      expect(screen.queryByText("panels.leverOwners")).not.toBeInTheDocument();
-      expect(screen.queryByText("jtbdCountries.title")).not.toBeInTheDocument();
+      expect(screen.queryByRole("tab")).not.toBeInTheDocument();
       unmount();
     }
   });
@@ -145,8 +145,7 @@ describe("planning view states", () => {
       const { unmount } = render(view);
       expect(screen.getByRole("alert")).toHaveTextContent("loadError");
       expect(screen.queryByRole("button", { name: "drafts.save" })).not.toBeInTheDocument();
-      expect(screen.queryByText("panels.leverOwners")).not.toBeInTheDocument();
-      expect(screen.queryByText("jtbdCountries.title")).not.toBeInTheDocument();
+      expect(screen.queryByRole("tab")).not.toBeInTheDocument();
       unmount();
     }
   });
@@ -160,8 +159,7 @@ describe("planning view states", () => {
       const { unmount } = render(view);
       expect(screen.getByRole("status")).toHaveTextContent("scopeUnavailable");
       expect(screen.queryByText("drafts.title")).not.toBeInTheDocument();
-      expect(screen.queryByText("panels.leverOwners")).not.toBeInTheDocument();
-      expect(screen.queryByText("jtbdCountries.title")).not.toBeInTheDocument();
+      expect(screen.queryByRole("tab")).not.toBeInTheDocument();
       unmount();
     }
   });
@@ -174,22 +172,18 @@ describe("planning view states", () => {
     const scenario = render(<BettyScenario />);
     expect(screen.getByText("empty")).toBeInTheDocument();
     expect(screen.getByText("drafts.empty")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "tabs.headcount-model" }));
+    fireEvent.click(screen.getByRole("tab", { name: "tabs.headcount-model" }));
     expect(screen.getByText("mixUnavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "drafts.save" }));
     expect(storedDrafts()[0]).toMatchObject({ mix: null, joiners: null, snapshot: null });
     scenario.unmount();
     const automation = render(<BettyAutomation />);
     expect(screen.getByText("empty")).toBeInTheDocument();
-    const owners = within(screen.getByLabelText("panels.leverOwners"));
-    expect(owners.getAllByText("unavailable")).toHaveLength(5);
-    expect(owners.getByText("owners.pending")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /tabs\./ })).not.toBeInTheDocument();
     automation.unmount();
     render(<BettyJtbd />);
     expect(screen.getByText("empty")).toBeInTheDocument();
-    const countries = within(screen.getByLabelText("jtbdCountries.title"));
-    expect(countries.getByText("jtbdCountries.pending")).toBeInTheDocument();
-    expect(countries.queryByText("SG")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
   it("never turns a withheld count or lever share into a number", () => {
     const withheld = planningFixtureRows().map((row) =>
@@ -201,16 +195,15 @@ describe("planning view states", () => {
       data: buildPlanningData(withheld, "SG"),
     });
     const scenario = render(<BettyScenario />);
-    fireEvent.click(screen.getByRole("button", { name: "tabs.headcount-model" }));
+    fireEvent.click(screen.getByRole("tab", { name: "tabs.headcount-model" }));
     expect(screen.getByText("mixUnavailable")).toBeInTheDocument();
-    expect(screen.queryAllByRole("slider")).toHaveLength(0);
+    expect(screen.queryByLabelText("labels.build")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "drafts.save" }));
     expect(storedDrafts()[0]?.mix).toBeNull();
     scenario.unmount();
     render(<BettyJtbd />);
-    const countries = within(screen.getByLabelText("jtbdCountries.title"));
-    expect(countries.getAllByText("missing").length).toBeGreaterThan(0);
-    expect(countries.queryByText("8")).not.toBeInTheDocument();
+    expect(screen.getByText("empty")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("8");
   });
 });
 

@@ -8,7 +8,6 @@ import {
   formatCount,
   FUTURE_ACTION_PANELS,
   FUTURE_SKILLS_LENSES,
-  approvedInputsStatus,
   packedSlice,
   seaGateStatus,
 } from "./future-action";
@@ -63,22 +62,61 @@ describe("future and action registry", () => {
       industry: "all",
     });
   });
-  it("marks approved planning inputs pending: no Tables producer exists", () => {
-    expect(approvedInputsStatus()).toEqual({
-      status: "pending",
-      source: "fetchApprovedCountryPlanningInputs",
-    });
-  });
 });
 
 describe("fetchBettyFutureAction scope", () => {
   it.each([
     ["into-the-future", SG],
     ["action", { country: "SG", sector: "hps" }],
-    ["action", { country: "TH", sector: "all" }],
   ] as const)("refuses %s for %o without a read", async (moduleId, scope) => {
     await expect(fetchBettyFutureAction(moduleId, scope)).resolves.toEqual(emptyAction());
     expect(readBettyRows).not.toHaveBeenCalled();
+  });
+
+  it("reads only the workforce shape for a country without the SG aggregates", async () => {
+    const row = (label: string, count: number | null, snapshot = "2") => ({
+      country_code: "TH",
+      sector_scope: "all",
+      slice_key: "currentPyramid",
+      row_key: label,
+      payload: JSON.stringify({ label, count }),
+      withheld: count === null,
+      snapshot_at: snapshot,
+      scope_marker: false,
+    });
+    vi.mocked(readBettyRows).mockResolvedValueOnce([
+      { ...row("__scope__", 0), slice_key: "__scope__", payload: "{}", scope_marker: true },
+      row("Analyst", 60),
+      row("MD", 12),
+      row("Manager", null),
+      row("Consultant", 900, "1"),
+    ]);
+    const data = await fetchBettyFutureAction("action", { country: "TH", sector: "all" });
+    expect(readBettyRows).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(readBettyRows).mock.calls[0]![0]).toBe("agg_planning_native");
+    expect(data.available).toBe(false);
+    expect(data.slices.watchlist).toEqual([]);
+    expect(data.slices.pyramid.map((item) => [item.key, formatCount(item)])).toEqual([
+      ["MD", "12"],
+      ["Manager", null],
+      ["Analyst", "60"],
+    ]);
+  });
+
+  it("orders intervention levels by their number, with the pooled rest last", () => {
+    const rows = buildInterventions([
+      { management_level: "10-Analyst", learners: 40, hours: 100 },
+      { management_level: "5-Lead", learners: 30, hours: 90 },
+      { management_level: "6-Manager", learners: 3, hours: 9 },
+      { management_level: "13-Associate", learners: 3, hours: 8 },
+      { management_level: "9-Consultant", learners: 20, hours: 80 },
+    ]);
+    expect(rows.map((item) => item.key)).toEqual([
+      "5-Lead",
+      "9-Consultant",
+      "10-Analyst",
+      "__pooled__",
+    ]);
   });
 
   it("reads the SG aggregates and suppresses small cells", async () => {

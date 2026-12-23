@@ -272,29 +272,6 @@ export function leverOwnerWorkflow(data: MarketData): LeverOwnerState[] {
   return LEVERS.map((lever) => ({ lever, owner: null, status: "pending" as const, mixKnown }));
 }
 
-export type JtbdCountrySection = { country: string; themes: MarketRow[] };
-
-/**
- * JTBD per-country sections, grouped from theme rows that carry a country.
- * The importer stamps each row with the page country, so a one-country
- * result is the normal case today — cross-country sections are pending until
- * a country-scoped M7 aggregate covering more than the page country exists.
- * Rows without a country code are not assigned.
- */
-export function jtbdCountrySections(data: PlanningData): JtbdCountrySection[] {
-  const byCountry = new Map<string, MarketRow[]>();
-  for (const row of data.slices.themeMap ?? []) {
-    const country = typeof row.values.country_code === "string" ? row.values.country_code : "";
-    if (!country) continue;
-    const themes = byCountry.get(country) ?? [];
-    themes.push(row);
-    byCountry.set(country, themes);
-  }
-  return [...byCountry.entries()]
-    .map(([country, themes]) => ({ country, themes }))
-    .sort((a, b) => a.country.localeCompare(b.country));
-}
-
 export type ScenarioDraft = {
   id: string;
   name: string;

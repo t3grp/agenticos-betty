@@ -10,6 +10,16 @@ import {
 } from "@/lib/betty/future-action";
 import { parseBettyScope } from "@/lib/betty/scope";
 import { BettyFutureActionPanel } from "./betty-future-action-panel";
+import { BettyPageSkeleton, BettyState } from "./betty-state";
+import { BettyTabs } from "./betty-tabs";
+
+/** Tabs whose body opens with a section label. */
+const SECTIONS: Record<string, boolean> = {
+  readiness: true,
+  watchlist: true,
+  owners: true,
+  future: true,
+};
 
 export function BettyFutureAction({
   moduleId,
@@ -36,7 +46,7 @@ export function BettyFutureAction({
     setChosen(null);
   }
   const candidate = chosen ?? urlTab;
-  const active = candidate && tabs.includes(candidate) ? candidate : tabs[0];
+  const active = candidate && tabs.includes(candidate) ? candidate : tabs[0]!;
   function select(tab: string) {
     setChosen(tab);
     const params = new URLSearchParams(search.toString());
@@ -44,36 +54,35 @@ export function BettyFutureAction({
     window.history.replaceState(window.history.state, "", "?" + params.toString());
   }
   if (scope.sector !== "all") return <p role="status">{shared("scopeUnavailable")}</p>;
-  if (query.isPending) return <p role="status">{t(`loading.${moduleId}`)}</p>;
-  if (query.isError) return <p role="alert">{t(`loadError.${moduleId}`)}</p>;
+  if (query.isPending) return <BettyPageSkeleton label={t(`loading.${moduleId}`)} />;
+  if (query.isError)
+    return (
+      <div className="betty-panel">
+        <BettyState
+          kind="error"
+          title={t(`loadError.${moduleId}`)}
+          onRetry={() => void query.refetch()}
+        />
+      </div>
+    );
   const data = query.data;
   return (
-    <section className="min-w-0 space-y-6">
+    <section className="grid min-w-0 gap-4">
       <header>
         <h1 className="text-2xl font-semibold">{t(`titles.${moduleId}`)}</h1>
-        <p className="mt-1 text-sm text-[var(--betty-text-muted)]">
+        <p className="mt-2 max-w-2xl text-sm text-[var(--betty-text-muted)]">
           {t(`descriptions.${moduleId}`)}
         </p>
       </header>
       {headerExtra}
-      <div
-        role="group"
-        aria-label={t(`tabsLabel.${moduleId}`)}
-        className="flex gap-2 overflow-x-auto pb-2"
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            aria-pressed={active === tab}
-            onClick={() => select(tab)}
-            className={`shrink-0 rounded-lg border border-[var(--betty-border)] px-4 py-2 text-sm ${active === tab ? "bg-[var(--betty-accent-100)] text-[var(--betty-accent-900)]" : ""}`}
-          >
-            {t(`tabs.${tab}`)}
-          </button>
-        ))}
-      </div>
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+      <BettyTabs
+        label={t(`tabsLabel.${moduleId}`)}
+        tabs={tabs.map((id) => ({ id, label: t(`tabs.${id}`) }))}
+        value={active}
+        onChange={select}
+      />
+      {SECTIONS[active] && <h2 className="betty-section-band">{t(`sections.${active}`)}</h2>}
+      <div className={`grid min-w-0 gap-4 ${active === "readiness" ? "md:grid-cols-2" : ""}`}>
         {FUTURE_ACTION_PANELS[moduleId]
           .filter((panel) => panel.tab === active)
           .map((panel) => (

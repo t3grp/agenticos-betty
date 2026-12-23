@@ -6,10 +6,16 @@ import { useBettyPlanning } from "@/hooks/use-betty-planning";
 import { marketNumber } from "@/lib/betty/market";
 import { planningMix, type PlanningModule } from "@/lib/betty/planning";
 import { PLANNING_PANELS, PLANNING_TABS } from "@/lib/betty/planning-panels";
-import { parseBettyScope } from "@/lib/betty/scope";
+import { releasedPlan } from "@/lib/betty/planning-views";
+import { BETTY_COUNTRIES, parseBettyScope } from "@/lib/betty/scope";
+import { BettyJoinerFlow } from "./betty-joiner-flow";
+import { BettyPlanningHeader } from "./betty-planning-header";
 import { BettyPlanningMetrics } from "./betty-planning-metrics";
 import { BettyPlanningPanel } from "./betty-planning-panel";
 import { BettyPlanningInputs } from "./betty-planning-inputs";
+import { BettyScenarioLayout } from "./betty-scenario-controls";
+import { BettyPageSkeleton, BettyState } from "./betty-state";
+import type { BettyTab } from "./betty-tabs";
 import { derivedPlanning, planningJoiners } from "@/lib/betty/planning-derived";
 import type { LeverMix } from "@/lib/betty/planning";
 import type { ScenarioAssumptions } from "@/lib/betty/planning-simulator";
@@ -27,22 +33,47 @@ export function BettyPlanning({
 }: {
   moduleId: PlanningModule;
   /**
-   * Dedicated views render their own workflow sections here (drafts, lever owners, country
-   * sections). A function receives the live simulator state, so a section that saves inputs
-   * saves what the user edited and not the imported starting point.
+   * Dedicated views render their own workflow sections here (drafts). A function receives the
+   * live simulator state, so a section that saves inputs saves what the user edited and not the
+   * imported starting point.
    */
   children?: ReactNode | ((simulator: PlanningSimulatorState) => ReactNode);
 }) {
   const t = useTranslations("betty.planning");
+  const tBetty = useTranslations("betty");
   const search = useSearchParams();
   const scope = parseBettyScope(search);
   const query = useBettyPlanning(moduleId, scope);
   const sections = (query.data?.slices.themeMap ?? [])
     .filter((row) => marketNumber(row, "count", true) !== null)
     .sort((left, right) => Number(left.values.section_order) - Number(right.values.section_order));
-  const tabs =
-    moduleId === "jtbd" ? sections.map((row) => String(row.values.label)) : PLANNING_TABS[moduleId];
-  const [horizon, setHorizon] = useState("FY27");
+  const plan = query.data ? releasedPlan(query.data) : null;
+  const partners = (slice: string) =>
+    new Set((query.data?.slices[slice] ?? []).map((row) => row.values.label)).size;
+  // A tab with nothing imported behind it is left out, as in betty-next.
+  const counts: Record<string, number> = {
+    "reinvention-partners": partners("partnerFte"),
+    attrition: partners("partnerAttrition"),
+    "lever-owners": query.data?.slices.levers?.length ?? 0,
+  };
+  const tabItems: BettyTab[] =
+    moduleId === "jtbd"
+      ? sections.map((row) => ({
+          id: String(row.values.label),
+          label:
+            row.values._pooled === true
+              ? t("pooled")
+              : String(row.values.title ?? row.values.label),
+          count: String(row.values.count),
+        }))
+      : PLANNING_TABS[moduleId]
+          .filter((id) => counts[id] !== 0)
+          .map((id) => ({
+            id,
+            label: t(`tabs.${id}`),
+            count: counts[id] === undefined ? undefined : String(counts[id]),
+          }));
+  const tabs = tabItems.map((tab) => tab.id);
   const urlTab = search.get("tab");
   const [chosen, setChosen] = useState<string | null>(null);
   const [lastUrl, setLastUrl] = useState(urlTab);
@@ -69,11 +100,16 @@ export function BettyPlanning({
     params.set("tab", tab);
     window.history.replaceState(window.history.state, "", "?" + params.toString());
   }
-  if (query.isPending) return <p role="status">{t("loading")}</p>;
-  if (query.isError) return <p role="alert">{t("loadError")}</p>;
+  if (query.isPending) return <BettyPageSkeleton label={t("loading")} />;
+  if (query.isError)
+    return (
+      <div className="betty-panel">
+        <BettyState kind="error" title={t("loadError")} onRetry={() => void query.refetch()} />
+      </div>
+    );
   if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
-  const currentMix = mix ?? planningMix(query.data);
-  const targetJoiners = planningJoiners(query.data);
+  const currentMix = mix ?? (plan ? planningMix(query.data) : null);
+  const targetJoiners = plan ? planningJoiners(query.data) : null;
   const ceiling =
     targetJoiners !== null && targetJoiners > 0 ? Math.round(targetJoiners * 1.25) : 1000;
   const currentJoiners = joiners ?? targetJoiners;
@@ -88,91 +124,80 @@ export function BettyPlanning({
     confidence: "Medium",
   };
   const data = derivedPlanning(query.data, currentMix, currentJoiners, effectiveAssumptions);
-  const panels = PLANNING_PANELS[moduleId].filter((panel) =>
-    moduleId === "jtbd"
-      ? !panel.period || panel.period === horizon
-      : !panel.tabs.length || panel.tabs.includes(active),
+  const panels = PLANNING_PANELS[moduleId].filter(
+    (panel) => !panel.tabs.length || panel.tabs.includes(active),
   );
-  const body = (
-    <section className="min-w-0 space-y-6">
-      <header data-tour={`betty-${moduleId}`}>
-        <h1 className="text-2xl font-semibold">{t(`titles.${moduleId}`)}</h1>
-        {data.snapshot && (
-          <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
-            {t("snapshot", { date: data.snapshot })}
-          </p>
+  const headcount = moduleId === "scenario" && active === "headcount-model";
+  const country = BETTY_COUNTRIES.find((item) => item.code === scope.country)!;
+  const inputs = (moduleId === "automation" || headcount) && (
+    <BettyPlanningInputs
+      mix={currentMix}
+      onMix={setMix}
+      joiners={currentJoiners}
+      onJoiners={setJoiners}
+      planned={targetJoiners}
+      ceiling={ceiling}
+      assumptions={effectiveAssumptions}
+      onAssumptions={setAssumptions}
+      attritionFromAtp={rateValue !== null}
+      scenario={moduleId === "scenario"}
+    >
+      {currentJoiners !== null && (
+        <BettyJoinerFlow data={data} joiners={currentJoiners} country={tBetty(country.labelKey)} />
+      )}
+    </BettyPlanningInputs>
+  );
+  const cards = Object.fromEntries(
+    panels.map((panel) => [
+      panel.id,
+      <BettyPlanningPanel
+        key={`${active}-${panel.id}`}
+        panel={panel}
+        data={data}
+        rows={(data.slices[panel.slice] ?? []).filter(
+          (row) => moduleId !== "jtbd" || row.values.section === active,
         )}
-      </header>
-      <div className="flex gap-2 overflow-x-auto pb-2">
-        {tabs.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            aria-pressed={active === tab}
-            onClick={() => select(tab)}
-            className={`shrink-0 rounded-lg border border-[var(--betty-border)] px-4 py-2 text-sm ${active === tab ? "bg-[var(--betty-accent-100)] text-[var(--betty-accent-900)]" : ""}`}
-          >
-            {moduleId === "jtbd"
-              ? (() => {
-                  const section = sections.find((row) => row.values.label === tab)!;
-                  return `${String(section.values.title ?? section.values.label)} (${section.values.count})`;
-                })()
-              : t(`tabs.${tab}`)}
-          </button>
-        ))}
-      </div>
-      {moduleId === "jtbd" && (
-        <div className="flex gap-2">
-          {/* i18n-exempt: Source period identifiers; visible horizon labels use catalog keys. */}
-          {["FY27", "FY28 & beyond"].map((period) => (
-            <button
-              key={period}
-              type="button"
-              aria-pressed={horizon === period}
-              onClick={() => setHorizon(period)}
-              className="rounded-lg border border-[var(--betty-border)] px-4 py-2 text-sm"
-            >
-              {t(period === "FY27" ? "tabs.fy27" : "tabs.fy28")}
-            </button>
-          ))}
+      />,
+    ]),
+  );
+  const empty =
+    moduleId === "jtbd"
+      ? tabs.length === 0
+      : Object.values(query.data.slices).every((rows) => rows.length === 0);
+  const body = (
+    <section className="grid min-w-0 gap-4">
+      <BettyPlanningHeader
+        moduleId={moduleId}
+        data={data}
+        tabs={tabItems}
+        active={active}
+        onSelect={select}
+      />
+      {empty && (
+        <div className="betty-panel">
+          <BettyState kind="empty" title={t("empty")} />
         </div>
       )}
-      {(moduleId === "automation" || (moduleId === "scenario" && active === "headcount-model")) && (
-        <BettyPlanningInputs
-          mix={currentMix}
-          onMix={setMix}
-          joiners={currentJoiners}
-          onJoiners={setJoiners}
-          ceiling={ceiling}
-          assumptions={effectiveAssumptions}
-          onAssumptions={setAssumptions}
-          scenario={moduleId === "scenario"}
-        />
+      {headcount ? (
+        <BettyScenarioLayout controls={inputs} cards={cards} />
+      ) : (
+        // Scenario planning also reads the skills and demand imports, so it keeps its panels.
+        (!empty || moduleId === "scenario") && (
+          <>
+            {Object.values(cards)}
+            {inputs}
+          </>
+        )
       )}
-      {Object.values(query.data.slices).every((rows) => rows.length === 0) && (
-        <p role="status">{t("empty")}</p>
-      )}
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        {panels.map((panel) => (
-          <BettyPlanningPanel
-            key={panel.id}
-            panel={panel}
-            rows={(data.slices[panel.slice] ?? []).filter(
-              (row) =>
-                (moduleId !== "jtbd" ||
-                  (panel.slice === "themeMap"
-                    ? row.values.label === active
-                    : panel.slice !== "pipelineThemes" || row.values.section === active)) &&
-                (!panel.metric || row.values.metric === panel.metric) &&
-                (!panel.period || row.values.period === panel.period),
-            )}
-          />
-        ))}
-      </div>
       {typeof children === "function"
         ? children({ mix: currentMix, joiners: currentJoiners, assumptions: effectiveAssumptions })
         : children}
-      <p className="text-xs text-[var(--betty-text-muted)]">{t("excluded")}</p>
+      <p className="text-xs text-[var(--betty-text-muted)]">
+        {data.snapshot && !Number.isNaN(Date.parse(data.snapshot)) && (
+          <span className="mr-1">{t("snapshot", { date: new Date(data.snapshot) })}</span>
+        )}
+        <span>{t("excluded")}</span>
+      </p>
     </section>
   );
   return moduleId === "automation" ? <BettyPlanningMetrics>{body}</BettyPlanningMetrics> : body;
