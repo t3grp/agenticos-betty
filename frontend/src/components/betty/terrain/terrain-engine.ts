@@ -234,7 +234,7 @@ export function createTerrainEngine(
   let labelFont = "";
   let valueFont = "";
 
-  // ---- Geometry ----
+  // Geometry.
 
   function colX(j: number) {
     const { model } = config;
@@ -339,7 +339,7 @@ export function createTerrainEngine(
     fitCy = FIT_TOP_PAD + (roomY - (above + below) * fitScale) / 2 + above * fitScale;
   }
 
-  // ---- Colours and fonts ----
+  // Colours and fonts.
 
   function readColor(name: string) {
     colorProbe.style.setProperty("color", `var(${name})`);
@@ -382,7 +382,7 @@ export function createTerrainEngine(
     return { top, side, text };
   }
 
-  // ---- Heights ----
+  // Heights.
 
   function resetHeights() {
     const { model } = config;
@@ -403,7 +403,7 @@ export function createTerrainEngine(
     return moving;
   }
 
-  // ---- Paint ----
+  // Paint.
 
   function path(points: Point[]) {
     ctx.beginPath();
@@ -706,7 +706,7 @@ export function createTerrainEngine(
     drawTooltip(v);
   }
 
-  // ---- Loop, spring, spin and pause ----
+  // Loop, spring, spin and pause.
 
   function canSpin() {
     return (
@@ -769,7 +769,7 @@ export function createTerrainEngine(
     if (spinning || cameraMoving || heightsMoving || waiting) frame = requestAnimationFrame(tick);
   }
 
-  // ---- Camera operations ----
+  // Camera operations.
 
   function wrapYaw() {
     const turn = Math.round(current.yaw / (2 * Math.PI)) * 2 * Math.PI;
@@ -886,7 +886,7 @@ export function createTerrainEngine(
     return null;
   }
 
-  // ---- Size, theme and visibility ----
+  // Size, theme and visibility.
 
   function size() {
     const rect = canvas.getBoundingClientRect();
@@ -921,7 +921,7 @@ export function createTerrainEngine(
     wake();
   }
 
-  // ---- Pointer and wheel ----
+  // Pointer and wheel.
 
   function localPoint(event: MouseEvent): Point {
     const rect = canvas.getBoundingClientRect();
@@ -1023,7 +1023,7 @@ export function createTerrainEngine(
 
   const wheelOptions: AddEventListenerOptions = { passive: false };
 
-  // ---- Initialisation ----
+  // Initialisation.
 
   readPalette();
   readFonts();
