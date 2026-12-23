@@ -966,14 +966,14 @@ export function createTerrainEngine(
       if (event.pointerId !== drag.pointerId) return;
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
-      const totalX = event.clientX - drag.originX;
-      const totalY = event.clientY - drag.originY;
+      const movedX = event.clientX - drag.originX;
+      const movedY = event.clientY - drag.originY;
       // Touch: a mostly vertical swipe belongs to the page, so release the gesture.
-      if (drag.touch && !drag.moved && Math.abs(totalY) > Math.abs(totalX) + 4) {
+      if (drag.touch && !drag.moved && Math.abs(movedY) > Math.abs(movedX) + 4) {
         drag = null;
         return;
       }
-      if (!drag.moved && Math.hypot(totalX, totalY) > DRAG_THRESHOLD_PX) {
+      if (!drag.moved && Math.hypot(movedX, movedY) > DRAG_THRESHOLD_PX) {
         drag.moved = true;
         dragging = true;
         if (drag.touch) canvas.setPointerCapture(event.pointerId);
