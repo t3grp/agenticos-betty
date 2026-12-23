@@ -385,49 +385,38 @@ describe("pyramid and diamond overlays", () => {
     expect(await fetchLandscapeSnapshots("SG")).toEqual([]);
   });
 
-  it("states unclassified diamond categories instead of ranking them", async () => {
-    const { buildDiamondOverlay, isUnknownCategory } = await import("./landscape-supplements");
-    expect(isUnknownCategory("Not provided")).toBe(true);
-    expect(isUnknownCategory("Diamond clients")).toBe(false);
-    const overlay = buildDiamondOverlay([
-      { label: "Diamond clients", count: 600, percent: 60 },
-      { label: "Not provided", count: 400, percent: 40 },
-    ]);
-    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
-    // Percent, not headcount: 40, not 400.
-    expect(overlay.unknownTotal).toBe(40);
+  it("states categories that name missing data as one total, in the panel's own unit", async () => {
+    const { isRemainderCategory, isUnknownCategory, splitUnknownCategories } =
+      await import("./landscape-supplements");
+    for (const label of ["Not provided", "Unspecified", "None", "-", "Low Signal Unmapped"])
+      expect(isUnknownCategory(label)).toBe(true);
+    expect(isUnknownCategory("Tier one clients")).toBe(false);
+    expect(isRemainderCategory("Other clients")).toBe(true);
+    const rows = [
+      { label: "Tier one clients", count: 600, percent: 60 },
+      { label: "Not provided", count: 300, percent: 30 },
+      { label: "Unspecified", count: 100, percent: 10 },
+    ];
+    expect(splitUnknownCategories(rows, (row) => row.percent)).toEqual({
+      ranked: [rows[0]],
+      unknownTotal: 40,
+    });
+    expect(splitUnknownCategories(rows, (row) => row.count).unknownTotal).toBe(400);
+    expect(splitUnknownCategories([rows[0]!], (row) => row.percent).unknownTotal).toBe(0);
   });
 
-  it("withholds the unknown total when any unclassified share is not available", async () => {
-    const { buildDiamondOverlay } = await import("./landscape-supplements");
-    const overlay = buildDiamondOverlay([
-      { label: "Diamond clients", count: 600, percent: 60 },
-      { label: "Not provided", count: 400, percent: 40 },
-      // The 100 is visible but its share is not: 40% would understate the total.
-      { label: "Unspecified", count: 100, percent: null },
-    ]);
-    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
-    expect(overlay.unknownTotal).toBeNull();
-  });
-
-  it("withholds the unknown total when a known category is suppressed and an unknown total is present", async () => {
-    const { buildDiamondOverlay } = await import("./landscape-supplements");
-    const overlay = buildDiamondOverlay([
-      { label: "Diamond clients", count: 600, percent: 60 },
-      // Under five: as landscapeCount delivers it, the count is masked (null) and so is the share.
-      { label: "Diamond partners", count: null, percent: null },
-      { label: "Not provided", count: 400, percent: 40 },
-    ]);
-    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients", "Diamond partners"]);
-    expect(overlay.rows.find((row) => row.label === "Diamond partners")?.count).toBeNull();
-    // The unknown share (40) is present, but the suppressed category's share sits inside the 100%.
-    expect(overlay.unknownTotal).toBeNull();
-  });
-
-  it("has a zero unknown total when no category is unclassified", async () => {
-    const { buildDiamondOverlay } = await import("./landscape-supplements");
-    const overlay = buildDiamondOverlay([{ label: "Diamond clients", count: 600, percent: 60 }]);
-    expect(overlay.unknownTotal).toBe(0);
+  it("withholds the unknown total when any row of the panel is hidden", async () => {
+    const { splitUnknownCategories } = await import("./landscape-supplements");
+    const known = { label: "Tier one clients", count: 600, percent: 60 };
+    const small = { label: "Tier two clients", count: null, percent: null };
+    const unknown = { label: "Not provided", count: 400, percent: 40 };
+    const split = splitUnknownCategories([known, small, unknown], (row) => row.percent);
+    expect(split.ranked).toEqual([known, small]);
+    expect(split.unknownTotal).toBeNull();
+    expect(
+      splitUnknownCategories([known, { ...unknown, percent: null }], (row) => row.percent)
+        .unknownTotal,
+    ).toBeNull();
   });
 
   it("builds the pyramid overlay from the comparison rollup rows", async () => {

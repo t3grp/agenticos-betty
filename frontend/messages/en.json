@@ -36412,7 +36412,8 @@
     },
     "chart": {
       "showAll": "Show all {count}",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "withheld": "Withheld: {rows}."
     },
     "whatsNew": {
       "figures": {
@@ -37532,45 +37533,24 @@
       }
     },
     "landscape": {
-      "title": "Talent Landscape",
-      "scope": "{country} · {sector}",
       "loading": "Loading workforce landscape…",
       "loadError": "The workforce landscape could not be loaded.",
-      "category": "Category",
-      "count": "Headcount",
-      "percent": "Share of workforce",
-      "ratio": "MD ratio",
       "suppressed": "<5",
       "hidden": "Hidden",
       "unavailable": "Not available",
       "sections": "Talent landscape sections",
-      "missingPanels": "No data for this scope: {panels}.",
-      "ageGender": "Age and gender mix",
-      "ageGenderPlanned": "Planned — awaiting age and gender rows.",
       "structure": "Workforce structure: job family group → job family",
       "matrixValue": "Matrix value",
       "matrixShare": "% of industry",
-      "matrixSelection": "{level} · {industry}: {count} records",
+      "matrixSelection": "Selected: {level}, {industry}",
       "clearSelection": "Clear selection",
-      "matrixUnavailable": "No career level × industry rollup is available for this scope.",
-      "unknownCategories": "Unclassified categories: {categories}",
-      "structureTable": "View structure data",
       "otherGroups": "Other job family groups",
       "otherFamilies": "Other job families",
-      "source": "Source",
-      "target": "Target",
-      "structureUnavailable": "Job-family structure is not available for this scope.",
       "partialStructure": "Only part of the job-family structure is available.",
       "tabs": {
         "shape": "Workforce Shape",
         "organization": "Workforce Mix",
         "risk": "Retention Risk"
-      },
-      "metrics": {
-        "people": "Current employees",
-        "person_skills": "Skill mappings",
-        "learning_enrolments": "Learning enrolments",
-        "job_postings": "Market postings"
       },
       "panels": {
         "partner": "Headcount by Reinvention Partner",
@@ -37597,9 +37577,7 @@
         "managerSpan": "Manager span of control",
         "mobility": "Attrition watch: flight and retention",
         "lifecycle": "Lifecycle signals",
-        "keyTalent": "Key talent retention",
-        "serviceLine": "Service line mix",
-        "workerType": "Worker type mix"
+        "keyTalent": "Key talent retention"
       },
       "hero": {
         "shape": "{country}: Manager and Consultant layers hold {share}% of the career pyramid",
@@ -37622,59 +37600,154 @@
         "talentShape": "Talent shape",
         "earlyTenure": "Early-tenure watch",
         "tenureShelf": "Largest tenure shelf",
-        "managerSpan": "Manager span"
+        "managerSpan": "Manager span",
+        "depthDetail": "{managers} Manager + {consultants} Consultant employees",
+        "leadershipDetail": "Leadership as a share of total headcount",
+        "leadsAt": "{label} leads at {share}",
+        "at": "{label} at {share}",
+        "coreDetail": "Contingent remains visible for borrow and rent planning.",
+        "partnerDetail": "Start exploration from the largest Reinvention Partner load, then drill into profiles.",
+        "talentDetail": "{profile} is the profile to inspect next.",
+        "earlyDetail": "under 2 years · Hire-date basis. Use this band to decide where coaching and retention attention should begin.",
+        "shelfDetail": "in {band} · The largest tenure band sets the baseline for interpreting movement risk.",
+        "spanDetail": "employees under managers with {band} · Span control and tenure shelves frame the retention cleanup."
       },
-      "role": "Role",
       "postings": "Postings",
-      "change": "Change",
-      "roleTrendNote": "Tile size shows postings in the current 30-day window. Colour shows change versus the prior 30 days.",
-      "roleSnapshotNote": "Market snapshot. A prior 30-day comparison is not available.",
-      "roleWindow": "Current window: {start} to {end}",
+      "roleTrendNote": "Live job postings by role, from Market Signals. Tile size is postings in the latest 30 days; colour is the change against the 30 days before.",
+      "roleSnapshotNote": "Top {count} roles by job postings from Market Signals, {start} to {end}. Tile size is postings. There is no earlier month to compare yet, so no change is shown.",
       "contractor": {
         "title": "Contractor capacity",
-        "note": "{country}, all clusters. As of {date}.",
+        "note": "Active contractor assignments for {country}, all clusters, as of {date}. Counts only; no individual, client or supplier details.",
         "active": "Active contractors",
         "ending90": "Ending in 90 days",
-        "share": "{share}% of active contractors",
+        "share": "{share} of active contractors",
         "services": "Contractors by service group",
-        "timing": "Contract end timing"
+        "timing": "Contract end timing",
+        "metric": "Contractors",
+        "unknown": "{total} contractors have no service group recorded, so they are not ranked.",
+        "bands": {
+          "d0_30": "0-30 days",
+          "d31_60": "31-60 days",
+          "d61_90": "61-90 days"
+        }
       },
       "content": {
         "title": "Content counts",
-        "note": "{country}, all clusters. Coverage counts distinct current employees.",
-        "metric": "Content",
-        "rows": "Fact rows",
-        "people": "Employees covered"
+        "person_skills": "Skill mappings",
+        "learning_enrolments": "Learning enrolments",
+        "note": "{country} current employees; rows across {people} people",
+        "noteHidden": "{country} current employees; the number of people is withheld"
       },
       "atp": {
-        "title": "ATP workforce plan",
-        "note": "Ending FTE by management level. Country scope, all clusters."
+        "title": "ATP ending FTE pyramid",
+        "note": "Ending FTE by career level (1 to 13; level 1 is the most senior), FY25 to FY27"
       },
       "comparison": {
-        "title": "Market demand vs internal census",
+        "title": "Market demand vs internal census by role family",
         "supply": "Internal supply",
-        "demand": "External demand",
-        "note": "Market demand comes from external postings; zero demand everywhere means no market data for this scope, not zero demand."
+        "demand": "Market demand",
+        "note": "Internal headcount (supply) against external market demand, by role family."
       },
       "countryDiagnostics": "Country scope, all clusters.",
       "md": {
         "directors": "Managing directors",
         "average": "Overall average",
-        "benchmark": "Non-MD per MD (overall average {ratio})",
+        "benchmark": "Non-MD per MD (dashed line: overall average {ratio})",
         "low": "At/below overall average",
         "medium": "Within 1.3x average",
-        "high": "Beyond 1.3x average"
+        "high": "Beyond 1.3x average",
+        "metric": "Non-MD per MD",
+        "averageDetail": "Non-MD practitioners per MD",
+        "tiers": "MD ratio status by partner",
+        "partner": "{partner} ({count, plural, =1 {# MD} other {# MDs}} of {total})"
       },
       "pyramid": {
-        "noDemand": "No market demand data for this scope — demand is not shown.",
+        "noDemand": "Internal headcount by role family. Market posting data: Not available for this country. Demand is not shown.",
         "mappedFamilies": "Mapped role families",
         "mappedChange": "{change}",
-        "mappedChangePending": "The change is withheld until the past snapshots and today's count are measured the same way."
+        "mappedChangePending": "The change is withheld until the past snapshots and today's count are measured the same way.",
+        "mappedCaption": "Role families with mapped internal headcount"
       },
-      "diamond": {
-        "unknown": "{total} of the workforce has no client coverage recorded, so it is not ranked.",
-        "unknownUnavailable": "The total is withheld, because a share of the workforce with no client coverage recorded is not available."
-      }
+      "countryUnavailable": "{country} data: Not available",
+      "countryUnavailableNote": "Not available for this view and selected scope.",
+      "matrixCount": "Count",
+      "matrixNote": "Headcount by career level and industry scoped independently from the career pyramid. Select a cell to see its detail below; Other / Not shown captures unclassified industry records.",
+      "matrixSelectionNote": "Employee records in this career level and industry cell of the matrix above. The matrix is counted separately from the career pyramid, so its totals can differ from it.",
+      "matrixLevel": "Career level",
+      "matrixIndustry": "Industry",
+      "matrixRecords": "Workforce records",
+      "matrixLess": "Less",
+      "matrixMore": "More",
+      "matrixTotal": "Grand total: {total} records",
+      "matrixTotalHidden": "The grand total is withheld because some cells are hidden.",
+      "structureNote": "Current headcount by job family group and job family: structure, not movement over time. {total} eligible employees; the {groups} largest groups and {families} largest families are named and the rest sit in Other.",
+      "structureNoteHidden": "Current headcount by job family group and job family: structure, not movement over time. The {groups} largest groups and {families} largest families are named and the rest sit in Other.",
+      "structureRow": "{group} → {family}",
+      "structureHidden": "Links under 5 people are not drawn, and node figures leave them out.",
+      "roleTile": "{count} postings",
+      "roleRow": "{role}: {count} postings, change {change}",
+      "roleHidden": "{count, plural, =1 {# role is not shown because its count is withheld.} other {# roles are not shown because their counts are withheld.}}",
+      "roleKey": {
+        "label": "Month-over-month role demand change",
+        "growing": "0% or more: growing",
+        "steady": "−1% to −7%: steady",
+        "declining": "−8% or less: declining"
+      },
+      "worker": {
+        "employee": "Full-time",
+        "contingent": "Contingent"
+      },
+      "metric": {
+        "share": "Share of workforce",
+        "headcount": "Headcount",
+        "people": "People",
+        "span": "Employees covered"
+      },
+      "supOrg": {
+        "oneLevel": "Headcount of the {count} largest Supervisory Organization units, all at {level}",
+        "levels": "Headcount of the largest Supervisory Organization level 3 and 4 units"
+      },
+      "descriptions": {
+        "career": "Career-level basis (CL1-13), HR workforce base headcount",
+        "management": "Management-level group basis: Associate Directors sit in Senior Manager and Associate Managers in Consultant",
+        "tenure": "Hire-date basis, current HR workforce base",
+        "mobility": "Current HR workforce base; the GCP flag splits every employee, programmes count assignees only"
+      },
+      "notes": {
+        "partner": "Job-family detail per partner is not yet available; job family concentration on the Workforce Mix tab shows the firm-wide job mix.",
+        "keyTalent": "Predictive attrition: Not available for this scope. Use tenure bands plus manager-span pressure as the current retention lens."
+      },
+      "unknown": {
+        "partner": "{total} of the workforce has no Reinvention Partner recorded, so it is not ranked.",
+        "employeeType": "{total} of the workforce has no employee type recorded, so it is not ranked.",
+        "jobFamily": "{total} of the workforce has no job family recorded, so it is not ranked.",
+        "jobProfile": "{total} of the workforce has no job profile recorded, so it is not ranked.",
+        "industry": "{total} of the workforce has no industry recorded, so it is not ranked.",
+        "diamond": "{total} of the workforce has no client coverage recorded, so it is not ranked.",
+        "learning": "{total} of the learning rows map to no category, so they are not ranked.",
+        "roleFamily": "{total} people have no role family recorded, so they are not ranked.",
+        "industryClusters": "{total} people have no industry recorded or sit in no mapped cluster, so they are not ranked.",
+        "withheld": "Some of the workforce has no category recorded. The total is withheld, because part of this panel is hidden."
+      },
+      "decision": {
+        "title": "Supply-demand decision field: absorb vs hire",
+        "capabilities": "Capabilities",
+        "capability": "Capability",
+        "demand": "Market demand",
+        "supply": "Internal supply",
+        "decision": "Decision",
+        "supplyAxis": "Internal supply (%) ↑",
+        "demandAxis": "Market demand (%) →",
+        "size": "Bubble size: Internal headcount",
+        "left": "{count, plural, =1 {# capability is left out because its supply or demand is missing or withheld.} other {# capabilities are left out because their supply or demand is missing or withheld.}}",
+        "groups": {
+          "hireUrgently": "Hire urgently",
+          "defend": "Defend",
+          "monitor": "Monitor",
+          "deprioritize": "Deprioritize"
+        }
+      },
+      "structureFlow": "Flow"
     },
     "readiness": {
       "loading": "Loading skills readiness…",

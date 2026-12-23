@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  LandscapeDiamondOverlay,
   LandscapeMatrix,
   LandscapePyramidOverlay,
   LandscapeStructure,
@@ -57,7 +56,7 @@ describe("Landscape charts", () => {
     expect(screen.getByRole("button", { name: "B · Second" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "matrixShare" }));
     expect(screen.getByRole("button", { name: "A · Second" })).toHaveTextContent("hidden");
-    expect(screen.getByRole("button", { name: "A · First" })).toHaveTextContent("33.3%");
+    expect(screen.getByRole("button", { name: "A · First" })).toHaveTextContent("33");
   });
 
   it("never exposes small matrix counts or their derived shares", () => {
@@ -75,107 +74,83 @@ describe("Landscape charts", () => {
     expect(screen.getByRole("button", { name: "B · First" })).toHaveTextContent("hidden");
   });
 
-  it("preserves suppressed links in the accessible structure table", () => {
-    render(
+  it("gives the grand total only when every cell is visible", () => {
+    const cells = [
+      { level: "A", industry: "First", count: 10 },
+      { level: "B", industry: "First", count: 20 },
+    ];
+    const view = render(<LandscapeMatrix cells={cells} />);
+    expect(screen.getByText("matrixTotal")).toBeInTheDocument();
+    view.rerender(<LandscapeMatrix cells={[cells[0]!, { ...cells[1]!, count: 3 }]} />);
+    expect(screen.queryByText("matrixTotal")).toBeNull();
+    expect(screen.getByText("matrixTotalHidden")).toBeInTheDocument();
+  });
+
+  it("lists the drawn flows as text and says when some are hidden", () => {
+    const view = render(
       <LandscapeStructure
         structure={{
-          groupToFamily: [{ source: "Hidden group", target: "Hidden family", count: null }],
+          groupToFamily: [
+            { source: "Group", target: "Family", count: 20 },
+            { source: "Hidden group", target: "Hidden family", count: null },
+          ],
           familyToProfile: [],
           total: null,
           partial: true,
         }}
       />,
     );
-    expect(screen.getByRole("table", { name: "structure" })).toBeInTheDocument();
-    expect(screen.getByText("Hidden group")).toBeInTheDocument();
-    expect(screen.getByText("suppressed")).toBeInTheDocument();
+    expect(screen.getByText("structureRow: 20")).toBeInTheDocument();
+    expect(screen.getByText("structureNoteHidden")).toBeInTheDocument();
+    expect(screen.getByText("structureHidden")).toBeInTheDocument();
     expect(screen.getByText("partialStructure")).toBeInTheDocument();
+    expect(screen.queryByText("Hidden group")).toBeNull();
+    const structure = { groupToFamily: [], familyToProfile: [], total: null, partial: false };
+    view.rerender(
+      <LandscapeStructure
+        structure={{ ...structure, groupToFamily: [{ source: "A", target: "B", count: 3 }] }}
+      />,
+    );
+    expect(screen.getByText("structureHidden")).toBeInTheDocument();
+    view.rerender(<LandscapeStructure structure={structure} />);
+    expect(view.container).toBeEmptyDOMElement();
   });
 
   it("renders the pyramid overlay with supply and demand and a mapped count", () => {
     render(
       <LandscapePyramidOverlay
-        overlay={{
-          rows: [
-            { role: "Synthetic Engineering", supply: 60, demand: 25 },
-            { role: "Synthetic Advisory", supply: 40, demand: 10 },
-          ],
-          hasDemand: true,
-        }}
+        comparison={[
+          { label: "Synthetic Engineering", supply: 60, demand: 25 },
+          { label: "Synthetic Advisory", supply: 40, demand: 10 },
+        ]}
         mapped={{ count: 2, change: { amount: "+1", date: "20 Oct" } }}
       />,
     );
     expect(screen.getByRole("heading", { name: "comparison.title" })).toBeInTheDocument();
-    expect(screen.getByRole("row", { name: "Synthetic Engineering 60 25" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Synthetic Engineering: comparison.supply 60, comparison.demand 25"),
+    ).toBeInTheDocument();
     expect(screen.getByText("comparison.note")).toBeInTheDocument();
+    expect(screen.getByText("pyramid.mappedChange")).toBeInTheDocument();
   });
 
   it("states no market data instead of zero demand when every demand is zero", () => {
     render(
       <LandscapePyramidOverlay
-        overlay={{ rows: [{ role: "Only supply", supply: 10, demand: 0 }], hasDemand: false }}
+        comparison={[{ label: "Only supply", supply: 10, demand: 0 }]}
         mapped={{ count: 1, change: null }}
       />,
     );
     expect(screen.getByText("pyramid.noDemand")).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "comparison.demand" })).toBeNull();
+    expect(screen.getByText("Only supply: 10")).toBeInTheDocument();
+    expect(screen.queryByText(/comparison\.demand/)).toBeNull();
     expect(screen.getByText("pyramid.mappedChangePending")).toBeInTheDocument();
-  });
-
-  it("states unclassified diamond categories instead of ranking them", () => {
-    render(
-      <LandscapeDiamondOverlay
-        rows={[{ label: "Diamond clients", count: 60, percent: 60 }]}
-        unknownTotal={40}
-      />,
-    );
-    expect(screen.getByRole("table", { name: "panels.diamond" })).toBeInTheDocument();
-    expect(screen.getByRole("row", { name: "Diamond clients 60.0% 60" })).toBeInTheDocument();
-    expect(screen.getByText("diamond.unknown")).toBeInTheDocument();
-  });
-
-  it("shows an unavailable share beside its headcount, never the headcount as a share", () => {
-    render(
-      <LandscapeDiamondOverlay
-        rows={[
-          { label: "Diamond clients", count: 60, percent: null },
-          { label: "Diamond partners", count: null, percent: null },
-        ]}
-        unknownTotal={0}
-      />,
-    );
-    expect(screen.getByRole("row", { name: "Diamond clients unavailable 60" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("row", { name: "Diamond partners unavailable suppressed" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("diamond.unknown")).toBeNull();
-  });
-
-  it("withholds the unknown total when a contributing share is not available", () => {
-    render(
-      <LandscapeDiamondOverlay
-        rows={[{ label: "Diamond clients", count: 60, percent: 60 }]}
-        unknownTotal={null}
-      />,
-    );
-    expect(screen.getByText("diamond.unknownUnavailable")).toBeInTheDocument();
-    expect(screen.queryByText("diamond.unknown")).toBeNull();
-  });
-
-  it("keeps the withheld note when no category is ranked", () => {
-    render(<LandscapeDiamondOverlay rows={[]} unknownTotal={null} />);
-    expect(screen.getByText("diamond.unknownUnavailable")).toBeInTheDocument();
-  });
-
-  it("renders nothing for an empty diamond overlay", () => {
-    const { container } = render(<LandscapeDiamondOverlay rows={[]} unknownTotal={0} />);
-    expect(container).toBeEmptyDOMElement();
   });
 
   it("states a failed snapshots read as an error, not as no snapshot yet", () => {
     render(
       <LandscapePyramidOverlay
-        overlay={{ rows: [{ role: "Only supply", supply: 10, demand: 0 }], hasDemand: false }}
+        comparison={[{ label: "Only supply", supply: 10, demand: 0 }]}
         mapped={{ count: 1, change: null }}
         snapshotsError
       />,
@@ -186,10 +161,7 @@ describe("Landscape charts", () => {
 
   it("renders nothing for an empty pyramid overlay", () => {
     const { container } = render(
-      <LandscapePyramidOverlay
-        overlay={{ rows: [], hasDemand: false }}
-        mapped={{ count: null, change: null }}
-      />,
+      <LandscapePyramidOverlay comparison={[]} mapped={{ count: null, change: null }} />,
     );
     expect(container).toBeEmptyDOMElement();
   });

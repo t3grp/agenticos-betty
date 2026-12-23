@@ -141,6 +141,32 @@ describe("Landscape table contract", () => {
   });
 });
 
+const noNativeRows = {
+  career: [],
+  supOrg: [],
+  contractor: [],
+  content: [],
+  retention: [],
+  mdRatio: [],
+  roleDemand: [],
+};
+const syntheticDemographics = (
+  demographics = [
+    { mix_type: "tenure", label: "0-2 years", count: 30, percent: 40 },
+    { mix_type: "tenure", label: "2-5 years", count: 45, percent: 60 },
+    { mix_type: "employee_type", label: "Permanent", count: 75, percent: 100 },
+    { mix_type: "industry", label: "Synthetic industry", count: 75, percent: 100 },
+  ],
+) =>
+  buildLandscapeData({
+    composition: {},
+    metrics: [],
+    structure: {},
+    diagnostics: null,
+    demographics,
+    matrix: [],
+  });
+
 describe("native Landscape projections", () => {
   it("keeps ratios distinct from counts and does not derive withheld role changes", () => {
     const data = buildLandscapeData({
@@ -447,6 +473,47 @@ describe("native Landscape projections", () => {
         { label: "31 to 90 days", count: null, percent: null, pooled: false, withheld: false },
       ],
     });
+  });
+  it("puts contract end bands in time order", () => {
+    const data = attachLandscapeNative(syntheticDemographics(), {
+      ...noNativeRows,
+      contractor: ["d61_90", "d0_30", "d31_60"].map((label) => ({
+        metric: "end_band",
+        label,
+        count: 10,
+      })),
+    });
+    expect(data.contractor?.endBands.map((row) => row.label)).toEqual([
+      "d0_30",
+      "d31_60",
+      "d61_90",
+    ]);
+  });
+  it("leaves the rollup's mixes alone where the native tables do not cover the country", () => {
+    const panels = ["tenure", "employeeType", "industry"];
+    const covered = attachLandscapeNative(syntheticDemographics(), noNativeRows);
+    expect(panels.map((panel) => covered.panels[panel])).toEqual([[], [], []]);
+    const other = attachLandscapeNative(syntheticDemographics(), noNativeRows, false);
+    expect(panels.map((panel) => other.panels[panel]?.length)).toEqual([2, 1, 1]);
+    expect(other.panels.career).toEqual([]);
+  });
+  it("hides a second share when one hidden row could be worked out from the others", () => {
+    const { tenure } = syntheticDemographics([
+      { mix_type: "tenure", label: "0-2 years", count: 60, percent: 60 },
+      { mix_type: "tenure", label: "2-5 years", count: 37, percent: 37 },
+      { mix_type: "tenure", label: "5-10 years", count: 3, percent: 3 },
+    ]).panels;
+    expect(tenure?.map((row) => row.percent)).toEqual([60, null, null]);
+  });
+  it("names the level that every listed Sup-Org unit shares, and only then", () => {
+    const unit = (level: string) => ({ level, org_unit: "Unit " + level, headcount: 20 });
+    const level = (...levels: string[]) =>
+      attachLandscapeNative(syntheticDemographics(), {
+        ...noNativeRows,
+        supOrg: levels.map(unit),
+      }).supOrgLevel;
+    expect(level("Level 3", "Level 3")).toBe("Level 3");
+    expect(level("Level 3", "Level 4")).toBeUndefined();
   });
   it("keeps a unit name with no bracketed manager as the whole name", () => {
     const data = buildLandscapeData({

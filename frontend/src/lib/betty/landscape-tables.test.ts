@@ -68,6 +68,23 @@ describe("Landscape table reads", () => {
     expect(data.structure.partial).toBe(true);
   });
 
+  it("keeps another country's demographic mixes and withholds Singapore's empty snapshot", async () => {
+    tables.dashboard_demographic_mix_rollup = ["SG", "TH"].map((country_code) => ({
+      country_code,
+      mix_type: "tenure",
+      label: "0-2 years",
+      count: 30,
+      percent: 100,
+      sort_order: 1,
+    }));
+    tables.agg_sg_landscape_career = [];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const thailand = await fetchBettyLandscapeFromTables({ country: "TH", sector: "all" });
+    expect(thailand.panels.tenure).toEqual([{ label: "0-2 years", count: 30, percent: 100 }]);
+    const singapore = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(singapore.panels.tenure).toEqual([]);
+  });
+
   it("reads beyond one page rather than truncating a matrix", async () => {
     tables.dashboard_industry_heatmap_count_rollup = Array.from({ length: 101 }, (_, index) => ({
       country_code: "SG",

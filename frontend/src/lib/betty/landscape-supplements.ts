@@ -140,40 +140,40 @@ export async function fetchLandscapeSnapshots(country: string): Promise<BettyRow
   throw new BettyTableError("Landscape snapshot exceeds Tables paging bound");
 }
 
-// Diamond overlay (source: "Client and diamond coverage" workbook chart)
-// Categories that name missing data are stated, not ranked — same rule as
-// the source RankedKnown (isUnknownCategory).
-
 /** Category labels that name missing data rather than a category. */
 export function isUnknownCategory(label: string): boolean {
-  return /^(unspecified|unknown|unclassified|n\/a|none|-|—)$|unmapped|not provided/i.test(
+  return /^(unspecified|unknown|unclassified|n\/a|none|-|—)$|unmapped|not (provided|specified|available|set)/i.test(
     label.trim(),
   );
 }
 
-export type DiamondOverlay = {
-  rows: LandscapePoint[];
+/** Buckets that gather a remainder: listed last, in quiet grey, never as the leading category. */
+export function isRemainderCategory(label: string): boolean {
+  return /^others?\b/i.test(label.trim()) || isUnknownCategory(label);
+}
+
+export type KnownCategories = {
+  ranked: LandscapePoint[];
   /**
-   * Share of the workforce with no client coverage recorded, in percent — the
-   * unit of the source chart (RankedKnown `unit="percent"`), not a headcount.
-   * Null when any contributing category has no share, known or unknown: a total
-   * minus the visible parts would reveal a suppressed value, so the total fails closed.
+   * What the categories that name missing data add up to, in the panel's own unit. Zero when
+   * there are none. Null when any value in the panel is hidden: the total minus the visible
+   * parts would give it away.
    */
   unknownTotal: number | null;
 };
 
-export function buildDiamondOverlay(rows: LandscapePoint[]): DiamondOverlay {
-  const ranked = rows.filter((row) => !isUnknownCategory(row.label));
-  // The source chart is percent-unit: RankedKnown sums the percent column.
-  // A share that is not available is withheld, never summed as zero.
-  const shares = rows.filter((row) => isUnknownCategory(row.label)).map((row) => row.percent);
-  const known = shares.filter((share): share is number => share !== null);
-  // A suppressed known category is missing from the ranked rows, so the total alone would
-  // leak it: any row without a share withholds the total.
-  const anySuppressed = rows.some((row) => row.percent === null);
-  const unknownTotal =
-    !anySuppressed && known.length === shares.length
-      ? known.reduce((total, share) => total + share, 0)
-      : null;
-  return { rows: ranked, unknownTotal };
+/** Categories that name missing data are stated as one total, never ranked. */
+export function splitUnknownCategories(
+  rows: LandscapePoint[],
+  value: (row: LandscapePoint) => number | null,
+): KnownCategories {
+  const unknown = rows.filter((row) => isUnknownCategory(row.label));
+  const ranked = rows.filter((row) => !unknown.includes(row));
+  if (!unknown.length) return { ranked, unknownTotal: 0 };
+  return {
+    ranked,
+    unknownTotal: rows.some((row) => value(row) === null)
+      ? null
+      : unknown.reduce((total, row) => total + value(row)!, 0),
+  };
 }

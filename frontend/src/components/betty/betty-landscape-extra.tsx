@@ -1,26 +1,30 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { ResponsiveContainer, Treemap } from "recharts";
-import type { LandscapeData, LandscapePoint } from "@/lib/betty/landscape";
-import { buildPyramidOverlay, type MappedRoleFamilies } from "@/lib/betty/landscape-supplements";
-import { LandscapePyramidOverlay } from "./betty-landscape-charts";
+import type { ReactNode } from "react";
+import { ResponsiveContainer, Tooltip, Treemap } from "recharts";
 
-const CARD = "betty-panel";
+import { CONTRACT_END_BANDS, type LandscapeData, type LandscapePoint } from "@/lib/betty/landscape";
+import { isUnknownCategory, splitUnknownCategories } from "@/lib/betty/landscape-supplements";
+
+import { AxisBars, RankedBars, unitFormat } from "./betty-exec-charts";
+import { BettyHero, Panel, PanelMetrics, WIDE, type Kpi } from "./betty-exec-parts";
+
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-const percent = new Intl.NumberFormat("en-US", {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
-});
+const percent = unitFormat("percent");
+const ratioText = unitFormat("ratio", true);
+const NOTE = "text-xs tracking-[0.15px] text-[var(--betty-text-muted)]";
 
 export function LandscapeHero({
   data,
   tab,
   country,
+  tabs,
 }: {
   data: LandscapeData;
   tab: string;
   country: string;
+  tabs: ReactNode;
 }) {
   const t = useTranslations("betty.landscape");
   const career = data.panels.career ?? [];
@@ -31,7 +35,7 @@ export function LandscapeHero({
   const consultants = career.find((row) => /^consultant$/i.test(row.label))?.count;
   const depth = managers != null && consultants != null ? managers + consultants : null;
   const widest = [...career]
-    .filter((row) => row.count !== null && !/unknown|unclassified|unmapped/i.test(row.label))
+    .filter((row) => row.count !== null && !isUnknownCategory(row.label))
     .sort((a, b) => b.count! - a.count!)[0];
   const leadership =
     complete && career.some((row) => /md|director/i.test(row.label))
@@ -39,15 +43,40 @@ export function LandscapeHero({
           .filter((row) => /md|director/i.test(row.label))
           .reduce((sum, row) => sum + row.count!, 0)
       : null;
-  const workforce = data.panels.workforce ?? [];
-  const split = workforce.length > 1 && workforce.every((row) => row.percent !== null);
-  const hasTenure = Boolean(data.panels.tenure?.length);
-  const hasSpan = Boolean(data.panels.managerSpan?.length);
+  const top = (key: string, by: "percent" | "count" = "percent") =>
+    [...(data.panels[key] ?? [])]
+      .filter((row) => row.count !== null && !row.withheld)
+      .sort((a, b) => (b[by] ?? b.count!) - (a[by] ?? a.count!))[0];
+  const visible = (row: LandscapePoint | undefined) =>
+    row?.percent != null && !row.withheld
+      ? { label: row.label, share: percent(row.percent) }
+      : null;
+  const read = (row: { label: string; share: string } | null, key: "hero.leadsAt" | "hero.at") =>
+    row ? t(key, row) : t("unavailable");
+
   let title = t("hero.shapeUnavailable", { country });
   let copy = t("hero.shapeCopyUnavailable", { country });
+  let stats: Kpi[] = [
+    {
+      label: t("hero.diamondDepth"),
+      value: depth === null ? t("hidden") : counts.format(depth),
+      detail:
+        managers != null && consultants != null
+          ? t("hero.depthDetail", {
+              managers: counts.format(managers),
+              consultants: counts.format(consultants),
+            })
+          : undefined,
+    },
+    {
+      label: t("hero.leadershipShare"),
+      value: leadership === null || !total ? t("hidden") : percent((leadership / total) * 100),
+      detail: t("hero.leadershipDetail"),
+    },
+  ];
   if (tab === "shape" && complete && total > 0 && depth !== null) {
     title =
-      depth !== null && depth > 0
+      depth > 0
         ? t("hero.shape", { country, share: Math.round((depth / total) * 100) })
         : t("hero.shapeNoMiddle", { country });
     if (widest)
@@ -59,14 +88,40 @@ export function LandscapeHero({
       });
   }
   if (tab === "organization") {
+    const workforce = data.panels.workforce ?? [];
+    const split = workforce.length > 1 && workforce.every((row) => row.percent !== null);
+    const core = visible(workforce.find((row) => /employee|full.time/i.test(row.label)));
+    const profile = top("jobProfile");
     title = t(split ? "hero.mixSplit" : "hero.mix", { country });
     copy = t("hero.mixCopy");
+    stats = [
+      {
+        label: t("hero.coreCapacity"),
+        value: read(core && { ...core, label: t("worker.employee") }, "hero.leadsAt"),
+        detail: t("hero.coreDetail"),
+      },
+      {
+        label: t("hero.partner"),
+        value: read(visible(top("partner")), "hero.at"),
+        detail: t("hero.partnerDetail"),
+      },
+      {
+        label: t("hero.talentShape"),
+        value: read(visible(top("employeeType")), "hero.at"),
+        detail: profile ? t("hero.talentDetail", { profile: profile.label }) : undefined,
+      },
+    ];
   }
   if (tab === "risk") {
+    const tenure = data.panels.tenure ?? [];
+    const hasSpan = Boolean(data.panels.managerSpan?.length);
+    const early = visible(tenure.find((row) => /<\s*2|under\s*2|0-2/i.test(row.label)));
+    const shelf = visible(top("tenure"));
+    const span = top("managerSpan", "count");
     title = t(
-      hasTenure && hasSpan
+      tenure.length && hasSpan
         ? "hero.riskBoth"
-        : hasTenure
+        : tenure.length
           ? "hero.riskTenure"
           : hasSpan
             ? "hero.riskSpan"
@@ -74,82 +129,26 @@ export function LandscapeHero({
       { country },
     );
     copy = t("hero.riskCopy");
+    stats = [
+      {
+        label: t("hero.earlyTenure"),
+        value: early?.share ?? t("unavailable"),
+        detail: t("hero.earlyDetail"),
+      },
+      {
+        label: t("hero.tenureShelf"),
+        value: shelf?.share ?? t("unavailable"),
+        detail: shelf ? t("hero.shelfDetail", { band: shelf.label }) : undefined,
+      },
+      {
+        label: t("hero.managerSpan"),
+        value: span ? counts.format(span.count!) : t("unavailable"),
+        detail: span ? t("hero.spanDetail", { band: span.label }) : undefined,
+      },
+    ];
   }
-  const top = (key: string) =>
-    [...(data.panels[key] ?? [])]
-      .filter((row) => row.count !== null && !row.withheld)
-      .sort((a, b) => (b.percent ?? b.count!) - (a.percent ?? a.count!))[0];
-  const shareText = (row: LandscapePoint | undefined) =>
-    row?.percent != null && !row.withheld
-      ? row.label + " " + percent.format(row.percent) + "%"
-      : t("unavailable");
-  const early = data.panels.tenure?.find((row) => /<\s*2|under\s*2|0-2/i.test(row.label));
-  const span = top("managerSpan");
-  const stats =
-    tab === "organization"
-      ? [
-          [
-            t("hero.coreCapacity"),
-            shareText(data.panels.workforce?.find((row) => /employee|full.time/i.test(row.label))),
-          ],
-          [t("hero.partner"), shareText(top("partner"))],
-          [t("hero.talentShape"), shareText(top("employeeType"))],
-        ]
-      : tab === "risk"
-        ? [
-            [t("hero.earlyTenure"), shareText(early)],
-            [t("hero.tenureShelf"), shareText(top("tenure"))],
-            [
-              t("hero.managerSpan"),
-              span?.count != null
-                ? counts.format(span.count) + " \u00b7 " + span.label
-                : t("unavailable"),
-            ],
-          ]
-        : [];
   return (
-    <header className={CARD}>
-      <p className="mb-2 text-xs font-semibold text-[var(--betty-text-muted)] uppercase">
-        {t("title")}
-      </p>
-      <h1
-        id="betty-landscape-title"
-        className="max-w-4xl text-2xl font-semibold tracking-tight md:text-3xl"
-      >
-        {title}
-      </h1>
-      <p className="mt-3 max-w-4xl text-sm leading-relaxed text-[var(--betty-text-muted)]">
-        {copy}
-      </p>
-      {stats.length > 0 && (
-        <dl className="mt-5 grid gap-4 sm:grid-cols-3">
-          {stats.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-xs text-[var(--betty-text-muted)]">{label}</dt>
-              <dd className="mt-1 text-lg font-semibold">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {tab === "shape" && (
-        <dl className="mt-5 grid grid-cols-2 gap-4">
-          <div>
-            <dt className="text-xs text-[var(--betty-text-muted)]">{t("hero.diamondDepth")}</dt>
-            <dd className="mt-1 text-xl font-semibold">
-              {depth === null ? t("hidden") : counts.format(depth)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-[var(--betty-text-muted)]">{t("hero.leadershipShare")}</dt>
-            <dd className="mt-1 text-xl font-semibold">
-              {leadership === null || !total
-                ? t("hidden")
-                : percent.format((leadership / total) * 100) + "%"}
-            </dd>
-          </div>
-        </dl>
-      )}
-    </header>
+    <BettyHero id="betty-landscape-title" title={title} copy={copy} stats={stats} tabs={tabs} />
   );
 }
 
@@ -160,12 +159,34 @@ type Tile = {
   height?: number;
   depth?: number;
   name?: string;
+  value?: number;
   change?: unknown;
 };
-function DemandTile({ x = 0, y = 0, width = 0, height = 0, depth, name = "", change }: Tile) {
-  if (depth !== 1) return <g />;
-  const fill =
-    typeof change !== "number" ? "var(--betty-series-1)" : change < 0 ? "#be3455" : "#168777";
+
+/** Growing, steady and declining follow the whole-number change, as the key above the tiles reads. */
+function changeTone(change: number): "good" | "steady" | "risk" {
+  const rounded = Math.round(change);
+  return rounded >= 0 ? "good" : rounded <= -8 ? "risk" : "steady";
+}
+
+function signedPercent(change: number) {
+  return (change > 0 ? "+" : "") + percent(change);
+}
+
+function DemandTile({
+  x = 0,
+  y = 0,
+  width = 0,
+  height = 0,
+  depth,
+  name = "",
+  value = 0,
+  change,
+}: Tile) {
+  const t = useTranslations("betty.landscape");
+  if (depth !== 1 || width <= 0 || height <= 0) return <g />;
+  const room = Math.floor((width - 16) / 6.6);
+  const label = name.length <= room ? name : `${name.slice(0, room - 1).trimEnd()}…`;
   return (
     <g>
       <rect
@@ -173,14 +194,22 @@ function DemandTile({ x = 0, y = 0, width = 0, height = 0, depth, name = "", cha
         y={y}
         width={width}
         height={height}
-        fill={fill}
+        rx={4}
+        className="betty-tone-fill"
+        data-tone={typeof change === "number" ? changeTone(change) : "none"}
         stroke="var(--betty-surface)"
-        strokeWidth={3}
+        strokeWidth={2}
       />
-      <title>{name}</title>
-      {width > 85 && height > 35 && (
-        <text x={x + 10} y={y + 22} fill="white" fontSize={12}>
-          {name.slice(0, Math.max(8, Math.floor(width / 7) - 2))}
+      {height > 22 && room >= 4 && (
+        <text x={x + 8} y={y + 20} fill="var(--betty-text)" fontSize={11} fontWeight={700}>
+          {label}
+        </text>
+      )}
+      {width > 86 && height > 42 && (
+        <text x={x + 8} y={y + 38} fill="var(--betty-text-muted)" fontSize={11}>
+          {typeof change === "number"
+            ? signedPercent(change)
+            : t("roleTile", { count: counts.format(value) })}
         </text>
       )}
     </g>
@@ -191,100 +220,77 @@ export function LandscapeRoleDemand({ rows }: { rows: LandscapeData["roleDemand"
   const t = useTranslations("betty.landscape");
   const visible = rows.filter((row) => row.count !== null && !row.withheld);
   const trend = visible.some((row) => row.change !== null);
+  const hidden = rows.length - visible.length;
   return (
-    <article className={CARD + " md:col-span-2"}>
-      <h2 className="font-semibold">{t("panels.roleDemand")}</h2>
-      <p className="mt-2 text-xs text-[var(--betty-text-muted)]">
-        {t(trend ? "roleTrendNote" : "roleSnapshotNote")}
-      </p>
-      {visible.length > 0 && (
-        <div className="mt-4 hidden h-96 md:block" aria-hidden="true">
-          <ResponsiveContainer width="100%" height="100%">
-            <Treemap
-              data={visible.map((row) => ({
-                name: row.label,
-                value: row.count,
-                change: row.change,
-              }))}
-              dataKey="value"
-              nameKey="name"
-              isAnimationActive={false}
-              content={<DemandTile />}
-            />
-          </ResponsiveContainer>
+    <Panel
+      title={t("panels.roleDemand")}
+      description={
+        trend
+          ? t("roleTrendNote")
+          : t("roleSnapshotNote", {
+              count: visible.length,
+              start: rows[0]?.start ?? "",
+              end: rows[0]?.end ?? "",
+            })
+      }
+      className={WIDE}
+    >
+      {trend && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t("roleKey.label")}>
+          <span className="betty-chip" data-tone="good">
+            {t("roleKey.growing")}
+          </span>
+          <span className="betty-chip" data-tone="soft">
+            {t("roleKey.steady")}
+          </span>
+          <span className="betty-chip" data-tone="risk">
+            {t("roleKey.declining")}
+          </span>
         </div>
       )}
-      <table className="mt-4 w-full text-sm">
-        <caption className="sr-only">{t("panels.roleDemand")}</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="py-2 text-left">
-              {t("role")}
-            </th>
-            <th scope="col" className="text-right">
-              {t("postings")}
-            </th>
-            <th scope="col" className="text-right">
-              {t("change")}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr
-              key={row.label + index}
-              className={
-                "border-t border-[var(--betty-border)]" +
-                (index >= 10 ? " hidden md:table-row" : "")
-              }
-            >
-              <th scope="row" className="py-3 pr-3 text-left font-normal">
-                {row.label}
-              </th>
-              <td className="text-right tabular-nums">
-                {row.count === null
-                  ? t(row.withheld ? "hidden" : "suppressed")
-                  : counts.format(row.count)}
-              </td>
-              <td className="text-right tabular-nums">
-                {row.change === null
-                  ? t(row.status === "snapshot" ? "unavailable" : "hidden")
-                  : (row.change > 0 ? "+" : "") + percent.format(row.change) + "%"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows[0] && (
-        <p className="mt-3 text-xs text-[var(--betty-text-muted)]">
-          {t("roleWindow", { start: rows[0].start, end: rows[0].end })}
-        </p>
-      )}
-    </article>
-  );
-}
-
-function CountList({ title, rows }: { title: string; rows: LandscapePoint[] }) {
-  const t = useTranslations("betty.landscape");
-  return (
-    <div className="min-w-0">
-      <h3 className="mb-3 text-sm font-semibold">{title}</h3>
-      <dl className="grid gap-3">
-        {rows.map((row, index) => (
-          <div
-            key={row.label + index}
-            className="flex justify-between gap-4 border-t border-[var(--betty-border)] pt-3 text-sm"
-          >
-            <dt>{row.label}</dt>
-            <dd className="tabular-nums">
-              {row.count === null
-                ? t(row.withheld ? "hidden" : "suppressed")
-                : counts.format(row.count)}
-            </dd>
+      {visible.length > 0 && (
+        <>
+          <div className="hidden h-120 md:block" aria-hidden="true">
+            <ResponsiveContainer width="100%" height="100%">
+              <Treemap
+                data={visible.map((row) => ({
+                  name: row.label,
+                  value: row.count,
+                  change: row.change,
+                }))}
+                dataKey="value"
+                nameKey="name"
+                isAnimationActive={false}
+                content={<DemandTile />}
+              >
+                <Tooltip formatter={(value) => counts.format(Number(value))} />
+              </Treemap>
+            </ResponsiveContainer>
           </div>
-        ))}
-      </dl>
-    </div>
+          <div className="md:hidden">
+            <RankedBars
+              title={t("panels.roleDemand")}
+              rows={visible.map((row) => ({ label: row.label, value: row.count }))}
+              unit="count"
+              metricLabel={t("postings")}
+              limit={10}
+            />
+          </div>
+          <ul className="sr-only">
+            {visible.map((row, index) => (
+              <li key={index}>
+                {t("roleRow", {
+                  role: row.label,
+                  count: counts.format(row.count!),
+                  change: row.change === null ? t("unavailable") : signedPercent(row.change),
+                })}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {hidden > 0 && <p className={`mt-3 ${NOTE}`}>{t("roleHidden", { count: hidden })}</p>}
+    </Panel>
   );
 }
 
@@ -303,36 +309,61 @@ export function LandscapeContractorPanel({
     data.total - data.ending90 >= 5
       ? (data.ending90 / data.total) * 100
       : null;
+  const figure = (value: number | null) => (value === null ? t("hidden") : counts.format(value));
+  const value = (row: LandscapePoint) => (row.withheld ? null : row.count);
+  const text = (row: LandscapePoint) => t(row.withheld ? "hidden" : "suppressed");
+  const { ranked, unknownTotal } = splitUnknownCategories(data.serviceGroups, value);
   return (
-    <article className={CARD + " md:col-span-2"}>
-      <h2 className="font-semibold">{t("contractor.title")}</h2>
-      <p className="mt-2 text-xs text-[var(--betty-text-muted)]">
-        {t("contractor.note", { country, date: data.asOf })}
-      </p>
-      <dl className="my-5 grid grid-cols-2 gap-4">
-        <div>
-          <dt className="text-xs">{t("contractor.active")}</dt>
-          <dd className="mt-1 text-2xl font-semibold">
-            {data.total === null ? t("hidden") : counts.format(data.total)}
-          </dd>
+    <Panel
+      title={t("contractor.title")}
+      description={t("contractor.note", { country, date: data.asOf })}
+      className={WIDE}
+    >
+      <div className="grid min-w-0 gap-4">
+        <PanelMetrics
+          items={[
+            { key: "active", label: t("contractor.active"), value: figure(data.total) },
+            {
+              key: "ending90",
+              label: t("contractor.ending90"),
+              value: figure(data.ending90),
+              detail: share === null ? undefined : t("contractor.share", { share: percent(share) }),
+            },
+          ]}
+        />
+        <div className="grid min-w-0 gap-4 md:grid-cols-2">
+          <div className="min-w-0">
+            <RankedBars
+              title={t("contractor.services")}
+              showTitle
+              rows={ranked.map((row) => ({ label: row.label, value: value(row), text: text(row) }))}
+              unit="count"
+              metricLabel={t("contractor.metric")}
+            />
+            {unknownTotal !== 0 && (
+              <p className={`mt-3 ${NOTE}`}>
+                {unknownTotal === null
+                  ? t("unknown.withheld")
+                  : t("contractor.unknown", { total: counts.format(unknownTotal) })}
+              </p>
+            )}
+          </div>
+          <AxisBars
+            title={t("contractor.timing")}
+            showTitle
+            categories={data.endBands.map((row) =>
+              CONTRACT_END_BANDS.some((band) => band === row.label)
+                ? t(`contractor.bands.${row.label}`)
+                : row.label,
+            )}
+            series={[{ name: t("contractor.metric"), values: data.endBands.map(value) }]}
+            texts={data.endBands.map((row) => (value(row) === null ? text(row) : undefined))}
+            unit="count"
+            metricLabel={t("contractor.metric")}
+          />
         </div>
-        <div>
-          <dt className="text-xs">{t("contractor.ending90")}</dt>
-          <dd className="mt-1 text-2xl font-semibold">
-            {data.ending90 === null ? t("hidden") : counts.format(data.ending90)}
-          </dd>
-          {share !== null && (
-            <p className="mt-1 text-xs">
-              {t("contractor.share", { share: percent.format(share) })}
-            </p>
-          )}
-        </div>
-      </dl>
-      <div className="grid gap-6 md:grid-cols-2">
-        <CountList title={t("contractor.services")} rows={data.serviceGroups} />
-        <CountList title={t("contractor.timing")} rows={data.endBands} />
       </div>
-    </article>
+    </Panel>
   );
 }
 
@@ -345,114 +376,82 @@ export function LandscapeContent({
 }) {
   const t = useTranslations("betty.landscape");
   return (
-    <article className={CARD + " md:col-span-2"}>
-      <h2 className="mb-4 font-semibold">{t("content.title")}</h2>
-      <table className="betty-table">
-        <caption className="sr-only">{t("content.note", { country })}</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="py-2 text-left">
-              {t("content.metric")}
-            </th>
-            <th scope="col" className="px-2 text-right">
-              {t("content.rows")}
-            </th>
-            <th scope="col" className="px-2 text-right">
-              {t("content.people")}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.metric} className="border-t border-[var(--betty-border)]">
-              <th scope="row" className="py-3 text-left font-normal">
-                {row.metric === "person_skills" || row.metric === "learning_enrolments"
-                  ? t("metrics." + row.metric)
-                  : row.metric}
-              </th>
-              <td className="px-2 text-right tabular-nums">
-                {row.count === null
-                  ? t(row.withheld ? "hidden" : "suppressed")
-                  : counts.format(row.count)}
-              </td>
-              <td className="px-2 text-right tabular-nums">
-                {row.people === null ? t("hidden") : counts.format(row.people)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-3 text-xs text-[var(--betty-text-muted)]">
-        {t("content.note", { country })}
-      </p>
-    </article>
+    <Panel title={t("content.title")} className={WIDE}>
+      <PanelMetrics
+        items={rows.map((row) => ({
+          key: row.metric,
+          label:
+            row.metric === "person_skills" || row.metric === "learning_enrolments"
+              ? t(`content.${row.metric}`)
+              : row.metric,
+          value:
+            row.count === null
+              ? t(row.withheld ? "hidden" : "suppressed")
+              : counts.format(row.count),
+          detail:
+            row.people === null
+              ? t("content.noteHidden", { country })
+              : t("content.note", { country, people: counts.format(row.people) }),
+        }))}
+      />
+    </Panel>
   );
 }
 
-export function LandscapeSupplement({
-  data,
-  mapped,
-  snapshotsError = false,
+export function LandscapeLifecycle({
+  rows,
+  className,
 }: {
-  data: LandscapeData;
-  mapped: MappedRoleFamilies;
-  /**
-   * A failed snapshots read (anything but a missing table) is an error, not
-   * "no snapshot old enough yet": the pyramid overlay says so instead of
-   * showing the mapped-change pending copy.
-   */
-  snapshotsError?: boolean;
+  rows: LandscapePoint[];
+  className?: string;
 }) {
   const t = useTranslations("betty.landscape");
-  const fte = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
   return (
-    <>
-      {data.atp.length > 0 && (
-        <article className={CARD + " md:col-span-2"}>
-          <h2 className="font-semibold">{t("atp.title")}</h2>
-          <p className="mt-2 text-xs text-[var(--betty-text-muted)]">{t("atp.note")}</p>
-          <table className="mt-4 w-full text-sm">
-            <thead>
-              <tr>
-                <th scope="col" className="py-2 text-left">
-                  {t("category")}
-                </th>
-                {["FY25", "FY26", "FY27"].map((fy) => (
-                  <th key={fy} scope="col" className="text-right">
-                    {fy}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.atp.map((row) => (
-                <tr key={row.label} className="border-t border-[var(--betty-border)]">
-                  <th scope="row" className="py-3 text-left font-normal">
-                    {row.label}
-                  </th>
-                  {[row.fy25, row.fy26, row.fy27].map((value, index) => (
-                    <td key={index} className="text-right tabular-nums">
-                      {value === null ? t("hidden") : fte.format(value)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </article>
-      )}
-      {data.comparison.length > 0 && (
-        <LandscapePyramidOverlay
-          overlay={buildPyramidOverlay(data.comparison)}
-          mapped={mapped}
-          snapshotsError={snapshotsError}
-        />
-      )}
-    </>
+    <Panel title={t("panels.lifecycle")} className={className}>
+      <PanelMetrics
+        items={rows.map((row, index) => ({
+          key: `${row.label}-${index}`,
+          label: row.label,
+          value:
+            row.count === null || row.withheld
+              ? t(row.withheld ? "hidden" : "suppressed")
+              : counts.format(row.count),
+        }))}
+      />
+    </Panel>
   );
 }
 
-export function LandscapeMdRatio({ rows }: { rows: LandscapePoint[] }) {
+export function LandscapeAtp({ rows }: { rows: LandscapeData["atp"] }) {
+  const t = useTranslations("betty.landscape");
+  return (
+    <Panel title={t("atp.title")} description={t("atp.note")} className={WIDE}>
+      <AxisBars
+        title={t("atp.title")}
+        categories={rows.map((row) => row.label)}
+        series={[
+          { name: "FY25", values: rows.map((row) => row.fy25), color: "var(--betty-chart-2)" },
+          { name: "FY26", values: rows.map((row) => row.fy26), color: "var(--betty-chart-1)" },
+          { name: "FY27", values: rows.map((row) => row.fy27), color: "var(--betty-chart-3)" },
+        ]}
+        texts={rows.map((row) =>
+          row.fy25 === null || row.fy26 === null || row.fy27 === null ? t("hidden") : undefined,
+        )}
+        unit="count"
+        columns
+        metricLabel={t("atp.title")}
+      />
+    </Panel>
+  );
+}
+
+export function LandscapeMdRatio({
+  rows,
+  className,
+}: {
+  rows: LandscapePoint[];
+  className?: string;
+}) {
   const t = useTranslations("betty.landscape");
   const complete =
     rows.length > 0 &&
@@ -467,106 +466,83 @@ export function LandscapeMdRatio({ rows }: { rows: LandscapePoint[] }) {
   const md = complete ? rows.reduce((sum, row) => sum + row.mdCount!, 0) : null;
   const total = complete ? rows.reduce((sum, row) => sum + row.count!, 0) : null;
   const ratio = md && complete ? rows.reduce((sum, row) => sum + row.nonMdCount!, 0) / md : null;
-  const sorted = [...rows].sort((a, b) => (a.value ?? Infinity) - (b.value ?? Infinity));
-  const maximum = Math.max(
-    1,
-    ratio ?? 0,
-    ...rows.map((row) => (row.withheld || row.count === null ? 0 : (row.value ?? 0))),
-  );
-  const display = (value: number | null | undefined) =>
-    value == null
-      ? t("hidden")
-      : "1 : " + new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(value);
+  const value = (row: LandscapePoint) =>
+    row.count === null || row.withheld ? null : (row.value ?? null);
+  const ranked = rows
+    .filter((row) => !isUnknownCategory(row.label))
+    .sort((a, b) => (value(a) ?? Infinity) - (value(b) ?? Infinity));
+  const tier = (row: LandscapePoint) =>
+    row.value! <= ratio! ? "low" : row.value! <= ratio! * 1.3 ? "medium" : "high";
+  const tiers = (["low", "medium", "high"] as const).map((level) => ({
+    level,
+    partners:
+      ratio === null
+        ? []
+        : ranked.filter((row) => value(row) !== null && row.mdCount != null && tier(row) === level),
+  }));
+  const average = ratio === null ? t("hidden") : ratioText(ratio);
   return (
-    <article className={CARD}>
-      <h2 className="mb-4 font-semibold">{t("panels.mdRatio")}</h2>
-      <p className="mb-3 text-xs text-[var(--betty-text-muted)]">{t("countryDiagnostics")}</p>
-      <dl className="mb-5 grid grid-cols-3 gap-3">
-        <div>
-          <dt className="text-xs">{t("md.directors")}</dt>
-          <dd className="mt-1 text-lg font-semibold">
-            {md === null ? t("hidden") : counts.format(md)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs">{t("count")}</dt>
-          <dd className="mt-1 text-lg font-semibold">
-            {total === null ? t("hidden") : counts.format(total)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs">{t("md.average")}</dt>
-          <dd className="mt-1 text-lg font-semibold">{display(ratio)}</dd>
-        </div>
-      </dl>
-      <table className="betty-table">
-        <caption className="sr-only">{t("panels.mdRatio")}</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="pb-3 text-left">
-              {t("category")}
-            </th>
-            <th scope="col" className="pb-3 text-right">
-              {t("ratio")}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((row, index) => (
-            <tr key={row.label + index} className="border-t border-[var(--betty-border)]">
-              <th scope="row" className="py-3 pr-4 text-left font-normal">
-                {row.label}
-                {row.value != null && row.count !== null && !row.withheld && (
+    <Panel title={t("panels.mdRatio")} className={className}>
+      <div className="grid min-w-0 gap-3">
+        <PanelMetrics
+          items={[
+            {
+              key: "directors",
+              label: t("md.directors"),
+              value: md === null ? t("hidden") : counts.format(md),
+            },
+            {
+              key: "headcount",
+              label: t("metric.headcount"),
+              value: total === null ? t("hidden") : counts.format(total),
+            },
+            {
+              key: "average",
+              label: t("md.average"),
+              value: average,
+              detail: t("md.averageDetail"),
+            },
+          ]}
+        />
+        <RankedBars
+          title={t("panels.mdRatio")}
+          rows={ranked.map((row) => ({ label: row.label, value: value(row), text: t("hidden") }))}
+          unit="ratio"
+          sort={false}
+          limit={Infinity}
+          metricLabel={ratio === null ? t("md.metric") : t("md.benchmark", { ratio: average })}
+          reference={ratio ?? undefined}
+        />
+        {ratio !== null && (
+          <ul className="grid gap-2" aria-label={t("md.tiers")}>
+            {tiers
+              .filter((group) => group.partners.length > 0)
+              .map((group) => (
+                <li key={group.level} className="flex min-w-0 flex-wrap items-center gap-2">
                   <span
-                    aria-hidden="true"
-                    className="mt-2 block h-1 rounded bg-[var(--betty-border)]"
+                    className="betty-chip"
+                    data-tone={
+                      group.level === "low" ? "good" : group.level === "medium" ? "watch" : "risk"
+                    }
                   >
-                    <span
-                      className="block h-full rounded bg-[var(--betty-series-1)]"
-                      style={{ width: (row.value / maximum) * 100 + "%" }}
-                    />
+                    {t(`md.${group.level}`)}
                   </span>
-                )}
-              </th>
-              <td className="py-3 text-right align-top tabular-nums">
-                {display(row.count === null || row.withheld ? null : row.value)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {ratio !== null && (
-        <p className="mt-3 text-xs text-[var(--betty-text-muted)]">
-          {t("md.benchmark", { ratio: display(ratio) })}
-        </p>
-      )}
-      {ratio !== null && (
-        <ul className="mt-3 grid gap-2 text-xs">
-          {sorted
-            .filter(
-              (row) =>
-                row.value != null && row.count !== null && !row.withheld && row.mdCount != null,
-            )
-            .map((row) => (
-              <li key={row.label}>
-                {t(
-                  row.value! <= ratio
-                    ? "md.low"
-                    : row.value! <= ratio * 1.3
-                      ? "md.medium"
-                      : "md.high",
-                )}
-                {": " +
-                  row.label +
-                  " (" +
-                  counts.format(row.mdCount!) +
-                  " / " +
-                  counts.format(row.count!) +
-                  ")"}
-              </li>
-            ))}
-        </ul>
-      )}
-    </article>
+                  <span className={NOTE}>
+                    {group.partners
+                      .map((row) =>
+                        t("md.partner", {
+                          partner: row.label,
+                          count: row.mdCount!,
+                          total: counts.format(row.count!),
+                        }),
+                      )
+                      .join(", ")}
+                  </span>
+                </li>
+              ))}
+          </ul>
+        )}
+      </div>
+    </Panel>
   );
 }

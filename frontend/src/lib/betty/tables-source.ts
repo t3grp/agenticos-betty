@@ -411,6 +411,8 @@ export async function fetchBettyLandscapeFromTables(scope: BettyScope): Promise<
     matrix,
   });
   const native = {} as LandscapeNativeRows;
+  // Singapore stays with the native tables even when they hold nothing: an empty snapshot is withheld.
+  let ownsDemographics = scope.country === "SG";
   await Promise.all(
     (Object.keys(LANDSCAPE_NATIVE_TABLES) as (keyof LandscapeNativeRows)[]).map(async (key) => {
       if (key === "mdRatio" && scope.sector !== "all") {
@@ -419,19 +421,19 @@ export async function fetchBettyLandscapeFromTables(scope: BettyScope): Promise<
       }
       const table = LANDSCAPE_NATIVE_TABLES[key];
       const sector = key === "contractor" || key === "content" ? "all" : scope.sector;
-      native[key] = latestLandscapeSnapshot(
-        await landscapeRows(
-          table.name,
-          [...table.columns, "snapshot_at", "scope_marker"],
-          [
-            { column: "country_code", op: "eq", value: scope.country },
-            { column: "sector_scope", op: "eq", value: sector },
-          ],
-        ),
+      const rows = await landscapeRows(
+        table.name,
+        [...table.columns, "snapshot_at", "scope_marker"],
+        [
+          { column: "country_code", op: "eq", value: scope.country },
+          { column: "sector_scope", op: "eq", value: sector },
+        ],
       );
+      if (key === "career" && rows.length > 0) ownsDemographics = true;
+      native[key] = latestLandscapeSnapshot(rows);
     }),
   );
-  const complete = attachLandscapeNative(data, native);
+  const complete = attachLandscapeNative(data, native, ownsDemographics);
   return scope.sector === "all" ? attachLandscapeSupplements(complete, scope.country) : complete;
 }
 

@@ -296,8 +296,8 @@ Object.assign(LANDSCAPE_TABLE_FIXTURES, {
       label: "Synthetic advisory",
       count: 8,
     },
-    { ...syntheticScope, as_of: "2026-11-01", metric: "end_band", label: "0-30 days", count: 5 },
-    { ...syntheticScope, as_of: "2026-11-01", metric: "end_band", label: "31-60 days", count: 5 },
+    { ...syntheticScope, as_of: "2026-11-01", metric: "end_band", label: "d0_30", count: 5 },
+    { ...syntheticScope, as_of: "2026-11-01", metric: "end_band", label: "d31_60", count: 5 },
   ],
   agg_sg_landscape_content: [
     { ...syntheticScope, metric: "person_skills", count: 240, people: 80 },
