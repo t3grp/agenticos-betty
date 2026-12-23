@@ -1,0 +1,165 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import messages from "../../../messages/en.json";
+import { buildScopedMarketData, type MarketData } from "@/lib/betty/market";
+import { marketFixtureRows } from "@/lib/betty/market-fixtures";
+import type { BettyRow } from "@/lib/betty/tables-source";
+import { BettyClients } from "./betty-clients";
+import { BettyMarket } from "./betty-market";
+import { BettyPipeline } from "./betty-pipeline";
+
+const hook = vi.hoisted(() => vi.fn());
+const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
+vi.mock("@/hooks/use-betty-market", () => ({ useBettyMarket: hook }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
+
+const load = (data: MarketData) => hook.mockReturnValue({ isPending: false, isError: false, data });
+const open = (tab: string, page = <BettyMarket moduleId="market" />) => {
+  state.scope = `country=SG&sector=all&tab=${tab}`;
+  return render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      {page}
+    </NextIntlClientProvider>,
+  );
+};
+const card = (name: string) => within(screen.getByRole("region", { name }));
+
+beforeEach(() => {
+  load(buildScopedMarketData(marketFixtureRows("market"), "SG", "market"));
+});
+
+describe("Market Signals page", () => {
+  it.each([
+    ["market", <BettyMarket key="market" moduleId="market" />],
+    ["pipeline", <BettyPipeline key="pipeline" />],
+    ["clients", <BettyClients key="clients" />],
+  ])("shows the same six tabs at /%s and opens on Overview", (moduleId, page) => {
+    open("", page);
+    expect(hook).toHaveBeenCalledWith(moduleId, { country: "SG", sector: "all" });
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Overview",
+      "Employer Reviews120",
+      "Talent Flow & Sentiment",
+      "Job Postings",
+      "Signal Quality",
+      "All charts",
+    ]);
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText(/2026-11-16/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the country in the address when the tab changes", () => {
+    open("overview");
+    fireEvent.click(screen.getByRole("tab", { name: "Job Postings" }));
+    expect(window.location.search).toContain("country=SG");
+    expect(window.location.search).toContain("tab=postings");
+    expect(screen.getByText("360")).toBeInTheDocument();
+  });
+
+  it("prints survey answers as shares of respondents, not a hundredth of them", () => {
+    open("overview");
+    expect(card("Job-seeker sentiment").getAllByRole("listitem")[0]).toHaveTextContent(
+      "Staying57.5%",
+    );
+  });
+
+  it("draws ratings, not review counts, in the country comparison", () => {
+    open("overview");
+    const bars = card("Singapore overall rating against other countries").getAllByRole("listitem");
+    expect(bars.map((bar) => bar.textContent)).toEqual([
+      "Australia4.0",
+      "United Kingdom4.0",
+      "Singapore (latest import, this page)3.5",
+    ]);
+  });
+
+  it("puts unstated postings in the description and leaves one-category splits out", () => {
+    const rows = (slice: string, values: Record<string, unknown>[]): BettyRow[] =>
+      values.map((payload, index) => ({
+        ...marketFixtureRows("market")[1]!,
+        slice_key: slice,
+        row_key: `${slice}-${index}`,
+        payload: JSON.stringify(payload),
+      }));
+    load(
+      buildScopedMarketData(
+        [
+          ...rows("workArrangementSplit", [
+            { work_arrangement: "unknown", posting_count: 50 },
+            { work_arrangement: "on_site", posting_count: 30 },
+            { work_arrangement: "hybrid", posting_count: 20 },
+          ]),
+          ...rows("jobStatusSplit", [{ job_status: "active", posting_count: 100 }]),
+        ],
+        "SG",
+        "market",
+      ),
+    );
+    open("postings");
+    const arrangement = card("Work arrangement");
+    expect(arrangement.getByText(/50 of 100 postings \(50.0%\) don’t state one/)).toBeVisible();
+    expect(arrangement.getAllByRole("listitem").map((bar) => bar.textContent)).toEqual([
+      "On site30",
+      "Hybrid20",
+    ]);
+    expect(screen.queryByRole("region", { name: "Job status" })).not.toBeInTheDocument();
+  });
+
+  it("says withheld, and never the small number", () => {
+    const thin = marketFixtureRows("market").map((row) =>
+      row.slice_key === "postingKpis"
+        ? {
+            ...row,
+            payload: JSON.stringify({
+              posting_count: 40,
+              company_count: 3,
+              source_count: null,
+              skill_count: 12,
+              _withheld_fields: ["source_count"],
+            }),
+          }
+        : row,
+    );
+    load(buildScopedMarketData(thin, "SG", "market"));
+    open("postings");
+    expect(screen.getAllByText("Withheld (<5)")).toHaveLength(2);
+    expect(screen.queryByText("3")).not.toBeInTheDocument();
+  });
+
+  it("separates the review rating from the survey, and explains each suggested action", () => {
+    open("quality");
+    const sentiment = card("Talent sentiment");
+    expect(sentiment.getByText("3.5 of 5")).toBeInTheDocument();
+    expect(sentiment.getByText("42.5%")).toBeInTheDocument();
+    expect(card("Market signal confidence").getByText("73.0%")).toBeInTheDocument();
+    expect(card("Market intelligence digest").getByText(/240 postings/)).toBeInTheDocument();
+  });
+
+  it("filters and sorts review segments in the gallery, which lists all 23 charts", () => {
+    open("data-gallery");
+    expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(23);
+    const segments = card("Brand perception segments");
+    const names = () => segments.getAllByRole("rowheader").map((cell) => cell.textContent);
+    expect(names()).toEqual(["Synthetic engineer", "Synthetic consultant"]);
+    fireEvent.click(segments.getAllByRole("button", { name: "Reviews" })[0]!);
+    expect(names()).toEqual(["Synthetic consultant", "Synthetic engineer"]);
+    fireEvent.change(segments.getByRole("searchbox"), { target: { value: "engin" } });
+    expect(names()).toEqual(["Synthetic engineer"]);
+  });
+
+  it("names the country without figures, even when other countries have reviews", () => {
+    load(buildScopedMarketData(marketFixtureRows("market", "TH"), "SG", "market"));
+    open("overview");
+    expect(screen.getByRole("status")).toHaveTextContent("Singapore data: Not available");
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  });
+
+  it("offers a retry when the read fails", () => {
+    const refetch = vi.fn();
+    hook.mockReturnValue({ isPending: false, isError: true, refetch });
+    open("overview");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+});

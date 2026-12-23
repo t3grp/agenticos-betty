@@ -187,6 +187,39 @@
   background: var(--betty-header-hover);
 }
 
+/* Detail rows behind a chart, closed until asked for. */
+.betty-evidence > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--betty-border-strong);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--betty-text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+.betty-evidence > summary::-webkit-details-marker {
+  display: none;
+}
+.betty-evidence > summary svg {
+  width: 16px;
+  height: 16px;
+}
+.betty-evidence[open] > summary svg {
+  transform: rotate(180deg);
+}
+@media (pointer: coarse) {
+  .betty-evidence > summary {
+    min-height: 44px;
+  }
+}
+
 .betty-tabs {
   position: relative;
   display: flex;
@@ -210,6 +243,7 @@
   color: var(--betty-text);
 }
 .betty-tabs [role="tab"] svg {
+  margin-right: -4px;
   width: 16px;
   height: 16px;
 }
@@ -217,6 +251,18 @@
   font-weight: 500;
   color: var(--betty-accent-600);
   box-shadow: inset 0 -2px 0 var(--betty-accent-600);
+}
+.betty-tab-count {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--betty-text-muted);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.betty-tabs [aria-selected="true"] .betty-tab-count {
+  color: inherit;
 }
 .dark .betty-tabs [aria-selected="true"] {
   color: var(--betty-accent-300);
@@ -249,7 +295,20 @@
     inset -1px 0 0 var(--betty-border),
     inset 0 -1px 0 var(--betty-border);
 }
+/* Inside a card the strip is card content: no second frame, and cell text lines up with the title. */
+.betty-panel .betty-metrics {
+  margin-inline: -20px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: inset(0 1px 1px 0);
+}
 .betty-metrics dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   min-height: 24px;
   font-size: 13px;
   line-height: 18px;
@@ -261,6 +320,9 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--betty-text-muted);
+}
+.betty-metrics dd + dd {
+  margin-top: auto;
 }
 .betty-metrics dd:first-of-type {
   font-size: 24px;
@@ -282,6 +344,10 @@
   white-space: nowrap;
   color: #404040;
   background: #ebebeb;
+}
+.betty-chip[data-tone="soft"] {
+  color: var(--betty-text-muted);
+  background: var(--betty-page);
 }
 .betty-chip[data-tone="good"] {
   color: #3c6300;
@@ -306,6 +372,10 @@
 .dark .betty-chip {
   color: #d4d4d4;
   background: #404040;
+}
+.dark .betty-chip[data-tone="soft"] {
+  color: var(--betty-text-muted);
+  background: var(--betty-page);
 }
 .dark .betty-chip[data-tone="good"] {
   color: #9ae600;

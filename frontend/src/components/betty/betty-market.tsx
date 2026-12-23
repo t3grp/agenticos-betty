@@ -4,34 +4,25 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyMarket } from "@/hooks/use-betty-market";
 import type { MarketModule } from "@/lib/betty/market";
-import { marketPanels, MARKET_TABS, DDSS_TABS } from "@/lib/betty/market-panels";
+import { DDSS_PANELS, DDSS_TABS, MARKET_TABS } from "@/lib/betty/market-panels";
 import { parseBettyScope } from "@/lib/betty/scope";
-import { BettyMarketDepth } from "./betty-market-depth";
+import { MarketEmpty } from "./betty-market-empty";
+import { MarketPage } from "./betty-market-page";
 import { BettyMarketPanel } from "./betty-market-panel";
+import { BettyPageSkeleton, BettyState } from "./betty-state";
 
 export function BettyMarket({
   moduleId,
-  tabs: tabsOverride,
-  defaultTab,
-  showDepth,
   children,
 }: {
   moduleId: MarketModule;
-  /** Dedicated views pass their own tab order; the generic dispatch keeps the source tabs. */
-  tabs?: readonly string[];
-  defaultTab?: string;
-  /** Market + pipeline render the depth status (present vs pending) under the panels. */
-  showDepth?: boolean;
-  /** Dedicated views render their own pending-state notes here. */
+  /** Dedicated views render their own notes here. */
   children?: ReactNode;
 }) {
   const t = useTranslations("betty.market");
   const search = useSearchParams();
   const scope = parseBettyScope(search);
   const query = useBettyMarket(moduleId, scope);
-  const tabs: readonly string[] =
-    tabsOverride ??
-    (moduleId === "clients" ? ["overview"] : moduleId === "ddss-sea" ? DDSS_TABS : MARKET_TABS);
   const urlTab = search.get("tab");
   const [chosen, setChosen] = useState<string | null>(null);
   const [lastUrl, setLastUrl] = useState(urlTab);
@@ -40,37 +31,35 @@ export function BettyMarket({
     setChosen(null);
   }
   const candidate = chosen ?? urlTab;
-  const active = candidate && tabs.includes(candidate) ? candidate : (defaultTab ?? "overview");
   function select(tab: string) {
     setChosen(tab);
     const params = new URLSearchParams(search.toString());
     params.set("tab", tab);
     window.history.replaceState(window.history.state, "", "?" + params.toString());
   }
-  if (query.isPending) return <p role="status">{t("loading")}</p>;
-  if (query.isError) return <p role="alert">{t("loadError")}</p>;
-  if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
-  const panels = marketPanels(moduleId).filter(
-    (panel) => active === "data-gallery" || panel.tabs.includes(active),
-  );
+  if (query.isPending) return <BettyPageSkeleton label={t("loading")} />;
+  if (query.isError)
+    return (
+      <div className="betty-panel">
+        <BettyState kind="error" title={t("loadError")} onRetry={() => void query.refetch()} />
+      </div>
+    );
+  if (scope.sector !== "all") return <MarketEmpty title={t("scopeUnavailable")} />;
+  if (moduleId !== "ddss-sea")
+    return (
+      <MarketPage
+        data={query.data}
+        country={scope.country}
+        tab={MARKET_TABS.find((tab) => tab === candidate) ?? "overview"}
+        onTab={select}
+        tour={moduleId === "market" ? undefined : `betty-${moduleId}`}
+      />
+    );
+  const active = DDSS_TABS.find((tab) => tab === candidate) ?? "overview";
   return (
     <section className="min-w-0 space-y-6">
-      <header
-        data-tour={
-          moduleId === "pipeline" || moduleId === "clients" ? `betty-${moduleId}` : undefined
-        }
-      >
-        <h1 className="text-2xl font-semibold">
-          {t(
-            moduleId === "ddss-sea"
-              ? "ddssTitle"
-              : moduleId === "pipeline"
-                ? "pipelineTitle"
-                : moduleId === "clients"
-                  ? "clientsTitle"
-                  : "marketTitle",
-          )}
-        </h1>
+      <header>
+        <h1 className="text-2xl font-semibold">{t("ddssTitle")}</h1>
         {query.data.snapshot && (
           <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
             {t("snapshot", { date: query.data.snapshot })}
@@ -78,7 +67,7 @@ export function BettyMarket({
         )}
       </header>
       <div className="flex gap-2 overflow-x-auto pb-2">
-        {tabs.map((tab) => (
+        {DDSS_TABS.map((tab) => (
           <button
             key={tab}
             type="button"
@@ -94,24 +83,16 @@ export function BettyMarket({
         <p role="status">{t("empty")}</p>
       )}
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        {panels.map((panel) => {
-          const rows = (query.data.slices[panel.slice] ?? []).filter(
-            (row) => !panel.filter || row.values[panel.filter.field] === panel.filter.value,
-          );
-          return <BettyMarketPanel key={panel.id} panel={panel} rows={rows} />;
-        })}
+        {DDSS_PANELS.filter((panel) => panel.tabs.includes(active)).map((panel) => (
+          <BettyMarketPanel
+            key={panel.id}
+            panel={panel}
+            rows={query.data.slices[panel.slice] ?? []}
+          />
+        ))}
       </div>
-      {showDepth && <BettyMarketDepth data={query.data} />}
       {children}
-      <p className="text-xs text-[var(--betty-text-muted)]">
-        {t(
-          moduleId === "clients"
-            ? "clientsExcluded"
-            : moduleId === "ddss-sea"
-              ? "ddssExcluded"
-              : "excluded",
-        )}
-      </p>
+      <p className="text-xs text-[var(--betty-text-muted)]">{t("ddssExcluded")}</p>
     </section>
   );
 }

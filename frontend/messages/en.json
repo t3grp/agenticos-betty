@@ -38240,14 +38240,8 @@
       "empty": "No aggregate evidence is available for this scope.",
       "hidden": "Withheld (<5)",
       "missing": "—",
-      "category": "Category",
-      "excluded": "Individual postings and individual reviews are excluded.",
       "ddssExcluded": "Individual demand roles are excluded.",
       "snapshot": "Snapshot: {date}",
-      "marketTitle": "Market Signals",
-      "pipelineTitle": "Demand Pipeline",
-      "clientsTitle": "Clients",
-      "clientsExcluded": "Named-client comparison, matched client workforce, highest-demand client, and client role lists are unavailable. This page shows aggregate sector coverage only.",
       "ddssTitle": "DDSS demand command view",
       "tabs": {
         "overview": "Overview",
@@ -38262,28 +38256,21 @@
         "competitor": "Competitor Watch",
         "action": "Action Intel"
       },
+      "rating": "{value} of 5",
+      "notMeasured": "Not measured",
+      "pooled": "Other (<5 each)",
+      "actions": {
+        "prioritize": "Prioritize: accelerate hiring or reskilling",
+        "investigate": "Investigate: review demand before committing hiring or reskilling",
+        "watch": "Watch: keep monitoring posting volume",
+        "notRanked": "Not ranked: postings have no priority sector",
+        "hold": "Hold: insufficient signal",
+        "validateSources": "Validate sources before acting",
+        "unavailable": "Not available"
+      },
+      "ddssDeviation": "In Betty Next, DDSS-SEA is a static page, not a module. BettyOS serves it as a module.",
+      "category": "Category",
       "panels": {
-        "clientSectorCoverage": "Company coverage by sector",
-        "clientSectorDemand": "Sector hiring demand",
-        "snapshot": "Market snapshot",
-        "workforce": "Workforce trend",
-        "locations": "Employees by location",
-        "flow": "Talent flow",
-        "sentiment": "Job-seeker sentiment",
-        "competitors": "Competitor watch",
-        "reviews": "Employer review pulse",
-        "subscores": "Sub-scores by country",
-        "reviewTrend": "Overall rating by quarter",
-        "tension": "Tension signals",
-        "postingKpis": "Job posting figures",
-        "flags": "Skill signal flags",
-        "sectorReview": "Sector tag review",
-        "salary": "Advertised pay by role family",
-        "salaryCoverage": "Advertised pay coverage",
-        "roleTrend": "Role demand heatmap",
-        "leadership": "Leadership confidence",
-        "qualitySentiment": "Talent sentiment",
-        "coverage": "Sentiment evidence coverage",
         "totals": "DDSS demand command view",
         "statuses": "Role status composition",
         "channels": "Fulfilment channel composition",
@@ -38297,20 +38284,6 @@
         "projections": "Projection analysis",
         "diagnostics": "Diagnostic evidence",
         "actions": "Action demand signals",
-        "families": "Role family demand",
-        "arrangement": "Work arrangement",
-        "employment": "Employment type",
-        "priorities": "Posting volume by priority signal",
-        "status": "Job status",
-        "source": "Source coverage by type",
-        "companies": "Top hiring companies",
-        "companySector": "Company sector",
-        "companyCountry": "Company country",
-        "skill": "Top skills",
-        "school": "Top schools",
-        "title": "Job title momentum",
-        "tenure": "Current vs former employees",
-        "benchmark": "Overall rating against other countries",
         "recruitingStatus": "Recruiting status mix",
         "recruitingSkills": "Recruiting skill demand",
         "recruitingClients": "Recruiting client hotspots",
@@ -38321,55 +38294,9 @@
         "hotspots": "Client demand hotspots",
         "clientPressure": "Priority client pressure",
         "ddssPressure": "Skills under DDSS pressure",
-        "actionChannels": "Action channel mix",
-        "employeeViews": "Employee-review segments",
-        "signalConfidence": "Market signal confidence",
-        "digest": "Market intelligence digest",
-        "takeaways": "Sentiment takeaways"
+        "actionChannels": "Action channel mix"
       },
       "fields": {
-        "employee_count": "Employees",
-        "open_job_count": "Open jobs",
-        "hire_count": "Hires",
-        "attrition_rate": "Attrition",
-        "one_year_growth_rate": "One-year growth",
-        "departure_count": "Departures",
-        "employee_share": "Share",
-        "one_year_hire_count": "Hires",
-        "flow_count": "People moved",
-        "net_change": "Net change",
-        "metric_value": "Respondents",
-        "demand_overlap_count": "People moved",
-        "talent_flow_share": "Share of moves",
-        "review_count": "Reviews",
-        "average_overall_rating": "Review rating",
-        "overall_avg": "Overall rating",
-        "work_life_balance_avg": "Work-life balance",
-        "culture_and_values_avg": "Culture and values",
-        "career_opportunities_avg": "Career opportunities",
-        "compensation_and_benefits_avg": "Compensation and benefits",
-        "senior_leadership_avg": "Senior leadership",
-        "recruiting_urgency_score": "Recruiting urgency",
-        "poaching_intensity_score": "Poaching intensity",
-        "tension_score": "Score",
-        "value_count": "Employees",
-        "posting_count": "Postings",
-        "company_count": "Companies",
-        "source_count": "Sources",
-        "skill_count": "Skills",
-        "ai_related_postings": "AI",
-        "data_related_postings": "Data",
-        "cloud_related_postings": "Cloud",
-        "security_related_postings": "Security",
-        "review_required_count": "Needs human review",
-        "auto_confirmed_count": "Auto-confirmed",
-        "pay_posting_count": "Postings with pay",
-        "pay_p25": "25th percentile",
-        "pay_median": "Median",
-        "pay_p75": "75th percentile",
-        "current_count": "Current 30 days",
-        "prior_count": "Prior 30 days",
-        "average_senior_leadership": "Senior leadership",
         "demand_roles": "Demand roles",
         "overdue_roles": "Overdue roles",
         "critical_roles": "Critical roles",
@@ -38384,42 +38311,528 @@
         "priority_account_count": "Priority account roles",
         "value": "Value",
         "aging_roles": "30+ aging",
-        "records": "Records",
-        "confidence_score": "Source confidence",
-        "score": "Rating",
-        "rating_count": "Ratings",
-        "diversity_and_inclusion_avg": "Diversity and inclusion",
-        "market_momentum_score": "Share of postings",
-        "suggested_action": "Suggested action"
+        "score": "Rating"
       },
-      "rating": "{value} of 5",
-      "notMeasured": "Not measured",
-      "pooled": "Other (<5 each)",
-      "actions": {
-        "prioritize": "Prioritize: accelerate hiring or reskilling",
-        "investigate": "Investigate: review demand before committing hiring or reskilling",
-        "watch": "Watch: keep monitoring posting volume",
-        "notRanked": "Not ranked: postings have no priority sector",
-        "hold": "Hold: insufficient signal",
-        "validateSources": "Validate sources before acting",
-        "unavailable": "Not available"
+      "country": "Country",
+      "sector": "Sector",
+      "roleFamily": "Role family",
+      "value": "Value",
+      "notSpecified": "Not specified",
+      "scoreWithCount": "{score} (n={count})",
+      "tabsLabel": "Market signals views",
+      "noData": "{country} data: Not available",
+      "noDataDetail": "No LinkedIn, Glassdoor or job-seeker survey figures are loaded for {country}.",
+      "snapshotTag": "Snapshot",
+      "aggregateTag": "Aggregate only",
+      "sectors": {
+        "mnc": "MNC clients",
+        "hps": "Health & public service",
+        "big": "Banking, insurance & GLCs"
       },
-      "depth": {
-        "title": "Market depth",
-        "jobPostings": "Job postings",
-        "glassdoorReviews": "Glassdoor employer reviews",
-        "talentFlowSentiment": "Talent flow & sentiment",
-        "signalQuality": "Signal quality",
-        "dataGallery": "Data gallery",
-        "sentimentWordCloud": "Sentiment word cloud",
-        "marketOutlook": "Market outlook run",
-        "rawTables": "Raw tables read",
-        "present": "Available",
-        "pending": "Pending — no Tables producer",
-        "note": "Depth items marked pending have a source endpoint but no BettyOS equivalent yet. Nothing here is estimated."
+      "coverage": "{country} figures cover {families}.",
+      "families": {
+        "headcount": "LinkedIn headcount and hiring",
+        "flow": "talent flow",
+        "reviews": "Glassdoor reviews",
+        "sentiment": "job-seeker sentiment",
+        "tension": "skill tension"
       },
-      "ddssDeviation": "In Betty Next, DDSS-SEA is a static page, not a module. BettyOS serves it as a module.",
-      "clientsPending": "Client identity needs an account/country visibility decision; named-client rows are not imported."
+      "verdict": {
+        "grew": "The company’s LinkedIn headcount in {country} grew by {count} over 12 months",
+        "fell": "The company’s LinkedIn headcount in {country} fell by {count} over 12 months",
+        "flat": "The company’s LinkedIn headcount in {country} was flat over 12 months",
+        "openJobs": "The company has {count, plural, one {# role} other {# roles}} open on LinkedIn in {country}",
+        "rating": "Glassdoor reviewers rate the company in {country} {rating} across {count, plural, one {# review} other {# reviews}}",
+        "tension": "{skill} has the highest talent-market tension in {country}, at {score} out of 100",
+        "none": "No market verdict for {country}: no headcount, hiring, review or skill-tension figures are available"
+      },
+      "metrics": {
+        "employees": "Employees",
+        "respondents": "Respondents",
+        "people": "People",
+        "moved": "People moved",
+        "score": "Score",
+        "reviews": "Reviews",
+        "postings": "Postings"
+      },
+      "evidence": {
+        "employers": "{count, plural, one {# employer} other {# employers}}",
+        "competitors": "{count, plural, one {# competitor} other {# competitors}}",
+        "countries": "{count, plural, one {# country} other {# countries}}",
+        "quarters": "{count, plural, one {# quarter} other {# quarters}}",
+        "rows": "{count, plural, one {# row} other {# rows}}"
+      },
+      "kpis": {
+        "label": "{country} key figures",
+        "employees": "Employees",
+        "employeesDetail": "LinkedIn headcount, not the Betty workforce base",
+        "openJobs": "Open jobs",
+        "openJobsDetail": "Roles open on LinkedIn",
+        "attrition": "Attrition",
+        "attritionShare": "Share of headcount who left in 12 months",
+        "attritionDetail": "{count, plural, one {# person} other {# people}} left in 12 months",
+        "rating": "Review rating",
+        "ratingAverage": "Glassdoor average",
+        "ratingDetail": "Glassdoor average of {count, plural, one {# review} other {# reviews}}"
+      },
+      "workforce": {
+        "title": "Workforce trend",
+        "titleLocations": "Workforce trend and locations",
+        "description": "Headcount movement from the LinkedIn workforce report.",
+        "net": "Net change (12 months)",
+        "netShort": "Hires less departures",
+        "netDetail": "{hires} hires less {departures} departures",
+        "sixMonths": "Growth (6 months)",
+        "twelveMonths": "Growth (12 months)",
+        "change": "Change in headcount",
+        "movement": "Hires and departures (12 months)",
+        "movementLabel": "Hires and departures over 12 months: {hires} hires, {departures} departures",
+        "hires": "Hires",
+        "departures": "Departures",
+        "people": "People",
+        "byLocation": "Employees by location"
+      },
+      "flow": {
+        "title": "Talent flow",
+        "description": "Employers the company hired people from, and lost people to.",
+        "table": "Talent flow by employer",
+        "employer": "Employer",
+        "direction": "Direction",
+        "netChange": "Net change",
+        "gained": "Hired from",
+        "lost": "Departed to",
+        "balanced": "Balanced",
+        "hiredFrom": "Hired from",
+        "departedTo": "Departed to",
+        "hiredCount": "{count} hired from",
+        "departedCount": "{count} departed to",
+        "others": "Other employers ({count})",
+        "company": "Company, {country}",
+        "totals": "{gained} in, {lost} out",
+        "net": "Net {change}",
+        "diagram": "Talent flow for {company}: employers hired from, and employers departed to",
+        "note": "Counts are people who moved between the company and the employers shown.",
+        "noteCoverage": "Counts are people who moved between the company and the employers shown ({gained} of {hires} hires and {lost} of {departures} departures in 12 months).",
+        "cohorts": "Arrivals and departures are separate cohorts; no employer-to-employer path through the company is implied.",
+        "excluded": "{count, plural, one {# employer} other {# employers}} without a gross hire or departure count {count, plural, one {is} other {are}} left out.",
+        "withheld": "Moves by fewer than 5 people are withheld.",
+        "tooFew": "Too few employers record gross hires or departures to draw the flow, so net change per employer is shown instead.",
+        "none": "No employer records enough moves to draw the flow.",
+        "netChart": "Net talent flow by employer",
+        "netRow": "{employer}: {change}"
+      },
+      "jobSeekers": {
+        "title": "Job-seeker sentiment",
+        "description": "Share of Michael Page Talent Trends respondents giving each answer."
+      },
+      "competitors": {
+        "title": "Competitor watch: people moved",
+        "titleAsOf": "Competitor watch: people moved, as of {month}",
+        "description": "People moving between the company and each competitor, a proxy for overlapping talent demand. Counted from the competitor-watch snapshot, separately from the talent flow above, so the figures can differ.",
+        "chart": "People moving to or from each competitor",
+        "table": "Competitor watch",
+        "name": "Competitor",
+        "share": "Share of moves"
+      },
+      "tension": {
+        "title": "Tension signals",
+        "description": "Skills ranked by recruiting urgency and poaching intensity, scored out of 100.",
+        "tag": "Actionable watch",
+        "chart": "Talent-market tension score",
+        "horizons": "Action horizon by skill"
+      },
+      "scores": {
+        "overall": "Overall",
+        "work_life_balance": "Work-life balance",
+        "culture_and_values": "Culture & values",
+        "diversity_and_inclusion": "Diversity & inclusion",
+        "career_opportunities": "Career opportunities",
+        "compensation_and_benefits": "Compensation & benefits",
+        "senior_leadership": "Senior leadership"
+      },
+      "pulse": {
+        "title": "Employer review pulse",
+        "description": "Glassdoor ratings and review volume by employee segment.",
+        "descriptionTotals": "Glassdoor ratings and review volume, overall and by employee segment.",
+        "reviewsDetail": "Glassdoor reviews in total",
+        "average": "Average rating",
+        "averageDetail": "Overall rating across all reviews",
+        "currentDetail": "Reviews by current employees",
+        "formerDetail": "Reviews by people who have left",
+        "ratings": "Average rating by employee segment",
+        "marker": "Rating (dashed line: overall rating {rating})",
+        "outOf": "Out of 5",
+        "overallRating": "Overall rating",
+        "counts": "Reviews by employee segment",
+        "noSegments": "Employee segments: Not available",
+        "noSegmentsDetail": "The Glassdoor review aggregate for {country} has no ratings or review counts by employee segment.",
+        "empty": "Employer reviews: Not available",
+        "emptyDetail": "No Glassdoor review ratings or employee-segment figures are loaded for {country}."
+      },
+      "subScores": {
+        "title": "Sub-scores by country",
+        "description": "Average Glassdoor rating out of 5, overall and by category, for the three imported countries. A category with fewer than {minimum} ratings is left blank."
+      },
+      "trend": {
+        "title": "Overall rating by quarter",
+        "description": "Average overall Glassdoor rating per quarter, last 12 quarters. A gap in a line means that quarter had fewer than {minimum} reviews.",
+        "quarter": "Quarter"
+      },
+      "tenure": {
+        "title": "Current vs former employees, {country}",
+        "description": "Average rating out of 5 from current (n={current}) and former (n={former}) employees.",
+        "current": "Current employees",
+        "former": "Former employees",
+        "gap": "Gap",
+        "tooFew": "Fewer than {minimum} reviews",
+        "table": "Current and former employee ratings by country"
+      },
+      "benchmark": {
+        "title": "Overall rating against other countries",
+        "titleOwn": "{country} overall rating against other countries",
+        "description": "Average overall Glassdoor rating out of 5 for the company. Other countries are a snapshot, limited to countries with at least {minimum} reviews; Singapore, Thailand and Indonesia come from the latest import.",
+        "liveOnly": "Average overall Glassdoor rating out of 5 for the company. Global benchmark data is not loaded, so only the imported countries are shown.",
+        "tag": "Global benchmark",
+        "average": "Average rating",
+        "own": "{country} (latest import, this page)",
+        "live": "{country} (latest import)",
+        "table": "Glassdoor ratings by country with review counts"
+      },
+      "signals": {
+        "linkedin": "LinkedIn Talent Insights — {country}",
+        "linkedinLead": "Workforce movement and talent-flow signals for {country}.",
+        "survey": "Michael Page — Talent Trends",
+        "surveyLead": "Job-seeker sentiment for {country}.",
+        "glassdoor": "Glassdoor employee reviews",
+        "glassdoorLead": "Market signals from Glassdoor employee reviews for {country}.",
+        "net": "Net talent flow by employer — {country}",
+        "skills": "Top skills — {country}",
+        "schools": "Top schools — {country}",
+        "titles": "Job-title signals — {country}",
+        "competitors": "People moving to or from each competitor — {country}",
+        "tension": "Talent-market tension — {country}",
+        "sentiment": "Market sentiment — {country}",
+        "segments": "Employee-review segments — {country}",
+        "headcount": "Headcount on LinkedIn",
+        "experience": "Median experience {years} years",
+        "hires": "Hires (12 months)",
+        "hiresShare": "{share} of headcount",
+        "joined": "People who joined",
+        "attrition": "Attrition (12 months)",
+        "attritionShare": "Share of headcount who left",
+        "left": "{count, plural, one {# person} other {# people}} left",
+        "empty": "Talent flow and sentiment: Not available",
+        "emptyDetail": "No LinkedIn, job-seeker survey or employee-segment figures are loaded for {country}."
+      },
+      "postings": {
+        "empty": "Job posting data: Not available",
+        "emptyDetail": "No postings from job sites are loaded for {country}.",
+        "noFigures": "Job posting figures: Not available",
+        "postings": "Job postings",
+        "companies": "Companies",
+        "sources": "Sources",
+        "skills": "Distinct skills",
+        "families": "Role family demand",
+        "clusters": "Skill cluster demand",
+        "arrangement": "Work arrangement",
+        "employment": "Employment type",
+        "notStated": "{missing} of {total} postings ({share}) don’t state one.",
+        "flags": "Skill signal flags",
+        "tags": {
+          "ai": "AI-related",
+          "data": "Data-related",
+          "cloud": "Cloud-related",
+          "security": "Security-related"
+        },
+        "priorities": "Posting volume by priority signal",
+        "status": "Job status",
+        "coverage": "Source coverage by type",
+        "employers": "Top hiring companies",
+        "employersDescription": "Live postings by employer.",
+        "sector": "Company sector",
+        "sectorDescription": "Hiring companies by sector tag.",
+        "country": "Company country",
+        "countryDescription": "Hiring companies by headquarters country.",
+        "review": "Sector tag review",
+        "reviewDescription": "Postings whose sector tag still needs a reviewer, against those confirmed automatically.",
+        "needsReview": "Needs review",
+        "confirmed": "Confirmed",
+        "descriptions": {
+          "arrangement": "Live postings by work arrangement.",
+          "clusters": "Live postings by skill cluster.",
+          "coverage": "Live postings by source type.",
+          "employment": "Live postings by employment type.",
+          "families": "Live postings by role family. Other is postings outside the named families.",
+          "flags": "Postings tagged AI, data, cloud or security related.",
+          "priorities": "Skill priority tagged on live job postings.",
+          "status": "Live postings by status."
+        },
+        "details": {
+          "postings": "Live postings in this country",
+          "companies": "Employers with live postings",
+          "sources": "Job sites supplying postings",
+          "skills": "Skills tagged on postings"
+        }
+      },
+      "pay": {
+        "title": "Advertised pay by role family",
+        "share": "{priced} of {total} postings ({share}) state pay.",
+        "shareHidden": "The number of postings that state pay is withheld (<5).",
+        "note": "Pay is per month, in each posting’s own currency. Postings don’t state a pay period. Pay above SGD 100,000 (converted) is read as annual and divided by 12; the rest is read as monthly.",
+        "empty": "Advertised pay: Not available",
+        "emptyDetail": "A role needs at least 5 priced postings in one currency to show a range.",
+        "currency": "Currency",
+        "median": "Median per month",
+        "middle": "Middle half",
+        "postings": "Postings with pay",
+        "range": "{low} to {high}"
+      },
+      "confidence": {
+        "title": "Market signal confidence",
+        "description": "How far the job-posting sources can be trusted: each source’s confidence rating, weighted by the postings it contributes.",
+        "blended": "Blended confidence",
+        "sources": "{count, plural, one {# job-posting source} other {# job-posting sources}}",
+        "empty": "Market signal confidence: Not available",
+        "emptyDetail": "No job-posting sources with a confidence rating are loaded for {country}."
+      },
+      "leadership": {
+        "title": "Leadership confidence",
+        "description": "Glassdoor reviewers’ rating of senior management.",
+        "rating": "Senior management rating",
+        "good": "Good",
+        "mixed": "Mixed",
+        "poor": "Poor",
+        "empty": "Leadership confidence: Not available",
+        "emptyDetail": "No Glassdoor senior-management rating is loaded for {country}."
+      },
+      "talentSentiment": {
+        "title": "Talent sentiment",
+        "description": "Employee reviews and talent survey responses for {country}.",
+        "rating": "Glassdoor overall rating",
+        "reviews": "{count, plural, one {# review} other {# reviews}}",
+        "survey": "Michael Page Talent Trends (% of respondents)",
+        "reason": "Reason to move: {reason}",
+        "empty": "Talent sentiment: Not available",
+        "emptyDetail": "No Glassdoor ratings or Michael Page Talent Trends responses are loaded for {country}."
+      },
+      "takeaways": {
+        "title": "Sentiment takeaways",
+        "description": "Glassdoor ratings by dimension, highest first.",
+        "place": "Rated {rating}, the {place, selectordinal, =1 {highest} one {#st highest} two {#nd highest} few {#rd highest} other {#th highest}} of {count} dimensions",
+        "lowest": "Rated {rating}, the lowest of {count} dimensions",
+        "positive": "Positive",
+        "negative": "Negative",
+        "empty": "The Glassdoor review aggregate has no ratings by dimension for {country}.",
+        "management": "Senior management"
+      },
+      "evidenceCoverage": {
+        "title": "Sentiment evidence coverage",
+        "description": "Records per source platform behind the sentiment readout.",
+        "total": "Total"
+      },
+      "digest": {
+        "title": "Market intelligence digest",
+        "description": "Posting demand by role family and sector, with a suggested action from its share of postings and source confidence.",
+        "share": "Share of postings",
+        "action": "Suggested action",
+        "allRoles": "All roles",
+        "noSector": "Other",
+        "empty": "No job-posting data by role family and sector is available for this scope."
+      },
+      "actionBasis": {
+        "prioritize": "Posting volume: {count, plural, one {# posting} other {# postings}} in this sector and role family (25 or more is Prioritize).",
+        "investigate": "Posting volume: {count, plural, one {# posting} other {# postings}} in this sector and role family (10 to 24 is Investigate).",
+        "watch": "Posting volume: {count, plural, one {# posting} other {# postings}} in this sector and role family (fewer than 10 is Watch).",
+        "notRanked": "Not ranked: postings without a priority sector (Other) are not compared by posting volume.",
+        "hold": "Rule-derived: zero postings in this sector for the current window.",
+        "validateSources": "Rule-derived: blended source confidence {confidence}% is below the 50% action threshold."
+      },
+      "segments": {
+        "table": "Employee review segments",
+        "filterLabel": "Filter employee review segments",
+        "filter": "Filter by segment",
+        "sortLabel": "Sort employee review segments",
+        "sort": "Sort by",
+        "segment": "Segment",
+        "reviews": "Reviews",
+        "overall": "Overall",
+        "current": "Current",
+        "former": "Former",
+        "workLife": "Work-life",
+        "none": "No employee review segments match. Try a different segment name.",
+        "showing": "Showing {shown} of {total}",
+        "more": "Load more"
+      },
+      "gallery": {
+        "groups": {
+          "competitors": "Competitor intelligence",
+          "skills": "Skills intelligence",
+          "snapshot": "Market snapshot",
+          "brand": "Brand perception",
+          "pressure": "Demand pressure"
+        },
+        "surveyShare": "Share of Michael Page survey respondents",
+        "flow": {
+          "title": "Competitor talent flow by company",
+          "description": "Shows the employers the company hires from and loses people to.",
+          "empty": "No talent moves are recorded for {country}.",
+          "company": "Company",
+          "gained": "Talent gained",
+          "lost": "Talent lost",
+          "note": "Arrivals and departures are separate cohorts, each scaled to its own total; no employer-to-employer path through the company is implied. Flows cover all of {country}, not one sector.",
+          "details": {
+            "gained": "Hires from the employers below",
+            "lost": "Departures to the employers below"
+          },
+          "charts": {
+            "gained": "Talent gained: {count} inbound",
+            "lost": "Talent lost: {count} outbound"
+          },
+          "lists": {
+            "gained": "Talent gained by employer ({groups} groups, share of {count})",
+            "lost": "Talent lost by employer ({groups} groups, share of {count})"
+          }
+        },
+        "flowByJob": {
+          "title": "Talent flow by level and job",
+          "description": "Shows talent moves by job title and level.",
+          "empty": "LinkedIn reports talent moves by employer only, not by job title or level."
+        },
+        "skills": {
+          "title": "Top skills in market",
+          "description": "Shows skill ranks and counts for the selected country.",
+          "empty": "No LinkedIn skill rankings are recorded for {country}."
+        },
+        "schools": {
+          "title": "Talent source schools",
+          "description": "Shows school ranks and counts for the selected country.",
+          "empty": "No LinkedIn school rankings are recorded for {country}."
+        },
+        "titles": {
+          "title": "Market title concentration",
+          "description": "Shows title ranks and counts for the selected country.",
+          "empty": "No LinkedIn job-title rankings are recorded for {country}."
+        },
+        "snapshot": {
+          "title": "Live market snapshot",
+          "description": "Shows employee, open-job, attrition, growth and net movement metrics by country.",
+          "empty": "No market figures are recorded for {country}.",
+          "employees": "Employees",
+          "openJobs": "Open jobs",
+          "hires": "Hires",
+          "attrition": "Attrition",
+          "growth": "Growth",
+          "net": "Net movement",
+          "details": {
+            "employees": "Headcount on LinkedIn",
+            "openJobs": "Roles open now",
+            "hires": "Joined in 12 months",
+            "attrition": "Left in 12 months",
+            "growth": "Headcount change, 12 months",
+            "net": "Hires less departures"
+          }
+        },
+        "jobs": {
+          "title": "Market snapshot: jobs and employment",
+          "description": "Shows open roles, AI skills, competitor overlap and employment rate for the selected country.",
+          "empty": "No market figures are recorded for {country}.",
+          "ai": "AI skills",
+          "aiDetail": "Employees listing an AI skill on LinkedIn",
+          "aiNone": "No AI skill among the top LinkedIn skills",
+          "overlap": "Competitor overlap",
+          "overlapDetail": "People moving between the company and named competitors",
+          "employment": "Employment rate",
+          "employmentNone": "No employment-rate source yet"
+        },
+        "preference": {
+          "title": "Skills-based hiring preference",
+          "description": "Shows the percentage of surveyed job seekers who prefer skills-based hiring.",
+          "empty": "No hiring-preference figures are recorded for {country}."
+        },
+        "news": {
+          "title": "Key news",
+          "description": "Shows market or policy news that may change capability demand.",
+          "empty": "No AI strategy or policy news is tracked for {country} yet."
+        },
+        "tradeOffs": {
+          "title": "Trade-offs talent will accept",
+          "description": "Shows the percentage of surveyed job seekers who would give up each factor for a new role.",
+          "empty": "No trade-off figures are recorded for {country}."
+        },
+        "reasons": {
+          "title": "Reasons talent will move",
+          "description": "Shows the percentage of surveyed job seekers who name each reason to move.",
+          "empty": "No reason-to-move figures are recorded for {country}."
+        },
+        "openness": {
+          "title": "Candidate openness to move",
+          "description": "Shows openness, fence-sitting and active-seeker percentages.",
+          "empty": "No job-search openness figures are recorded for {country}."
+        },
+        "sentiment": {
+          "title": "Market sentiment signals",
+          "description": "Shows every job-seeker survey figure for the selected country, highest first.",
+          "empty": "No job-seeker survey figures are recorded for {country}."
+        },
+        "pulse": {
+          "title": "Brand perception pulse",
+          "description": "Shows the employee-review count, overall and sub-ratings, and reviews by job title.",
+          "empty": "No employee-review figures are recorded for {country}.",
+          "titles": "Reviews by job title",
+          "period": "{first} to {last}",
+          "employees": "{current} current and {former} former employees",
+          "level": "Level with the overall rating",
+          "below": "{gap} below the overall rating",
+          "above": "{gap} above the overall rating"
+        },
+        "segments": {
+          "title": "Brand perception segments",
+          "description": "Shows employee reviews for the selected country by segment, in a sortable table of review counts and ratings.",
+          "empty": "No employee-review segments are recorded for {country}."
+        },
+        "dimensions": {
+          "title": "Brand dimension ranking",
+          "description": "Shows the percentage of positive, neutral and negative ratings for each employer-brand dimension, best-rated first.",
+          "empty": "No employer-brand dimension ratings are recorded for {country}."
+        },
+        "competitors": {
+          "title": "Competitor demand overlap",
+          "description": "Shows how many people moved between the company and each named competitor.",
+          "empty": "No competitor figures are recorded for {country}."
+        },
+        "monthly": {
+          "title": "Brand perception trend",
+          "description": "Shows the average employee-review rating by month.",
+          "empty": "No monthly review ratings are recorded for {country}."
+        },
+        "tension": {
+          "title": "Skill tension score",
+          "description": "Shows recruiting urgency and poaching intensity for each in-demand skill, scored out of 100.",
+          "empty": "No skill tension scores are recorded for {country}."
+        },
+        "brandCompetitors": {
+          "title": "Brand perception vs competitors",
+          "description": "Shows the company’s employee-review rating beside the people moving to and from each named competitor.",
+          "empty": "No review or competitor figures are recorded for {country}.",
+          "rating": "Employee rating",
+          "reviews": "From {count, plural, one {# employee review} other {# employee reviews}}"
+        },
+        "sectors": {
+          "title": "Sector demand pulse",
+          "description": "Shows job postings in each priority sector.",
+          "empty": "No sector job postings are recorded for {country}."
+        },
+        "matched": {
+          "title": "Market skills matched to company jobs",
+          "description": "Shows market skills matched to the company job titles that need them.",
+          "empty": "LinkedIn ranks skills and job titles separately, so market skills can’t be matched to company jobs yet."
+        },
+        "wheel": {
+          "title": "AI skill dependency wheel",
+          "description": "Shows skill adjacency so leaders can see which AI capabilities depend on surrounding delivery skills.",
+          "empty": "No AI skill-dependency figures are recorded for this scope."
+        }
+      }
     },
     "shell": {
       "product": "AI Futurist",
@@ -41014,11 +41427,11 @@
       "steps": {
         "betty-pipeline": {
           "title": "Demand Pipeline",
-          "body": "Use the tabs to review country market signals. Individual postings and reviews remain excluded."
+          "body": "Review hiring demand, employer ratings and talent movement by country. This page shows the same signals as Market."
         },
         "betty-clients": {
           "title": "Clients",
-          "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
+          "body": "Review sector demand and employer signals by country. This page shows the same signals as Market."
         },
         "betty-synthesis": {
           "title": "Executive Synthesis",

@@ -3,7 +3,13 @@
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 
-export type BettyTab<Id extends string = string> = { id: Id; label: string; icon?: LucideIcon };
+export type BettyTab<Id extends string = string> = {
+  id: Id;
+  label: string;
+  icon?: LucideIcon;
+  /** A total shown as a badge after the label. */
+  count?: string;
+};
 
 /** betty-next's underlined tab strip: one tab stop, arrow keys move and select, wide strips scroll. */
 export function BettyTabs<Id extends string>({
@@ -55,7 +61,7 @@ export function BettyTabs<Id extends string>({
       className="betty-tabs"
       onKeyDown={move}
     >
-      {tabs.map(({ id, label: text, icon: Icon }) => (
+      {tabs.map(({ id, label: text, icon: Icon, count }) => (
         <button
           key={id}
           type="button"
@@ -66,6 +72,7 @@ export function BettyTabs<Id extends string>({
         >
           {Icon ? <Icon aria-hidden="true" /> : null}
           {text}
+          {count ? <span className="betty-tab-count">{count}</span> : null}
         </button>
       ))}
     </div>

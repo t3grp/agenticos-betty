@@ -19,13 +19,11 @@ export function BettyState({
   return (
     <div
       role={kind === "error" ? "alert" : "status"}
-      className={`grid min-h-28 place-content-center justify-items-center gap-2 p-5 text-center ${kind === "planned" ? "betty-state-planned" : ""}`}
+      className={`grid min-h-36 place-content-center justify-items-center gap-3 p-5 text-center ${kind === "planned" ? "betty-state-planned" : ""}`}
     >
-      <p className="text-sm font-medium">{title}</p>
+      <p className="text-base font-semibold">{title}</p>
       {children ? (
-        <div className="max-w-[60ch] text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
-          {children}
-        </div>
+        <div className="max-w-md text-sm text-[var(--betty-text-muted)]">{children}</div>
       ) : null}
       {onRetry ? (
         <button type="button" className="betty-header-control mt-2" onClick={onRetry}>
