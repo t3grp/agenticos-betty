@@ -75,6 +75,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- Betty Phase 3 now previews offline myScheduling, MMS and ATP imports against the talent spine using synthetic data. No external connections are enabled.
 - Betty Phase 3 core tabs (spine, reconciliations, affordability, routing, briefs, sign-off queue, agents) now read the backend synthetic aggregate `GET /api/v1/betty/phase3/core/synthetic`, computed from the Phase 3 modules behind the existing default-off `BETTY_PHASE3_SYNTHETIC_ENABLED` flag and `betty:view` gate. While the flag is off or the answer is not the labelled synthetic envelope in shape, the console falls back to its fixture and the banner names it as fixture data; fields no module computes render as not computed rather than as invented figures. Synthetic only: nothing persists or commits.
 
 - Betty research chain publication: the installed `betty-research-chain` graph no longer ends at the staged brief. Past a released brief it recomputes guarded findings from the observations table (`betty.research.publish`, privacy floor n>=5 inside), waits for the reviewer named at install to approve that exact snapshot in the approvals queue, requires `betty.research.review_gate` to pass on the complete verified, privacy-passing set, then writes findings and the fingerprint-bound brief to their tables and notifies the reviewer. A refused brief, a rejection, an expiry or a gate hold writes nothing and notifies nobody. The export carries placeholder table and reviewer pins for the installer to replace.

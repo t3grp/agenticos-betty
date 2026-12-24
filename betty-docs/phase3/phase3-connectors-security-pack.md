@@ -53,3 +53,31 @@ exit 0 — all five clean synthetic routes ACCEPT; planted MMS duplicate-PK REJE
 probability quarantine; forbidden-field ATP payload REJECT; stale revenue
 ACCEPT_WITH_QUARANTINE (0 accepted); kill-switch fallback and raw-secret-ref rejection pass.
 Unticked above: real access-list/secret-reference review remains a human task.
+
+## Offline connector imports (#387, lines 32–34)
+
+The existing synthetic security-pack preview includes `offline_imports`.
+It reads three in-memory feeds, checks the connector contract and passes the
+complete snapshot through the talent spine loader. It returns a status,
+received and quarantine counts, and hashes of accepted rows only when the
+whole snapshot reconciles. The validation endpoint remains a preview.
+Its `connector_approved` field cannot select a reader or enable a connection.
+
+| Feed | Source control in addition to row count |
+|---|---|
+| myScheduling | Role count after unique role ID checks |
+| MMS | Sum of expected revenue |
+| ATP | Sum of FTE across all submitted and draft lines |
+
+`phase3_connector_feeds.read_snapshot` takes a read-only page function and
+independent snapshot, row and total controls. The page format is internal.
+Each page must identify the requested route and snapshot and supply canonical
+fields from the table above. The reader stops on an empty page, repeated
+cursor, changed snapshot or excess rows. At most 500 rows are accepted per
+snapshot. A disabled route requests a file extract without reading a page.
+Quarantines, late read failures, duplicate keys and mismatched controls
+release no partial results. No records are stored.
+
+Live acceptance remains open for each source. It needs an approved supplier
+contract and transport, security clearance and a reconciled authorized import.
+The offline preview does not contact providers or schedule a job.
