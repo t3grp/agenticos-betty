@@ -57,7 +57,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # Refresh the Debian runtime packages flagged in the frontend image inventory.
 RUN apt-get update \
  && apt-get install -y --only-upgrade --no-install-recommends \
-    libc-bin libc6 libssl3t64 openssl openssl-provider-legacy zlib1g \
+    libc-bin libc6 libssl3t64 login.defs openssl openssl-provider-legacy passwd zlib1g \
  && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --system --uid 1001 nextjs
