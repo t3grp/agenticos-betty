@@ -122,7 +122,7 @@ async def test_procedure_teaching_follows_the_published_t3_teaching_chain():
         "0497_interactions_model_api",
     )
     # The Betty fork and upstream T3 converge at the explicit merge head.
-    assert scripts.get_heads() == ["0501_merge_betty_v11310"]
+    assert scripts.get_heads() == ["0502_merge_betty_overview"]
 
 
 async def test_upgrade_downgrade_preserves_existing_proposals_and_matches_every_model_column(
