@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing stable platform release tag on main
+        description: Published Betty tag on betty (validation only) or stable platform tag on main
         required: true
         type: string
 permissions:
@@ -21,6 +21,7 @@ jobs:
       tag: ${{ steps.release.outputs.tag }}
       commit: ${{ steps.release.outputs.commit }}
       id: ${{ steps.release.outputs.id }}
+      native: ${{ steps.release.outputs.native }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {fetch-depth: 0, persist-credentials: false}
@@ -28,18 +29,51 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          EVENT_ID: ${{ github.event.release.id }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v1\.[0-9]+\.[0-9]+$ ]]
-          COMMIT=$(git rev-parse --verify "$TAG^{commit}")
-          git merge-base --is-ancestor "$COMMIT" origin/main
+          betty_tag='^v1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-betty\.[1-9][0-9]*$'
+          if [[ "$GITHUB_REPOSITORY" == t3grp/agenticos-betty && "$TAG" =~ $betty_tag ]]; then
+            branch=betty
+          elif [[ "$TAG" =~ ^v1\.[0-9]+\.[0-9]+$ ]]; then
+            branch=main
+          else
+            echo "::error::Expected v1.MINOR.PATCH or a numbered Betty release"
+            exit 1
+          fi
+          COMMIT=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          if ! git merge-base --is-ancestor "$COMMIT" "refs/remotes/origin/$branch"; then
+            echo "::error::$TAG must be merged into $branch"
+            exit 1
+          fi
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
-          jq -e '.draft == false and .prerelease == false' "$RUNNER_TEMP/release.json"
+          id=$(jq -er --arg tag "$TAG" --arg sha "$COMMIT" --arg branch "$branch" '
+            select(.tag_name == $tag and .draft == false and .prerelease == false
+              and (.published_at | type == "string" and length > 0)
+              and ($branch != "betty" or .target_commitish == $sha)
+              and (.id | type == "number" and . > 0 and . == floor)) | .id
+          ' "$RUNNER_TEMP/release.json") || {
+            echo "::error::Expected a published stable release matching $TAG"
+            exit 1
+          }
+          if [[ "$GITHUB_EVENT_NAME" == release && ( "$COMMIT" != "$GITHUB_SHA" || "$id" != "$EVENT_ID" ) ]]; then
+            echo "::error::The tag commit or release ID changed since publication"
+            exit 1
+          fi
+          # Betty ships images. Native versions cannot distinguish Betty revisions,
+          # and the updater and Homebrew tap still target Vstorm (BETTY_FORK.md).
+          if [[ "$GITHUB_REPOSITORY" == t3grp/agenticos-betty ]]; then
+            echo "::notice::Validated $TAG. Skipping native publication for Betty."
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-          echo "id=$(jq -r .id "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
   desktop:
     needs: resolve
+    if: needs.resolve.outputs.native == 'true'
     environment: apps-release
     strategy:
       fail-fast: false
@@ -201,6 +235,7 @@ jobs:
 
   updater:
     needs: [resolve, desktop]
+    if: needs.resolve.outputs.native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {contents: write}
@@ -221,7 +256,7 @@ jobs:
 
   android:
     needs: resolve
-    if: vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'
+    if: needs.resolve.outputs.native == 'true' && vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'
     environment: apps-release
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -282,7 +317,7 @@ jobs:
 
   ios:
     needs: resolve
-    if: vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true' && vars.AGENTICOS_TESTFLIGHT_ENABLED == 'true'
+    if: needs.resolve.outputs.native == 'true' && vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true' && vars.AGENTICOS_TESTFLIGHT_ENABLED == 'true'
     environment: apps-release
     runs-on: macos-latest
     timeout-minutes: 45
@@ -384,6 +419,7 @@ jobs:
   homebrew:
     timeout-minutes: 10
     needs: [resolve, desktop]
+    if: needs.resolve.outputs.native == 'true'
     environment: apps-release
     runs-on: macos-latest
     permissions: {contents: write}
