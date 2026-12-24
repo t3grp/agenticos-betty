@@ -40,7 +40,8 @@ const OWN_SCROLL_PANE =
  * - **`/runs`**, whose history and inspector fill the available viewport.
  *   Activity owns the bottom margin around both independently scrolling panes.
  */
-const OWN_BOTTOM_ROOM = /\/(?:betty|chat|overview|runs|projects\/[^/]+)(?:\/|$)|\/workflows\/[^/]+$/;
+const OWN_BOTTOM_ROOM =
+  /\/(?:betty|chat|overview|runs|projects\/[^/]+)(?:\/|$)|\/workflows\/[^/]+$/;
 
 // Keep shared layouts mounted: keying the frame by pathname also reset their
 // forms, scroll positions and queries, even when only a sibling tab changed.
