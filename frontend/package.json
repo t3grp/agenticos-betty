@@ -168,8 +168,5 @@
     "*.{css,json,md,yml,yaml}": [
       "prettier --write"
     ]
-  },
-  "patchedDependencies": {
-    "next@16.4.6": "patches/next@16.4.6.patch"
   }
 }
