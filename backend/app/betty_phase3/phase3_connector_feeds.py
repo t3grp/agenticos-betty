@@ -111,14 +111,21 @@ def read_snapshot(
         cursor = page.next_cursor
         if cursor is None:
             break
-        if count == expected_rows or not isinstance(cursor, str) or not cursor.strip() or cursor in seen:
+        if (
+            count == expected_rows
+            or not isinstance(cursor, str)
+            or not cursor.strip()
+            or cursor in seen
+        ):
             return Receipt("REJECTED", count)
         seen.add(cursor)
 
     if len(rows) != expected_rows:
         return Receipt("CONTROL_MISMATCH", len(rows))
     # Check duplicate keys across pages and the connector's stricter date rules.
-    validation = pack.validate(name, rows, today=loaded_at.date(), known_account_ids=accounts, known_skill_ids=skills)
+    validation = pack.validate(
+        name, rows, today=loaded_at.date(), known_account_ids=accounts, known_skill_ids=skills
+    )
     if validation["reject"]:
         return Receipt("REJECTED", len(rows))
     if validation["rows_quarantined"]:
@@ -127,7 +134,9 @@ def read_snapshot(
     report = spine.load_extract(
         spine.ExtractKind(name),
         [{key: str(value) for key, value in row.items()} for row in rows],
-        spine.Provenance(name, "synthetic-connector", "", loaded_at.isoformat(), "", route.owner_role),
+        spine.Provenance(
+            name, "synthetic-connector", "", loaded_at.isoformat(), "", route.owner_role
+        ),
         known_accounts=accounts,
         known_skills=skills,
         reference_date=loaded_at.date(),
