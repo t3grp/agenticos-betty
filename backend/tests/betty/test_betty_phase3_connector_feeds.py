@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
+
 from app.betty_phase3 import phase3_connectors_security_pack as pack
 
 if TYPE_CHECKING:
@@ -12,7 +13,9 @@ if TYPE_CHECKING:
 
 
 @pytest.mark.parametrize("name", ["myscheduling", "mms", "atp"])
-def test_preview_imports_each_source_into_the_spine(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_preview_imports_each_source_into_the_spine(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.betty_phase3 import phase3_talent_spine_data_loading as spine
     from app.services import betty_phase3 as service
 
@@ -90,7 +93,9 @@ def test_disabled_route_never_calls_the_reader(monkeypatch: pytest.MonkeyPatch) 
         ("myscheduling", {"rp": "UNKNOWN"}, "REJECTED"),
     ],
 )
-def test_bad_import_returns_no_rows_or_hashes(name: str, change: dict[str, object], status: str) -> None:
+def test_bad_import_returns_no_rows_or_hashes(
+    name: str, change: dict[str, object], status: str
+) -> None:
     from app.betty_phase3.phase3_connector_feeds import Page
 
     row = pack.synthetic_payloads()[name][0] | change
@@ -150,7 +155,9 @@ def test_incomplete_or_mixed_snapshot_discards_first_page(fault: str, status: st
 
 
 @pytest.mark.security
-def test_approval_in_a_validation_request_cannot_start_a_feed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_approval_in_a_validation_request_cannot_start_a_feed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from app.core.exceptions import ConfigurationError
     from app.services import betty_phase3 as service
 
@@ -158,7 +165,9 @@ def test_approval_in_a_validation_request_cannot_start_a_feed(monkeypatch: pytes
     with pytest.raises(ConfigurationError):
         service.connectors_security_synthetic()
     monkeypatch.setenv(service.ENABLED_ENV, "1")
-    request = service.ConnectorsSecurityRequest(data_classification="synthetic", route="mms", connector_approved=True)
+    request = service.ConnectorsSecurityRequest(
+        data_classification="synthetic", route="mms", connector_approved=True
+    )
     result = service.connectors_security_validate(request)
     assert not result.data["connector_enabled_by_this_call"]
     assert "offline_imports" not in result.data
