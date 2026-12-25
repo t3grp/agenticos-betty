@@ -119,6 +119,7 @@ import * as skills from "./skills/[[...path]]/route";
 import * as spend from "./spend/[[...path]]/route";
 import * as stats from "./stats/[[...path]]/route";
 import * as syncSources from "./sync-sources/[[...path]]/route";
+import * as rooms from "./rooms/[[...path]]/route";
 import * as tables from "./tables/[[...path]]/route";
 import * as bettyPhase3 from "./betty/phase3/[[...path]]/route";
 import * as tasks from "./tasks/[[...path]]/route";
@@ -127,6 +128,9 @@ import * as triggers from "./triggers/[[...path]]/route";
 import * as users from "./users/[userId]/route";
 import * as workflowApprovals from "./workflow-approvals/[[...path]]/route";
 import * as workflowLogs from "./workflow-logs/[[...path]]/route";
+import * as presence from "./presence/route";
+import * as person from "./people/[userId]/route";
+import * as myStatus from "./me/status/route";
 import * as workflowRuns from "./workflow-runs/[[...path]]/route";
 import * as workflows from "./workflows/[[...path]]/route";
 import * as userLocale from "./users/me/locale/route";
@@ -137,6 +141,7 @@ import * as consoleExperience from "./users/me/console-experience/route";
 import * as sidebarPromotions from "./users/me/sidebar-promotions/route";
 import * as desktopDismissal from "./users/me/sidebar-promotions/desktop-dismissal/route";
 import * as mySuggestions from "./me/suggestions/[[...path]]/route";
+import * as myOverview from "./me/overview/[[...path]]/route";
 import * as myOnboarding from "./me/onboarding/[[...path]]/route";
 import * as myWatches from "./me/watches/[[...path]]/route";
 import * as voice from "./voice/[[...path]]/route";
@@ -247,6 +252,7 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["spend", spend],
   ["stats", stats],
   ["sync-sources", syncSources],
+  ["rooms", rooms],
   ["tables", tables],
   ["betty/phase3", bettyPhase3],
   ["tasks", tasks],
@@ -264,6 +270,7 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["me/dashboard-layout/presets", dashboardPresets],
   ["me/dashboard-layout/presets/[presetId]", dashboardPreset],
   ["me/suggestions", mySuggestions],
+  ["me/overview", myOverview],
   ["me/watches", myWatches],
 ];
 
@@ -352,6 +359,17 @@ describe("the proxied route mounts", () => {
     expect(response.status).toBe(401);
   });
 
+  it("mounts presence as a read-only forwarder that refuses an unauthenticated request", async () => {
+    const { NextRequest } = await import("next/server");
+
+    expect(Object.keys(presence)).toEqual(["GET"]);
+    const response = await presence.GET(
+      new NextRequest("http://localhost:3000/api/presence?user_ids=u1"),
+    );
+
+    expect(response.status).toBe(401);
+  });
+
   it("mounts a queued run's outcome as a read-only forwarder that refuses an unauthenticated request", async () => {
     const { NextRequest } = await import("next/server");
 
@@ -361,6 +379,30 @@ describe("the proxied route mounts", () => {
     );
 
     expect(response.status).toBe(401);
+  });
+
+  it("mounts a person's card as a read-only forwarder that refuses an unauthenticated request", async () => {
+    const { NextRequest } = await import("next/server");
+
+    expect(Object.keys(person)).toEqual(["GET"]);
+    const response = await person.GET(new NextRequest("http://localhost:3000/api/people/u1"));
+
+    expect(response.status).toBe(401);
+  });
+
+  it("requires authentication to read, set or clear the caller's status", async () => {
+    const { NextRequest } = await import("next/server");
+
+    expect(Object.keys(myStatus).sort()).toEqual(["DELETE", "GET", "PUT"]);
+    for (const [method, handler] of Object.entries(myStatus)) {
+      const response = await handler(
+        new NextRequest("http://localhost:3000/api/me/status", {
+          method,
+          body: method === "PUT" ? "{}" : undefined,
+        }),
+      );
+      expect(response.status).toBe(401);
+    }
   });
 
   it("mounts one forwarder per file rather than sharing an instance", () => {

@@ -8,8 +8,10 @@ from app.core.permissions import OrgRoleName
 from app.schemas.base import BaseSchema
 
 NAVIGATION_ITEM_IDS = (
+    "overview",
     "today",
     "chat",
+    "rooms",
     "inbox",
     "agentMessages",
     "allApps",

@@ -1,6 +1,6 @@
 {
   "name": "agenticos-frontend",
-  "version": "1.131.0",
+  "version": "1.132.0",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
@@ -135,7 +135,6 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
-    "es-toolkit": "^1.53.1",
     "zod": "4.6.6",
     "undici": "8.14.1",
     "nanoid": "^3.3.18",
@@ -158,7 +157,8 @@
       "katex": "^0.18.2"
     },
     "semver@^6.3.1": "^6.3.2",
-    "semver@^7.0.0": "^7.8.6"
+    "semver@^7.0.0": "^7.8.6",
+    "es-toolkit": "^1.53.1"
   },
   "lint-staged": {
     "*.{js,ts,jsx,tsx,mdx}": [
