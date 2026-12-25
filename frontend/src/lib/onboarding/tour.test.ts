@@ -91,6 +91,7 @@ const BUILDER_STEPS = [
   "agent-knowledge",
   "agent-skills",
   "agent-limits",
+  "agent-approval-reviewer",
   "agent-availability",
   "agent-background",
   "agent-evals",
@@ -389,6 +390,7 @@ describe("stepsForPage", () => {
   });
 
   it("returns every highlight on a standalone page — launch and '?'-only — never an interstitial", () => {
+    expect(stepsForPage(ROUTES.ROOM, () => true).map((step) => step.id)).toContain("chat-rooms");
     expect(stepsForPage(ROUTES.CHAT, () => true).map((step) => step.id)).toEqual([
       "chat-start",
       "chat-message-search",
@@ -559,8 +561,29 @@ describe("stepsForPage", () => {
       "agents-filters",
       "agents-system",
       "agent-assistant-strip",
+      "agent-approval-reviewer",
       "agent-test",
     ]);
+  });
+
+  it("stops at the approval reviewer only for an editor of an ordinary agent, when it renders", () => {
+    const step = TOUR_STEPS.find((entry) => entry.id === "agent-approval-reviewer");
+    expect(step).toMatchObject({
+      target: "agent-approval-reviewer",
+      activate: "agent-tab-limits",
+      permission: Perm.agentsEdit,
+      optional: true,
+      agentKind: "ordinary",
+    });
+    expect(step?.inTour).toBeUndefined();
+    const editor = (permission: Permission) =>
+      permission === Perm.agentsView || permission === Perm.agentsEdit;
+    expect(stepsForPage("/agents/some-id", editor).map((entry) => entry.id)).toContain(
+      "agent-approval-reviewer",
+    );
+    expect(stepsForPage("/agents/some-id", editor, true).map((entry) => entry.id)).not.toContain(
+      "agent-approval-reviewer",
+    );
   });
 
   it("hands the builder walk to anyone who may view an agent", () => {
@@ -580,6 +603,7 @@ describe("stepsForPage", () => {
           id !== "agent-test-connections" &&
           id !== "agent-environment-guards" &&
           id !== "agent-test" &&
+          id !== "agent-approval-reviewer" &&
           id !== "agent-evals" &&
           id !== "agent-eval-suites" &&
           id !== "agent-test-draft" &&
@@ -936,6 +960,17 @@ describe("every step's copy", () => {
         .map((step) => step.id)
         .sort(),
     );
+  });
+});
+
+describe("the Status stop (#3902)", () => {
+  it("shows where a member sets Focus or Away, on the dashboard's help tour like the other sidebar controls", () => {
+    const step = TOUR_STEPS.find((s) => s.id === "my-status");
+
+    // Optional like the organization switcher: the phone's drawer may be closed.
+    expect(step).toMatchObject({ page: ROUTES.DASHBOARD, target: "my-status", optional: true });
+    expect(step?.permission).toBeUndefined();
+    expect(step?.inTour).toBeFalsy();
   });
 });
 

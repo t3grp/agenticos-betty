@@ -88,7 +88,7 @@ async def test_media_follows_the_rebased_credential_chain_and_preserves_publishe
         "0497_interactions_model_api",
     )
     # The Betty fork and upstream T3 converge at the explicit merge head.
-    assert scripts.get_heads() == ["0501_merge_betty_v11310"]
+    assert scripts.get_heads() == ["0516_merge_betty_v11320"]
     assert scripts.get_revision("0333_room_threads").down_revision == "0332_merge_t3_pools_v1761"
     assert scripts.get_revision("0332_merge_t3_pools_v1761").down_revision == (
         "0331_merge_t3_rooms_and_v1761",
