@@ -9,11 +9,13 @@ export const ROUTES = {
   INVITATION_PENDING: "/invitations/pending",
   FORGOT_PASSWORD: "/forgot-password",
   DASHBOARD: "/dashboard",
+  OVERVIEW: "/overview",
   WORK: "/work",
   CHAT: "/chat",
   BETTY: "/betty",
   // The Betty dashboard as a built-in app under /apps; /betty still serves.
   BETTY_APP: "/apps/betty",
+  ROOM: "/room",
   CHAT_BOARD: "/chat/board",
   TODAY: "/today",
   EXPLORE: "/explore",

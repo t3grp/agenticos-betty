@@ -37,6 +37,7 @@ import { ConnectionHealthCount } from "@/components/layout/connection-health-cou
 import { NavMore } from "@/components/layout/nav-more";
 
 import { BrandLink } from "@/components/layout/brand-link";
+import { pathInCurrentLocale } from "@/lib/locale-routing";
 import { stripLocale } from "@/lib/active-route";
 import { SidebarSearch } from "@/components/layout/sidebar-search";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -46,6 +47,7 @@ import { usePhoneLayout } from "@/hooks/use-phone-layout";
 import { useMotionReady } from "@/hooks/use-motion-ready";
 import { InboxCount } from "@/components/inbox/inbox-count";
 import { useNavPins } from "@/hooks/use-nav-pins";
+import { UnreadChatsCount, UnreadRoomsCount } from "@/components/inbox/unread-count";
 import { usePermissions } from "@/hooks/use-permissions";
 import { buildNavLayout, navItemId } from "@/lib/nav-pins";
 import { cn, isAppAdmin } from "@/lib/utils";
@@ -70,7 +72,7 @@ function NavLink({
 
   return (
     <Link
-      href={item.href}
+      href={pathInCurrentLocale(pathname, item.href)}
       onClick={onNavigate}
       data-tour={item.dataTour}
       aria-current={active ? "page" : undefined}
@@ -96,6 +98,8 @@ function NavLink({
       {collapsed ? null : <span className="flex-1 truncate">{label}</span>}
       {item.count === "inbox" && <InboxCount collapsed={collapsed} />}
       {item.count === "connectionHealth" && <ConnectionHealthCount collapsed={collapsed} />}
+      {item.count === "chat" && <UnreadChatsCount collapsed={collapsed} />}
+      {item.count === "rooms" && <UnreadRoomsCount collapsed={collapsed} />}
       {active && !collapsed && <Check className="phone-choice-check hidden" aria-hidden />}
     </Link>
   );
@@ -196,7 +200,9 @@ export function SidebarNav({
   const chatItems = chatOnly
     ? NAV_GROUPS.flatMap((group) => group.items).filter(
         (item) =>
-          ((!embeddedChats && item.labelKey === "chat") || item.labelKey === "inbox") &&
+          ((!embeddedChats && item.labelKey === "chat") ||
+            item.labelKey === "rooms" ||
+            item.labelKey === "inbox") &&
           isVisible(item),
       )
     : null;
