@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
-
 from app.betty_phase3 import phase3_connectors_security_pack as pack
 
 if TYPE_CHECKING:
