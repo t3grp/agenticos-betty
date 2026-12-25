@@ -66,7 +66,7 @@ def read_snapshot(
     *,
     snapshot: str,
     expected_rows: int,
-    expected_total: int | float,
+    expected_total: float,
     loaded_at: datetime,
     accounts: set[str],
     skills: set[str],
