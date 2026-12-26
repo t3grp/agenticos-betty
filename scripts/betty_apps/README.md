@@ -102,13 +102,12 @@ records shaped like the full import, and every call is recorded. The fixture dat
 ## Betty Dashboard
 
 `betty_dashboard_app.html` is a read-only, aggregate BettyOS App with three views: Executive Summary, Talent Landscape,
-and Data Sources & Freshness. The Executive Summary is country-scoped; Talent Landscape is country and cluster-scoped;
-source quality and freshness are organization-wide. Counts from one to four and upstream-suppressed values are shown
-as `Withheld (<5)`.
+and Data Sources & Freshness. Executive Summary and Talent Landscape have no viewer data bindings, so workforce and
+job-family values remain withheld for privacy. Data Sources & Freshness is organization-wide.
 
-`betty_dashboard_bindings.json` allowlists six aggregate bindings, all used by the three views: `scope_rollup`, `metrics`,
-`job_family`, `composition`, `data_quality_by_source` and `source_freshness`. Insight cards, requirements, provenance
-links, skills-readiness rows, DDSS bindings and industry-cluster/source-trace data are excluded.
+`betty_dashboard_bindings.json` allowlists exactly two aggregate bindings for Data Sources & Freshness:
+`data_quality_by_source` (`Betty · agg_data_quality_by_source_family`) and `source_freshness`
+(`Betty · agg_source_freshness_by_family`).
 The artifact includes the visible link back to the full Betty dashboard at `/betty`; this change does not publish or
 share the artifact. Fixture values are synthetic and are not evidence of live data.
 
