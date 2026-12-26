@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { heldNames, wholeWord } from "@/lib/betty/account-vision-held-copy";
+import { SYNTHETIC_PRIVATE_COPY_ENV } from "../src/components/betty/fixtures/private-copy.synthetic";
 
 /**
  * Message paths where a held name is a false positive: the word is a common word or a tool
@@ -20,6 +21,14 @@ const ALLOWED_AMBIGUOUS: ReadonlyArray<{ path: string; name: string; reason: str
 
 const DIR = __dirname;
 const BUNDLES = readdirSync(DIR).filter((file) => file.endsWith(".json"));
+const REAL_PRIVATE_ENV = {
+  BETTY_PRIVATE_MESSAGES_FILE: process.env.BETTY_PRIVATE_MESSAGES_FILE,
+  BETTY_PRIVATE_SINGAPORE_ROWS_FILE: process.env.BETTY_PRIVATE_SINGAPORE_ROWS_FILE,
+};
+const HAS_BOTH_REAL_PRIVATE_MOUNTS = Boolean(
+  REAL_PRIVATE_ENV.BETTY_PRIVATE_MESSAGES_FILE &&
+    REAL_PRIVATE_ENV.BETTY_PRIVATE_SINGAPORE_ROWS_FILE,
+);
 
 function leaves(node: unknown, prefix: string): Array<[string, string]> {
   if (typeof node === "string") return [[prefix, node]];
@@ -29,10 +38,10 @@ function leaves(node: unknown, prefix: string): Array<[string, string]> {
   );
 }
 
-function hits(bundle: string): string[] {
+function hits(bundle: string, names: string[]): string[] {
   const tree: unknown = JSON.parse(readFileSync(path.join(DIR, bundle), "utf8"));
   const out: string[] = [];
-  const matchers = heldNames().map((name) => ({ name, re: wholeWord(name) }));
+  const matchers = names.map((name) => ({ name, re: wholeWord(name) }));
   for (const [key, value] of leaves(tree, "")) {
     for (const { name, re } of matchers) {
       const allowed = ALLOWED_AMBIGUOUS.some((a) => a.path === key && a.name === name);
@@ -49,7 +58,21 @@ describe("message bundles", () => {
 
   it.each(BUNDLES)("%s holds no held name as a whole word", (bundle) => {
     // The failure lists key paths only, so a hit never prints the name it found.
-    expect(hits(bundle)).toEqual([]);
+    expect(hits(bundle, heldNames(SYNTHETIC_PRIVATE_COPY_ENV))).toEqual([]);
+  });
+
+  it("does not accept a partial real private-mount configuration", () => {
+    const hasMessageMount = Boolean(REAL_PRIVATE_ENV.BETTY_PRIVATE_MESSAGES_FILE);
+    const hasRowsMount = Boolean(REAL_PRIVATE_ENV.BETTY_PRIVATE_SINGAPORE_ROWS_FILE);
+    expect(hasMessageMount).toBe(hasRowsMount);
+  });
+
+  it.skipIf(!HAS_BOTH_REAL_PRIVATE_MOUNTS)("scans bundles against real held names when both private mounts exist", () => {
+    const names = heldNames(REAL_PRIVATE_ENV);
+    for (const bundle of BUNDLES) {
+      // Report only bundle/key paths if a private name appears in public copy.
+      expect(hits(bundle, names), bundle).toEqual([]);
+    }
   });
 
   it("allows only entries that still match, so the list cannot go stale", () => {
