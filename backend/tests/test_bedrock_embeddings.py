@@ -10,8 +10,7 @@ from botocore.stub import Stubber
 from pydantic import SecretStr
 
 from app.agents.capabilities.budget import SpendLedger, metered_by
-from app.core.exceptions import ConfigurationError
-from app.core.exceptions import ExternalServiceError
+from app.core.exceptions import ConfigurationError, ExternalServiceError
 from app.core.secret_kinds import AwsCredentialsSecret
 from app.db.vector_tables import VectorScope
 from app.services.embedding_resolution import EmbeddingKeySource, ResolvedEmbeddings
