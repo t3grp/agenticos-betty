@@ -3,21 +3,21 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "ed231525277e2d4449d7fd819c66fb27cd3dcaa5"
+    "commit": "9ebafd68668e926929e947dc77da22b44c97f10a"
   },
-  "upstream_release": "v1.132.0",
-  "upstream_commit": "452a9f260eea19bb3bf69223d14f59ffb443d700",
+  "upstream_release": "v1.133.0",
+  "upstream_commit": "5e73d7b1dbcc29d2b04e67a0c674672debab7a67",
   "fork": {
     "repository": "https://github.com/t3grp/agenticos-betty",
     "mirror_branch": "t3",
     "integration_branch": "betty"
   },
-  "selected_on": "2026-12-25",
+  "selected_on": "2026-12-26",
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
-    "reason": "Pinned to t3grp/agenticos head ed231525 (v1.132.0-t3.1 plus the Overview page), which includes upstream v1.132.0 and the T3 overlay. Backend and frontend packages declare 1.132.0. Migration histories join at 0516_merge_betty_v11320. This is a source sync; Betty compatibility, migration rehearsal and live acceptance remain untested.",
+    "reason": "Pinned to t3grp/agenticos head 9ebafd68 (v1.133.0-t3.1), which includes upstream v1.133.0 and the T3 overlay. Backend and frontend packages declare 1.133.0. Migration histories join at 0517_merge_betty_v11330. This is a source sync; Betty compatibility, migration rehearsal and live acceptance remain untested.",
     "evidence": []
   },
-  "source_declared_version": "1.132.0"
+  "source_declared_version": "1.133.0"
 }

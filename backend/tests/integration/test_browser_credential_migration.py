@@ -139,7 +139,7 @@ async def test_chain_rebases_browser_credential_plans_after_the_current_t3_head(
         == "0344_browser_procedure_teaching"
     )
     # The Betty fork and upstream T3 converge at the explicit merge head.
-    assert scripts.get_heads() == ["0516_merge_betty_v11320"]
+    assert scripts.get_heads() == ["0517_merge_betty_v11330"]
     assert scripts.get_revision("0333_room_threads").down_revision == "0332_merge_t3_pools_v1761"
     assert scripts.get_revision("0332_merge_t3_pools_v1761").down_revision == (
         "0331_merge_t3_rooms_and_v1761",
