@@ -1,2 +1,8 @@
 # A signed fixture is byte-exact; Windows checkout must not convert its LF to CRLF.
 desktop/src-tauri/tests/fixtures/updater/payload.txt -text
+
+# Keep private row data out of review diffs, including deletion hunks.
+backend/app/services/betty_held_names/account-vision-held-copy.rows.json -diff
+backend/app/services/betty_held_names/account-vision-singapore.rows.json -diff
+frontend/src/lib/betty/account-vision-held-copy.rows.json -diff
+frontend/src/lib/betty/account-vision-singapore.rows.json -diff

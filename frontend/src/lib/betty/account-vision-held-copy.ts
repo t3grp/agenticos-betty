@@ -1,16 +1,18 @@
 /**
- * ROW-LEVEL (COO #101 hold). Sentences in the Betty copy that name a held account, rival
- * firm or advisory, IT or vendor organisation live in `account-vision-held-copy.rows.json`,
- * keyed by their message key, not in the message catalog. The catalog keeps a neutral
- * sentence under the same key. The real text reaches the browser only when the server sets
- * BETTY_ACCOUNT_VISION_ROWS to "true", the flag that holds the Account Vision rows.
+ * ROW-LEVEL (COO #101 hold). Sentences in Betty copy that name a held account, rival firm,
+ * advisory, IT or vendor organisation are read from the private `BETTY_HELD_NAMES_FILE`
+ * runtime source, keyed by message key. The catalog keeps synthetic placeholders. The real
+ * text reaches the browser only when the server sets `BETTY_ACCOUNT_VISION_ROWS` to "true".
  *
  * Import this module from server components (the Betty pages) only. A client or shared
  * component receives `HeldCopy` as a prop and imports the type alone; eslint enforces it.
  */
 import { ACCOUNT_VISION_ROWS_ENV } from "./account-vision-rows";
-import rows from "./account-vision-singapore.rows.json";
-import data from "./account-vision-held-copy.rows.json";
+import type { SingaporeRows } from "./account-vision-rows";
+import { readBettyPrivateJson, tryReadBettyPrivateJson } from "./private-runtime";
+
+const HELD_NAMES_ENV = "BETTY_HELD_NAMES_FILE";
+const HELD_SINGAPORE_ENV = "BETTY_HELD_SINGAPORE_ROWS_FILE";
 
 /** Message key to the real sentence that replaces the catalog's neutral one. Plain text. */
 export type HeldCopy = Readonly<Record<string, string>>;
@@ -21,8 +23,6 @@ type HeldCopyData = {
   copy: HeldCopy;
 };
 
-const DATA: HeldCopyData = data;
-
 /**
  * The held sentences for one request, or null when the flag is off. Call it from a server
  * component, per request: it reads `process.env` each time.
@@ -30,7 +30,21 @@ const DATA: HeldCopyData = data;
 export function loadHeldCopy(
   env: Record<string, string | undefined> = process.env,
 ): HeldCopy | null {
-  return env[ACCOUNT_VISION_ROWS_ENV] === "true" ? DATA.copy : null;
+  if (env[ACCOUNT_VISION_ROWS_ENV] !== "true") return null;
+  const result = tryReadBettyPrivateJson<HeldCopyData>(env, HELD_NAMES_ENV);
+  if (result.status !== "ready" || !isHeldCopyData(result.value)) return null;
+  return result.value.copy;
+}
+
+function isHeldCopyData(value: unknown): value is HeldCopyData {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const copy = (value as Record<string, unknown>).copy;
+  return (
+    copy !== null &&
+    typeof copy === "object" &&
+    !Array.isArray(copy) &&
+    Object.values(copy).every((sentence) => typeof sentence === "string")
+  );
 }
 
 /** The real sentence for a message key, or the catalog's neutral one when it is held back. */
@@ -39,8 +53,11 @@ export function heldOr(held: HeldCopy | null, key: string, neutral: string): str
 }
 
 /** Every account and organisation name the rows hold, one name each. For tests that watch the bundle. */
-export function heldNames(): string[] {
-  const { demand, positioning } = rows.singapore;
+export function heldNames(env: Record<string, string | undefined> = process.env): string[] {
+  const { demand, positioning } = readBettyPrivateJson<{ singapore: SingaporeRows }>(
+    env,
+    HELD_SINGAPORE_ENV,
+  ).singapore;
   const roles = positioning.rivals.flatMap((rival) => [
     rival.advisory,
     rival.localIt,
@@ -51,7 +68,7 @@ export function heldNames(): string[] {
     ...demand.accounts.flatMap((account) => account.name.split(/,\s*/)),
     ...positioning.rivals.map((rival) => rival.account),
     ...roles.flatMap((role) => (role ? role.replace(/\s*\(.*?\)/g, "").split(/,\s*/) : [])),
-    ...DATA.names,
+    ...readBettyPrivateJson<HeldCopyData>(env, HELD_NAMES_ENV).names,
   ];
   return [...new Set(named)];
 }
@@ -63,6 +80,6 @@ export function wholeWord(name: string): RegExp {
 }
 
 /** The key paths of the held sentences, for tests. */
-export function heldKeys(): string[] {
-  return Object.keys(DATA.copy);
+export function heldKeys(env: Record<string, string | undefined> = process.env): string[] {
+  return Object.keys(readBettyPrivateJson<HeldCopyData>(env, HELD_NAMES_ENV).copy);
 }

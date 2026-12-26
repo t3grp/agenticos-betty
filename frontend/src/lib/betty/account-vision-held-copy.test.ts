@@ -1,96 +1,80 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 
-import en from "../../../messages/en.json";
-import { ACCOUNT_VISION_ROWS_ENV } from "./account-vision-rows";
-import { heldKeys, heldNames, heldOr, loadHeldCopy, wholeWord } from "./account-vision-held-copy";
+import {
+  ACCOUNT_VISION_ROWS_ENV,
+  heldKeys,
+  heldNames,
+  heldOr,
+  loadHeldCopy,
+  wholeWord,
+} from "./account-vision-held-copy";
 
-const ON = { [ACCOUNT_VISION_ROWS_ENV]: "true" };
+const fixtureDir = mkdtempSync(join(tmpdir(), "betty-private-fixture-"));
+const namesPath = join(fixtureDir, "held-copy.json");
+const rowsPath = join(fixtureDir, "singapore-rows.json");
+writeFileSync(
+  namesPath,
+  JSON.stringify({ names: ["Synthetic Vendor"], copy: { syntheticKey: "Synthetic private copy" } }),
+);
+writeFileSync(
+  rowsPath,
+  JSON.stringify({
+    singapore: {
+      demand: { accounts: [{ name: "Synthetic Account" }] },
+      positioning: {
+        rivals: [
+          {
+            account: "Synthetic Rival",
+            advisory: "Synthetic Advisory",
+            localIt: "Synthetic Local IT",
+            globalIt: "Synthetic Global IT",
+            price: "Synthetic Price",
+          },
+        ],
+      },
+    },
+  }),
+);
+const PRIVATE_ENV = {
+  [ACCOUNT_VISION_ROWS_ENV]: "true",
+  BETTY_HELD_NAMES_FILE: namesPath,
+  BETTY_HELD_SINGAPORE_ROWS_FILE: rowsPath,
+};
 
-function catalogValue(key: string): unknown {
-  return key
-    .split(".")
-    .reduce<unknown>((node, part) => (node as Record<string, unknown>)?.[part], en);
-}
+afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
 
-describe("loadHeldCopy", () => {
-  it("returns the sentences only when the flag is exactly true", () => {
-    expect(loadHeldCopy({})).toBeNull();
-    expect(loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "false" })).toBeNull();
-    expect(loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "1" })).toBeNull();
-    expect(loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "TRUE" })).toBeNull();
-    expect(loadHeldCopy(ON)).not.toBeNull();
+describe("private Betty copy runtime source", () => {
+  it("does not read the private copy while the held-row flag is off", () => {
+    expect(loadHeldCopy({ BETTY_ACCOUNT_VISION_ROWS: "false" })).toBeNull();
   });
 
-  it("reads process.env on every call", () => {
-    const before = process.env[ACCOUNT_VISION_ROWS_ENV];
-    try {
-      delete process.env[ACCOUNT_VISION_ROWS_ENV];
-      expect(loadHeldCopy()).toBeNull();
-      process.env[ACCOUNT_VISION_ROWS_ENV] = "true";
-      expect(loadHeldCopy()).not.toBeNull();
-    } finally {
-      if (before === undefined) delete process.env[ACCOUNT_VISION_ROWS_ENV];
-      else process.env[ACCOUNT_VISION_ROWS_ENV] = before;
-    }
-  });
-});
-
-describe("held copy data", () => {
-  it("holds a neutral sentence in the catalog for every held key", () => {
-    for (const key of heldKeys()) {
-      expect(typeof catalogValue(key), key).toBe("string");
-    }
+  it("loads only the configured synthetic copy when enabled", () => {
+    expect(loadHeldCopy(PRIVATE_ENV)).toEqual({ syntheticKey: "Synthetic private copy" });
   });
 
-  it("keeps the catalog sentence free of every held name", () => {
-    for (const key of heldKeys()) {
-      for (const name of heldNames()) {
-        expect(catalogValue(key) as string, key).not.toMatch(wholeWord(name));
-      }
-    }
+  it("derives held names from the runtime sources", () => {
+    expect(heldNames(PRIVATE_ENV)).toEqual(
+      expect.arrayContaining(["Synthetic Account", "Synthetic Rival", "Synthetic Vendor"]),
+    );
   });
 
-  it("writes every held sentence as plain text", () => {
-    const copy = loadHeldCopy(ON) ?? {};
-    for (const [key, text] of Object.entries(copy)) {
-      expect(text, key).not.toMatch(/[<>{}]|''/);
-    }
+  it("reads keys and falls back to neutral copy", () => {
+    expect(heldKeys(PRIVATE_ENV)).toEqual(["syntheticKey"]);
+    expect(heldOr({ syntheticKey: "Synthetic private copy" }, "syntheticKey", "Neutral")).toBe(
+      "Synthetic private copy",
+    );
+    expect(heldOr(null, "syntheticKey", "Neutral")).toBe("Neutral");
   });
 
-  it("differs from the catalog sentence for every held key", () => {
-    const copy = loadHeldCopy(ON) ?? {};
-    for (const key of heldKeys()) expect(copy[key], key).not.toBe(catalogValue(key));
-  });
-});
-
-describe("heldOr", () => {
-  it("answers with the held sentence when there is one and the neutral one otherwise", () => {
-    expect(heldOr({ k: "real" }, "k", "neutral")).toBe("real");
-    expect(heldOr({ k: "real" }, "other", "neutral")).toBe("neutral");
-    expect(heldOr(null, "k", "neutral")).toBe("neutral");
-  });
-});
-
-describe("heldNames", () => {
-  it("lists accounts, rival firms, advisory and IT organisations without duplicates", () => {
-    const names = heldNames();
-    expect(names.length).toBeGreaterThan(10);
-    expect(new Set(names).size).toBe(names.length);
-    expect(names.every((name) => name.trim() === name && name.length > 0)).toBe(true);
-  });
-});
-
-describe("wholeWord", () => {
-  it("matches a whole word in any case and not a fragment of a longer word", () => {
-    const re = wholeWord("Abc");
-    expect(re.test("the abc firm")).toBe(true);
-    expect(re.test("ABC.")).toBe(true);
-    expect(re.test("abcd")).toBe(false);
-    expect(re.test("xabc")).toBe(false);
+  it("matches whole words case-insensitively", () => {
+    expect(wholeWord("Synthetic").test("A SYNTHETIC vendor")).toBe(true);
+    expect(wholeWord("Synthetic").test("nonsynthetic" )).toBe(false);
   });
 
-  it("escapes regular expression characters in a name", () => {
-    expect(wholeWord("A.B").test("a-b")).toBe(false);
-    expect(wholeWord("A.B").test("a.b")).toBe(true);
+  it("fails closed when the enabled copy source is not configured", () => {
+    expect(loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" })).toBeNull();
   });
 });

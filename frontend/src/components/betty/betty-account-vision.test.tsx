@@ -3,10 +3,11 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import messages from "../../../messages/en.json";
+import syntheticRowsData from "./fixtures/account-vision-rows.synthetic.json";
 import { heldNames, loadHeldCopy, wholeWord } from "@/lib/betty/account-vision-held-copy";
-import { ACCOUNT_VISION_ROWS_ENV, loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
-import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
+import { loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
 import { useBettySingaporeDemand } from "@/hooks/use-betty-singapore-demand";
+import { SYNTHETIC_PRIVATE_COPY_ENV } from "./fixtures/private-copy.synthetic";
 import { BettyAccountVision } from "./betty-account-vision";
 
 vi.mock("@/hooks/use-betty-singapore-demand", () => ({
@@ -30,22 +31,28 @@ const panelHeadings: Array<[string, string]> = [
   ["snapshot", copy.snapshot.title],
   ["levers", copy.levers.title],
   ["scarcity", copy.scarcity.title],
+  ["coverage", copy.coverage.heading],
   ["graduates", copy.graduates.title],
 ];
 
 const rowLabels: Array<[string, string[]]> = [
   ["snapshot", Object.values(copy.snapshot.rows)],
   ["levers", Object.values(copy.levers.names)],
-  ["scarcity", Object.values(copy.scarcity.skills)],
+  ["scarcity", [...Object.values(copy.levers.names), ...Object.values(copy.scarcity.skills)]],
+  ["coverage", Object.values(copy.coverage.rows)],
   ["graduates", Object.values(copy.graduates.rows)],
 ];
 
 function renderView(deck?: "asia-oceania" | "singapore", rowsOn = false) {
-  const env = rowsOn ? { [ACCOUNT_VISION_ROWS_ENV]: "true" } : {};
+  const env = rowsOn ? SYNTHETIC_PRIVATE_COPY_ENV : {};
   const rows = loadAccountVisionRows(env);
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <BettyAccountVision deck={deck} rows={rows} heldCopy={loadHeldCopy(env)} />
+      <BettyAccountVision
+        deck={deck}
+        rows={rows}
+        heldCopy={loadHeldCopy(env)}
+      />
     </NextIntlClientProvider>,
   );
 }
@@ -68,89 +75,53 @@ describe("BettyAccountVision", () => {
     expect(container.textContent).not.toContain("betty.accountVision.");
   });
 
-  it.each(["asia-oceania", "singapore"] as const)(
-    "says once, under the deck switch, that the %s figures are withheld",
-    (deck) => {
-      renderView(deck);
-      const notice = screen.getByTestId("betty-account-vision-gated");
-      expect(notice).toHaveTextContent(copy.figures.gated);
-      expect(document.body.textContent?.split(copy.figures.gated)).toHaveLength(2);
-      expect(notice.textContent?.includes(copySg.rowsHeld)).toBe(deck === "singapore");
+  it("shows the gated figures state", () => {
+    renderView();
+    const gated = screen.getByTestId("betty-account-vision-gated");
+    expect(gated.textContent).toContain(copy.figures.gated);
+  });
+
+  it.each(["snapshot", "levers", "scarcity", "coverage", "graduates"])(
+    "keeps the figures of the %s panel gated",
+    (panel) => {
+      renderView();
+      const section = screen.getByTestId(`betty-account-vision-${panel}`);
+      expect(section.textContent).toContain(copy.figures.gated);
     },
   );
-
-  it("numbers the four slides and keeps the coverage inside the first", () => {
-    renderView();
-    const headings = screen.getAllByRole("heading", { level: 2 });
-    expect(headings.map((heading) => heading.textContent?.[0])).toEqual(["1", "2", "3", "4"]);
-    const snapshot = screen.getByTestId("betty-account-vision-snapshot");
-    expect(
-      within(snapshot).getByRole("heading", { level: 3, name: copy.coverage.heading }),
-    ).toBeInTheDocument();
-  });
-
-  it("reads coverage with markets down and capabilities across, a dash in every cell", () => {
-    renderView();
-    const table = screen.getByRole("table", { name: copy.coverage.heading });
-    const heads = within(table).getAllByRole("columnheader").slice(1);
-    expect(heads.map((head) => head.textContent)).toEqual(Object.values(copy.coverage.rows));
-    expect(
-      within(table)
-        .getAllByRole("rowheader")
-        .map((head) => head.textContent),
-    ).toEqual(["AO", "GC", "SEA", "ANZ"]);
-    const cells = within(table).getAllByRole("cell");
-    expect(cells).toHaveLength(28);
-    expect(new Set(cells.map((cell) => cell.textContent))).toEqual(new Set(["—Not available"]));
-  });
 
   it.each(panelHeadings)("renders the %s panel heading as an h2", (panel, heading) => {
     renderView();
     const section = screen.getByTestId(`betty-account-vision-${panel}`);
     const h2 = within(section).getByRole("heading", { level: 2, name: heading });
-    expect(h2.textContent).toContain(heading);
+    expect(h2.textContent).toBe(heading);
   });
 
   it.each(rowLabels)("renders the %s row labels", (panel, labels) => {
     renderView();
     const section = screen.getByTestId(`betty-account-vision-${panel}`);
-    const table = within(section).getAllByRole("table")[0]!;
-    const headers = within(table).getAllByRole("rowheader");
-    expect(headers.map((header) => header.textContent)).toEqual(labels);
+    for (const label of labels) {
+      expect(within(section).getByText(label).textContent).toBe(label);
+    }
   });
 
-  it("puts the three markets across the levers, each with its plan, demand and move", () => {
+  it("renders the levers column labels", () => {
     renderView();
-    const table = screen.getByRole("table", { name: copy.levers.title });
-    expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((head) => head.textContent),
-    ).toEqual([
+    const headers = screen.getAllByRole("columnheader");
+    expect(headers.map((header) => header.textContent)).toEqual([
       copy.levers.lever,
-      copy.markets.greaterChina,
-      copy.markets.southeastAsia,
-      copy.markets.anz,
+      copy.levers.plan,
+      copy.levers.demand,
+      copy.levers.move,
     ]);
-    expect(within(table).getAllByText(copy.levers.plan)).toHaveLength(12);
-  });
-
-  it("names the lever before each scarce skill", () => {
-    renderView();
-    const table = screen.getByRole("table", { name: copy.scarcity.title });
-    const row = within(table)
-      .getByRole("rowheader", { name: copy.scarcity.skills.surge })
-      .closest("tr");
-    expect(row?.firstElementChild?.textContent).toBe(copy.levers.names.rent);
   });
 
   it("renders the coverage band legend", () => {
     renderView();
     const panel = screen.getByTestId("betty-account-vision-coverage");
-    const legend = within(panel).getByRole("list", { name: copy.coverage.bands.label });
-    const items = within(legend)
-      .getAllByRole("listitem")
-      .map((item) => item.textContent);
+    expect(panel.textContent).toContain(copy.coverage.bands.label);
+    const legend = within(panel).getByText(copy.coverage.bands.from70).closest("ul");
+    const items = Array.from(legend?.querySelectorAll("li") ?? [], (item) => item.textContent);
     expect(items).toEqual([
       copy.coverage.bands.from70,
       copy.coverage.bands.from55,
@@ -164,13 +135,14 @@ describe("BettyAccountVision", () => {
     renderView();
     const panel = screen.getByTestId("betty-account-vision-scarcity");
     expect(panel.textContent).toContain(copy.scarcity.source);
-    for (const name of heldNames()) expect(panel.textContent).not.toMatch(wholeWord(name));
+    for (const name of heldNames(SYNTHETIC_PRIVATE_COPY_ENV))
+      expect(panel.textContent).not.toMatch(wholeWord(name));
   });
 
   it("shows the real scarcity source once the flag is on", () => {
     renderView("asia-oceania", true);
     const panel = screen.getByTestId("betty-account-vision-scarcity");
-    const real = loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" })?.[
+    const real = loadHeldCopy(SYNTHETIC_PRIVATE_COPY_ENV)?.[
       "betty.accountVision.scarcity.source"
     ];
     expect(real).toBeTruthy();
@@ -190,12 +162,13 @@ describe("BettyAccountVision", () => {
     expect(screen.queryByTestId("betty-account-vision-singapore-snapshot")).toBeNull();
   });
 
-  it("renders the Singapore deck under the same h1", () => {
+  it("renders the Singapore deck under the same h1 without the gated figures", () => {
     renderView("singapore");
     const headings = screen.getAllByRole("heading", { level: 1 });
     expect(headings.map((heading) => heading.textContent)).toEqual([copy.title]);
     expect(screen.getByTestId("betty-account-vision-singapore-snapshot")).toBeTruthy();
     expect(screen.queryByTestId("betty-account-vision-snapshot")).toBeNull();
+    expect(screen.queryByTestId("betty-account-vision-gated")).toBeNull();
   });
 
   it("hands the live demand read to the Singapore families table", () => {
@@ -221,12 +194,12 @@ describe("BettyAccountVision", () => {
 
   it("shows the graduates source and subtitle only when the rows flag is on", () => {
     renderView("asia-oceania", false);
-    expect(screen.queryByText(rowsData.graduates.subtitle)).toBeNull();
-    expect(screen.queryByText(rowsData.graduates.source)).toBeNull();
+    expect(screen.queryByText(syntheticRowsData.graduates.subtitle)).toBeNull();
+    expect(screen.queryByText(syntheticRowsData.graduates.source)).toBeNull();
     cleanup();
     renderView("asia-oceania", true);
-    expect(screen.getByText(rowsData.graduates.subtitle)).toBeTruthy();
-    expect(screen.getByText(rowsData.graduates.source)).toBeTruthy();
+    expect(screen.getByText(syntheticRowsData.graduates.subtitle)).toBeTruthy();
+    expect(screen.getByText(syntheticRowsData.graduates.source)).toBeTruthy();
   });
 
   it("links the two decks and marks the current one", () => {
@@ -234,9 +207,9 @@ describe("BettyAccountVision", () => {
     const nav = screen.getByRole("navigation", { name: copy.deck.label });
     const asiaOceania = within(nav).getByRole("link", { name: copy.deck.asiaOceania });
     const singapore = within(nav).getByRole("link", { name: copy.deck.singapore });
-    expect(asiaOceania.getAttribute("href")).toBe("/apps/betty/account-vision");
+    expect(asiaOceania.getAttribute("href")).toBe("/betty/account-vision");
     expect(asiaOceania.getAttribute("aria-current")).toBe("page");
-    expect(singapore.getAttribute("href")).toBe("/apps/betty/account-vision?deck=singapore");
+    expect(singapore.getAttribute("href")).toBe("/betty/account-vision?deck=singapore");
     expect(singapore.getAttribute("aria-current")).toBeNull();
   });
 

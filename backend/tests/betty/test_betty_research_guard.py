@@ -5,7 +5,6 @@ the rows files, and the tests never print it.
 """
 
 import datetime as dt
-import hashlib
 import json
 import math
 import re
@@ -897,30 +896,6 @@ def test_unparseable_list_file_blocks(tmp_path: Path) -> None:
 
     with pytest.raises(guard.ResearchGuardError):
         guard.load_held_names(copy_path, sg_path)
-
-
-def frontend_derivation() -> set[str]:
-    """The frontend heldNames() set, derived independently of the guard's loader."""
-    lib = guard.HELD_COPY_DEFAULT.parent
-    copy = json.loads(guard.HELD_COPY_DEFAULT.read_text(encoding="utf-8"))["names"]
-    sg = json.loads((lib / "account-vision-singapore.rows.json").read_text(encoding="utf-8"))[
-        "singapore"
-    ]
-
-    def split(text: str) -> list[str]:
-        return [part for part in re.split(r",\s*", text) if part.strip()]
-
-    named = [part for account in sg["demand"]["accounts"] for part in split(account["name"])]
-    for rival in sg["positioning"]["rivals"]:
-        named.append(rival["account"])
-        for key in ("advisory", "localIt", "globalIt", "price"):
-            if rival.get(key):
-                named.extend(split(re.sub(r"\s*\(.*?\)", "", rival[key])))
-    return {" ".join(name.split()) for name in [*copy, *named] if name.strip()}
-
-
-def test_default_sources_match_the_frontend_derivation() -> None:
-    assert set(guard.load_held_names()) == frontend_derivation()
 
 
 # Guard and table enums stay identical
@@ -2237,28 +2212,9 @@ def test_latin_letter_with_diacritic_before_a_numeral_still_blocks(claim: str) -
     assert review.privacy_rule == "quantity_in_text"
 
 
-_HELD_SHA256 = {
-    "account-vision-held-copy.rows.json": "d37d6cef65cd7a28f8a62bc6e0a48038582e608b3a79099e3920bf07f654ddcf",
-    "account-vision-singapore.rows.json": "83bb6c3e6c9bc254ad910671b54485d6ee35bdb4495c5e3d7a09c1a52301756f",
-}
+def test_held_name_sources_require_runtime_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(guard.HELD_COPY_ENV, raising=False)
+    monkeypatch.delenv(guard.HELD_SINGAPORE_ENV, raising=False)
 
-
-def test_default_held_name_sources_are_packaged_and_pinned() -> None:
-    package_dir = Path(guard.__file__).resolve().parent
-    for default, name in (
-        (guard.HELD_COPY_DEFAULT, "account-vision-held-copy.rows.json"),
-        (guard.HELD_SINGAPORE_DEFAULT, "account-vision-singapore.rows.json"),
-    ):
-        assert default.name == name
-        assert default.is_relative_to(package_dir)
-        assert hashlib.sha256(default.read_bytes()).hexdigest() == _HELD_SHA256[name]
-
-
-def test_packaged_held_name_sources_match_frontend_when_checkout_has_it() -> None:
-    frontend_lib = Path(guard.__file__).resolve().parents[3] / "frontend" / "src" / "lib" / "betty"
-    if not frontend_lib.is_dir():
-        pytest.skip("frontend checkout not present (backend image or wheel build)")
-    for name in _HELD_SHA256:
-        assert (frontend_lib / name).read_bytes() == guard.HELD_COPY_DEFAULT.parent.joinpath(
-            name
-        ).read_bytes()
+    with pytest.raises(guard.ResearchGuardError, match="not configured"):
+        guard.load_held_names()
