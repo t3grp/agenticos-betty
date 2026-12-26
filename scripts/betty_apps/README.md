@@ -106,9 +106,10 @@ and Data Sources & Freshness. The Executive Summary is country-scoped; Talent La
 source quality and freshness are organization-wide. Counts from one to four and upstream-suppressed values are shown
 as `Withheld (<5)`.
 
-`betty_dashboard_bindings.json` allowlists six aggregate bindings, all used by the three views: `scope_rollup`, `metrics`,
-`job_family`, `composition`, `data_quality_by_source` and `source_freshness`. Insight cards, requirements, provenance
-links, skills-readiness rows, DDSS bindings and industry-cluster/source-trace data are excluded.
+`betty_dashboard_bindings.json` allowlists two bindings, both used only by Data Sources & Freshness:
+`data_quality_by_source` and `source_freshness`. The Executive Summary and Talent Landscape views withhold their
+count-bearing data. Insight cards, requirements, provenance links, skills-readiness rows, DDSS bindings and
+industry-cluster/source-trace data are excluded.
 The artifact includes the visible link back to the full Betty dashboard at `/betty`; this change does not publish or
 share the artifact. Fixture values are synthetic and are not evidence of live data.
 
