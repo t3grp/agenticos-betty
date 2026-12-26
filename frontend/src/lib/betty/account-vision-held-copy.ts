@@ -74,7 +74,8 @@ export function heldNames(env: Record<string, string | undefined> = process.env)
     ...roles.flatMap((role) => (role ? role.replace(/\s*\(.*?\)/g, "").split(/,\s*/) : [])),
     ...readBettyPrivateJson<HeldCopyData>(env, PRIVATE_MESSAGES_ENV).names,
   ];
-  return [...new Set(named)];
+  const normalized = named.map((name) => name.trim().replace(/\s+/g, " ")).filter(Boolean);
+  return [...new Set(normalized)];
 }
 
 /** A case-insensitive whole-word matcher for one name. Letters and digits on either side break the match. */
