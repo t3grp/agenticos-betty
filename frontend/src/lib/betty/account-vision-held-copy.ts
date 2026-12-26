@@ -1,6 +1,6 @@
 /**
  * ROW-LEVEL (COO #101 hold). Sentences in Betty copy that name a held account, rival firm,
- * advisory, IT or vendor organisation are read from the private `BETTY_HELD_NAMES_FILE`
+ * advisory, IT or vendor organisation are read from the private `BETTY_PRIVATE_MESSAGES_FILE`
  * runtime source, keyed by message key. The catalog keeps synthetic placeholders. The real
  * text reaches the browser only when the server sets `BETTY_ACCOUNT_VISION_ROWS` to "true".
  *
@@ -11,8 +11,8 @@ import { ACCOUNT_VISION_ROWS_ENV } from "./account-vision-rows";
 import type { SingaporeRows } from "./account-vision-rows";
 import { readBettyPrivateJson, tryReadBettyPrivateJson } from "./private-runtime";
 
-const HELD_NAMES_ENV = "BETTY_HELD_NAMES_FILE";
-const HELD_SINGAPORE_ENV = "BETTY_HELD_SINGAPORE_ROWS_FILE";
+const PRIVATE_MESSAGES_ENV = "BETTY_PRIVATE_MESSAGES_FILE";
+const HELD_SINGAPORE_ENV = "BETTY_PRIVATE_SINGAPORE_ROWS_FILE";
 
 /** Message key to the real sentence that replaces the catalog's neutral one. Plain text. */
 export type HeldCopy = Readonly<Record<string, string>>;
@@ -31,7 +31,7 @@ export function loadHeldCopy(
   env: Record<string, string | undefined> = process.env,
 ): HeldCopy | null {
   if (env[ACCOUNT_VISION_ROWS_ENV] !== "true") return null;
-  const result = tryReadBettyPrivateJson<HeldCopyData>(env, HELD_NAMES_ENV);
+  const result = tryReadBettyPrivateJson<HeldCopyData>(env, PRIVATE_MESSAGES_ENV);
   if (result.status !== "ready" || !isHeldCopyData(result.value)) return null;
   return result.value.copy;
 }
@@ -39,7 +39,11 @@ export function loadHeldCopy(
 function isHeldCopyData(value: unknown): value is HeldCopyData {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const copy = (value as Record<string, unknown>).copy;
+  const names = (value as Record<string, unknown>).names;
   return (
+    Array.isArray(names) &&
+    names.length > 0 &&
+    names.every((name) => typeof name === "string") &&
     copy !== null &&
     typeof copy === "object" &&
     !Array.isArray(copy) &&
@@ -68,7 +72,7 @@ export function heldNames(env: Record<string, string | undefined> = process.env)
     ...demand.accounts.flatMap((account) => account.name.split(/,\s*/)),
     ...positioning.rivals.map((rival) => rival.account),
     ...roles.flatMap((role) => (role ? role.replace(/\s*\(.*?\)/g, "").split(/,\s*/) : [])),
-    ...readBettyPrivateJson<HeldCopyData>(env, HELD_NAMES_ENV).names,
+    ...readBettyPrivateJson<HeldCopyData>(env, PRIVATE_MESSAGES_ENV).names,
   ];
   return [...new Set(named)];
 }
@@ -81,5 +85,5 @@ export function wholeWord(name: string): RegExp {
 
 /** The key paths of the held sentences, for tests. */
 export function heldKeys(env: Record<string, string | undefined> = process.env): string[] {
-  return Object.keys(readBettyPrivateJson<HeldCopyData>(env, HELD_NAMES_ENV).copy);
+  return Object.keys(readBettyPrivateJson<HeldCopyData>(env, PRIVATE_MESSAGES_ENV).copy);
 }

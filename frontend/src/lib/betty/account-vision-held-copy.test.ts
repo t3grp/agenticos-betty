@@ -40,8 +40,8 @@ writeFileSync(
 );
 const PRIVATE_ENV = {
   [ACCOUNT_VISION_ROWS_ENV]: "true",
-  BETTY_HELD_NAMES_FILE: namesPath,
-  BETTY_HELD_SINGAPORE_ROWS_FILE: rowsPath,
+  BETTY_PRIVATE_MESSAGES_FILE: namesPath,
+  BETTY_PRIVATE_SINGAPORE_ROWS_FILE: rowsPath,
 };
 
 afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));

@@ -783,6 +783,35 @@ def test_load_derives_the_same_set_as_the_frontend_helper(tmp_path: Path) -> Non
     assert "Synthetic copy sentence that is not a name" not in names
 
 
+def test_frontend_and_backend_match_on_shared_synthetic_private_fixtures() -> None:
+    fixtures = Path(__file__).resolve().parents[3] / "frontend/src/components/betty/fixtures"
+    copy_path = fixtures / "held-copy.synthetic.json"
+    singapore_path = fixtures / "account-vision-rows.synthetic.json"
+    copy = json.loads(copy_path.read_text(encoding="utf-8"))
+    singapore = json.loads(singapore_path.read_text(encoding="utf-8"))
+    rows = singapore["singapore"]
+    accounts = [
+        part.strip()
+        for account in rows["demand"]["accounts"]
+        for part in account["name"].split(",")
+        if part.strip()
+    ]
+    rival_names = [rival["account"] for rival in rows["positioning"]["rivals"]]
+    role_fields = ("advisory", "localIt", "globalIt", "price")
+    role_names = [
+        part.strip()
+        for rival in rows["positioning"]["rivals"]
+        for role in (rival.get(field) for field in role_fields)
+        if role
+        for part in re.sub(r"\s*\(.*?\)", "", role).split(",")
+        if part.strip()
+    ]
+
+    assert set(guard.load_held_names(copy_path, singapore_path)) == set(
+        [*copy["names"], *accounts, *rival_names, *role_names]
+    )
+
+
 def test_both_sources_are_scanned_when_publishing(tmp_path: Path) -> None:
     copy_path, sg_path = write_sources(tmp_path)
     rows = [

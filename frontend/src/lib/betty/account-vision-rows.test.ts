@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 
 import {
   ACCOUNT_VISION_ROWS_ENV,
@@ -8,6 +11,11 @@ import {
 import data from "../../components/betty/fixtures/account-vision-rows.synthetic.json";
 import { SYNTHETIC_PRIVATE_COPY_ENV } from "../../components/betty/fixtures/private-copy.synthetic";
 const TEST_ROWS_ENV = SYNTHETIC_PRIVATE_COPY_ENV;
+const malformedDir = mkdtempSync(join(tmpdir(), "betty-private-rows-"));
+const malformedPath = join(malformedDir, "malformed.json");
+writeFileSync(malformedPath, "{malformed synthetic fixture", "utf8");
+
+afterAll(() => rmSync(malformedDir, { recursive: true, force: true }));
 
 function loadRows(env: Record<string, string | undefined> = process.env) {
   return loadAccountVisionRows({ ...TEST_ROWS_ENV, ...env });
@@ -62,15 +70,15 @@ describe("loadAccountVisionRows", () => {
   });
 
   it("returns no account or firm name and no graduates copy when the flag is off", () => {
-    const result = loadRows({});
+    const result = loadRows({ [ACCOUNT_VISION_ROWS_ENV]: "false" });
     expect(mentionsHeldName(JSON.stringify(result))).toBeUndefined();
     expect(result.graduates).toBeNull();
   });
 
-  it("does not read the private rows file when the row flag is off", () => {
+  it("withholds an empty aggregate when the private rows source is missing with the flag off", () => {
     const result = loadAccountVisionRows({
       [ACCOUNT_VISION_ROWS_ENV]: "false",
-      BETTY_HELD_SINGAPORE_ROWS_FILE: "/missing/synthetic-fixture.json",
+      BETTY_PRIVATE_SINGAPORE_ROWS_FILE: "/missing/synthetic-fixture.json",
     });
 
     expect(result.singapore.mode).toBe("aggregate");
@@ -89,11 +97,31 @@ describe("loadAccountVisionRows", () => {
   it("uses a withheld empty aggregate when the enabled rows source is missing", () => {
     const result = loadAccountVisionRows({
       [ACCOUNT_VISION_ROWS_ENV]: "true",
-      BETTY_HELD_SINGAPORE_ROWS_FILE: "/missing/synthetic-fixture.json",
+      BETTY_PRIVATE_SINGAPORE_ROWS_FILE: "/missing/synthetic-fixture.json",
     });
 
     expect(result.enabled).toBe(true);
     expect(result.singapore.mode).toBe("aggregate");
+    expect(result.graduates).toBeNull();
+  });
+
+  it("uses a withheld empty aggregate when private rows are malformed", () => {
+    const result = loadAccountVisionRows({
+      [ACCOUNT_VISION_ROWS_ENV]: "false",
+      BETTY_PRIVATE_SINGAPORE_ROWS_FILE: malformedPath,
+    });
+    expect(result.singapore.mode).toBe("aggregate");
+    if (result.singapore.mode !== "aggregate") throw new Error("expected aggregate fallback");
+    expect(result.singapore.counts.demand).toEqual({ accounts: null, withAmbition: null });
+    expect(result.graduates).toBeNull();
+  });
+
+  it("derives the flag-off aggregate from the configured synthetic private rows", () => {
+    const result = loadRows({ [ACCOUNT_VISION_ROWS_ENV]: "false" });
+    expect(result.enabled).toBe(false);
+    expect(result.singapore.mode).toBe("aggregate");
+    if (result.singapore.mode !== "aggregate") throw new Error("expected aggregate view");
+    expect(result.singapore.counts).toEqual(aggregateSingapore(data.singapore));
     expect(result.graduates).toBeNull();
   });
 

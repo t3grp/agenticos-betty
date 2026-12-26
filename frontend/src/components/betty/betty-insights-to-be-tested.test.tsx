@@ -9,7 +9,7 @@ import {
   loadHeldCopy,
   wholeWord,
 } from "@/lib/betty/account-vision-held-copy";
-import { ACCOUNT_VISION_ROWS_ENV } from "@/lib/betty/account-vision-rows";
+import { SYNTHETIC_PRIVATE_COPY_ENV } from "./fixtures/private-copy.synthetic";
 import { BettyInsightsToBeTested } from "./betty-insights-to-be-tested";
 
 const copy = messages.betty.insightsToBeTested;
@@ -22,7 +22,7 @@ const panelHeadings: Array<[string, string]> = [
 
 const rowLabels = Object.values(copy.findings.rows).map((row) => row.short);
 
-const held = loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" });
+const held = loadHeldCopy(SYNTHETIC_PRIVATE_COPY_ENV);
 const ROWS = "betty.insightsToBeTested.findings.rows";
 const CARDS = "betty.insightsToBeTested.open.cards";
 
@@ -74,7 +74,8 @@ describe("BettyInsightsToBeTested", () => {
     expect(container.textContent).toContain(copy.findings.rows.f4.text);
     expect(container.textContent).toContain(copy.findings.rows.f7.text);
     expect(container.textContent).toContain(copy.open.cards.c2.title);
-    for (const name of heldNames()) expect(container.textContent).not.toMatch(wholeWord(name));
+    for (const name of heldNames(SYNTHETIC_PRIVATE_COPY_ENV))
+      expect(container.textContent).not.toMatch(wholeWord(name));
   });
 
   it("shows the real finding text once the flag is on", () => {
