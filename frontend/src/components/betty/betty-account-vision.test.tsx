@@ -75,32 +75,15 @@ describe("BettyAccountVision", () => {
     expect(container.textContent).not.toContain("betty.accountVision.");
   });
 
-  it("shows the gated figures state", () => {
-    renderView();
-    const gated = screen.getByTestId("betty-account-vision-gated");
-    expect(gated.textContent).toContain(copy.figures.gated);
-  });
-
-  it.each(["snapshot", "levers", "scarcity", "coverage", "graduates"])(
-    "keeps the figures of the %s panel gated",
-    (panel) => {
-      renderView();
-      const section = screen.getByTestId(`betty-account-vision-${panel}`);
-      expect(section.textContent).toContain(copy.figures.gated);
-    },
-  );
-
   it.each(["asia-oceania", "singapore"] as const)(
-    "keeps the global figures gate on the %s deck",
+    "renders exactly one global figures gate on the %s deck",
     (deck) => {
       renderView(deck);
-      expect(screen.getByTestId("betty-account-vision-gated").textContent).toContain(
-        copy.figures.gated,
-      );
+      const gated = screen.getAllByTestId("betty-account-vision-gated");
+      expect(gated).toHaveLength(1);
+      expect(gated[0]?.textContent).toContain(copy.figures.gated);
       if (deck === "singapore")
-        expect(screen.getByTestId("betty-account-vision-gated").textContent).toContain(
-          copySg.rowsHeld,
-        );
+        expect(gated[0]?.textContent).toContain(copySg.rowsHeld);
     },
   );
 
@@ -147,9 +130,10 @@ describe("BettyAccountVision", () => {
 
   it("keeps the Asia Oceania coverage axes and blank cells aligned", () => {
     renderView();
-    const table = within(screen.getByTestId("betty-account-vision-coverage")).getByRole("table", {
-      name: copy.coverage.heading,
-    });
+    const slideOne = screen.getByTestId("betty-account-vision-snapshot");
+    const table = within(
+      within(slideOne).getByTestId("betty-account-vision-coverage"),
+    ).getByRole("table", { name: copy.coverage.heading });
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
       copy.coverage.heading,
       ...Object.values(copy.coverage.rows),
@@ -256,13 +240,13 @@ describe("BettyAccountVision", () => {
     expect(screen.queryByTestId("betty-account-vision-singapore-snapshot")).toBeNull();
   });
 
-  it("renders the Singapore deck under the same h1 without the gated figures", () => {
+  it("renders the Singapore deck under the same h1 with its global gate", () => {
     renderView("singapore");
     const headings = screen.getAllByRole("heading", { level: 1 });
     expect(headings.map((heading) => heading.textContent)).toEqual([copy.title]);
     expect(screen.getByTestId("betty-account-vision-singapore-snapshot")).toBeTruthy();
     expect(screen.queryByTestId("betty-account-vision-snapshot")).toBeNull();
-    expect(screen.queryByTestId("betty-account-vision-gated")).toBeNull();
+    expect(screen.getAllByTestId("betty-account-vision-gated")).toHaveLength(1);
   });
 
   it("hands the live demand read to the Singapore families table", () => {

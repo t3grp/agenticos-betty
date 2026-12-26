@@ -19,7 +19,6 @@ const copy = messages.betty.accountVisionSingapore.snapshot;
 const demand = messages.betty.accountVisionSingapore.demand;
 const coverage = messages.betty.accountVisionSingapore.snapshot.coverage;
 const positioning = messages.betty.accountVisionSingapore.positioning;
-const gated = messages.betty.accountVision.figures.gated;
 const SNAPSHOT = "betty-account-vision-singapore-snapshot";
 const DEMAND = "betty-account-vision-singapore-demand";
 const POSITIONING = "betty-account-vision-singapore-positioning";
@@ -192,11 +191,6 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
       .getAllByRole("cell")
       .map((td) => td.textContent ?? "");
     expect(cells.filter((text) => /\d/.test(text))).toEqual([]);
-  });
-
-  it("notes the gated figures in all three panels", () => {
-    renderView({ mode: "rows", rows });
-    expect(screen.getAllByText(gated)).toHaveLength(3);
   });
 
   it("renders the positioning heading as an h2", () => {
@@ -404,11 +398,10 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
     expect(screen.queryByText(positioning.cards.advisory.group)).toBeNull();
   });
 
-  it("keeps the snapshot and families headings and the gated note", () => {
+  it("keeps the snapshot and families headings", () => {
     renderView(offView());
     const section = screen.getByTestId(SNAPSHOT);
     expect(within(section).getByRole("heading", { level: 2, name: copy.heading })).toBeTruthy();
-    expect(screen.getAllByText(gated)).toHaveLength(3);
     expect(screen.getAllByText(demand.families.aspirational)).toHaveLength(4);
   });
 });
