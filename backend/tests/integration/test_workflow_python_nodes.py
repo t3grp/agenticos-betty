@@ -1066,6 +1066,7 @@ class _Session:
         # What the job's files measure as, when a test wants them to look smaller
         # than they are - a file still growing after it was measured.
         self.measured_as: str | None = None
+        self.completed_at: datetime | None = None
         self.reads: list[str] = []
         self.commands: list[str] = []
 
@@ -1084,6 +1085,9 @@ class _Session:
             return self.exec_exit, "boom"
         if "wc -c" in command:
             return 0, self._measured()
+        if command == job._COMPLETED_AT:
+            assert self.completed_at is not None
+            return 0, self.completed_at.strftime("%Y-%m-%d %H:%M:%S.%f %z")
         if f"{job.ROOT}/job.pid" not in self.files:
             self.launches += 1
             self.files[f"{job.ROOT}/job.pid"] = b"42"
@@ -1136,6 +1140,7 @@ class _Session:
         self.files[f"{root}/log.txt"] = log
         for name, data in (outputs or {}).items():
             self.files[f"{root}/outputs/{name}"] = data
+        self.completed_at = datetime.now(UTC)
         self.files[f"{root}/done"] = b"done"
 
 
@@ -1268,7 +1273,7 @@ class TestTheSandboxJob:
         await _due_now(seeded)
 
         assert await _failed_code(seeded) == "PYTHON_OUTPUT_TOO_LARGE"
-        assert session.reads == [] and session.stopped is True
+        assert session.reads == [f"{job.ROOT}/started_at"] and session.stopped is True
 
     async def test_a_file_that_grew_after_it_was_measured_is_still_refused(
         self, engine, host, monkeypatch
@@ -1295,7 +1300,7 @@ class TestTheSandboxJob:
 
         run = await drive(seeded)
         assert run.status == WorkflowRunStatus.WAITING_RETRY.value
-        assert session.reads == [] and session.stopped is False
+        assert session.reads == [f"{job.ROOT}/started_at"] and session.stopped is False
 
     async def test_a_job_with_no_log_answers_with_an_empty_one(self, engine, host):
         seeded = await seed_run(engine, _chain(_sandbox_step()))
