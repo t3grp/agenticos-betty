@@ -17,6 +17,7 @@ import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
 
 const copy = messages.betty.accountVisionSingapore.snapshot;
 const demand = messages.betty.accountVisionSingapore.demand;
+const coverage = messages.betty.accountVisionSingapore.snapshot.coverage;
 const positioning = messages.betty.accountVisionSingapore.positioning;
 const gated = messages.betty.accountVision.figures.gated;
 const SNAPSHOT = "betty-account-vision-singapore-snapshot";
@@ -88,6 +89,25 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
     expect(h2.textContent).toBe(copy.heading);
   });
 
+  it("keeps the Singapore coverage axes and cells aligned", () => {
+    renderView({ mode: "rows", rows });
+    const table = within(screen.getByTestId("betty-account-vision-singapore-coverage")).getByRole(
+      "table",
+      { name: coverage.heading },
+    );
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      coverage.heading,
+      ...Object.values(coverage.rows),
+    ]);
+    const tableRows = Array.from(table.querySelectorAll("tbody tr"));
+    expect(tableRows.map((row) => row.querySelector("th")?.textContent)).toEqual([
+      "HPS",
+      "BiG",
+      "MNC",
+    ]);
+    expect(tableRows.every((row) => row.querySelectorAll("td").length === 7)).toBe(true);
+  });
+
   it.each([copy.table.clusters.hps, copy.table.clusters.big, copy.table.clusters.mnc])(
     "renders the %s cluster header",
     (cluster) => {
@@ -120,6 +140,34 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
     const section = screen.getByTestId(DEMAND);
     const h2 = within(section).getByRole("heading", { level: 2, name: demand.title });
     expect(h2.textContent).toBe(demand.title);
+  });
+
+  it("keeps the family table columns and published fields in their named positions", () => {
+    renderView({ mode: "rows", rows });
+    const table = screen.getByRole("table", { name: demand.families.title });
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(
+      Object.values(demand.families.columns),
+    );
+    expect(within(table).getAllByRole("rowheader")).toHaveLength(14);
+
+    const softwareRow = within(table)
+      .getByRole("rowheader", { name: demand.families.rows.software.name })
+      .closest("tr");
+    const cells = Array.from(softwareRow?.querySelectorAll("td") ?? []);
+    expect(cells.map((cell) => cell.textContent)).toEqual([
+      "25%",
+      "1,234",
+      expect.stringContaining(messages.betty.accountVision.blank),
+      "56",
+      "78",
+      expect.stringContaining(messages.betty.accountVision.blank),
+      demand.families.rows.software.pod,
+    ]);
+
+    const unmappedRow = within(table)
+      .getByRole("rowheader", { name: demand.families.rows.sap.name })
+      .closest("tr");
+    expect(unmappedRow?.querySelectorAll("td").length).toBe(7);
   });
 
   it.each(rowNames)("renders the %s row label", (name) => {

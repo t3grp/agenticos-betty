@@ -90,6 +90,20 @@ describe("BettyAccountVision", () => {
     },
   );
 
+  it.each(["asia-oceania", "singapore"] as const)(
+    "keeps the global figures gate on the %s deck",
+    (deck) => {
+      renderView(deck);
+      expect(screen.getByTestId("betty-account-vision-gated").textContent).toContain(
+        copy.figures.gated,
+      );
+      if (deck === "singapore")
+        expect(screen.getByTestId("betty-account-vision-gated").textContent).toContain(
+          copySg.rowsHeld,
+        );
+    },
+  );
+
   it.each(panelHeadings)("renders the %s panel heading as an h2", (panel, heading) => {
     renderView();
     const section = screen.getByTestId(`betty-account-vision-${panel}`);
@@ -128,6 +142,86 @@ describe("BettyAccountVision", () => {
       copy.coverage.bands.from40,
       copy.coverage.bands.from25,
       copy.coverage.bands.below25,
+    ]);
+  });
+
+  it("keeps the Asia Oceania coverage axes and blank cells aligned", () => {
+    renderView();
+    const table = within(screen.getByTestId("betty-account-vision-coverage")).getByRole("table", {
+      name: copy.coverage.heading,
+    });
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      copy.coverage.heading,
+      ...Object.values(copy.coverage.rows),
+    ]);
+    const rows = Array.from(table.querySelectorAll("tbody tr"));
+    expect(rows.map((row) => row.querySelector("th")?.textContent)).toEqual([
+      copy.markets.all,
+      ...Object.values(copy.markets.short),
+    ]);
+    expect(rows.every((row) => row.querySelectorAll("td").length === 7)).toBe(true);
+  });
+
+  it("keeps each lever associated with its three labeled market cells", () => {
+    renderView();
+    const table = screen.getByRole("table", { name: copy.levers.title });
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      copy.levers.lever,
+      copy.markets.greaterChina,
+      copy.markets.southeastAsia,
+      copy.markets.anz,
+    ]);
+    const rows = Array.from(table.querySelectorAll("tbody tr"));
+    expect(rows.map((row) => row.querySelector("th")?.textContent)).toEqual(
+      Object.values(copy.levers.names),
+    );
+    expect(
+      rows.every(
+        (row) =>
+          row.querySelectorAll("td").length === 3 &&
+          Array.from(row.querySelectorAll("td")).every((cell) =>
+            [copy.levers.plan, copy.levers.demand, copy.levers.move].every((label) =>
+              cell.textContent?.includes(label),
+            ),
+          ),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps each scarcity skill paired with its owning lever", () => {
+    renderView();
+    const table = screen.getByRole("table", { name: copy.scarcity.title });
+    const expected = [
+      ...Object.values(copy.scarcity.skills)
+        .slice(0, 5)
+        .map((skill) => [copy.levers.names.buy, skill]),
+      ...Object.values(copy.scarcity.skills)
+        .slice(5, 8)
+        .map((skill) => [copy.levers.names.build, skill]),
+      [copy.levers.names.borrow, Object.values(copy.scarcity.skills)[8]],
+      [copy.levers.names.rent, Object.values(copy.scarcity.skills)[9]],
+    ];
+    expect(
+      Array.from(table.querySelectorAll("tbody tr"), (row) => [
+        row.querySelector("td")?.textContent,
+        row.querySelector("th")?.textContent,
+      ]),
+    ).toEqual(expected);
+  });
+
+  it("keeps slide numbers aligned with the four Asia Oceania sections", () => {
+    renderView();
+    const ids = [
+      "betty-account-vision-snapshot",
+      "betty-account-vision-levers",
+      "betty-account-vision-scarcity",
+      "betty-account-vision-graduates",
+    ];
+    expect(ids.map((id) => screen.getByTestId(id).querySelector("h2 span")?.textContent)).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
     ]);
   });
 
