@@ -109,6 +109,33 @@ function describingHeaders(source: Headers): Headers {
   return headers;
 }
 
+/** The calls that name one tool call's app page, as `mcp-apps-api.ts` builds them. */
+const TOOL_CALL_APP_PATH = /^\/api\/conversations\/[^/]+\/tool-calls\/[^/]+\/app(?:\/|$)/;
+/** Where the tool-call ID sits when such a path is split on `/`. */
+const TOOL_CALL_ID_INDEX = 5;
+
+/**
+ * Reject encoded separators and traversal segments before constructing the upstream URL.
+ *
+ * A tool-call ID is the model provider's own text and may contain a slash, which the client
+ * encodes and the backend reads back as part of the ID. That one segment may hold an encoded
+ * separator; its parts are still checked.
+ */
+function hasUnsafeProxyPath(pathname: string): boolean {
+  const idIndex = TOOL_CALL_APP_PATH.test(pathname) ? TOOL_CALL_ID_INDEX : -1;
+
+  return pathname.split("/").some((segment, index) => {
+    let parts: string[];
+    try {
+      parts = decodeURIComponent(segment).split("/");
+    } catch {
+      return true;
+    }
+    if (parts.length > 1 && index !== idIndex) return true;
+    return parts.some((part) => part === "." || part === "..");
+  });
+}
+
 /**
  * Handlers forwarding `/api/<path>` to `/api/v1/<path>`, unchanged.
  *
@@ -121,6 +148,10 @@ export function platformProxy(options: { streamRequest?: boolean } = {}): ProxyH
     const accessToken = request.cookies.get(ACCESS_TOKEN_COOKIE)?.value;
     if (!accessToken) {
       return bffRefusal("NOT_AUTHENTICATED", 401);
+    }
+
+    if (hasUnsafeProxyPath(request.nextUrl.pathname)) {
+      return bffRefusal("FILE_NOT_FOUND", 404);
     }
 
     const path = request.nextUrl.pathname.replace(/^\/api/, "");

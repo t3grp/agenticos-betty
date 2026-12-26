@@ -27,6 +27,7 @@ import * as approvals from "./approvals/[[...path]]/route";
 import * as apps from "./apps/[[...path]]/route";
 import * as appTasks from "./app-tasks/[[...path]]/route";
 import * as audit from "./audit/[[...path]]/route";
+import * as bee from "./bee/[[...path]]/route";
 import * as catalog from "./catalog/[[...path]]/route";
 import * as phone from "./phone/[[...path]]/route";
 import * as channels from "./channels/[[...path]]/route";
@@ -278,6 +279,30 @@ const MOUNTED: [string, Record<string, unknown>][] = [
 const VERBS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 describe("the proxied route mounts", () => {
+  it("mounts BEE under /api/bee and preserves its query when forwarding", async () => {
+    const { NextRequest } = await import("next/server");
+    const { ACCESS_TOKEN_COOKIE } = await import("@/lib/session-cookie");
+    expect(Object.keys(bee)).toEqual(["POST"]);
+
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ accepted: true }));
+    try {
+      const request = new NextRequest("http://localhost:3000/api/bee/runs?source=dashboard", {
+        method: "POST",
+      });
+      request.cookies.set(ACCESS_TOKEN_COOKIE, "session-token");
+
+      const response = await bee.POST(request);
+
+      expect(response.status).toBe(200);
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        "http://localhost:8000/api/v1/bee/runs?source=dashboard",
+        expect.objectContaining({ method: "POST", cache: "no-store" }),
+      );
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("the old local-services proxy route is gone", async () => {
     const { existsSync } = await import("node:fs");
     const { join } = await import("node:path");
