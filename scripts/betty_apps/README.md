@@ -104,8 +104,10 @@ records shaped like the full import, and every call is recorded. The fixture dat
 `betty_dashboard_app.html` is a read-only, aggregate BettyOS App with three views: Executive Summary, Talent Landscape,
 and Data Sources & Freshness. The Executive Summary is country-scoped; Talent Landscape is country and cluster-scoped;
 source quality and freshness are organization-wide. Count-bearing data in the first two views is withheld for privacy.
-`betty_dashboard_bindings.json` allowlists only `data_quality_by_source` and `source_freshness` for Data Sources &
-Freshness. Insight cards, requirements, provenance links, skills-readiness rows, DDSS bindings and industry-cluster/source-trace data are excluded.
+Only source quality and freshness metadata are delivered through the current manifest.
+
+`betty_dashboard_bindings.json` allowlists only `data_quality_by_source` and `source_freshness` for Data Sources & Freshness.
+Insight cards, requirements, provenance links, skills-readiness rows, DDSS bindings and industry-cluster/source-trace data are excluded.
 The artifact includes the visible link back to the full Betty dashboard at `/betty`; this change does not publish or
 share the artifact. Fixture values are synthetic and are not evidence of live data.
 
