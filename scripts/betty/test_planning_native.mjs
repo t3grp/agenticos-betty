@@ -85,13 +85,14 @@ check(
   "pool below five withheld",
 );
 await db.exec(
-  "insert into betty_workforce.atp_hc_fact values('TH','Total',null,'Ending FTE',80,75,70,'new'),('TH','Total',null,'Total Attrition %',12,10,8,'new'),('TH','Total',null,'Total Joiners',null,null,4,'new')",
+  "insert into betty_workforce.atp_hc_fact values('TH','Total',null,'Ending FTE',80,75,70,'new'),('TH','Partner Example','Total','Ending FTE',20,22,24,'new'),('TH','Total',null,'Total Attrition %',12,10,8,'new'),('TH','Total',null,'Total Joiners',null,null,4,'new')",
 );
 rows = await read();
 check(
   !data(rows, "atpKpisV2", "TH").some(
     (p) => p.metric === "Ending FTE" && ["FY25", "FY26"].includes(p.period),
   ) &&
+    !data(rows, "partnerFte", "TH").some((p) => ["FY25", "FY26"].includes(p.period)) &&
     !data(rows, "atpKpisV2", "TH").some((p) => p.metric === "Total Joiners") &&
     data(rows, "atpRates", "TH").length === 0,
   "unsafe plan withholds prior Ending FTE and all attrition rates",
