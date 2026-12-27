@@ -48,6 +48,9 @@ await fact("private-one", 3);
 await db.query(
   "insert into betty_workforce.atp_hc_fact values('SG','Total',null,'Ending FTE',53,53,53,'new')",
 );
+await db.query(
+  "insert into betty_workforce.atp_hc_fact values('SG','Total',null,'Total Attrition',53,53,53,'new'),('SG','Total',null,'Total Attrition %',12,10,8,'new')",
+);
 await db.exec(
   "insert into betty_workforce.people_current select 'TH','employee','6','6' from generate_series(1,8)",
 );
@@ -259,6 +262,13 @@ check(
     (p) => p.metric === "Ending FTE" && ["FY25", "FY26"].includes(p.period),
   ),
   "safe-plan country retains prior Ending FTE",
+);
+const safeRates = data(rows, "atpRates", "SG");
+check(
+  safeRates.length === 3 &&
+    safeRates.every((p) => typeof p.value === "number" && Number.isFinite(p.value)) &&
+    safeRates.some((p) => p.period === "FY25" && p.value === 0.12),
+  "safe-plan country emits its supported attrition rates",
 );
 await db.exec(`
   update betty_workforce.reference_datasets
