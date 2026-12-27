@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyMarket } from "@/hooks/use-betty-market";
@@ -38,6 +38,12 @@ export function BettyMarket({
     setChosen(null);
   }
   const candidate = chosen ?? urlTab;
+  useEffect(() => {
+    if (moduleId !== "ddss-sea" || urlTab === null || urlTab === "overview") return;
+    const params = new URLSearchParams(search.toString());
+    params.set("tab", "overview");
+    window.history.replaceState(null, "", "?" + params.toString() + window.location.hash);
+  }, [moduleId, search, urlTab]);
   function select(tab: string) {
     setChosen(tab);
     const params = new URLSearchParams(search.toString());
@@ -67,11 +73,11 @@ export function BettyMarket({
     <section className="min-w-0 space-y-6">
       <header>
         <h1 className="text-2xl font-semibold">{t("ddssTitle")}</h1>
-        {query.data.snapshot && (
-          <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
-            {t("snapshot", { date: query.data.snapshot })}
-          </p>
-        )}
+        <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
+          {query.data.snapshot
+            ? t("ddssSnapshot", { date: query.data.snapshot })
+            : t("ddssSnapshotUnavailable")}
+        </p>
       </header>
       <div className="flex gap-2 overflow-x-auto pb-2">
         {DDSS_TABS.map((tab) => (
@@ -89,11 +95,22 @@ export function BettyMarket({
       {Object.values(query.data.slices).every((rows) => rows.length === 0) && (
         <p role="status">{t("empty")}</p>
       )}
+      <p
+        role="status"
+        className="rounded-lg border border-[var(--betty-border)] p-4 text-sm text-[var(--betty-text-muted)]"
+      >
+        {t("ddssBreakdownsDeferred")}
+      </p>
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        {DDSS_PANELS.filter((panel) => panel.tabs.includes(active)).map((panel) => (
+        {DDSS_PANELS.filter(
+          (panel) => panel.id === "totals" && panel.tabs.includes(active),
+        ).map((panel) => (
           <BettyMarketPanel
             key={panel.id}
-            panel={panel}
+            panel={{
+              ...panel,
+              metrics: panel.metrics.filter((metric) => metric.field === "demand_roles"),
+            }}
             withheld={
               panel.imported !== false && !isReleasedBettySlice("agg_ddss_native", panel.slice)
             }
