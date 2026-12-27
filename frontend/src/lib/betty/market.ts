@@ -125,24 +125,21 @@ export async function fetchBettyMarket(
   }
   const rows: BettyRow[] = [];
   for (let skip = 0; skip <= 10_000; skip += 100) {
-    const page = await readBettyRows(
-      "agg_market_native",
-      {
-        columns: [
-          "country_code",
-          "sector_scope",
-          "slice_key",
-          "row_key",
-          "payload",
-          "withheld",
-          "snapshot_at",
-          "scope_marker",
-        ],
-        filters: [{ column: "sector_scope", op: "eq", value: "all" }],
-        limit: 100,
-        skip,
-      },
-    );
+    const page = await readBettyRows("agg_market_native", {
+      columns: [
+        "country_code",
+        "sector_scope",
+        "slice_key",
+        "row_key",
+        "payload",
+        "withheld",
+        "snapshot_at",
+        "scope_marker",
+      ],
+      filters: [{ column: "sector_scope", op: "eq", value: "all" }],
+      limit: 100,
+      skip,
+    });
     rows.push(...page);
     if (page.length < 100) return buildScopedMarketData(rows, scope.country, moduleId);
   }

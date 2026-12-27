@@ -71,30 +71,18 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
-class TestPullRequestsRunOnlyTheQuickCheck:
-    """PRs to betty auto-run quick-check only; full suite is manual dispatch.
+class TestManualOnlyCiWorkflow:
+    """CI starts only from an explicit workflow dispatch, never from a PR event."""
 
-    Public repository: GitHub-hosted runners are free. Fork PRs get no
-    auto-run, and every other job keeps its pull-request refusal.
-    """
+    def test_ci_trigger_is_manual_dispatch_only(self, triggers: dict[str, Any]) -> None:
+        assert set(triggers) == {"workflow_dispatch"}
 
-    def test_ci_triggers_are_pr_quick_check_and_manual(self, triggers: dict[str, Any]) -> None:
-        assert set(triggers) == {"pull_request", "workflow_dispatch"}
-        assert triggers["pull_request"]["branches"] == ["betty"]
-
-    def test_the_quick_check_is_same_repo_pr_only(self, workflow: dict[str, Any]) -> None:
-        condition = str(workflow["jobs"]["quick-check"]["if"])
-        assert "github.event_name == 'pull_request'" in condition
-        assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
-        assert workflow["jobs"]["quick-check"]["runs-on"] == "ubuntu-24.04"
-
-    def test_every_other_job_refuses_a_pull_request(self, workflow: dict[str, Any]) -> None:
-        """The quick check is the only job a pull request runs, and each other job says so in its `if`."""
+    def test_every_job_refuses_a_pull_request_event(self, workflow: dict[str, Any]) -> None:
+        """Keep the job gates fail-closed if a PR event is added to the trigger later."""
         offenders = sorted(
             name
             for name, job in workflow["jobs"].items()
-            if name != "quick-check"
-            and "github.event_name != 'pull_request'" not in str(job.get("if", ""))
+            if "github.event_name != 'pull_request'" not in str(job.get("if", ""))
         )
         assert not offenders, f"these jobs can start on a pull request: {offenders}"
 
@@ -358,7 +346,7 @@ class TestOnlyJobSelectsOneJob:
         self, workflow: dict[str, Any]
     ) -> None:
         """Structure, not substring: the `if:` splits into exactly the parts it should."""
-        gated = [name for name in workflow["jobs"] if name not in ("changes", "quick-check")]
+        gated = [name for name in workflow["jobs"] if name != "changes"]
         for name in gated:
             expression = _body(workflow["jobs"][name]["if"])
             if name in OPTION_FOR_JOB:
@@ -370,13 +358,6 @@ class TestOnlyJobSelectsOneJob:
             assert len(parts) == 2, name
             assert parts[0] == ALL_CHECK, name
             assert _unwrap(parts[1]) == ORIGINAL_CONDITIONS[name], name
-
-    def test_the_quick_check_still_runs_only_on_same_repo_pr_under_all(
-        self, workflow: dict[str, Any]
-    ) -> None:
-        condition = _body(workflow["jobs"]["quick-check"]["if"])
-        assert _split(condition, "&&")[0] == ALL_CHECK
-        assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
 
     def test_changes_is_not_gated(self, workflow: dict[str, Any]) -> None:
         assert "only_job" not in str(workflow["jobs"]["changes"]["if"])
@@ -419,7 +400,7 @@ class TestOnlyJobSelectsOneJob:
             ran = {
                 name
                 for name, job in workflow["jobs"].items()
-                if name not in ("changes", "quick-check")
+                if name != "changes"
                 and _runs(
                     job["if"],
                     event="workflow_dispatch",
@@ -440,7 +421,7 @@ class TestOnlyJobSelectsOneJob:
         """`changes` failing must not skip a gated job: `!cancelled()` keeps the gate evaluated."""
         needs = {"changes": "failure"}
         for name, job in workflow["jobs"].items():
-            if name in ("changes", "quick-check"):
+            if name == "changes":
                 continue
             assert _runs(
                 job["if"],
@@ -453,7 +434,7 @@ class TestOnlyJobSelectsOneJob:
 
     def test_a_cancelled_run_skips_every_gate(self, workflow: dict[str, Any]) -> None:
         for name, job in workflow["jobs"].items():
-            if name in ("changes", "quick-check"):
+            if name == "changes":
                 continue
             assert not _runs(
                 job["if"],
