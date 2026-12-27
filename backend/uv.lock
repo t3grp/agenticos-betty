@@ -225,7 +225,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=6.1.0" },
     { name = "pytest-randomly", specifier = ">=5.1.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
-    { name = "ruff", specifier = ">=0.17.6" },
+    { name = "ruff", specifier = "==0.17.6" },
     { name = "ty", specifier = ">=0.0.112" },
     { name = "types-ldap3", specifier = ">=2.9.13.20261107" },
     { name = "vulture", specifier = ">=2.14" },
