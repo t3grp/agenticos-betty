@@ -11,11 +11,14 @@ retrieval harness has a `scoring` of its own, so each module is loaded with the
 bare names in place and then kept under a `parsing_` name.
 """
 
+import hashlib
 import importlib.util
 import json
 import sys
+import urllib.error
 from collections.abc import Generator
 from contextlib import contextmanager
+from email.message import Message
 from pathlib import Path
 from types import ModuleType
 
@@ -307,3 +310,86 @@ class TestCorpus:
         for case in ALL_CASES:
             truth = case.truth
             assert truth.text or truth.ocr_text or truth.expect != "ok" or truth.pictures, case.file
+
+
+class _ModelResponse:
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+
+    def __enter__(self) -> _ModelResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self._data
+
+
+class TestEnglishModel:
+    """The OCR model fetch: one transient GitHub answer must not fail --check.
+
+    CI run 52099670259 died on a single 503 `Backend.max_conn reached` before
+    any parse ran.
+    """
+
+    def _arrange(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answers: list[object]
+    ) -> tuple[bytes, list[float], list[str]]:
+        data = b"the pinned model"
+        monkeypatch.setattr(run, "TESSDATA", tmp_path / "tessdata")
+        monkeypatch.setattr(run, "ENGLISH_SHA256", hashlib.sha256(data).hexdigest())
+        sleeps: list[float] = []
+        monkeypatch.setattr(run.time, "sleep", sleeps.append)
+        asked: list[str] = []
+
+        def urlopen(url: str, timeout: float) -> _ModelResponse:
+            asked.append(url)
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            assert isinstance(answer, bytes)
+            return _ModelResponse(answer)
+
+        monkeypatch.setattr(run.urllib.request, "urlopen", urlopen)
+        return data, sleeps, asked
+
+    def test_a_transient_503_is_retried_until_the_model_arrives(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        busy = urllib.error.HTTPError(run.ENGLISH, 503, "Backend.max_conn reached", None, None)
+        data, sleeps, asked = self._arrange(
+            monkeypatch, tmp_path, [busy, busy, b"the pinned model"]
+        )
+        assert run.english_model() == tmp_path / "tessdata"
+        assert (tmp_path / "tessdata" / "eng.traineddata").read_bytes() == data
+        assert asked == [run.ENGLISH] * 3
+        assert sleeps == [2.0, 4.0]
+
+    def test_a_retry_after_from_the_server_is_the_pause(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        headers = Message()
+        headers["Retry-After"] = "7"
+        limited = urllib.error.HTTPError(run.ENGLISH, 429, "Too Many Requests", headers, None)
+        _, sleeps, _ = self._arrange(monkeypatch, tmp_path, [limited, b"the pinned model"])
+        assert run.english_model() == tmp_path / "tessdata"
+        assert sleeps == [7.0]
+
+    def test_it_gives_up_after_the_last_attempt(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        down = urllib.error.URLError("connection refused")
+        _, sleeps, asked = self._arrange(monkeypatch, tmp_path, [down] * run.ENGLISH_ATTEMPTS)
+        assert run.english_model() is None
+        assert len(asked) == run.ENGLISH_ATTEMPTS
+        assert len(sleeps) == run.ENGLISH_ATTEMPTS - 1
+
+    def test_a_final_http_answer_is_not_retried(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        missing = urllib.error.HTTPError(run.ENGLISH, 404, "Not Found", None, None)
+        _, sleeps, asked = self._arrange(monkeypatch, tmp_path, [missing])
+        assert run.english_model() is None
+        assert asked == [run.ENGLISH]
+        assert sleeps == []
