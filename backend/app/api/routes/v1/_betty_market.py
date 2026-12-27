@@ -58,14 +58,16 @@ def _read_payload(value: object) -> dict[str, object] | None:
     if isinstance(value, str):
         try:
             value = json.loads(value, object_pairs_hook=_unique_fields)
-        except (TypeError, ValueError, RecursionError):
+        except TypeError, ValueError, RecursionError:
             return None
     return value if isinstance(value, dict) else None
 
 
 async def _read_ddss_table(service: VirtualTableSvc, ctx: Auth) -> TableRead | None:
     tables = await service.list_tables(ctx, search=_DDSS_TABLE, limit=100)
-    matches = [table for table in tables.items if table.name == _DDSS_TABLE and not table.archived_at]
+    matches = [
+        table for table in tables.items if table.name == _DDSS_TABLE and not table.archived_at
+    ]
     if tables.total != len(tables.items) or len(matches) != 1:
         return None
     return await service.describe_table(ctx, matches[0].id)
@@ -78,7 +80,12 @@ async def _read_markers(
     column_ids: dict[str, UUID],
 ) -> dict[str, str]:
     labels = [
-        _COUNTRY_COLUMN, _SNAPSHOT_COLUMN, "slice_key", "row_key", "scope_marker", "sector_scope"
+        _COUNTRY_COLUMN,
+        _SNAPSHOT_COLUMN,
+        "slice_key",
+        "row_key",
+        "scope_marker",
+        "sector_scope",
     ]
     result = await service.list_records(
         ctx,
@@ -127,9 +134,16 @@ def _safe_total(payload: object) -> int | None:
     raw = _read_payload(payload)
     if (
         raw is None
-        or set(raw) != {
-            "safe_total_version", "grouping_keys", "keys_verified", "groups_safe",
-            "residual_safe", "total_complete", "_withheld_fields", "demand_roles",
+        or set(raw)
+        != {
+            "safe_total_version",
+            "grouping_keys",
+            "keys_verified",
+            "groups_safe",
+            "residual_safe",
+            "total_complete",
+            "_withheld_fields",
+            "demand_roles",
         }
         or raw.get("safe_total_version") != "ddss-safe-total-v1"
         or raw.get("grouping_keys") != _GROUPING_KEYS
@@ -153,8 +167,13 @@ async def _read_snapshot_rows(
     snapshot: str,
 ) -> list[BettyMarketRowRead] | None:
     labels = [
-        _COUNTRY_COLUMN, _SNAPSHOT_COLUMN, "sector_scope", "slice_key", "scope_marker",
-        "withheld", "payload",
+        _COUNTRY_COLUMN,
+        _SNAPSHOT_COLUMN,
+        "sector_scope",
+        "slice_key",
+        "scope_marker",
+        "withheld",
+        "payload",
     ]
     result = await service.list_records(
         ctx,

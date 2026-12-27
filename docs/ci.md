@@ -1,22 +1,22 @@
 # CI: what runs when { #ci-what-runs-when }
 
-Each CI run starts from one event, and the event decides what runs.
+`ci.yml` starts only when a maintainer manually dispatches it. Its `only_job` input can run a partial set; `all` runs the full suite.
 
 ## Pull requests { #pull-requests }
 
-A same-repository pull request to `betty` automatically runs one job, `quick-check`, on a free GitHub-hosted runner (public repository). The job runs `make lint-backend`, `make lint-frontend` and the tests that pin the workflow files, with `contents: read` and no secrets. Fork pull requests get no auto-run. The full suite remains manual dispatch.
+Pull requests do not start `ci.yml`. This avoids automatic CI runs from public-repository PR events; maintainers dispatch checks when they explicitly want them.
 
 ## After a merge { #after-a-merge }
 
-The full suite on `betty` must be green after each merge. If it is red, revert the merge or fix it before merging anything else.
+Merging does not start `ci.yml`. Dispatch the full suite when explicitly requested; this workflow does not make a green CI run an automatic merge gate.
 
 ## Pushes to betty { #pushes-to-betty }
 
-Each push to `betty` runs the full suite. A newer push cancels the run it supersedes. A push that changes only documentation (`docs/`, `mkdocs.yml` or a top-level `*.md`) starts nothing.
+Pushes to `betty` do not start `ci.yml`. A full or partial run starts only from `workflow_dispatch`.
 
 ## Release tags and deploys { #release-tags-and-deploys }
 
-A `v*` tag runs the full suite. A deploy needs a green full suite on the commit it deploys: the deploy job reads the newest completed push run for that commit and stops unless that run passed.
+Release tags do not start `ci.yml`. Deployment workflows have their own triggers and checks.
 
 ## Other workflows { #other-workflows }
 
