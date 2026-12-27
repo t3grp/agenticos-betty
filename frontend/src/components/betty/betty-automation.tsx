@@ -1,8 +1,7 @@
 "use client";
 import { BettyPlanning } from "./betty-planning";
-import { renderBettyAutomationPanel } from "./betty-automation-aggregates";
 
-/** Talent Planning adds its aggregate charts to the shared planning data view. */
+/** Talent planning: headcount and ATP, reinvention partners, attrition and lever owners. */
 export function BettyAutomation() {
-  return <BettyPlanning moduleId="automation" panelRenderer={renderBettyAutomationPanel} />;
+  return <BettyPlanning moduleId="automation" />;
 }

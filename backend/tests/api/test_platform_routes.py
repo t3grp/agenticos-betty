@@ -44,6 +44,7 @@ from app.main import app
 from app.repositories.agent_run import ApprovalRow, WindowAggregates, WindowBreakdown
 from app.schemas.agent import AgentRunResult, ParkedCall, ParkedQuestion
 from app.services.agent_runner import RunSegment
+from app.services.approval_authority import may_decide_approval
 from app.services.ml import MLService
 from app.services.parked_runs import Continued, DecidedApproval
 from app.services.sharing import SharingService
@@ -173,6 +174,7 @@ _SERVICE_DEPS = (
     deps.get_workflow_registry_service,
     deps.get_voice_usage_service,
     deps.get_solution_service,
+    deps.get_room_service,
 )
 
 
@@ -524,11 +526,29 @@ CALLS: tuple[Call, ...] = (
         upload=True,
         upload_field="files",
     ),
+    Call(
+        "POST",
+        "/skills/github/preview",
+        Perm.SKILLS_CREATE,
+        body={"repository": "octo/skills"},
+    ),
+    Call(
+        "POST",
+        "/skills/github/import",
+        Perm.SKILLS_CREATE,
+        body={
+            "repository": "octo/skills",
+            "branch": "main",
+            "commit_sha": "a" * 40,
+            "paths": ["review"],
+        },
+    ),
     Call("GET", "/skills", Perm.SKILLS_VIEW),
     Call("GET", "/skills/sections", Perm.SKILLS_VIEW, query="?arrange=agent"),
     Call("GET", "/skills/gallery", Perm.SKILLS_VIEW),
     Call("GET", "/skills/gallery/preview", Perm.SKILLS_VIEW, query="?key=healthcare/consent"),
     Call("GET", "/skills/behind-main", Perm.SKILLS_VIEW),
+    Call("GET", "/skills/github/attention", Perm.SKILLS_VIEW),
     Call(
         "POST",
         "/skills/gallery/install",
@@ -602,6 +622,10 @@ CALLS: tuple[Call, ...] = (
     ),
     Call("GET", "/tables", Perm.TABLES_VIEW),
     Call("POST", "/tables", Perm.TABLES_CREATE, body={"name": "orders"}),
+    # Rooms (#3902): opening one is the gated act; every other room route is the
+    # caller's own list or one room, which membership decides in the service.
+    Call("POST", "/rooms", Perm.ROOMS_CREATE, body={"name": "Launch"}),
+    Call("POST", "/rooms/direct", Perm.ROOMS_CREATE, body={"user_id": str(uuid4())}),
     Call("GET", "/tables/templates", Perm.TABLES_VIEW),
     Call("GET", "/tables/pages", Perm.TABLES_VIEW, query="?search=plan"),
     Call("POST", "/workflows/check-expression", Perm.WORKFLOWS_VIEW, body={"expression": "source"}),
@@ -1409,6 +1433,9 @@ _PLATFORM_PREFIXES = (
     # `runs:view` like `GET /runs`. (Its per-agent routes live under
     # `/agents`.)
     "/failure-learning",
+    # Rooms (#3902). Only creating one is gated; who reaches a room that exists
+    # is its membership, which the service decides.
+    "/rooms",
 )
 
 
@@ -1487,6 +1514,10 @@ RESOURCE_AWARE_SERVICES = (
     # authority and requester-only decisions before touching canonical Tasks.
     deps.get_room_routing_service,
     deps.get_sharing_service,
+    # A room's access is its membership: every room route but `POST /rooms`
+    # acts on one room, or on the caller's own list, and the service decides by
+    # who is in it - a viewer put in a room must reach it past any role gate.
+    deps.get_room_service,
     # Listing and revoking API keys act on the caller's own unless they hold
     # `api_keys:revoke`; the service decides per key, and answers a key that is
     # somebody else's as missing.
@@ -1846,6 +1877,9 @@ class TestReadingWhatARunIsParkedOn:
             async def get_run(self, *args: Any, **kwargs: Any) -> Any:
                 return run
 
+            async def may_read_parked(self, ctx: AuthContext, run: Any) -> bool:
+                return may_decide_approval(ctx, run)
+
             async def parked_calls(self, *args: Any, **kwargs: Any) -> list[ParkedCall]:
                 return [
                     ParkedCall(
@@ -1890,6 +1924,7 @@ class TestReadingWhatARunIsParkedOn:
                 "platform_call": False,
                 "may_decide": False,
                 "may_approve": False,
+                "waits_for": None,
             },
             {
                 "id": str(shared_id),
@@ -1909,6 +1944,7 @@ class TestReadingWhatARunIsParkedOn:
                 "platform_call": False,
                 "may_decide": False,
                 "may_approve": False,
+                "waits_for": None,
             },
         ]
 
@@ -1951,6 +1987,9 @@ class TestReadingWhatARunIsParkedOn:
         class _Parked:
             async def get_run(self, *args: Any, **kwargs: Any) -> Any:
                 return run
+
+            async def may_read_parked(self, ctx: AuthContext, run: Any) -> bool:
+                return may_decide_approval(ctx, run)
 
             async def parked_calls(self, *args: Any, **kwargs: Any) -> list[ParkedCall]:
                 return []
@@ -2035,7 +2074,7 @@ class TestResumeConveysAFailedContinuation:
 
         class _Failing:
             async def get_run(self, *args: Any, **kwargs: Any) -> Any:
-                return MagicMock(surface="web")
+                return MagicMock(surface="web", source_room_ids=None)
 
             async def resume(self, *args: Any, **kwargs: Any) -> Any:
                 raise RunExecutionError(
@@ -2701,6 +2740,10 @@ UNAUTHENTICATED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # would simply mean the integration never worked.
         ("POST", f"{V1}/slack/{{bot_id}}/events"),
         ("POST", f"{V1}/telegram/{{bot_id}}/webhook"),
+        # Feishu / Lark encrypts and signs each event with the app's Encrypt Key and
+        # names the app and its Verification Token in the body; the handler checks
+        # the signature, token, application and tenant before admitting any work.
+        ("POST", f"{V1}/feishu/{{bot_id}}/events"),
         # SMS and e-mail are the same arrangement: Twilio signs its request with the
         # account's auth token, and a mail relay signs its own with the bot's secret;
         # each handler verifies that against the bot named in the path (#2082).

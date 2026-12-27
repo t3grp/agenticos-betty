@@ -122,12 +122,19 @@ SCHEDULES: tuple[Schedule, ...] = (
     # Queue a look for each watch that has come due (#2301). Each watch keeps its
     # own cadence, the most often fifteen minutes; this only finds whose turn it is.
     Schedule("watch-sweep", jobs.WATCH_SWEEP, _MINUTE),
+    # Tell people who use the Overview page what started waiting, and group what is new
+    # there. A page with nothing new queues no job, and a model is asked at most every
+    # ten minutes for one person.
+    Schedule("overview-sweep", jobs.OVERVIEW_SWEEP, timedelta(minutes=2)),
     # A customer is nudged 20 hours into a 24-hour window: every five minutes keeps
     # the nudge well inside the four hours left, and a missed tick costs one more.
     Schedule("whatsapp-nudges", jobs.WHATSAPP_NUDGES, timedelta(minutes=5)),
     # Renew OAuth tokens near expiry and dial every organization server: often
     # enough that a dead grant is noticed within a coffee break.
     Schedule("sweep-mcp-connections", jobs.SWEEP_MCP_CONNECTIONS, timedelta(minutes=15)),
+    # A meeting shows within five minutes of starting; its end is read with it, so
+    # it ends on time. A reading outlives three ticks at most (`meeting_presence`).
+    Schedule("read-calendar-presence", jobs.READ_CALENDAR_PRESENCE, timedelta(minutes=5)),
     # A gap is read by a person deciding what to write, so a quarter-hour's delay
     # costs nothing. A knowledge base with no new misses embeds nothing.
     Schedule("group-knowledge-gaps", jobs.GROUP_KNOWLEDGE_GAPS, timedelta(minutes=15)),
@@ -137,6 +144,8 @@ SCHEDULES: tuple[Schedule, ...] = (
     # Take back what a Discord role gave somebody who lost it or left the server
     # (#2569). Their next turn would, but somebody who left stops taking turns.
     Schedule("sync-discord-roles", jobs.SYNC_DISCORD_ROLES, timedelta(minutes=15)),
+    # A call whose browsers all crashed says "going on" until somebody ends it (#3902).
+    Schedule("end-abandoned-calls", jobs.END_ABANDONED_CALLS, timedelta(minutes=5)),
     # Every five minutes, because it also ends a web chat run whose continuation
     # was lost: STRANDED_WEB_AFTER is fifteen minutes, and an hourly sweep made
     # that up to seventy-five while the person watched a spinner. The queries
@@ -150,6 +159,9 @@ SCHEDULES: tuple[Schedule, ...] = (
     Schedule("send-diagnostics", jobs.SEND_DIAGNOSTICS, _HOUR),
     Schedule("proactive-sweep", jobs.PROACTIVE_SWEEP, _HOUR),
     Schedule("expire-invitations", jobs.EXPIRE_INVITATIONS, _HOUR),
+    # Look at the GitHub branches skills follow. Each is due once a day; the sweep is
+    # hourly so one GitHub did not answer for is tried again, and so many are spread out.
+    Schedule("sweep-github-skills", jobs.SWEEP_GITHUB_SKILLS, _HOUR),
     # Spent refresh tokens are kept only as long as a session may live.
     Schedule("sweep-refresh-history", jobs.SWEEP_REFRESH_HISTORY, _HOUR),
     # A teardown reservation whose drop failed for good blocks its collection's

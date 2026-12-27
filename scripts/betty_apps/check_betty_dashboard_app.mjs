@@ -160,7 +160,7 @@ const landscape = renderedStates.at(-1).data;
 assert.equal(renderedStates.at(-1).id, "landscape");
 assert.ok(landscape.metrics.every((metric) => metric.count === "Withheld for privacy"));
 assert.equal(landscape.total, "Withheld for privacy", "job-family totals are withheld when sectors are not proven disjoint");
-assert.deepEqual(landscape.groupLinks, [], "job-family links are withheld before reaching the browser");
+assert.deepEqual(Array.from(landscape.groupLinks), [], "job-family links are withheld before reaching the browser");
 assert.equal(landscape.otherGroup, "Withheld for privacy", "derived Other counts are withheld");
 assert.equal(landscape.composition.length, 5, "static composition labels remain available");
 assert.ok(landscape.composition.every((section) => section.note === "Figures are withheld for privacy."), "composition is replaced by neutral withheld states");

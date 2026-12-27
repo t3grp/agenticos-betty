@@ -551,6 +551,9 @@ export const TOUR_STEPS: readonly TourStep[] = [
     target: "organization-switcher",
     optional: true,
   },
+  // Where Focus, Away and the calendar switch are set: the account button at the
+  // foot of the sidebar, optional for the same reason (#3902).
+  { id: "my-status", page: ROUTES.DASHBOARD, target: "my-status", optional: true },
   { id: "dashboard-filters", page: ROUTES.DASHBOARD, target: "dashboard-filters", inTour: true },
   // "?"-only: arranging the dashboard is detail the exhaustive walk covers, not a
   // first-run essential. Ungated — the layout is the reader's own, not org-scoped.
@@ -640,6 +643,9 @@ export const TOUR_STEPS: readonly TourStep[] = [
     target: "chat-room-thread-context",
     optional: true,
   },
+  // "?"-only and optional: the section is drawn only for somebody in a room, with
+  // one to join, or allowed to open one (#3902).
+  { id: "chat-rooms", page: ROUTES.ROOM, target: "chat-rooms", optional: true },
   {
     id: "chat-local-skills",
     page: ROUTES.CHAT,
@@ -906,6 +912,17 @@ export const TOUR_STEPS: readonly TourStep[] = [
     permission: Perm.agentsView,
     inTour: true,
   },
+  // Rendered only where the caller may edit this agent, which a role permission
+  // alone does not settle; a system agent cannot have one.
+  {
+    id: "agent-approval-reviewer",
+    page: AGENT_BUILDER,
+    target: "agent-approval-reviewer",
+    activate: "agent-tab-limits",
+    permission: Perm.agentsEdit,
+    optional: true,
+    agentKind: "ordinary",
+  },
   {
     id: "agent-availability",
     page: AGENT_BUILDER,
@@ -1058,6 +1075,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
     activate: "page-secondary-actions",
     permission: Perm.skillsCreate,
   },
+  {
+    id: "skills-github",
+    page: ROUTES.SKILLS,
+    target: "skills-github",
+    activate: "page-secondary-actions",
+    permission: Perm.skillsCreate,
+  },
   // The gallery is where a first skill actually comes from - an empty
   // organization has three, and writing one from scratch is the harder path.
   {
@@ -1108,6 +1132,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "skills-groups",
     page: ROUTES.SKILLS,
     target: "group-filter",
+    permission: Perm.skillsView,
+    optional: true,
+  },
+  // Drawn only on a skill that was imported from GitHub and still follows it.
+  {
+    id: "skill-github",
+    page: SKILL_DETAIL,
+    target: "skill-github",
     permission: Perm.skillsView,
     optional: true,
   },
@@ -1646,6 +1678,15 @@ export const TOUR_STEPS: readonly TourStep[] = [
     activate: "kb-tab-documents",
     permission: Perm.collectionsView,
     inTour: true,
+  },
+  {
+    id: "kb-versions",
+    page: KB_DETAIL,
+    target: "kb-versions",
+    activate: "kb-tab-documents",
+    permission: Perm.collectionsView,
+    // A reader of a base nobody grouped has no bar to be shown.
+    optional: true,
   },
   {
     id: "kb-search",
@@ -2212,6 +2253,9 @@ export const TOUR_STEPS: readonly TourStep[] = [
 
   // What the platform brought the reader on its own (#2301). "?"-only, like the
   // routines stop: the launch walk does not take a first login here.
+  { id: "overview-chat", page: ROUTES.OVERVIEW, target: "overview-chat" },
+  { id: "overview-agent", page: ROUTES.OVERVIEW, target: "overview-agent", optional: true },
+  { id: "overview-tasks", page: ROUTES.OVERVIEW, target: "overview-tasks", optional: true },
   { id: "inbox-filters", page: ROUTES.INBOX, target: "inbox-filters" },
   { id: "inbox-questions", page: ROUTES.INBOX, target: "inbox-questions", optional: true },
   {

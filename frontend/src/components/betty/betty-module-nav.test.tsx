@@ -19,17 +19,16 @@ describe("BettyModuleNav", () => {
     route.pathname = "/betty";
   });
   it.each([
-    ["skills-gap", "skillsGap"],
-    ["reskilling", "reskilling"],
-    ["pipeline", "pipeline"],
-    ["clients", "clients"],
-    ["ddss-sea", "ddssSea"],
-    ["account-vision", "accountVision"],
+    ["skills-gap", "readiness"],
+    ["reskilling", "readiness"],
+    ["pipeline", "market"],
+    ["clients", "market"],
+    ["executive-maturity", "exec"],
+    ["executive-landscape", "landscape"],
+    ["account-vision", "canvas"],
     ["insights-to-be-tested", "insights"],
-    ["action", "action"],
-    ["synthesis", "synthesis"],
-    ["internal", "internal"],
-  ])("marks its own rail destination on /betty/%s", (id, key) => {
+    ["monthly-perspective", "monthly"],
+  ])("lights one rail row on /betty/%s", (id, key) => {
     route.pathname = `/betty/${id}`;
     render(<BettyModuleNav />);
     expect(screen.getByRole("link", { name: `shell.nav.${key}` })).toHaveAttribute(
@@ -38,36 +37,27 @@ describe("BettyModuleNav", () => {
     );
     expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   });
-  it("marks the data-flow entry current on /betty/data-flow", () => {
-    route.pathname = "/betty/data-flow";
-    render(<BettyModuleNav />);
-    expect(screen.getByRole("link", { name: "shell.nav.dataFlow" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-  });
-  it("lists every built module in rail order and preserves URL scope", () => {
+  it.each(["action", "ddss-sea", "synthesis", "internal", "data-flow"])(
+    "lights no rail row on /betty/%s, which opens from quick search",
+    (id) => {
+      route.pathname = `/betty/${id}`;
+      render(<BettyModuleNav />);
+      expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(0);
+    },
+  );
+  it("lists betty-next's rail rows in order and preserves URL scope", () => {
     render(<BettyModuleNav />);
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/apps/betty/architecture?country=TH&sector=hps",
-      "/apps/betty/data-flow?country=TH&sector=hps",
-      "/apps/betty/internal?country=TH&sector=hps",
+      "/apps/betty/account-vision?country=TH&sector=hps",
       "/apps/betty/insights-to-be-tested?country=TH&sector=hps",
-      "/apps/betty/synthesis?country=TH&sector=hps",
+      "/apps/betty/monthly-perspective",
       "/apps/betty?country=TH&sector=hps",
       "/apps/betty/landscape?country=TH&sector=hps",
       "/apps/betty/readiness?country=TH&sector=hps",
-      "/apps/betty/skills-gap?country=TH&sector=hps",
-      "/apps/betty/reskilling?country=TH&sector=hps",
       "/apps/betty/market?country=TH&sector=hps",
-      "/apps/betty/pipeline?country=TH&sector=hps",
-      "/apps/betty/clients?country=TH&sector=hps",
-      "/apps/betty/ddss-sea?country=TH&sector=hps",
-      "/apps/betty/account-vision?country=TH&sector=hps",
       "/apps/betty/automation?country=TH&sector=hps",
       "/apps/betty/scenario?country=TH&sector=hps",
-      "/apps/betty/action?country=TH&sector=hps",
       "/apps/betty/phase3?country=TH&sector=hps",
       "/apps/betty/jtbd?country=TH&sector=hps",
       "/apps/betty/into-the-future?country=TH&sector=hps",
@@ -83,43 +73,23 @@ describe("BettyModuleNav", () => {
     const rows = document.querySelectorAll(".betty-nav-entry");
     expect(Array.from(rows, (row) => row.textContent)).toEqual([
       "shell.nav.about",
-      "shell.nav.dataFlow",
-      "shell.nav.internal",
       "shell.nav.canvas",
       "shell.nav.insights",
       "shell.nav.monthly",
-      "shell.nav.synthesis",
       "shell.nav.exec",
       "shell.nav.landscape",
       "shell.nav.readiness",
-      "shell.nav.skillsGap",
-      "shell.nav.reskilling",
       "shell.nav.market",
-      "shell.nav.pipeline",
-      "shell.nav.clients",
-      "shell.nav.ddssSea",
-      "shell.nav.accountVision",
       "shell.nav.planning",
       "shell.nav.scenario",
-      "shell.nav.action",
       "shell.nav.phase3",
       "shell.nav.jobs",
       "shell.nav.future",
     ]);
   });
-  it("disables unavailable source entries without Soon pills or working links", () => {
+  it("has no disabled rows: every one opens a page", () => {
     render(<BettyModuleNav />);
-    for (const key of ["canvas", "monthly"]) {
-      expect(screen.getByRole("button", { name: `shell.nav.${key}` })).toBeDisabled();
-    }
-    // Insights is built (#361): an enabled link to its module, not a disabled entry.
-    expect(screen.getByRole("link", { name: "shell.nav.insights" })).toHaveAttribute(
-      "href",
-      "/apps/betty/insights-to-be-tested?country=TH&sector=hps",
-    );
-    expect(screen.getByRole("link", { name: "shell.nav.about" })).toBeEnabled();
-    expect(screen.getByRole("link", { name: "shell.nav.future" })).toBeEnabled();
-    expect(screen.queryByText("soon")).not.toBeInTheDocument();
+    expect(document.querySelectorAll(".betty-nav-entry:disabled")).toHaveLength(0);
   });
   it("shows jobs research only when its server-side feature flag is enabled", () => {
     const { unmount } = render(<BettyModuleNav />);

@@ -116,8 +116,21 @@ export function isBettyPath(pathname: string): boolean {
   );
 }
 
-/** The module whose path is `pathname`, or null for a Betty page that is not a module. */
+/** Pages that show a module's screen at another address, as betty-next routes them. */
+const MODULE_ALIASES: Readonly<Record<string, BettyModuleId>> = {
+  "executive-landscape": "landscape",
+  "executive-insights": "exec",
+  "executive-maturity": "exec",
+  "executive-ai-first": "exec",
+};
+
+/** The module whose screen `pathname` shows, or null for a Betty page that is not a module. */
 export function bettyModuleForPath(pathname: string): BettyModuleId | null {
+  const page = [BETTY_APP_PATH, BETTY_LEGACY_PATH]
+    .filter((base) => pathname.startsWith(`${base}/`))
+    .map((base) => pathname.slice(base.length + 1))[0];
+  if (page !== undefined && Object.hasOwn(MODULE_ALIASES, page))
+    return MODULE_ALIASES[page] ?? null;
   return (
     BETTY_MODULE_IDS.find(
       (id) => bettyModulePath(id) === pathname || bettyLegacyModulePath(id) === pathname,
@@ -125,10 +138,31 @@ export function bettyModuleForPath(pathname: string): BettyModuleId | null {
   );
 }
 
-/**
- * The rail lists every built module, so each module is its own rail
- * destination and marks itself current.
- */
+/** Modules betty-next opens inside another rail row, which stays lit while they are on screen. */
+const NAVIGATION_PARENT: Partial<Record<BettyModuleId, BettyModuleId>> = {
+  "skills-gap": "readiness",
+  reskilling: "readiness",
+  pipeline: "market",
+  clients: "market",
+};
+
+/** The rail row that is current while `id` is on screen. A module without a row lights none. */
 export function bettyNavigationModule(id: BettyModuleId): BettyModuleId {
-  return id;
+  return NAVIGATION_PARENT[id] ?? id;
 }
+
+/**
+ * Built modules without a rail row, with their `betty.shell.nav` label keys. Quick search lists them,
+ * which is how betty-next reaches the same views.
+ */
+export const BETTY_SEARCH_MODULES: readonly { module: BettyModuleId; labelKey: string }[] = [
+  { module: "skills-gap", labelKey: "skillsGap" },
+  { module: "reskilling", labelKey: "reskilling" },
+  { module: "pipeline", labelKey: "pipeline" },
+  { module: "clients", labelKey: "clients" },
+  { module: "ddss-sea", labelKey: "ddssSea" },
+  { module: "action", labelKey: "action" },
+  { module: "synthesis", labelKey: "synthesis" },
+  { module: "internal", labelKey: "internal" },
+  { module: "data-flow", labelKey: "dataFlow" },
+];

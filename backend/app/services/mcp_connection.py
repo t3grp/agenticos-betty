@@ -5195,7 +5195,8 @@ class ResolvedMcpToolsets:
     managed_apps: list[ManagedAppNote] = field(default_factory=list)
     """Connected managed apps attached to this run, with their tool prefixes."""
     sources: dict[UUID, McpSourceIdentity] = field(default_factory=dict)
-    """The concrete accounts admitted by reachable bindings, without credentials."""
+    """The concrete accounts this turn is bound to, without credentials: those attached,
+    and those that missed their probe while no attached server can take their tool names."""
     origins: dict[str, UUID] = field(default_factory=dict)
     """Each tool an organization connection serves, by the name the model calls,
     mapped to that connection. Filled as the run lists its tools, so read it once
@@ -5203,9 +5204,13 @@ class ResolvedMcpToolsets:
     project_context: ProjectMcpContext | None = None
 
 
-def _held(spec: McpServerSpec, writes_ask: bool) -> McpServerSpec:
-    """`spec` with every call not declared read-only asking afresh, where `writes_ask`."""
-    return replace(spec, writes_ask=True) if writes_ask else spec
+def _held(spec: McpServerSpec, writes_ask: bool, *, in_room: bool) -> McpServerSpec:
+    """Apply the audience restrictions after the account has been selected."""
+    return replace(
+        spec,
+        writes_ask=spec.writes_ask or writes_ask,
+        ask_every_call=spec.ask_every_call or in_room,
+    )
 
 
 async def build_toolsets_for_agent(
@@ -5226,6 +5231,7 @@ async def build_toolsets_for_agent(
     with_the_person: bool = False,
     read_alone: bool = True,
     quotes_others: bool = False,
+    in_room: bool = False,
 ) -> ResolvedMcpToolsets:
     """Agent toolsets for a published agent: exactly the servers its spec names.
 
@@ -5279,6 +5285,7 @@ async def build_toolsets_for_agent(
     `quotes_others` is a run whose input quotes other people: every call to any
     bound server that does not declare it only reads asks the person afresh,
     whatever the binding says - the platform's own and every external one alike.
+    In a room, each read also requires approval because the answer is shared.
 
     `recheck_sources` guards delegated external runs against connected-account
     revocation or narrowing before each tool call, using a fresh session.
@@ -5325,6 +5332,7 @@ async def build_toolsets_for_agent(
                     with_the_person=with_the_person,
                     read_alone=read_alone,
                     quotes_others=quotes_others,
+                    in_room=in_room,
                 )
                 specs.append(spec)
                 bindings[id(spec)] = "this platform's own server"
@@ -5343,6 +5351,7 @@ async def build_toolsets_for_agent(
                 own_spec = _held(
                     _bound(account.spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps),
                     quotes_others,
+                    in_room=in_room,
                 )
                 specs.append(own_spec)
                 bindings[id(own_spec)] = f"each person's own {ref.catalog_key}"
@@ -5374,7 +5383,9 @@ async def build_toolsets_for_agent(
             )
             if spec is not None:
                 spec = _held(
-                    _bound(spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps), quotes_others
+                    _bound(spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps),
+                    quotes_others,
+                    in_room=in_room,
                 )
                 specs.append(spec)
                 bindings[id(spec)] = f"the connection {spec.name!r}"
@@ -5435,6 +5446,7 @@ async def build_toolsets_for_agent(
             agent_id=agent_id,
             binding_key=binding_key(ref),
             writes_ask=quotes_others,
+            ask_every_call=in_room,
         )
         specs.append(spec)
         bindings[id(spec)] = f"the connection {connection.name!r}"
@@ -5502,6 +5514,11 @@ async def build_toolsets_for_agent(
                 server=spec.name, binding=bindings[id(spec)], held_by=holder
             )
         )
+    # Counted over every account bound, not those that answered: the rule for
+    # choosing one is in the system prompt, which an outage must not change.
+    holders: dict[str, McpServerSpec] = {}
+    for spec, _ in [*attached, *probed]:
+        holders.setdefault(tool_prefix(spec.name), spec)
     toolsets: list[Any] = []
     project_context = None
     for spec, toolset in attached:
@@ -5532,7 +5549,11 @@ async def build_toolsets_for_agent(
         toolsets=toolsets,
         unavailable=unavailable,
         accounts=_several_accounts(
-            [reaches[id(spec)] for spec, _ in attached if id(spec) in reaches]
+            [
+                reaches[id(spec)]
+                for spec, _ in probed
+                if id(spec) in reaches and holders[tool_prefix(spec.name)] is spec
+            ]
         ),
         managed_apps=[
             ManagedAppNote(
@@ -5545,16 +5566,37 @@ async def build_toolsets_for_agent(
         ],
         origins=origins,
         project_context=project_context,
+        # A server that misses one probe stays in: a parked run's replay is bound to
+        # this set, and a timeout must not refuse the run a person just approved.
+        # Not where an attached server could present a tool under its name - the
+        # approval is matched by call id alone, and would run on the other account.
         sources={
             spec.source_connection_id: McpSourceIdentity(
                 endpoint_hash=hashlib.sha256((spec.source_url or spec.url).encode()).hexdigest(),
                 authorization_generation=spec.authorization_generation,
                 tool_prefix=tool_prefix(spec.name),
             )
-            for spec, _ in attached
+            for spec in [
+                *(spec for spec, _ in attached),
+                *(
+                    spec
+                    for spec, toolset in probed
+                    if toolset is None
+                    and not any(_prefixes_overlap(tool_prefix(spec.name), taken) for taken in held)
+                ),
+            ]
             if spec.source_connection_id is not None and spec.authorization_generation is not None
         },
     )
+
+
+def _prefixes_overlap(first: str, second: str) -> bool:
+    """Whether servers under these prefixes could present a tool of the same name.
+
+    `github` serving `work_read` and `github_work` serving `read` both present
+    `github_work_read`.
+    """
+    return f"{first}_".startswith(f"{second}_") or f"{second}_".startswith(f"{first}_")
 
 
 def _delegated_source_check(
@@ -5723,7 +5765,7 @@ async def _test_spec(
 
 
 def _several_accounts(notes: list[AccountNote]) -> list[AccountNote]:
-    """The notes of every service this turn reaches through more than one account."""
+    """The notes of every service this turn holds more than one account on."""
     per_service = Counter(note.service for note in notes)
     return [note for note in notes if per_service[note.service] > 1]
 

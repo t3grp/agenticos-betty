@@ -44,7 +44,7 @@ export function BuiltSection() {
       <p className={styles.sectionSub}>{t("built.summary")}</p>
       <Panel>
         <div className="overflow-x-auto">
-          <table aria-label={t("built.tableLabel")} className="w-full text-sm">
+          <table aria-label={t("built.tableLabel")} className="betty-table">
             <thead>
               <tr className="border-b border-[var(--betty-border)] text-left text-[var(--betty-text)]">
                 {columns.map((column) => (

@@ -192,11 +192,11 @@ potrzebuje klucza, klucz potrzebuje organizacji — a to przechodzi ten łańcuc
 | Organizację | `Acme` albo `--org` |
 | Właściciela | `admin@example.com` / `admin123` albo `--email` / `--password` |
 | Wpis w vault | Twój klucz providera, zapieczętowany dla tej organizacji |
-| Profil modelu | `gpt-4.1`, `claude-sonnet-4-6`, `gemini-2.5-pro` albo `openai/gpt-4.1`, zależnie od tego, którego providera dotyczy klucz |
+| Profil modelu | `gpt-6-luna`, `claude-sonnet-4-6`, `gemini-2.5-pro` albo `openai/gpt-6-luna`, zależnie od tego, którego providera dotyczy klucz |
 | Agenta | **AgenticOS**, opublikowanego, jeśli jest klucz. **Architekt** jest domyślnie wyłączony; włącza go **Organizacja → AI i usługi** |
 
 Teraz otwórz <http://localhost:3000>, zaloguj się jako `admin@example.com` /
-`admin123` i zapytaj o coś **AgenticOS** w **Chat**.
+`admin123` i zapytaj o coś **AgenticOS** w **Czat** (Chat).
 
 AgenticOS to agent ogólnego przeznaczenia: czyta, zanim zacznie działać, planuje
 pracę w kilku krokach, edytuje pliki i uruchamia polecenia w swoim sandboksie,
@@ -217,7 +217,7 @@ którą ktoś włączył, a instrukcje agenta to pole tekstowe, które możesz z
 !!! tip "Nie masz jeszcze klucza providera?"
 
     Pomiń `BOOTSTRAP_API_KEY`. Wszystko i tak zostanie utworzone, a AgenticOS
-    zostanie zapisany jako **draft**, a nie opublikowany — agent bez modelu nie
+    zostanie zapisany jako **wersja robocza** (draft), a nie opublikowany — agent bez modelu nie
     potrafi odpowiedzieć, a opublikowanie takiego, który zawiedzie na pierwszej
     wiadomości, jest gorsze niż nieopublikowanie go.
 

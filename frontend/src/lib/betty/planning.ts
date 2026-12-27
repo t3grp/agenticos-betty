@@ -1,4 +1,5 @@
 import { latestLandscapeSnapshot } from "./landscape";
+import { isReleasedBettyTable, PeopleDisclosureError } from "./people-disclosure";
 import type { BettyScope } from "./scope";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 import {
@@ -29,23 +30,28 @@ export const PLANNING_SLICES = [
   "themeMap",
   "pipelineThemes",
 ] as const;
-
-// Keyed refreshes retain superseded rows. Exclude legacy payloads in Tables,
-// before they reach the browser, and again before parsing a cached response.
 const SOURCE_SLICES: string[] = [...PLANNING_SLICES, "__scope__"];
 
 export function buildPlanningData(rows: BettyRow[], country: string): PlanningData {
-  const data = buildMarketData(
-    rows.filter(
-      (row) => row.sector_scope === "all" && SOURCE_SLICES.includes(String(row.slice_key)),
-    ),
-    country,
+  const scoped = rows.filter(
+    (row) =>
+      row.country_code === country &&
+      row.sector_scope === "all" &&
+      SOURCE_SLICES.includes(String(row.slice_key)),
   );
-  const { leversV2, atpKpisV2, ...other } = data.slices;
-  data.slices = other;
+  const markers = scoped.filter(
+    (row) => row.slice_key === "__scope__" && row.scope_marker === true,
+  );
+  const snapshot = markers.length === 1 ? markers[0]?.snapshot_at : null;
+  if (typeof snapshot !== "string" || !snapshot) return emptyPlanning();
+  const current = scoped.filter(
+    (row) => row.snapshot_at === snapshot && row.slice_key !== "__scope__",
+  );
+  const data = buildMarketData(current, country);
+  const { atpKpisV2, leversV2, ...otherSlices } = data.slices;
+  data.slices = otherSlices;
   if (atpKpisV2) data.slices.atpKpis = atpKpisV2;
   if (leversV2) data.slices.levers = leversV2;
-  // The generic Scenario split table must never see a partial mix either.
   if (!planningAllocation(data)) {
     delete data.slices.levers;
     if (atpKpisV2)
@@ -54,14 +60,25 @@ export function buildPlanningData(rows: BettyRow[], country: string): PlanningDa
   return { ...data, skills: emptyReadiness(), demand: emptyMarket() };
 }
 
-/** Existing aggregate producers supply skills and DDSS; raw facts are never read by the browser. */
+/** Releasing one table must not break a page that also reads withheld ones: those stay empty. */
+const emptyIfWithheld =
+  <T>(empty: () => T) =>
+  (error: unknown): T => {
+    if (error instanceof PeopleDisclosureError) return empty();
+    throw error;
+  };
+
+/**
+ * Existing aggregate producers supply skills and DDSS; raw facts are never read by the browser.
+ * While the planning aggregate is withheld this asks for nothing, so Scenario planning shows its
+ * panels without figures, as betty-next does.
+ */
 export async function fetchBettyPlanning(
   moduleId: PlanningModule,
   scope: BettyScope,
 ): Promise<PlanningData> {
-  if (scope.sector !== "all") return emptyPlanning();
-  // The marker is upserted on every import, even when the plan is withdrawn.
-  // Pin the payload query to it so prior, once-safe V2 rows stay on the server.
+  if (scope.sector !== "all" || !isReleasedBettyTable("agg_planning_native"))
+    return emptyPlanning();
   const scopeFilters = [
     { column: "country_code", op: "eq" as const, value: scope.country },
     { column: "sector_scope", op: "eq" as const, value: "all" },
@@ -108,11 +125,15 @@ export async function fetchBettyPlanning(
   const data = buildPlanningData(rows, scope.country);
   if (moduleId === "scenario") {
     [data.skills, data.demand] = await Promise.all([
-      fetchBettyReadiness(scope),
+      fetchBettyReadiness(scope).catch(emptyIfWithheld(emptyReadiness)),
       fetchBettyMarket("ddss-sea", scope),
     ]);
   }
-  if (moduleId === "scenario" && scope.country === "SG") {
+  if (
+    moduleId === "scenario" &&
+    scope.country === "SG" &&
+    isReleasedBettyTable("agg_sg_landscape_career")
+  ) {
     const career: BettyRow[] = [];
     for (let skip = 0; skip < 2000; skip += 100) {
       const page = await readBettyRows("agg_sg_landscape_career", {
@@ -201,7 +222,7 @@ function releasedNumber(row: MarketRow, field: string): number | null {
   const fields = row.values._withheld_fields;
   const value = row.values[field];
   if (row.withheld || row.values._pooled === true) return null;
-  if (fields !== undefined && (!Array.isArray(fields) || fields.length)) return null;
+  if (fields !== undefined && (!Array.isArray(fields) || fields.length > 0)) return null;
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 }
 
@@ -224,24 +245,21 @@ export function planningAllocation(data: MarketData, requested: number | null = 
   const rows = data.slices.levers ?? [];
   if (target === null || ending === null || ending - target < 5 || rows.length !== LEVERS.length)
     return null;
+
   const mix = {} as LeverMix;
   for (const lever of LEVERS) {
-    const row = rows.find((item) => String(item.values.label).toLowerCase() === lever);
-    if (!row || row.values.unit !== "percent") return null;
-    const share = releasedNumber(row, "value");
+    const matches = rows.filter((item) => String(item.values.label).toLowerCase() === lever);
+    if (matches.length !== 1 || matches[0]!.values.unit !== "percent") return null;
+    const share = releasedNumber(matches[0]!, "value");
     if (share === null || share < 1 || share > 100) return null;
     mix[lever] = share;
   }
-  const shares = Object.values(mix);
-  if (shares.reduce((sum, share) => sum + share, 0) !== 100) return null;
+  if (Object.values(mix).reduce((sum, share) => sum + share, 0) !== 100) return null;
 
-  // Anchor to the real target. Every floor is >=5. Adjacent positions differ
-  // by >=6 before rounding, hence >=5 even from a rounded-up to a rounded-down
-  // cell. Any sum of levers (including a complement) inherits that bound.
-  const smallest = Math.min(...shares);
+  const smallest = Math.min(...Object.values(mix));
   const floor = Math.ceil(500 / smallest);
   const ceiling = Math.min(Math.round(target * 1.25), ending - 5);
-  if (target < floor) return null;
+  if (target < floor || ceiling < target) return null;
   const step = Math.ceil(600 / smallest);
   const min = target - Math.floor((target - floor) / step) * step;
   const max = target + Math.floor((ceiling - target) / step) * step;
@@ -253,28 +271,36 @@ export function planningAllocation(data: MarketData, requested: number | null = 
   return { mix, joiners, target, ending, allocations, range: { min, max, step } };
 }
 
+/** No invented starting mix: every lever and its linked count must be releasable together. */
 export function planningMix(data: MarketData): LeverMix | null {
   return planningAllocation(data)?.mix ?? null;
 }
 
-/** Largest remainders in source order. Never pool while exact shares are visible. */
+/** How far rounded shares may add up from 100 and still be the whole mix. */
+const MIX_TOLERANCE = 0.5;
+
+export function isWholeMix(mix: LeverMix): boolean {
+  return Math.abs(LEVERS.reduce((sum, key) => sum + mix[key], 0) - 100) <= MIX_TOLERANCE;
+}
+
+/** Source M5 allocation uses largest remainders, with source order resolving ties. */
 export function allocateJoiners(mix: LeverMix, joiners: number): MarketRow[] {
   if (!Number.isSafeInteger(joiners) || joiners < 25 || joiners > MAX_COUNT) return [];
   if (LEVERS.some((key) => !Number.isInteger(mix[key]) || mix[key] < 1 || mix[key] > 100))
     return [];
   if (LEVERS.reduce((sum, key) => sum + mix[key], 0) !== 100) return [];
   const products = LEVERS.map((key) => mix[key] * joiners);
-  const counts = products.map((product) => Math.floor(product / 100));
-  if (counts.some((count) => count < 5)) return [];
-  const remainder = joiners - counts.reduce((sum, count) => sum + count, 0);
+  const values = products.map((product) => Math.floor(product / 100));
+  if (values.some((value) => value < 5)) return [];
+  const remainder = joiners - values.reduce((sum, value) => sum + value, 0);
   const order = products
     .map((product, index) => ({ index, remainder: product % 100 }))
     .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-  for (const { index } of order.slice(0, remainder)) counts[index] = counts[index]! + 1;
+  for (const { index } of order.slice(0, remainder)) values[index] = values[index]! + 1;
   return LEVERS.map((label, index) => ({
     key: label,
     withheld: false,
-    values: { label, count: counts[index]!, unit: "count" },
+    values: { label, count: values[index]!, unit: "count" },
   }));
 }
 
@@ -350,29 +376,6 @@ export type LeverOwnerState = {
 export function leverOwnerWorkflow(data: MarketData): LeverOwnerState[] {
   const mixKnown = planningAllocation(data) !== null;
   return LEVERS.map((lever) => ({ lever, owner: null, status: "pending" as const, mixKnown }));
-}
-
-export type JtbdCountrySection = { country: string; themes: MarketRow[] };
-
-/**
- * JTBD per-country sections, grouped from theme rows that carry a country.
- * The importer stamps each row with the page country, so a one-country
- * result is the normal case today — cross-country sections are pending until
- * a country-scoped M7 aggregate covering more than the page country exists.
- * Rows without a country code are not assigned.
- */
-export function jtbdCountrySections(data: PlanningData): JtbdCountrySection[] {
-  const byCountry = new Map<string, MarketRow[]>();
-  for (const row of data.slices.themeMap ?? []) {
-    const country = typeof row.values.country_code === "string" ? row.values.country_code : "";
-    if (!country) continue;
-    const themes = byCountry.get(country) ?? [];
-    themes.push(row);
-    byCountry.set(country, themes);
-  }
-  return [...byCountry.entries()]
-    .map(([country, themes]) => ({ country, themes }))
-    .sort((a, b) => a.country.localeCompare(b.country));
 }
 
 export type ScenarioDraft = {

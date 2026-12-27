@@ -608,9 +608,9 @@ describe("the Architect widget", () => {
     expect(screen.getByText(/waiting for your approval/)).toBeInTheDocument();
   });
 
-  it("keeps quiet in the chat, where the composer has its corner and no launcher shows", () => {
+  it.each(["/chat", "/overview"])("keeps quiet on %s, where a composer has its corner", (path) => {
     state.signals.pendingApprovals = 2;
-    state.pathname = "/chat";
+    state.pathname = path;
     render(<AssistantWidget />);
     lookAtThePage();
 
@@ -953,6 +953,13 @@ describe("the Architect widget", () => {
     const { unmount } = render(<AssistantWidget />);
     expect(screen.getByRole("button", { name: "Open Architect" })).toHaveClass("hidden");
     unmount();
+
+    // English only in this fork: /pl is a retired prefix middleware redirects
+    // away, so the locale-prefixed room is /en/room.
+    state.pathname = "/en/room";
+    const room = render(<AssistantWidget />);
+    expect(screen.getByRole("button", { name: "Open Architect" })).toHaveClass("hidden");
+    room.unmount();
 
     state.pathname = "/agents";
     render(<AssistantWidget />);

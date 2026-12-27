@@ -44,7 +44,11 @@ from app.agents.computer_on_use import (
     ComputerAccessRequest,
     RequestComputerOnUse,
 )
-from app.agents.instruction_authority import STANDING_TEXTS_RESOURCE, StandingText
+from app.agents.instruction_authority import (
+    STANDING_TEXTS_RESOURCE,
+    TURN_NOTICES_RESOURCE,
+    StandingText,
+)
 from app.agents.isolation import RunIsolation
 from app.agents.manifest import RecordedRequest, RunRecorder
 from app.agents.model_resolver import ModelRequestSpec
@@ -90,6 +94,7 @@ from app.services.mcp_connection import (
     AccountNote,
     ResolvedMcpToolsets,
     UnavailablePersonalService,
+    UnavailableUnreachableServer,
 )
 from tests.test_agent_runner import _resolved_model
 
@@ -342,6 +347,7 @@ async def _prepare(
     acts_for_sender: bool = False,
     request_computer_access: ComputerAccessCallback | None = None,
     quotes_others: bool = False,
+    was_in_room: bool = False,
 ) -> _Prepared:
     """Prepare a run of `spec` with every database read answered from memory.
 
@@ -371,6 +377,8 @@ async def _prepare(
         exposure_id=uuid.uuid4(),
         environment_id=uuid.uuid4(),
         surface="slack",
+        was_in_room=was_in_room,
+        source_room_ids=list(isolation.source_room_ids) if isolation else None,
         routine_origin_id=None,
     )
     known_versions = versions or {}
@@ -824,6 +832,37 @@ class TestSharingACapabilityWithADelegate:
 
 
 class TestAPublishedDelegate:
+    @pytest.mark.security
+    async def test_room_evidence_stays_out_of_traces_across_the_delegation_tree(self) -> None:
+        token = uuid.uuid4()
+        delegate_id = uuid.uuid4()
+        child = _delegating(
+            name="Research Bot",
+            inline=[_specialist()],
+            observability=ObservabilitySpec(token_secret_id=token),
+        )
+        pinned = _version(delegate_id, child)
+        root = _delegating(
+            max_depth=2,
+            subagents=[SubagentRef(agent_id=delegate_id, agent_version_id=pinned.id)],
+        )
+        prepared = await _prepare(
+            root,
+            versions={pinned.id: pinned},
+            isolation=RunIsolation(source_room_ids=(uuid.uuid4(),)),
+            surface=RunSurface.EVAL,
+        )
+        assert prepared.prepared.spec.trace_content == "none"
+        entry = prepared.runtime.named("research-bot")
+        assert entry is not None and entry.trace_content is False
+        delegate = prepared.built("research-bot")["spec"]
+        assert delegate.observability.token_secret_id == token
+        assert delegate.trace_content == "none"
+        specialist = prepared.built("research-bot", "summariser")["spec"]
+        assert specialist.trace_content == "none"
+        assert specialist.observability.token_secret_id is None
+        assert root.trace_content == child.trace_content == "full"
+
     async def test_it_is_built_with_its_own_reviewers_models(self):
         """An agent reviewed when called directly is reviewed as a delegate too:
         `_reviewers` leaves out any reviewer whose model was not resolved (#2106)."""
@@ -1043,20 +1082,25 @@ class TestAPublishedDelegate:
             f"{RUNNER}.build_toolsets_for_agent",
             new=AsyncMock(return_value=ResolvedMcpToolsets([], [])),
         ) as toolsets:
-            await _prepare(
+            prepared = await _prepare(
                 spec,
                 versions={pinned.id: pinned},
                 surface=RunSurface.WEB,
                 memory_room_key="room:web:project" if shared else None,
                 quotes_others=quotes_others,
+                was_in_room=shared and quotes_others,
             )
 
+        assert prepared.built("linear-bot")["in_room"] is (shared and quotes_others)
+        entry = prepared.runtime.named("linear-bot")
+        assert entry is not None and entry.trace_content is not (shared and quotes_others)
         parent, delegate = toolsets.await_args_list
         terms = ("with_the_person", "read_alone", "quotes_others")
         assert {k: delegate.kwargs[k] for k in terms} == {k: parent.kwargs[k] for k in terms}
         # Quoted input answers where its authors read it, as a shared chat does.
         assert delegate.kwargs["read_alone"] is not (shared or quotes_others)
         assert delegate.kwargs["quotes_others"] is quotes_others
+        assert delegate.kwargs["in_room"] is (shared and quotes_others)
 
     async def test_it_is_told_its_own_accounts_as_information_and_never_its_callers(self):
         """Account labels are members' writing: each level gets the notes on what it reaches."""
@@ -1097,6 +1141,40 @@ class TestAPublishedDelegate:
         assert any("Parent mailbox" in text.text for text in parent_texts)
         assert all("Child workspace" not in text.text for text in parent_texts)
         assert "Parent mailbox" not in prepared.build.call_args_list[0].args[0].instructions
+
+    async def test_each_level_is_told_of_its_own_server_that_is_down_outside_its_prompt(self):
+        """A missed probe must not change either system prompt, nor be lost on either level."""
+        delegate_id = uuid.uuid4()
+        pinned = _version(
+            delegate_id,
+            AgentSpec(name="Linear Bot", mcp_servers=[OrgMcpServerRef(connection_id=uuid.uuid4())]),
+        )
+        spec = _delegating(
+            subagents=[SubagentRef(agent_id=delegate_id, agent_version_id=pinned.id)]
+        )
+
+        async def built(*resolved: ResolvedMcpToolsets) -> tuple[dict, str, dict]:
+            with patch(
+                f"{RUNNER}.build_toolsets_for_agent", new=AsyncMock(side_effect=list(resolved))
+            ):
+                prepared = await _prepare(spec, versions={pinned.id: pinned})
+                delegate = prepared.built("linear-bot")
+            instructions = prepared.build.call_args_list[0].args[0].instructions
+            return prepared.resources, instructions, delegate
+
+        _, parent_up, delegate_up = await built(
+            ResolvedMcpToolsets([], []), ResolvedMcpToolsets([], [])
+        )
+        resources, parent_down, delegate_down = await built(
+            ResolvedMcpToolsets([], [UnavailableUnreachableServer("odoo", "b")]),
+            ResolvedMcpToolsets([], [UnavailableUnreachableServer("linear", "b")]),
+        )
+
+        assert parent_down == parent_up
+        assert delegate_down["spec"].instructions == delegate_up["spec"].instructions
+        (parents,) = resources[TURN_NOTICES_RESOURCE]
+        (delegates,) = delegate_down["resources"][TURN_NOTICES_RESOURCE]
+        assert "The odoo server" in parents and "The linear server" in delegates
 
     async def test_it_answers_with_the_environments_test_connections_too(self):
         """Staging means the sandbox CRM at every level of the tree: a delegate

@@ -10,12 +10,20 @@ interface ViewportOptions {
   conversationId: string | null;
   messages: readonly ChatMessage[];
   sentTurnId: string | null | undefined;
+  /**
+   * Whether a sent message moves to the top with room under it for the answer.
+   * A room says false (#3902): most of what is sent there is answered by nobody,
+   * and the room is read at its newest message, as a messenger is.
+   */
+  anchorSent?: boolean;
   empty: boolean;
   scroller: RefObject<HTMLDivElement | null>;
   content: RefObject<HTMLDivElement | null>;
   spacer: RefObject<HTMLDivElement | null>;
   dock: RefObject<HTMLDivElement | null>;
 }
+/** Room left over a line the reader starts from, clear of a phone's floating bar. */
+const READ_FROM_INSET = 88;
 type Anchor = { element: HTMLElement; offset: number };
 type Mode = "following" | "reading" | "sent";
 
@@ -52,6 +60,24 @@ export function readingAnchor(transcript: HTMLElement, top: number, bottom: numb
   return containing;
 }
 
+const INTERACTIVE =
+  "a, button, summary, input, textarea, select, label, [role='button'], [contenteditable='true'], [data-chat-question], [data-question-pending]";
+
+/** Whether a wheel turn moves something other than the transcript: a code block
+ * or tool output that still has room that way, or a table going sideways. */
+function wheelsElsewhere(event: WheelEvent, scroller: HTMLElement): boolean {
+  if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return true;
+  let element = event.target instanceof Element ? event.target : null;
+  for (; element && element !== scroller; element = element.parentElement) {
+    const room =
+      event.deltaY < 0
+        ? element.scrollTop
+        : element.scrollHeight - element.clientHeight - element.scrollTop;
+    if (room >= 1 && /auto|scroll/.test(getComputedStyle(element).overflowY)) return true;
+  }
+  return false;
+}
+
 /** One owner for following, intentional sends, reading anchors and dock resizing. */
 export function useChatViewport(options: ViewportOptions) {
   // Whether the latest message is more than half a screen below what is in
@@ -72,6 +98,7 @@ export function useChatViewport(options: ViewportOptions) {
     sent: (id: string) => void;
     reveal: () => void;
     latest: () => void;
+    readFrom: (element: HTMLElement) => void;
   } | null>(null);
   const previousSent = useRef<string | null>(null);
   const readingSent = useRef<string | null>(null);
@@ -91,6 +118,7 @@ export function useChatViewport(options: ViewportOptions) {
     const preserveSent =
       oldConversation === conversation || (oldConversation === null && conversation !== null);
     const ownsSent =
+      current.current.anchorSent !== false &&
       preserveSent &&
       initialSent &&
       current.current.messages.some(
@@ -111,6 +139,8 @@ export function useChatViewport(options: ViewportOptions) {
     let pointerActive = false;
     let nativeControlScroll = false;
     let releaseFrame: number | null = null;
+    // What a press on plain text goes back to when it selected nothing.
+    let pressedFrom: Mode | null = null;
     let questionPending = !!transcript.querySelector("[data-question-pending]");
     let hasTranscript = current.current.messages.length > 0;
     let pausedForQuestion = false;
@@ -126,6 +156,59 @@ export function useChatViewport(options: ViewportOptions) {
       lastTop = scrolling.scrollTop;
       writtenTop = lastTop;
       writtenExtent = scrolling.scrollHeight;
+    };
+    // scrollTop settles on whole pixels while the transcript's lines are
+    // fractional (the answer copy is sized in vw), so one write can land a
+    // pixel past the nearest whole-pixel landing: a revealed question sat
+    // 0.75px above its inset at 390px. Measure where the write actually
+    // landed and step to the nearest whole pixel when it is more than half
+    // a pixel from the offset it was written for.
+    const land = (element: HTMLElement, offset: number) => {
+      const error = element.getBoundingClientRect().top - viewportTop() - offset;
+      if (Math.abs(error) <= 0.5) return;
+      if (error > 0.5) space.style.height = `${space.offsetHeight + Math.ceil(error)}px`;
+      write(Math.round(scrolling.scrollTop + error));
+    };
+    // Landing synchronously is not the end of it: the browser can snap the
+    // scroll offset to a whole pixel after the write, and layout above the
+    // card (the composer collapsing on blur, presence faces, a font swap)
+    // can settle a pixel later without resizing the transcript, so no
+    // ResizeObserver fires and the sub-pixel scroll event is swallowed as
+    // our own write. A revealed question then sat 0.75px above its inset
+    // for good. Re-measure on the next frames and step again until the
+    // card holds its offset for three frames running, capped so a layout
+    // that never settles is not fought. A later anchor restore of the same
+    // card starts the check again; a reader gesture ends it at once.
+    let landing: Anchor | null = null;
+    let landingFrame: number | null = null;
+    let landingStable = 0;
+    let landingFrames = 0;
+    const stopLanding = () => {
+      if (landingFrame !== null) cancelAnimationFrame(landingFrame);
+      landingFrame = null;
+      landing = null;
+    };
+    const settleLanding = (target: Anchor) => () => {
+      landingFrame = null;
+      if (!target.element.isConnected) {
+        landing = null;
+        return;
+      }
+      const error = target.element.getBoundingClientRect().top - viewportTop() - target.offset;
+      if (Math.abs(error) > 0.5) {
+        land(target.element, target.offset);
+        landingStable = 0;
+      } else landingStable += 1;
+      landingFrames += 1;
+      if (landingStable < 3 && landingFrames < 30)
+        landingFrame = requestAnimationFrame(settleLanding(target));
+    };
+    const startLanding = (target: Anchor) => {
+      landing = target;
+      landingStable = 0;
+      if (landingFrame === null) landingFrames = 0;
+      else cancelAnimationFrame(landingFrame);
+      landingFrame = requestAnimationFrame(settleLanding(target));
     };
     // Retarget one animation as lines arrive. Repeated smooth scrollTo calls
     // restart the browser's easing and never catch up to a fast stream.
@@ -269,8 +352,16 @@ export function useChatViewport(options: ViewportOptions) {
           anchor.offset;
         // Collapsing a card must not clamp away the reader's existing position.
         const withoutReserve = scrolling.scrollHeight - space.offsetHeight - scrolling.clientHeight;
-        space.style.height = `${Math.max(reserve, Math.ceil(desired - withoutReserve))}px`;
+        const needed = Math.max(reserve, Math.ceil(desired - withoutReserve));
+        // At a fractional device pixel ratio the browser snaps scrollTop and rounds
+        // scrollHeight, so one anchor can ask for a pixel less, then a pixel more:
+        // each change resizes the transcript and asks again, shaking the page until
+        // the reader scrolls. A spacer one pixel too tall shows nothing.
+        const kept = space.offsetHeight;
+        space.style.height = `${needed === kept - 1 ? kept : needed}px`;
         write(desired);
+        land(anchor.element, anchor.offset);
+        if (landing?.element === anchor.element) startLanding(anchor);
         if (current.current.mainChat) report();
       } else {
         space.style.height = `${reserve}px`;
@@ -310,16 +401,31 @@ export function useChatViewport(options: ViewportOptions) {
       releaseFrame = null;
     };
     const finishPointer = () => {
+      // A cancelled press is a touch pan: the next, unrelated release must not follow again.
+      pressedFrom = null;
       cancelRelease();
       pointerActive = false;
       nativeControlScroll = false;
       resize();
     };
     const onPointerUp = () => {
+      if (pressedFrom !== null && (window.getSelection()?.isCollapsed ?? true)) {
+        mode = pressedFrom;
+        preserveAnchor = false;
+      }
+      pressedFrom = null;
       if (pointerActive) {
         cancelRelease();
         releaseFrame = requestAnimationFrame(finishPointer);
       }
+    };
+    /** Follow again once the reader is at `extent`'s end. A gesture asks this too:
+     * going down at the end moves nothing, so no scroll event would say so. */
+    const resumeAtEnd = (extent = scrolling.scrollHeight) => {
+      if (extent - scrolling.clientHeight - scrolling.scrollTop > 8) return false;
+      // At the end of a short turn keep its reserve until the reply fills it.
+      mode = sentKey ? "sent" : "following";
+      return true;
     };
     const onScroll = () => {
       const top = scrolling.scrollTop;
@@ -335,11 +441,12 @@ export function useChatViewport(options: ViewportOptions) {
         else resize();
         return;
       }
-      if (scrolling.scrollHeight !== writtenExtent) return;
-      if (scrolling.scrollHeight - scrolling.clientHeight - top <= 8 && top > lastTop) {
-        // At the end of a short turn keep its reserve until the reply fills it.
-        mode = sentKey ? "sent" : "following";
-      } else if (top < lastTop - 1) mode = "reading";
+      // Only a shorter transcript can clamp. A longer one is a streaming answer,
+      // and dropping its scroll events would pull the reader back every frame.
+      if (scrolling.scrollHeight < writtenExtent) return;
+      // The end as last positioned: lines may have arrived since the reader moved.
+      if (top > lastTop) resumeAtEnd(writtenExtent);
+      else if (top < lastTop - 1) mode = "reading";
       lastTop = top;
       remember();
     };
@@ -350,26 +457,34 @@ export function useChatViewport(options: ViewportOptions) {
       setBehind((previous) => (previous === away ? previous : away));
     };
     const onWheel = (event: WheelEvent) => {
+      if (wheelsElsewhere(event, scrolling)) return;
+      stopLanding();
+      pressedFrom = null;
       cancelRelease();
       nativeControlScroll = false;
       pointerActive = false;
       preserveAnchor = false;
-      if (event.deltaY < 0 || (event.deltaY > 0 && mode === "sent")) read();
+      if (event.deltaY < 0) read();
+      else if (event.deltaY > 0 && !resumeAtEnd() && mode === "sent") read();
     };
     const onTouchStart = (event: TouchEvent) => {
       if (travel !== null) read();
       touchY = event.touches[0]?.clientY ?? null;
     };
     const onTouchMove = (event: TouchEvent) => {
+      stopLanding();
+      pressedFrom = null;
       cancelRelease();
       nativeControlScroll = false;
       pointerActive = false;
       preserveAnchor = false;
       const y = event.touches[0]?.clientY;
-      if (touchY !== null && y !== undefined && (y > touchY || (y !== touchY && mode === "sent")))
-        read();
+      if (touchY === null || y === undefined || y === touchY) return;
+      if (y > touchY) read();
+      else if (!resumeAtEnd() && mode === "sent") read();
     };
     const onKey = (event: KeyboardEvent) => {
+      stopLanding();
       cancelRelease();
       nativeControlScroll = false;
       pointerActive = false;
@@ -380,7 +495,7 @@ export function useChatViewport(options: ViewportOptions) {
       }
       if (["ArrowDown", "PageDown", "End"].includes(event.key)) {
         preserveAnchor = false;
-        if (mode === "sent") read();
+        if (!resumeAtEnd() && mode === "sent") read();
         return;
       }
       if (["ArrowUp", "PageUp", "Home"].includes(event.key)) {
@@ -396,6 +511,7 @@ export function useChatViewport(options: ViewportOptions) {
     };
     const onPointer = (event: MouseEvent) => {
       if (event.target === scrolling) {
+        stopLanding();
         cancelRelease();
         nativeControlScroll = false;
         pointerActive = false;
@@ -410,6 +526,7 @@ export function useChatViewport(options: ViewportOptions) {
       ) {
         if (event.type === "pointerdown") {
           pointerActive = true;
+          pressedFrom = mode === "reading" || event.target.closest(INTERACTIVE) ? null : mode;
           lockReadingAnchor(event.target, false);
         } else {
           // Click's target is already fixed; restoring now cannot retarget it.
@@ -435,7 +552,19 @@ export function useChatViewport(options: ViewportOptions) {
     window.addEventListener("pointerup", onPointerUp, true);
     window.addEventListener("pointercancel", finishPointer, true);
     controller.current = {
+      readFrom: (element) => {
+        const above = element.getBoundingClientRect().top - viewportTop();
+        // In view already, with everything after it: the newest message stays at the bottom.
+        if (above >= 0) return;
+        stopLanding();
+        stopTravel();
+        mode = "reading";
+        write(scrolling.scrollTop + above - READ_FROM_INSET);
+        remember();
+        report();
+      },
       sent: (id) => {
+        stopLanding();
         stopTravel();
         cancelRelease();
         pointerActive = false;
@@ -468,9 +597,12 @@ export function useChatViewport(options: ViewportOptions) {
         space.style.height = `${Math.max(0, Math.ceil(desired - withoutReserve))}px`;
         write(desired);
         card.querySelector<HTMLElement>('[role="group"]')?.focus({ preventScroll: true });
+        land(card, inset);
+        startLanding({ element: card, offset: inset });
       },
       // Back to the newest message, and following it again from there.
       latest: () => {
+        stopLanding();
         cancelRelease();
         scrolling.removeAttribute("data-keyboard-underlay");
         pointerActive = false;
@@ -488,6 +620,7 @@ export function useChatViewport(options: ViewportOptions) {
     report();
     return () => {
       readingSent.current = mode === "reading" ? sentKey : null;
+      stopLanding();
       stopTravel();
       observer.disconnect();
       scrolling.removeEventListener("scroll", onScroll);
@@ -515,11 +648,14 @@ export function useChatViewport(options: ViewportOptions) {
     );
     if (exists) {
       previousSent.current = options.sentTurnId;
-      controller.current?.sent(options.sentTurnId);
+      if (options.anchorSent === false) controller.current?.latest();
+      else controller.current?.sent(options.sentTurnId);
     }
-  }, [options.messages, options.sentTurnId]);
+  }, [options.messages, options.sentTurnId, options.anchorSent]);
 
   const revealQuestion = useCallback(() => controller.current?.reveal(), []);
   const jumpToLatest = useCallback(() => controller.current?.latest(), []);
-  return { revealQuestion, bindScroller, behind, jumpToLatest };
+  /** Start the reader at this line where it is above what they see. */
+  const readFrom = useCallback((element: HTMLElement) => controller.current?.readFrom(element), []);
+  return { revealQuestion, bindScroller, behind, jumpToLatest, readFrom };
 }

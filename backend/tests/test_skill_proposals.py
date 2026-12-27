@@ -35,6 +35,7 @@ from app.db.models.skill_proposal import ProposalStatus, SkillProposal
 from app.db.models.skill_version import SkillVersionSource
 from app.repositories import (
     resource_grant_repo,
+    skill_github_repo,
     skill_proposal_repo,
     skill_repo,
     skill_version_repo,
@@ -74,6 +75,7 @@ def _proposal(**overrides: object) -> MagicMock:
         fork_id=None,
         authoring_request_id=None,
         browser_teaching_id=None,
+        source_room_ids=None,
         source=None,
         revision=1,
         created_at=datetime(2026, 10, 1, tzinfo=UTC),
@@ -120,6 +122,7 @@ def _service(monkeypatch) -> SkillProposalService:
     monkeypatch.setattr(skill_repo, "lock", AsyncMock())
     monkeypatch.setattr(skill_proposal_repo, "decide_if", AsyncMock(side_effect=_decided))
     monkeypatch.setattr(skill_version_repo, "get_versions", AsyncMock(return_value={}))
+    monkeypatch.setattr(skill_github_repo, "get_many", AsyncMock(return_value={}))
     # Who may decide a proposal is the integration tests' question; here everybody may.
     monkeypatch.setattr(skill_repo, "get", AsyncMock(return_value=MagicMock()))
     monkeypatch.setattr(skill_repo, "get_many", AsyncMock(return_value={}))
@@ -529,6 +532,7 @@ class TestListing:
 
         assert listed.await_args.kwargs == {
             "organization_id": ctx.organization_id,
+            "reader_id": ctx.user_id,
             "status": "pending",
         }
 
