@@ -4097,7 +4097,10 @@ tables:
        'count',case when not hidden then n end,'value',case when not hidden then value end,'unit',unit,'_pooled',pooled,
        '_withheld_fields',case when hidden then jsonb_build_array('count','value') else '[]'::jsonb end) as payload,hidden as withheld
        from releasable d
-       where metric<>'Total Joiners' or (period='FY27' and country_code in(select country_code from safe_plans))
+       where (metric<>'Total Joiners' or (period='FY27' and country_code in(select country_code from safe_plans)))
+       and not (slice_key='atpKpis' and metric='Ending FTE' and period in('FY25','FY26')
+        and country_code not in(select country_code from safe_plans))
+       and not (slice_key='atpRates' and country_code not in(select country_code from safe_plans))
        union all
        -- Keyed imports retain old records. Never reuse the legacy levers slice.
        select country_code,'leversV2',jsonb_build_object('label',initcap(key),'metric','Lever share','count',null,

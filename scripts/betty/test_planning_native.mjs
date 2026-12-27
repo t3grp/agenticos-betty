@@ -84,6 +84,16 @@ check(
     .every((p) => p.count === null),
   "pool below five withheld",
 );
+await db.exec(
+  "insert into betty_workforce.atp_hc_fact values('TH','Total',null,'Ending FTE',80,75,70,'new'),('TH','Total',null,'Total Attrition %',12,10,8,'new')",
+);
+rows = await read();
+check(
+  !data(rows, "atpKpisV2", "TH").some(
+    (p) => p.metric === "Ending FTE" && ["FY25", "FY26"].includes(p.period),
+  ) && data(rows, "atpRates", "TH").length === 0,
+  "unsafe plan withholds prior Ending FTE and all attrition rates",
+);
 await fact("private-two", 2);
 rows = await read();
 check(
@@ -240,6 +250,12 @@ check(
     !rows.some((r) => ["levers", "atpKpis"].includes(r.slice_key)) &&
     !JSON.stringify(rows).includes("private-"),
   "safe plan releases all five scalar shares and target without legacy payloads",
+);
+check(
+  data(rows, "atpKpisV2", "SG").some(
+    (p) => p.metric === "Ending FTE" && ["FY25", "FY26"].includes(p.period),
+  ),
+  "safe-plan country retains prior Ending FTE",
 );
 await db.exec(`
   update betty_workforce.reference_datasets
