@@ -270,7 +270,23 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
     # The merge joins the Betty and upstream release histories at one head.
-    assert chain.get_heads() == ["0517_merge_betty_v11330"]
+    assert chain.get_revision("0519_merge_betty_v11340").down_revision == (
+        "0517_merge_betty_v11330",
+        "0518_merge_t3_v11340",
+    )
+    assert chain.get_revision("0518_merge_t3_v11340").down_revision == (
+        "0516_merge_t3_v11330",
+        "0517_mcp_identity",
+    )
+    assert chain.get_heads() == ["0520_merge_betty_overview"]
+    assert chain.get_revision("0520_merge_betty_overview").down_revision == (
+        "0519_merge_betty_v11340",
+        "0519_merge_overview",
+    )
+    assert chain.get_revision("0519_merge_overview").down_revision == (
+        "0515_overview_page",
+        "0518_merge_t3_v11340",
+    )
     assert chain.get_revision("0517_merge_betty_v11330").down_revision == (
         "0516_merge_betty_v11320",
         "0516_merge_t3_v11330",

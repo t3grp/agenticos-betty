@@ -71,6 +71,7 @@ for (const table of tables) {
       "role_status",
       "fulfillment_channel",
       "cluster",
+      "role_job_family_group",
       "is_overdue",
       "skill_category_group",
       "is_priority_account",
@@ -96,7 +97,7 @@ const data = (rows, slice, country = "SG") =>
 async function roles(label, n, country = "SG") {
   for (let i = 0; i < n; i++)
     await db.query(
-      "insert into betty_workforce.demand_roles(role_id,country_code,role_status,fulfillment_channel,cluster,priority,is_overdue) values($1,$2,$3,$4,$5,'High',false)",
+      "insert into betty_workforce.demand_roles(role_id,country_code,role_status,fulfillment_channel,cluster,role_job_family_group,priority,is_overdue) values($1,$2,$3,$4,$5,$5,'High',false)",
       [`${country}-${label}-${i}`, country, label, label, label],
     );
 }
@@ -106,43 +107,50 @@ check(
 );
 await roles("Large", 30);
 await roles("Medium", 20);
-await roles("private-one", 3);
 let rows = await ddss();
+const total = (rows, country = "SG") => data(rows, "totals", country)[0];
+check(
+  total(rows).demand_roles === 50 &&
+    total(rows).safe_total_version === "ddss-safe-total-v1" &&
+    total(rows).total_complete === true,
+  "complete disjoint role groups permit the country total",
+);
+await db.exec(
+  "update betty_workforce.demand_roles set role_job_family_group='Medium' where role_id='SG-Large-0'",
+);
+check(
+  total(await ddss()).demand_roles === null,
+  "a single small intersection blocks the total even when both margins qualify",
+);
+await db.exec(
+  "update betty_workforce.demand_roles set role_job_family_group=null where role_id='SG-Large-0'",
+);
+check(total(await ddss()).demand_roles === null, "missing family denies the country total");
+await db.exec(
+  "update betty_workforce.demand_roles set role_job_family_group='Large' where role_id='SG-Large-0'",
+);
+await roles("private-one", 3);
+rows = await ddss();
 check(!JSON.stringify(rows).includes("private-one"), "small labels removed");
 check(
-  data(rows, "gapFunnel").find((r) => r.role_status === "Large")?.role_count ===
-    30,
-  "unrelated large remains visible",
-);
-check(
-  !data(rows, "gapFunnel").some(
-    (r) => r.role_status === "Medium" && r.role_count === 20,
-  ),
-  "single small pool causes secondary suppression",
-);
-check(
-  data(rows, "gapFunnel").find((r) => r._pooled)?.role_count === null,
-  "pool under five hidden",
+  total(rows).demand_roles === null && total(rows)._withheld_fields.includes("demand_roles"),
+  "a small group suppresses the country total and marks the field",
 );
 await roles("private-two", 2);
 rows = await ddss();
+check(total(rows).demand_roles === null, "pooling cannot qualify two small families");
 check(
-  data(rows, "gapFunnel").find((r) => r._pooled)?.role_count === 5,
-  "pool threshold five published",
+  data(rows, "gapFunnel").every((r) => r.role_count === null),
+  "deferred breakdowns stay masked including large and pooled cells",
 );
-check(
-  data(rows, "gapFunnel").find((r) => r.role_status === "Medium")
-    ?.role_count === 20,
-  "qualified pool frees secondary cell",
-);
-await roles("TH only", 8, "TH");
+await roles("TH only", 5, "TH");
 rows = await ddss();
-check(data(rows, "gapFunnel", "TH")[0]?.role_count === 8, "country isolation");
+check(total(rows, "TH").demand_roles === 5, "exact threshold qualifies independently");
 check(
   rows.every((r) => r.sector_scope === "all"),
   "sector scope does not invent sector data",
 );
-check(data(rows, "totals")[0]?.overdue_roles === 0, "zero count retained");
+check(!("overdue_roles" in total(rows, "TH")), "no other totals are published");
 const market = await read("agg_market_native");
 check(
   market.filter((r) => r.scope_marker).length === 4,
@@ -213,9 +221,8 @@ check(
 await roles("country-private", 2, "MY");
 rows = await ddss();
 check(
-  data(rows, "gapFunnel", "SG").find((r) => r.role_status === "Large")
-    ?.role_count === 30,
-  "another country small count does not suppress SG",
+  total(rows, "TH").demand_roles === 5 && total(rows, "MY").demand_roles === null,
+  "another country's small count does not suppress TH",
 );
 for (let i = 0; i < 5; i++)
   await db.query(

@@ -15,6 +15,7 @@ vi.mock("next-intl", () => ({
 }));
 beforeEach(() => {
   state.scope = "country=SG&sector=all";
+  window.history.replaceState(null, "", "/");
   hook.mockReturnValue({
     isPending: false,
     isError: false,
@@ -22,7 +23,7 @@ beforeEach(() => {
   });
 });
 describe("native Market and DDSS", () => {
-  it("renders DDSS aggregate composition and candidate coverage", () => {
+  it("renders the DDSS demand total and defers other breakdowns", () => {
     hook.mockReturnValue({
       isPending: false,
       isError: false,
@@ -32,8 +33,30 @@ describe("native Market and DDSS", () => {
     expect(
       within(screen.getByRole("table", { name: "panels.totals" })).getByText("240"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "panels.pipeline" })).toHaveTextContent("66.7%");
+    expect(screen.queryByRole("table", { name: "panels.statuses" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "panels.channels" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "panels.pipeline" })).not.toBeInTheDocument();
+    expect(screen.getByText("ddssBreakdownsDeferred")).toBeInTheDocument();
     expect(screen.getByText("ddssExcluded")).toBeInTheDocument();
+  });
+  it("shows neutral empty copy when the DDSS projection is unavailable", () => {
+    hook.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: { slices: {}, snapshot: null },
+    });
+    render(<BettyMarket moduleId="ddss-sea" />);
+    expect(screen.getByText("ddssSnapshotUnavailable")).toBeInTheDocument();
+    expect(screen.getByText("empty")).toBeInTheDocument();
+    expect(screen.getByText("ddssBreakdownsDeferred")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+  it("redirects deferred DDSS tabs to Overview while preserving scope and hash", () => {
+    state.scope = "country=SG&sector=all&tab=demand";
+    window.history.replaceState(null, "", "/betty/market?country=SG&sector=all&tab=demand#totals");
+    render(<BettyMarket moduleId="ddss-sea" />);
+    expect(window.location.search).toBe("?country=SG&sector=all&tab=overview");
+    expect(window.location.hash).toBe("#totals");
   });
   it.each([
     { isPending: true, isError: false, label: "loading", role: "status" },

@@ -37,6 +37,7 @@ import {
   listTableTemplates,
   previewSchema,
   queryRecords,
+  readBettyDdssMarket,
   searchTablePages,
   startFill,
   stopFill,
@@ -87,6 +88,12 @@ describe("listTables", () => {
       params: { sort: "updated_at", skip: "0", limit: "50" },
     });
   });
+});
+
+it("readBettyDdssMarket reads the projected DDSS snapshot", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue({ rows: [] });
+  await expect(readBettyDdssMarket()).resolves.toEqual({ rows: [] });
+  expect(apiClient.get).toHaveBeenCalledWith("/betty-market/ddss-sea");
 });
 
 it("createTable posts to the collection route", async () => {

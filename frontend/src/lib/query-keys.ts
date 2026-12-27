@@ -218,7 +218,7 @@ export const qk = {
     profile: (moduleId: string) => ["betty", "profile", moduleId] as const,
     synthesis: (country: string) => ["betty", "synthesis", country] as const,
     internal: () => ["betty", "internal"] as const,
-    executiveAi: () => ["betty", "executiveAi"] as const,
+    executiveAi: (locale: string) => ["betty", "executiveAi", locale] as const,
     settingsDataSources: () => ["betty", "settings", "data-sources"] as const,
     accountVisionDemand: () => ["betty", "accountVisionDemand"] as const,
     phase3: () => ["betty", "phase3"] as const,
@@ -365,6 +365,11 @@ export const qk = {
     ) => ["memory", orgId, "merge-candidates", library, id, q, cursor] as const,
     noteRevisions: (orgId: string, noteId: string, skip: number) =>
       ["memory", orgId, "note-revisions", noteId, skip] as const,
+    /** What one of the caller's own notes matches, as saved. */
+    noteScan: (orgId: string, noteId: string) => ["memory", orgId, "note-scan", noteId] as const,
+    /** One claim with its ancestry, read from a library. */
+    claimDetail: (orgId: string, library: string, claimId: string) =>
+      ["memory", orgId, "detail", library, claimId] as const,
     /** The claims recorded about the caller; history adds what they replaced. */
     claims: (
       orgId: string,
@@ -1428,6 +1433,8 @@ export const qk = {
     // Keyed by filter: the reviewer's list is the pending ones, and a page
     // showing every decided proposal must not overwrite it in the cache.
     list: (status: string) => ["skill-changes", "list", status] as const,
+    // A run rewrites a waiting change in place, so one change is read per revision.
+    detail: (id: string, revision: number) => ["skill-changes", "detail", id, revision] as const,
   },
   serviceConnections: {
     all: () => ["service-connections"] as const,

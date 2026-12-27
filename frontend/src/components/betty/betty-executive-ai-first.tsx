@@ -61,17 +61,19 @@ function Question({ item }: { item: AiFirstStatement }) {
   );
 }
 
-function useAiFirst() {
+function useAiFirst(locale: string) {
   const t = useTranslations("betty");
   return useBettyExecutiveAi(
     buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`)),
+    locale,
   );
 }
 
 /** The heading of the AI-first view, over the tab strip. */
 export function BettyAiFirstHero({ country }: { country: BettyCountryCode }) {
   const t = useTranslations("betty");
-  const query = useAiFirst();
+  const locale = useLocale();
+  const query = useAiFirst(locale);
   if (query.isPending) return <BettyHeroSkeleton />;
   if (query.isError || !query.data?.aiFirst) return null;
   const { statements, scope } = query.data.aiFirst;
@@ -100,7 +102,7 @@ export function BettyAiFirstHero({ country }: { country: BettyCountryCode }) {
 export function BettyExecutiveAiFirst() {
   const t = useTranslations("betty");
   const locale = useLocale();
-  const query = useAiFirst();
+  const query = useAiFirst(locale);
   const [filter, setFilter] = useState<"all" | "gap">("all");
 
   if (query.isPending) return <BettyPageSkeleton label={t("loading")} header={false} />;

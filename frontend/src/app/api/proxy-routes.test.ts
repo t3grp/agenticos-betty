@@ -27,6 +27,7 @@ import * as approvals from "./approvals/[[...path]]/route";
 import * as apps from "./apps/[[...path]]/route";
 import * as appTasks from "./app-tasks/[[...path]]/route";
 import * as audit from "./audit/[[...path]]/route";
+import * as bee from "./bee/[[...path]]/route";
 import * as catalog from "./catalog/[[...path]]/route";
 import * as phone from "./phone/[[...path]]/route";
 import * as channels from "./channels/[[...path]]/route";
@@ -87,6 +88,7 @@ import * as orgInvitations from "./orgs/[id]/invitations/route";
 import * as orgInvitation from "./orgs/[id]/invitations/[invitationId]/route";
 import * as orgMembers from "./orgs/[id]/members/route";
 import * as orgMember from "./orgs/[id]/members/[userId]/route";
+import * as orgTransferOwnership from "./orgs/[id]/transfer-ownership/route";
 import * as orgRetention from "./orgs/[id]/retention/route";
 import * as orgBifrostKey from "./orgs/[id]/bifrost-key/route";
 import * as orgGroups from "./orgs/[id]/groups/route";
@@ -278,6 +280,32 @@ const MOUNTED: [string, Record<string, unknown>][] = [
 const VERBS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 describe("the proxied route mounts", () => {
+  it("mounts BEE under /api/bee and preserves its query when forwarding", async () => {
+    const { NextRequest } = await import("next/server");
+    const { ACCESS_TOKEN_COOKIE } = await import("@/lib/session-cookie");
+    expect(Object.keys(bee)).toEqual(["POST"]);
+
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ accepted: true }));
+    try {
+      const request = new NextRequest("http://localhost:3000/api/bee/runs?source=dashboard", {
+        method: "POST",
+      });
+      request.cookies.set(ACCESS_TOKEN_COOKIE, "session-token");
+
+      const response = await bee.POST(request);
+
+      expect(response.status).toBe(200);
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        "http://localhost:8000/api/v1/bee/runs?source=dashboard",
+        expect.objectContaining({ method: "POST", cache: "no-store" }),
+      );
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("the old local-services proxy route is gone", async () => {
     const { existsSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -327,6 +355,37 @@ describe("the proxied route mounts", () => {
       new NextRequest("http://localhost/api/orgs/o1/currency"),
     );
     expect(response.status).toBe(401);
+  });
+
+  it("forwards an ownership transfer as a session-authenticated write only", async () => {
+    const { NextRequest } = await import("next/server");
+    const { ACCESS_TOKEN_COOKIE } = await import("@/lib/session-cookie");
+    expect(Object.keys(orgTransferOwnership)).toEqual(["POST"]);
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const body = JSON.stringify({ new_owner_user_id: "u-2" });
+      const request = new NextRequest("http://localhost/api/orgs/o1/transfer-ownership", {
+        method: "POST",
+        body,
+      });
+      expect((await orgTransferOwnership.POST(request)).status).toBe(401);
+      expect(fetch).not.toHaveBeenCalled();
+
+      const signedIn = new NextRequest("http://localhost/api/orgs/o1/transfer-ownership", {
+        method: "POST",
+        body,
+      });
+      signedIn.cookies.set(ACCESS_TOKEN_COOKIE, "own-session");
+      expect((await orgTransferOwnership.POST(signedIn)).status).toBe(204);
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/\/api\/v1\/orgs\/o1\/transfer-ownership$/),
+        expect.objectContaining({ method: "POST" }),
+      );
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it("limits received invitations to session-authenticated reads and acceptance", async () => {
@@ -481,7 +540,9 @@ it("personal model keys require a signed-in session for every exposed verb", asy
   expect(Object.keys(personalModelKeys).sort()).toEqual(["DELETE", "GET", "POST", "PUT"]);
   for (const method of ["GET", "POST", "PUT", "DELETE"] as const) {
     const response = await personalModelKeys[method](
-      new NextRequest("http://localhost:3000/api/personal-model-keys", { method }),
+      new NextRequest("http://localhost:3000/api/personal-model-keys", {
+        method,
+      }),
     );
     expect(response.status).toBe(401);
   }
@@ -492,7 +553,9 @@ it("appearance only exposes read, save and reset behind the session boundary", a
   expect(Object.keys(userAppearance).sort()).toEqual(["DELETE", "GET", "PATCH"]);
   for (const method of ["GET", "PATCH", "DELETE"] as const) {
     const response = await userAppearance[method](
-      new NextRequest("http://localhost:3000/api/users/me/appearance", { method }),
+      new NextRequest("http://localhost:3000/api/users/me/appearance", {
+        method,
+      }),
     );
     expect(response.status, method).toBe(401);
   }
@@ -505,10 +568,16 @@ it("forwards only authenticated console-experience reads and partial edits with 
   const fetch = vi.spyOn(globalThis, "fetch");
   try {
     for (const method of ["GET", "PATCH"] as const) {
-      const body = { preferences: { inbox: false }, reminders: { snooze_days: 7 } };
+      const body = {
+        preferences: { inbox: false },
+        reminders: { snooze_days: 7 },
+      };
       const request = new NextRequest("http://localhost/api/users/me/console-experience", {
         method,
-        headers: { "X-Organization-Id": "org-one", "Content-Type": "application/json" },
+        headers: {
+          "X-Organization-Id": "org-one",
+          "Content-Type": "application/json",
+        },
         ...(method === "PATCH" ? { body: JSON.stringify(body) } : {}),
       });
       expect((await consoleExperience[method](request)).status).toBe(401);
@@ -565,7 +634,10 @@ it("forwards authenticated promotion decisions and fixed snoozes with the client
     for (const { path, method, handle } of paths) {
       const request = new NextRequest(`http://localhost${path}`, {
         method,
-        headers: { "X-Organization-Id": "org-one", "Content-Type": "application/json" },
+        headers: {
+          "X-Organization-Id": "org-one",
+          "Content-Type": "application/json",
+        },
         ...(method === "POST" ? { body: "{}" } : {}),
       });
       expect((await handle(request)).status).toBe(401);
@@ -611,7 +683,9 @@ it("exposes own security activity only as an authenticated read and preserves it
       expect.stringMatching(/\/api\/v1\/users\/me\/security-activity\?limit=20$/),
       expect.objectContaining({
         method: "GET",
-        headers: expect.objectContaining({ Authorization: "Bearer own-session" }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer own-session",
+        }),
       }),
     );
   } finally {
