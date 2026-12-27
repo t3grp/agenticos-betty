@@ -75,7 +75,11 @@ jobs:
     # ruff error would skip all three and hide whatever else was broken until the
     # next push.
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Normally under a minute. Ten, not five, because the full-history checkout
+    # is a network fetch: in run 52099670259 it hung and the five-minute limit
+    # cancelled this job (the suites still ran on the fail-open outputs below,
+    # but the run could no longer come back green).
+    timeout-minutes: 10
     # A job-level block *replaces* the workflow-level one rather than adding to it,
     # so `contents: read` has to be repeated here - this job checks out. Omitting it
     # works on a public repository, where any token can read public content, and
@@ -575,6 +579,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The one OCR model, cached under its pinned digest so a repeat run
+      # does not fetch it at all: a single uncached fetch answered 503
+      # `Backend.max_conn reached` in run 52099670259 and failed --check
+      # before any parse ran. The harness verifies the digest and refetches
+      # on a mismatch, so a stale or wrong cache entry is never trusted.
+      - name: Cache the Tesseract English model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: evals/parsing/tessdata
+          key: tessdata-fast-4.1.0-eng-7d4322bd2a77
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
