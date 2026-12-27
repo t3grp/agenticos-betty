@@ -40079,7 +40079,8 @@
         "lead": "Lead skills",
         "ap27": "Aspirational skills (AP27)",
         "pipe": "Logged demands (DDSS)",
-        "soft": "Soft skills"
+        "soft": "Soft skills",
+        "pending": "Lens results are not available until future-skills data is connected."
       },
       "sections": {
         "readiness": "Action readiness by lane",
