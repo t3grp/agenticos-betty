@@ -13,7 +13,6 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-
 from app.repositories.betty_market_snapshot import (
     stored_rows_for_content_select,
     stored_rows_for_manifest_select,
@@ -24,9 +23,6 @@ from app.services.betty_market_snapshot_content import (
     SUMMARY_FIELDS,
     StoredSnapshotContentVerifier,
 )
-from app.services.betty_market_snapshot_schema_readback import (
-    resolve_locked_importer_column_ids,
-)
 from app.services.betty_market_snapshot_manifest import (
     LEGACY_PAIRS,
     MANIFEST_FIELDS,
@@ -36,7 +32,9 @@ from app.services.betty_market_snapshot_manifest import (
     SNAPSHOT_ID_PATTERN,
     verify_stored_snapshot_manifest,
 )
-
+from app.services.betty_market_snapshot_schema_readback import (
+    resolve_locked_importer_column_ids,
+)
 
 _INVALID_SCHEMA_READBACK = "invalid Betty market snapshot schema readback"
 _INVALID_CONTENT_SUMMARY = "A complete trusted content summary is required"

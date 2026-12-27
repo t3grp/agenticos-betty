@@ -8,7 +8,6 @@ from pydantic import ValidationError
 from app.schemas.virtual_table import ColumnDef
 from app.services.betty_market_snapshot_content import IMPORTER_COLUMN_TYPES, ROW_ORDER
 
-
 _INVALID_SCHEMA = "invalid Betty market snapshot schema"
 
 

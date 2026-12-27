@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories import virtual_table_repo
 from app.services.betty_market_snapshot_schema import resolve_importer_column_ids
 
-
 _INVALID_REQUEST = "invalid Betty market snapshot schema readback"
 
 

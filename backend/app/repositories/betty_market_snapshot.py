@@ -7,17 +7,16 @@ serialize quota checks and writes with the organization's storage lock.
 from uuid import UUID
 
 from sqlalchemy import Boolean, and_, func, select, union_all
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories import virtual_table_repo
 from app.db.models.betty_market_snapshot import (
     BettyMarketSnapshotGeneration,
     BettyMarketSnapshotRegistry,
     BettyMarketSnapshotRow,
 )
-
+from app.repositories import virtual_table_repo
 
 # Python str.strip() whitespace, passed as an explicit PostgreSQL btrim character set.
 PYTHON_STRIP_WHITESPACE = "\t\n\v\f\r \x1c\x1d\x1e\x1f\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"

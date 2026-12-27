@@ -13,7 +13,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import TypeAlias
 from uuid import UUID
 
-
 Row: TypeAlias = Mapping[str, object]
 MAX_ROWS = 1_000
 MAX_JOINED_ID_LENGTH = 255

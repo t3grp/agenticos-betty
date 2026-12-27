@@ -14,7 +14,6 @@ from collections.abc import Mapping, Sequence
 from typing import TypeAlias
 from uuid import UUID
 
-
 Row: TypeAlias = Mapping[str, object]
 MAX_ROWS = 1_000
 MAX_RECORD_BYTES = 1_000_000
