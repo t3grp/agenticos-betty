@@ -21,6 +21,11 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Upgrading
 
+- OpenAI switches off GPT-4o, GPT-4o mini, GPT-4.1 and GPT-4.1 mini on 14 January 2027, and `gpt-4o-mini-tts`, `tts-1` and `tts-1-hd` on 6 January 2027. Existing model profiles and agents keep the model they were given: before those dates, move profiles on the GPT-4 models to another model such as `gpt-6-luna`, and give agents and organization defaults that speak through OpenAI another speech provider and its key.
+- Text to speech now starts on Google's `gemini-3.8-flash-tts` instead of OpenAI's `gpt-4o-mini-tts`. A binding that names neither a provider nor a model follows the new default and needs a Google key.
+- Sync upstream to v1.134.0 (t3 `4bb85661`) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0519_merge_betty_v11340` (Betty head `0517_merge_betty_v11330` plus t3 head `0518_merge_t3_v11340`). The tool-call judge stays off unless an agent spec adds it and can only refuse a call, never approve one; MCP signed member identity sharing stays off unless an organization connection opts in (`send_identity` defaults false, `PUBLIC_BASE_URL` unset on Betty); attack-pattern findings are warnings only and never block; decide authority stays privileged-only with own-run decide and the approval reviewer stays off by default. Pillow stays at 13.0.0 under Sherman's approved expiring exception for CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 until 13.1.0 is released. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
+- Sync upstream to v1.133.0 (t3 `9ebafd68`) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0517_merge_betty_v11330` (Betty head `0516_merge_betty_v11320` plus t3 head `0516_merge_t3_v11330`). Feishu/Lark inherits the same channel admission as other platforms and no bot is registered by the upgrade; deployment-admin grant/revoke requires the acting admin's password and second factor; paused code executions saved by harness 0.81 do not resume after the upgrade. Pillow stays at 13.0.0 under Sherman's approved expiring exception for CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 until 13.1.0 is released. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
+- Sync upstream to v1.132.0 (t3 `ed231525`) with the Overview page, preserving the T3 overlay and the Betty fork changes; migration histories join at `0516_merge_betty_v11320`. `0505_global_room` opens a Global room in every qualifying organization with all its members in it, and builders, operators and members get `rooms:create`. `0502_rooms` and `0503_room_message_removal` cannot be rolled back without losing room messages. `0515_overview_page` adds three tables.
 - Sync upstream to v1.131.0 (t3 `711bedb3`, covering v1.130.0) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0501_merge_betty_v11310`. Migration `0492_artifact_workspace` adds a nullable `resource_grants.discussion` column and its check constraint (additive; existing read grants keep discussions hidden) and `0499_artifact_files` stores files in Apps. Pillow stays at 13.0.0 under Sherman's approved expiring exception for CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 until 13.1.0 is released. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
 - Sync upstream to v1.129.0 (t3 `1bf02744b`, covering v1.128.0) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0499_merge_betty_v11290`. Migration `0492_drop_departed_member_grants` deletes grants held by people who are no longer members of the grant's organization (group grants untouched) and its downgrade does not restore them. `api_keys:manage` is replaced by `api_keys:view`/`api_keys:revoke`, with `betty:view` preserved. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
 - Sync upstream to v1.127.0 (t3 `55faaa335`) while preserving the T3 overlay and the Betty fork changes; upstream added no migrations, so the single head remains `0494_betty_phase3_artifacts`. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
@@ -54,6 +59,9 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Changed
 
+- New installs on an OpenAI or OpenRouter key start on GPT-6 Luna instead of GPT-4.1, which OpenAI is retiring. The speech model picker says when OpenAI's own voices end.
+- Redraw the native Betty screens to the Betty Next design: the shared cards, tabs, tables, chips and charts, the Executive tabs, Landscape, Market, the planning screens, Action, Into the Future, Account Vision and Executive Synthesis. Skills Readiness is one six-tab page, also at Skills Gap and Reskilling; Demand Pipeline and Clients open the Market page. The rail shows Betty Next's rows plus Phase 3 and Jobs Research, and the other built views open from quick search or their address. Counts under five, and any share or total that would reveal one, stay hidden. No table, import, migration or access rule changes.
+- Withhold internal people figures on the Betty dashboard, as Betty Next does. Executive, Landscape, Skills Readiness with its Skills Gap and Reskilling views, Talent Planning, Jobs to be Done, Action, Insights to be tested and Internal show one withheld panel. Market keeps public job postings, DDSS Demand keeps open roles, and Scenario, Synthesis and the source row counts in Settings show no people figure. A withheld panel says so instead of reporting missing data, Market, Demand Pipeline and Clients open on Job Postings, and Scenario drafts saved earlier can only be deleted. The dashboard's table reader refuses a withheld table, slice or column before any request, and a table nobody has reviewed is withheld by default.
 - List every built Betty module in the dashboard rail: Skills Gap, Reskilling, Demand Pipeline, Clients, DDSS Demand, Account Vision, Insights to be tested, Action Planning, Executive Synthesis and Source Controls join the ten modules the rail already showed, each marking itself current. Knowledge stays hidden.
 - Cache the Cloud Build image layers in Artifact Registry (a `buildcache` tag beside each image, written with `ignore-error` so a failed cache write cannot fail a release). A release now rebuilds only the layers whose inputs changed. It is untested until the next release run: if the cache import or export fails, the build is cold, which is how it ran before.
 - CI: the backend tests, the four frontend shards and their coverage merge run on Boat (`boat-large` for the backend tests, `boat` for the rest); lint, build, the e2e shards and the other jobs stay on the OVH runners, and the e2e shards still run one at a time. The repository variable `HEAVY_RUNNER` (JSON of a `runs-on` value; `HEAVY_RUNNER_LARGE` for the backend tests alone) moves those jobs to other runners with no pull request, and unset means Boat.
@@ -73,6 +81,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Overview** (`/overview`), above Home: an ongoing chat with an agent of your
+  choice beside your recent chats and tasks. When another chat stops for an
+  approval or an answer, or its task fails, the agent says so in the ongoing chat,
+  once and without a model call, unless somebody else can read that chat. Chats are
+  grouped by the organization's proactivity model, from titles only and inside its
+  per-person limit; a chat a person moves stays where they put it. See
+  [the console](docs/console.md#overview).
+- Betty Phase 3 now previews offline myScheduling, MMS and ATP imports against the talent spine using synthetic data. No external connections are enabled.
 - Betty Phase 3 core tabs (spine, reconciliations, affordability, routing, briefs, sign-off queue, agents) now read the backend synthetic aggregate `GET /api/v1/betty/phase3/core/synthetic`, computed from the Phase 3 modules behind the existing default-off `BETTY_PHASE3_SYNTHETIC_ENABLED` flag and `betty:view` gate. While the flag is off or the answer is not the labelled synthetic envelope in shape, the console falls back to its fixture and the banner names it as fixture data; fields no module computes render as not computed rather than as invented figures. Synthetic only: nothing persists or commits.
 
 - Betty research chain publication: the installed `betty-research-chain` graph no longer ends at the staged brief. Past a released brief it recomputes guarded findings from the observations table (`betty.research.publish`, privacy floor n>=5 inside), waits for the reviewer named at install to approve that exact snapshot in the approvals queue, requires `betty.research.review_gate` to pass on the complete verified, privacy-passing set, then writes findings and the fingerprint-bound brief to their tables and notifies the reviewer. A refused brief, a rejection, an expiry or a gate hold writes nothing and notifies nobody. The export carries placeholder table and reviewer pins for the installer to replace.
@@ -213,6 +229,457 @@ Two things are versioned separately from this file and worth knowing about:
 - The Failure learning tab on an agent page opens from its tab or a `?tab=failure-learning` link.
 
 ### Upstream 1.112–1.120 sync
+
+## [1.134.0-t3.1] - 2026-12-27
+
+Upstream 1.134.0 (below), with fork policy preserved: the tool-call
+judge stays off unless an agent spec adds it and can only refuse a
+call, never approve one; MCP signed member identity sharing stays off
+unless an organization connection opts in; attack-pattern findings
+are warnings only and never block saving or import; decide authority
+stays privileged-only with own-run decide, the approval reviewer
+stays off by default, operator-only trust unchanged, console stays
+English-only, sidebar pins stay. Fork merge revision
+`0518_merge_t3_v11340` joins the chains. The pillow 13.0.0 advisory
+exception carries, expiring when the locked pillow version changes.
+
+### Upgrading
+
+- OpenAI switches off GPT-4o, GPT-4o mini, GPT-4.1 and GPT-4.1 mini on 14 January 2027, and `gpt-4o-mini-tts`, `tts-1` and `tts-1-hd` on 6 January 2027. Existing model profiles and agents keep the model they were given: before those dates, move profiles on the GPT-4 models to another model such as `gpt-6-luna`, and give agents and organization defaults that speak through OpenAI another speech provider and its key.
+- Text to speech now starts on Google's `gemini-3.8-flash-tts` instead of OpenAI's `gpt-4o-mini-tts`. A binding that names neither a provider nor a model follows the new default and needs a Google key.
+
+### Changed
+
+- New installs on an OpenAI or OpenRouter key start on GPT-6 Luna instead of GPT-4.1, which OpenAI is retiring. The speech model picker says when OpenAI's own voices end.
+
+## [1.134.0] - 2026-12-25
+
+### Added
+
+- Give an agent a [tool-call judge](docs/governance.md#tool-call-judge)
+  (`tool_call_judge` in the spec): a second model that can refuse a tool call
+  before it runs or waits for approval. It never approves a call; every other
+  answer leaves the call to approval as before. Each refusal appears in the
+  approvals history. Off unless you add it on the Tool-call judge card in the
+  Builder or name one in the spec. (#4298)
+- Organization MCP connections can opt in to sharing signed member identity
+  with their HTTPS server, including for MCP Apps viewers. Deployments publish
+  verification keys and can rotate them with `agenticos keys rotate-identity`.
+  See [Verify member identity](docs/mcp.md#verify-member-identity). (#4267)
+- Map personal MCP credentials to vendor-specific headers, including the Jira
+  and Confluence personal token headers used by self-hosted Atlassian MCP
+  servers. (#4319)
+- See the text in a skill or a context file that matches a known attack
+  pattern - an instruction to ignore the agent's instructions, a new role, a
+  credential sent to an address, a hidden HTML comment or invisible characters.
+  The import preview, a skill's page, a context file's editor and a waiting
+  change show the findings to the people who may change the source. They are
+  warnings only: nothing is blocked and nothing is stored. (#3574)
+- See the same warnings on your own memory: a claim's or a note's details show
+  the person it belongs to the text that matches a known attack pattern, before
+  they publish it to a group or the organization. (#4227)
+- See the same warnings in a project's file editor, for every member who may
+  edit the file. Saving and runs are never blocked. (#4228)
+- Owners can transfer an organization from **Account actions** in another
+  member's details. The confirmation shows the recipient's name and email and
+  explains that the former Owner becomes an Admin.
+- A benchmark of the pydantic-ai-harness judges in `evals/judges/`. It measures
+  `ToolCallJudge`, `ApprovalReviewer` and `TrajectoryJudge` against the approval
+  gate, the run reviewer and the dataset judge, on 84 made-up tool calls and runs
+  with adjudicated labels. A dry run needs no key, and a recorded run refuses to
+  start when its worst case is above `--max-usd` or `--max-calls`. Its README has
+  the first measurement. (#3580)
+
+### Fixed
+
+- The approval reviewer no longer sends its model a credential the platform
+  recognises, and neither does the tool-call judge. With `include_conversation`,
+  each one in the conversation is replaced by a placeholder. A call whose
+  arguments hold one is left to a person rather than to the reviewer. The judge
+  sees such a call with the value replaced: it can still refuse it, and otherwise
+  a person is asked. (#4332)
+- Refuse ownership transfers to disabled accounts before changing either role. If
+  the recipient has reached the organization limit, the message now identifies
+  whose limit applies.
+
+### Upgrading
+
+- Apply `0516_tool_approval_judge.py`, which adds `decided_by_judge` to
+  `tool_approvals` and allows `decided_via = 'judge'`. Its downgrade stops
+  while a judge's refusal is recorded.
+- Apply `0517_mcp_identity.py`, which adds `send_identity` to `mcp_connections`,
+  creates `mcp_identity_keys` and indexes the identity entries of the audit log.
+  Its downgrade drops the signing keys.
+- Before turning on **Tell the server who is asking**, check that
+  `PUBLIC_BASE_URL` is the address your MCP servers can reach: it is the issuer
+  of the signed assertions, and `/.well-known/agenticos/identity-jwks.json` under
+  it publishes the keys.
+
+## [1.133.0-t3.1] - 2026-12-25
+
+Upstream 1.133.0 (below), with fork policy preserved: workflow
+approvals stay privileged-only with own-run decide, the approval
+reviewer stays off unless an agent spec adds it, operator-only trust
+unchanged, console stays English-only, sidebar pins and auto-unfold
+stay. Feishu/Lark inherits the same channel admission as other
+platforms (unlinked direct chats refused, group senders under the
+binding creator unless linking is required); GitHub-linked skills
+contact GitHub only after an import and each change waits for
+approval; deployment-admin grant/revoke requires the acting admin's
+password and second factor. Fork merge revision
+`0516_merge_t3_v11330` joins the chains. Paused code executions saved
+by harness 0.81 do not resume after the upgrade. The pillow 13.0.0
+advisory exception carries, expiring when the locked pillow version
+changes.
+
+## [1.133.0] - 2026-12-25
+
+### Added
+
+- Add QuestionPunk from the MCP catalog to let agents create, edit and publish
+  surveys and AI-moderated interviews, and read the responses and reports. It
+  needs a QuestionPunk account. Voice interviews, premium AI models, AI persona
+  tests and AI analysis use credits.
+- Grant or revoke deployment admin access from another user's account actions.
+  Each change requires the acting administrator's password and any enrolled
+  second factor, signs the affected account out and records the change. Where
+  password sign-in is off, **Admin → Users** shows the CLI command instead.
+- `WORKER_INGEST_IDLE_SECONDS` stops an ingest child process that has had
+  nothing to parse for that many seconds, which gives back about 450 MB. The
+  next file waits for a new child to start. The default, 0, keeps the children
+  running. See [Background work](docs/configuration.md#background-work).
+- Organization owners can permanently delete a shared workspace from
+  **Organization settings → Security** by confirming its slug. (#4291)
+- Run Python and JavaScript workflow steps on an organization OpenSandbox
+  connection. Choose the host in the editor and use its default image or set
+  an image for the step.
+- Feishu and Lark are a channel: one `feishu` platform, with the edition (`cn` for
+  Feishu, `intl` for Lark) chosen when the bot is registered. A self-built app
+  receives messages and card actions over an outbound WebSocket by default, with
+  no public callback address. Existing encrypted HTTPS webhooks keep working at
+  `/api/v1/feishu/{bot_id}/events`. In direct chats and group threads the bot
+  answers with cards that stream in place and carry
+  approvals and questions as buttons. Images and files are read and sent.
+  Linked members run as themselves. Direct chats require linking. In groups,
+  unlinked senders run under the binding creator's role unless the bot requires
+  linking (`require_link` or `jwt_linked`). Register it in **Channels** or with
+  `channel-add-bot --platform feishu`. See
+  [Feishu and Lark](docs/channels.md#feishu).
+- Import skills from a public GitHub repository with **Skills → Import from
+  GitHub** and keep them linked to it. Each new change waits on the skill's page
+  with its differences until somebody approves that exact commit. An owner or
+  administrator can let updates that change only visible `.md` and `.txt` files
+  publish by themselves. A linked skill is read-only here until you unlink it;
+  its forks stay editable.
+  See [Skills](docs/skills.md#following-github).
+- Say which files of a knowledge base are editions of one document, in which
+  order, whatever they are called: on its Documents tab, where they are called
+  versions, or through the API. A preview shows what each change does to
+  searches, and nothing is saved without one. A new copy keeps the place of the
+  file it replaces, and files can be marked as duplicates, of which only one is
+  searched. **Document versions** in a knowledge base's settings switches all of
+  it off; it is on by default. See
+  [Editions of one document](docs/file-processing.md#editions-of-one-document).
+  (#4304)
+- Group a knowledge base's files by name patterns such as
+  `{name} rev {version}`, or by regular expressions, after a preview. A pattern
+  can also group new files as they arrive, which is off by default. A file that doesn't fit stays searched and
+  waits for a decision, and what a person decided is never changed. See
+  [Group by a name pattern](docs/file-processing.md#group-by-a-name-pattern).
+  (#4304)
+- Agents, workflows and the search API read the current edition of each grouped
+  document. Older editions take no place in the results. A file in no group is
+  always searched, so a knowledge base without groups answers as before. (#4304)
+- Search inside one document, by its name or part of it, and in an older edition
+  of it: `document` and `edition` on the agent's search tool, on
+  `POST /rag/search` and on the Knowledge search step. A name that fits several
+  documents or none is answered with the names that work, never with a guess.
+  Results name the older editions that were left out, and a knowledge base's
+  Search tab asks the same question in one of them. (#4304)
+- Choose how many passages a knowledge base's Search tab returns, from 1 to 50.
+  It starts at 5, as an agent does, instead of 10. `POST /rag/search` takes a
+  `limit` of up to 50, up from 20. (#4304)
+- Let an agent read on in a document from a page a search found, for answers
+  that run over several pages. Turn on **Read on in a document** in the agent's
+  Knowledge search settings. It is off by default, so published agents gain no
+  tool. If searching needs approval, require it for `read_document` too. See
+  [Capabilities](docs/reference/capabilities.md). (#4304)
+- Sandboxes keep the clock of the person a run is for. Every command an
+  agent's tools run in a container - the shell, code execution, the coding
+  agent, computer use's desktop - gets `TZ` set to one IANA zone: the agent's
+  own `time_zone` when it names one, else the zone the person's browser
+  reported or their account saves, else the deployment's `TIMEZONE`. The web
+  browser reports the same zone when its own `timezone` is empty, except in
+  the person's own browser. A browser or desktop kept open with a chat keeps
+  the clock it had. A deployment whose people have no saved zone can
+  set `TIMEZONE` (for example `Asia/Ho_Chi_Minh`); left at `UTC`, a person
+  with no zone of their own sees the time sandboxes showed before.
+- The `history_shelf` capability keeps a conversation going when a network filter in front of the model provider refuses its history. A web application firewall such as Cloudflare can refuse a request for what an earlier tool call carried (a shell command is enough) with a 403 page that read as an authentication error, after which every turn of that conversation failed. The page is now recognised, older tool calls are set aside with a pointer the agent can follow with `recall_tool_call`, and the request is sent again; what a filter still refuses ends the turn saying a filter refused it, with its Ray ID, and the chat says so in the reader's language. Content is never disguised to get past a filter. With `trigger_tokens` set, older calls are also set aside once the history passes that many tokens, at no model cost. Calls are read back from the conversation's recorded tool calls, so nothing new is stored.
+- `compaction` takes `trigger_tokens`, a fixed token count to compact past whatever the model's window; the lower of it and `max_fraction` of the window applies, and the chat's context gauge divides by it.
+- `memory_files` takes `index_limit` (default 12, up to 100), how many notes the agent is shown by name at the start of a private conversation.
+- `MODEL_HISTORY_MESSAGES` and `MODEL_HISTORY_MAX_BYTES` set the last-resort ceiling on the history a turn replays (default 200 messages and 2 MiB).
+
+### Changed
+
+- Pydantic AI moves to 2.84 and its harness to 1.0. Text a capability adds
+  to the conversation, such as a project's notes or a plan reminder, now
+  reaches the model in a new frame. The first turn of each existing
+  conversation after the upgrade misses the provider's prompt cache once.
+  A deferred capability's tools stay hidden until it is loaded, so when the
+  agent calls one too early it is told which capabilities are still to load
+  rather than the one the tool belongs to. Agent behaviour is otherwise
+  unchanged.
+- The console holds less memory over a long session. Cached data is kept
+  10 minutes after its last use instead of 30, and when the window is hidden
+  the data no view is showing is released and fetched again on return. A
+  request still in flight, and state written straight into the cache, stay.
+
+### Fixed
+
+- Granting or revoking deployment admin access in **Admin → Users** changes the
+  account's access. The previous buttons reported success even though the
+  access stayed the same.
+- Erasing your own memory needs you signed in, or a key issued for
+  `personal:consent`, unless the key holds `members:manage`, which erases
+  anybody's. Other keys are refused, and an agent's run credential key may
+  not erase anybody's memory. No key reaches the memory routes today, so
+  this closes a gap before any could. (#3892)
+- A document uploaded to a knowledge base is copied to storage in chunks. An API worker held the whole file in memory for the length of the request, up to `MAX_UPLOAD_SIZE_MB` each.
+- `GET /api/v1/public/openapi.json` no longer builds the document inside an API
+  worker, which held every other request for several seconds on the first call
+  and kept about 127 MB in that worker. The image build writes it once; a
+  source checkout builds it on a thread.
+- A deployment with no Telegram bot no longer holds the Telegram SDK in memory,
+  about 125 MB in each API worker and in the background worker. It loads when
+  the first Telegram bot is registered, or at startup where one is active.
+- Use the workspace’s organization when purging sandboxd files after
+  conversation deletion and on retry. (#4302)
+- A search no longer returns the same passage twice when one file was uploaded
+  twice. (#4304)
+- A knowledge base search no longer fails when Amazon Bedrock throttles one
+  embedding call. A call that Bedrock refuses before doing any work is repeated
+  for a few seconds. One that stays throttled is reported as a rate limit, and
+  the agent is told that the knowledge base is busy, not empty. (#4304)
+- An MCP server that does not answer for one turn no longer changes the agent's
+  system prompt. The agent is still told the server is unavailable, in a note
+  beside the message. This removes one cause of a refused conversation
+  ("Invalid `signature` in `thinking` block") and of a lost prompt cache on
+  Claude models.
+- An agent on Claude Opus 5.6 or Sonnet 5.6 keeps answering when the
+  conversation's instructions change between turns, for example when one of
+  its MCP servers did not answer. Before, Anthropic refused the earlier
+  reasoning with an HTTP 400 and the run failed.
+- A run continues after you approve its tool calls even when one of the
+  agent's MCP servers did not answer for a moment. Before, the continuation
+  was refused as a changed destination, and the chat waited on a decision you
+  had already made.
+- Chat follows a long answer again after you scroll back to the end while it is
+  still being written. Fast answers used to undo the scrolling, and a click in
+  the text or scrolling inside a code block stopped the following for good.
+
+### Upgrading
+
+- Apply `0513_feishu_channel.py`. It adds `feishu_region`, `feishu_app_id` and `feishu_tenant_key` for Feishu only, the
+  exposure surface and the card receipt and event tables. Remove Feishu bindings
+  and bots before downgrading; the migration refuses to discard them.
+- Apply `0514_skill_github_sources.py`. It adds a table for linked skills and an `origin` column to skill
+  versions. Existing skills are not changed. A downgrade drops the links and
+  the recorded commits and keeps the skills and their versions.
+- Apply `0515_document_groups.py`. It adds the tables that hold documents with
+  several editions. No file is grouped until somebody does it, so searches
+  answer as before.
+- Linked skills need outbound HTTPS from the backend and the worker to
+  `api.github.com` and `raw.githubusercontent.com`. Nothing contacts GitHub until
+  somebody imports a skill from it.
+- Finish paused code executions before upgrading. A code execution waiting for
+  an approval was saved by harness 0.81 and is rejected after the upgrade: the
+  approved call does not run, completed calls are not repeated, and the agent is
+  told that the execution cannot continue. Restart the run instead.
+- The loop guard's and guardrails' trace attributes now start with
+  `pydantic_ai.`: `detect_loops.*` becomes `pydantic_ai.detect_loops.*`, and
+  `guardrail.*` becomes `pydantic_ai.guardrail.*`. Update Logfire queries and
+  alerts that filter on the old names.
+
+## [1.132.0-t3.1] - 2026-12-25
+
+Upstream 1.132.0 (below), with fork policy preserved: workflow
+approvals stay privileged-only, own-run decide stays, the second-model
+approval reviewer stays off unless an agent spec adds it,
+operator-only trust unchanged, console stays English-only, sidebar
+pins and auto-unfold stay. Upgrading creates an open Global room in
+every qualifying organization with all members in it (migration
+0505); `rooms:create` is granted at ALL to builder, operator and
+member. Fork merge revision `0513_merge_t3_v11320` joins the chains.
+The pillow 13.0.0 advisory exception carries, expiring when the
+locked pillow version changes.
+
+### Fixed
+
+- Deleting an account whose conversation and messages a content report
+  still links to no longer fails on a foreign-key check that ran before
+  the links were cleared. Migration `0514_defer_account_delete_fks`
+  defers those three checks to commit; the report survives with its
+  excerpt and the links nulled, as before. A fork copy still fences a
+  concurrent new message out of the history it copies: writers lock the
+  conversation before inserting, as the deferred check no longer does.
+
+## [1.132.0] - 2026-12-23
+
+### Added
+
+- Keep what matters in a room. Pin a message, keep it as a decision or make it
+  a task for a person or an agent, and find each in its own tab of the panel
+  beside the messages, next to the room's files. Ask the room to vote, send a
+  message later, and search the room's messages and files. After a longer
+  absence a room opens with what you missed.
+- Talk in a room with one press, up to eight people. Everybody in the room
+  sees that a call goes on, who talks and for how long, and the room keeps
+  who took part. The call follows you across the console, and its notes stay
+  in the room as a decision. Calls
+  between different networks need a STUN or TURN server
+  (`ROOM_CALL_STUN_URLS`, `ROOM_CALL_TURN_URLS`,
+  `ROOM_CALL_TURN_SECRET`).
+- Everybody in an organization shares a **Global** room, there from the
+  organization's first day. People join it with the organization and leave
+  it with the organization. Every room now says who joined and who left.
+- Write to one colleague under **Direct messages** in Rooms or from their
+  card. The list shows everybody in the organization, ten at a time, and one
+  search finds rooms and people.
+- Come back to a room where you left off: a line marks the first message you
+  have not read, and a message that names you stands out. See who has read a
+  message. A typed `:)` turns into its emoji.
+- See beside **Chat** and **Rooms** how much you have not read. A new message
+  in a room or a direct message reaches the phones and browsers that have
+  push turned on, unless you have read it, muted the room or blocked its
+  author.
+- Open a photo from a chat or a room over the whole window, zoom in and move
+  between the photos. Files in the side panel say who shared them and when.
+- Reply to a single message inside a room's thread, make a thread wider or
+  open it over the whole window. An agent asked in a room can open the whole
+  conversation, every thread and every file in it.
+- See which agent has a room's work and which answers next. Its answer
+  comes as a reply under the question. An agent can put a poll under its
+  answer, and a routine can post in a room.
+- Open **Rooms** from the navigation at `/room`, apart from chats with
+  agents at `/chat`. Search the list, show only open or private rooms and
+  order it by name, unread messages or mentions. Links that opened a room
+  in the chat lead to the room. **Filter and sort → Layout** in the chat
+  list moves or hides agents, shared chats and day headings. (#4076)
+- Start an open or private room, invite colleagues and reply in threads.
+  Mention an agent to run it with your own access. Room members see its
+  response. Each call to an MCP server, a connected account, a messaging
+  bot or a mounted folder needs approval, including reads. Bound context
+  stays out of the initial prompt. Listing and reading it require separate
+  approvals. Only members can read the conversation. Logfire traces omit
+  room messages, replies, tool arguments and results, including for
+  delegated tasks. (#4076)
+- Send photos, documents, video and audio in a room or thread. Use the
+  chat picker for mentions and emoji. Reactions and typing indicators
+  update live. Open or dismiss link previews. Hide messages for yourself
+  or withdraw your own for everyone. Room owners can moderate any post.
+  Consecutive posts by one person up to five minutes apart share one
+  heading. Each post keeps its own actions, including files sent alone.
+- See who is available, in a meeting, focused or away. Open a colleague's card for their
+  local time and shared projects, or add **Who can be reached**
+  to your dashboard. A Focus status silences push notifications for mentions.
+  Tables show who is viewing a record or editing a cell. (#3902)
+- Opt in under **Status** to show colleagues when your Google or Outlook
+  calendar says you are busy. A status you set yourself takes precedence.
+- Connect to battle.training from the MCP catalog to read arena rules and
+  match standings or manage bots with an account. (#4264)
+- Add Magic Hour from the MCP catalog to let agents create and edit images, video
+  and audio. It needs a Magic Hour API key, and creating media uses credits.
+- Choose Hopscotch in a model profile to list its Chat Completions models
+  with your vault key, at the default endpoint or your own URL. Set token
+  prices on the profile to use a spending limit. See [Models](docs/models.md).
+- Let a second model approve calls of the tools you list, inside the run, with
+  `approval_reviewer` in the agent's spec. It approves only calls the agent's
+  own tool policy held, never a tool that always asks for a person or a call
+  that Ask about everything or a routine's Ask first held. A call it does not
+  clear waits in the approval queue as before, and each call it approves is
+  recorded with the reviewer's name. It is off by default; add it under
+  Approval reviewer in the Builder, or in YAML or the API. See
+  [Governance](docs/governance.md#approval-reviewer).
+
+### Changed
+
+- With `PROJECT_STALE_FILE_NOTICES` on, a check on a stored (`state`) project
+  no longer reads the project's files. It compares a SHA-256 digest that the
+  platform now keeps beside each stored file, in one query. A check takes about
+  20 ms whatever the size of the project's files; with an untracked 50 MiB file
+  beside a tracked one it took 149 ms before. A stored file larger than 1 MiB is
+  now checked too. The digests count toward `SANDBOX_STATE_MAX_BYTES`, about
+  70 bytes plus the path for each file. See
+  [Projects](docs/projects.md#what-a-check-costs).
+
+### Fixed
+
+- When Anthropic declines a reasoning block returned through OpenRouter,
+  the agent can now retry once without that block before streaming begins.
+  The original conversation stays intact. (#3563)
+- Update `wcmatch` to 13.0.2, which fixes a denial of service in glob
+  matching (CVE-2026-141598).
+- The backend audit excepts one Pillow advisory (CVE-2026-137940) that has no
+  fixed release. It concerns `ImageMath`, which AgenticOS does not use. The
+  exception ends with the next Pillow version; any other advisory still fails
+  the audit.
+- Update `parse5` to 8.1.1, which fixes a denial of service in HTML parsing
+  (GHSA-wp8c-jm64-5g84).
+- Update `es-toolkit` to 1.54.0, which fixes code injection through template
+  options (GHSA-mc5p-3gj7-h877). The console's charts depend on it.
+- The retention sweep now removes the media the `media` capability offloaded
+  from an expired conversation's history, as deleting the conversation by
+  hand does. Files earlier sweeps left behind stay in storage; the
+  data-protection report counts them among the files no row names.
+- The data-protection report's retention section no longer says nothing is
+  swept on a schedule. Its note names what the daily `apply-retention` job
+  removes for each organization by its own periods.
+- An agent run no longer asks a second time about a tool call that something
+  else in the run already approved. The approval queue gets one entry for the
+  call, not two. If an approval does not come through the approval queue, the
+  run stops and its error names the capabilities that could have given it.
+- On a voice call, an approval now applies only to the agent that asked for it.
+  Before, when two agents in the call gave a tool call the same id, the caller
+  could be asked about one agent's call while the other agent's call ran on
+  the approval.
+
+### Upgrading
+
+- Apply `0500_user_statuses.py` and `0501_user_calendar_presence.py` in order.
+  Meeting status starts off for all accounts. The worker checks free/busy times
+  every five minutes for enabled personal calendars. It only stores the end
+  time of the current meeting.
+- Then apply `0502_rooms.py`. Existing conversations stay as chats.
+  Room creation defaults to 50 retained rooms per creator in an organization
+  and 500 per organization, including archives. Adjust `ROOMS_MAX_PER_MEMBER`
+  and `ROOMS_MAX_PER_ORGANIZATION` if your deployment needs more.
+  Back up before rolling back this migration. Its downgrade deletes all
+  rooms, their messages and membership records. It refuses once anything
+  outside a room quotes one, such as an agent's run or saved history: restore
+  a backup instead.
+- Apply `0503_room_message_removal.py` for personal dismissals and shared
+  removal markers. Rolling back clears dismissals. It cannot restore
+  withdrawn content or deleted attachments.
+- Apply `0504_room_activity.py`, then `0505_global_room.py`. The second one
+  opens a room named **Global** in every organization with more than one
+  member, and in every shared one, and puts all of
+  its members in it, with the organization's owners as the room's owners. If
+  an open room already has that name, the new one is **Global 2**.
+- Apply `0506_workspace_file_digests.py`. It only adds a column: a `state`
+  workspace gets the SHA-256 digests of its files the next time an agent
+  writes to it, and is read in full until then. Each stored file now
+  counts about 70 bytes plus its path more toward `SANDBOX_STATE_MAX_BYTES`, so
+  a workspace just under the limit can refuse a write it used to accept; a
+  write that makes it smaller still succeeds.
+- Apply `0507_tool_approval_reviewer.py` to record an approval reviewer as the
+  decider of the calls it approves. Its downgrade refuses once a reviewer has
+  decided a call: restore a backup instead.
+- Apply `0508_room_call_messages.py`, which ties a room's voice call to its
+  message in the room, `0509_message_quote.py` for replies inside a thread,
+  `0510_call_notes_author.py`, which records who wrote a call's notes,
+  `0511_room_reads_and_polls.py`, which counts unread messages by message
+  instead of by the clock, and `0512_chat_source_rooms.py`, which keeps on a
+  chat the rooms whose text it holds.
 
 ## [1.131.0-t3.1] - 2026-12-22
 
@@ -26284,7 +26751,13 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.131.0-betty.2...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.134.0-betty.1...HEAD
+[1.134.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.133.0-t3.1...v1.134.0-t3.1
+[1.134.0]: https://github.com/vstorm-co/agenticos/compare/v1.133.0...v1.134.0
+[1.133.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.132.0-t3.1...v1.133.0-t3.1
+[1.133.0]: https://github.com/vstorm-co/agenticos/compare/v1.132.0...v1.133.0
+[1.132.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.131.0-t3.1...v1.132.0-t3.1
+[1.132.0]: https://github.com/vstorm-co/agenticos/compare/v1.131.0...v1.132.0
 [1.131.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.129.0-t3.1...v1.131.0-t3.1
 [1.131.0]: https://github.com/vstorm-co/agenticos/compare/v1.130.0...v1.131.0
 [1.130.0]: https://github.com/vstorm-co/agenticos/compare/v1.129.0...v1.130.0

@@ -2016,8 +2016,14 @@ def connectors_security_synthetic() -> Phase3Envelope:
         )
         for name, rows in payloads.items()
     }
+    from app.betty_phase3.phase3_connector_feeds import synthetic_imports
+
     return _envelope(
-        {"routes": answers, "self_check": _call(module.self_check)},
+        {
+            "routes": answers,
+            "self_check": _call(module.self_check),
+            "offline_imports": _call(synthetic_imports),
+        },
         "connectors_security_pack",
     )
 

@@ -7,6 +7,7 @@ import {
   BETTY_BUILT_MODULES,
   BETTY_HIDDEN_MODULES,
   BETTY_MODULE_IDS,
+  BETTY_SEARCH_MODULES,
   BETTY_APP_ID,
   BETTY_APP_PATH,
   bettyLegacyModulePath,
@@ -64,10 +65,30 @@ describe("betty modules", () => {
     expect(BETTY_APP_ROUTES).toEqual({});
   });
 
-  it("makes every built module its own rail destination", () => {
-    for (const id of BETTY_BUILT_MODULES) {
-      expect(bettyNavigationModule(id)).toBe(id);
+  it("lights the parent rail row for the views betty-next opens inside it", () => {
+    expect(bettyNavigationModule("skills-gap")).toBe("readiness");
+    expect(bettyNavigationModule("reskilling")).toBe("readiness");
+    expect(bettyNavigationModule("pipeline")).toBe("market");
+    expect(bettyNavigationModule("clients")).toBe("market");
+    expect(bettyNavigationModule("landscape")).toBe("landscape");
+  });
+
+  it("resolves the four executive addresses to the module they show, at both bases", () => {
+    for (const base of ["/apps/betty", "/betty"]) {
+      expect(bettyModuleForPath(`${base}/executive-landscape`)).toBe("landscape");
+      expect(bettyModuleForPath(`${base}/executive-insights`)).toBe("exec");
+      expect(bettyModuleForPath(`${base}/executive-maturity`)).toBe("exec");
+      expect(bettyModuleForPath(`${base}/executive-ai-first`)).toBe("exec");
     }
+    expect(bettyModuleForPath("/apps/betty/constructor")).toBeNull();
+  });
+
+  it("offers every built module without a rail row in quick search", () => {
+    for (const { module } of BETTY_SEARCH_MODULES)
+      expect(BETTY_BUILT_MODULES.has(module)).toBe(true);
+    expect(BETTY_SEARCH_MODULES.map(({ module }) => module)).toEqual(
+      expect.arrayContaining(["action", "ddss-sea", "synthesis", "internal", "data-flow"]),
+    );
   });
 
   it("hides knowledge from BettyOS, so its address is a 404", () => {

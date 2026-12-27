@@ -4,7 +4,6 @@ import {
   buildScopedMarketData,
   emptyMarket,
   fetchBettyMarket,
-  marketDepth,
   marketNumber,
   marketWithheld,
   type MarketRow,
@@ -17,7 +16,10 @@ vi.mock("./tables-source", () => ({
   readBettyRows: vi.fn(),
   BettyTableError: class extends Error {},
 }));
-beforeEach(() => vi.mocked(readBettyRows).mockReset());
+beforeEach(() => {
+  vi.mocked(readBettyRows).mockReset();
+  vi.mocked(readBettyDdssMarket).mockReset();
+});
 const SNAPSHOT = "2026-11-16T00:00:00Z";
 function sliceRow(slice: string, rowKey: string, payload: Record<string, unknown>): BettyRow {
   return {
@@ -35,10 +37,10 @@ function fixtureRow(slice: string): BettyRow {
   return marketFixtureRows("market").find((row) => row.slice_key === slice)!;
 }
 function digestSummary(rows: MarketRow[]) {
-  return rows.map((row) => [row.key, row.values.suggested_action, row.values.confidence_score]);
+  return rows.map((row) => [row.key, row.values.suggested_action]);
 }
 describe("native market aggregate adapter", () => {
-  it.each(["pipeline"] as const)(
+  it.each(["pipeline", "clients"] as const)(
     "reuses all Market panels and country comparisons for %s",
     async (moduleId) => {
       const rows = [...marketFixtureRows("market"), ...marketFixtureRows("market", "TH")];
@@ -63,31 +65,6 @@ describe("native market aggregate adapter", () => {
       expect(readBettyRows).not.toHaveBeenCalled();
     },
   );
-  it("limits Clients reads and data to sector aggregates, excluding named companies", async () => {
-    const rows = marketFixtureRows("market");
-    const data = buildScopedMarketData(rows, "SG", "clients");
-    expect(Object.keys(data.slices).sort()).toEqual([
-      "companySectorSplit",
-      "postingKpis",
-      "sectorPulse",
-    ]);
-    expect(JSON.stringify(data)).not.toContain("Synthetic North");
-    vi.mocked(readBettyRows).mockResolvedValueOnce(rows.slice(0, 1));
-    await fetchBettyMarket("clients", { country: "SG", sector: "all" });
-    expect(readBettyRows).toHaveBeenCalledWith(
-      "agg_market_native",
-      expect.objectContaining({
-        filters: [
-          { column: "sector_scope", op: "eq", value: "all" },
-          {
-            column: "slice_key",
-            op: "in",
-            value: ["__scope__", "postingKpis", "companySectorSplit", "sectorPulse"],
-          },
-        ],
-      }),
-    );
-  });
   it("reads invented source fields and keeps countries separate", () => {
     const data = buildMarketData(
       [...marketFixtureRows("market"), ...marketFixtureRows("market", "TH")],
@@ -142,10 +119,18 @@ describe("native market aggregate adapter", () => {
     const scope = { country: "SG", sector: "all" } as const;
     vi.mocked(readBettyDdssMarket)
       .mockResolvedValueOnce({
-        rows: [{
-          country_code: "SG", sector_scope: "all", slice_key: "totals", row_key: "totals",
-          snapshot_at: SNAPSHOT, scope_marker: false, withheld: false, payload: { demand_roles: 240 },
-        }],
+        rows: [
+          {
+            country_code: "SG",
+            sector_scope: "all",
+            slice_key: "totals",
+            row_key: "totals",
+            snapshot_at: SNAPSHOT,
+            scope_marker: false,
+            withheld: false,
+            payload: { demand_roles: 240 },
+          },
+        ],
       })
       .mockResolvedValueOnce({ rows: [] });
     const data = await fetchBettyMarket("ddss-sea", scope);
@@ -162,7 +147,9 @@ describe("native market aggregate adapter", () => {
       .mockResolvedValueOnce(rows.slice(0, 100))
       .mockResolvedValueOnce(rows.slice(100));
     const data = await fetchBettyMarket("market", { country: "SG", sector: "all" });
-    expect(data.slices.glassdoorBenchmark).toHaveLength(4);
+    const all = data.slices.glassdoorCountries!.filter((row) => row.values.segment === "all");
+    expect(all.map((row) => row.values.country_code)).toEqual(["SG", "TH"]);
+    expect(data.slices.glassdoorGlobalBenchmark).toHaveLength(2);
   });
   it("paginates completely and rejects over-bound slices", async () => {
     const row = marketFixtureRows("market").find((row) => row.slice_key === "countryMetrics")!;
@@ -178,19 +165,6 @@ describe("native market aggregate adapter", () => {
     await expect(fetchBettyMarket("market", { country: "SG", sector: "all" })).rejects.toThrow(
       "paging bound",
     );
-  });
-  it("aliases sentiment to talent sentiment when no all-reviews row exists", () => {
-    const [base] = marketFixtureRows("market");
-    const row = {
-      ...base!,
-      country_code: "SG",
-      slice_key: "sentiment",
-      row_key: "overall",
-      scope_marker: false,
-      payload: JSON.stringify({ score: 4 }),
-    };
-    const data = buildMarketData([row], "SG");
-    expect(data.slices.talentSentiment).toBe(data.slices.sentiment);
   });
   it("uses the source weighted confidence and hides derived scores for incomplete cells", () => {
     const rows = marketFixtureRows("market");
@@ -228,37 +202,8 @@ describe("native market aggregate adapter", () => {
   });
   it("builds no derived slices from a country that has only headcount metrics", () => {
     const data = buildMarketData([fixtureRow("countryMetrics")], "SG");
-    expect(data.slices.glassdoorTenure).toBeUndefined();
-    expect(data.slices.talentSentiment).toBeUndefined();
-    expect(data.slices.sentimentSummaries).toBeUndefined();
     expect(data.slices.signalConfidence).toBeUndefined();
     expect(data.slices.intelligenceDigest).toBeUndefined();
-  });
-  it("publishes the Glassdoor overall row as talent sentiment without sentiment rows", () => {
-    const allReviews = sliceRow("glassdoorSegments", "all", {
-      segment: "all",
-      overall_avg: 3.5,
-      overall_count: 120,
-    });
-    const data = buildMarketData([allReviews], "SG");
-    expect(data.slices.talentSentiment?.map((row) => row.key)).toEqual(["glassdoor-overall"]);
-    expect(data.slices.talentSentiment?.[0]?.values._label_key).toBe("fields.overall_avg");
-  });
-  it("withholds a sentiment summary when its review count is suppressed", () => {
-    const allReviews = sliceRow("glassdoorSegments", "all", {
-      segment: "all",
-      overall_avg: 3.5,
-      senior_leadership_avg: 3.2,
-      senior_leadership_count: 120,
-      work_life_balance_avg: 3.4,
-      work_life_balance_count: 120,
-      _withheld_fields: ["senior_leadership_count"],
-    });
-    const summaries = buildMarketData([allReviews], "SG").slices.sentimentSummaries!;
-    const withheld = (key: string) =>
-      summaries.find((row) => row.key === key)?.values._withheld_fields;
-    expect(withheld("senior_leadership")).toEqual(["score", "rating_count"]);
-    expect(withheld("work_life_balance")).toEqual([]);
   });
   it("labels each sector in the digest by its count, source confidence and name", () => {
     const rows = [
@@ -277,15 +222,14 @@ describe("native market aggregate adapter", () => {
     ];
     const digest = buildMarketData(rows, "SG").slices.intelligenceDigest!;
     expect(digestSummary(digest)).toEqual([
-      ["technology", "prioritize", 80],
-      ["blank", "notRanked", 80],
-      ["other", "notRanked", 80],
-      ["not-mapped", "notRanked", 80],
-      ["energy", "investigate", 80],
-      ["retail", "watch", 80],
-      ["media", "unavailable", 80],
-      ["telecom", "hold", 80],
+      ["technology", "prioritize"],
+      ["energy", "investigate"],
+      ["retail", "watch"],
+      ["telecom", "hold"],
+      ["media", "unavailable"],
+      ["no-sector", "notRanked"],
     ]);
+    expect(digest.at(-1)!.values.posting_count).toBe(140);
   });
   it("validates sources before ranking when source confidence is below one half", () => {
     const rows = [
@@ -296,9 +240,9 @@ describe("native market aggregate adapter", () => {
     ];
     const digest = buildMarketData(rows, "SG").slices.intelligenceDigest!;
     expect(digestSummary(digest)).toEqual([
-      ["technology", "validateSources", 40],
-      ["energy", "validateSources", 40],
-      ["telecom", "hold", 40],
+      ["technology", "validateSources"],
+      ["energy", "validateSources"],
+      ["telecom", "hold"],
     ]);
   });
   it("ranks sectors by count alone when no source confidence is imported", () => {
@@ -308,12 +252,26 @@ describe("native market aggregate adapter", () => {
     ];
     const data = buildMarketData(rows, "SG");
     expect(digestSummary(data.slices.intelligenceDigest!)).toEqual([
-      ["technology", "prioritize", null],
-      ["energy", "investigate", null],
+      ["technology", "prioritize"],
+      ["energy", "investigate"],
     ]);
     expect(data.slices.signalConfidence).toBeUndefined();
   });
-  it("keeps the eight largest sectors in the digest", () => {
+  it("withholds the no-sector total when a part is withheld, and keeps pooled groups apart", () => {
+    const rows = [
+      sliceRow("sectorPulse", "other", { priority_sector: "Other", posting_count: 50 }),
+      sliceRow("sectorPulse", "blank", { posting_count: 3 }),
+      sliceRow("sectorPulse", "pooled", { posting_count: 9, _pooled: true }),
+    ];
+    const digest = buildMarketData(rows, "SG").slices.intelligenceDigest!;
+    expect(digestSummary(digest)).toEqual([
+      ["no-sector", "notRanked"],
+      ["pooled", "unavailable"],
+    ]);
+    expect(digest[0]!.values.posting_count).toBeNull();
+    expect(marketWithheld(digest[0]!, "posting_count")).toBe(true);
+  });
+  it("keeps the seven largest sectors in the digest", () => {
     const rows = Array.from({ length: 9 }, (_, index) =>
       sliceRow("sectorPulse", `sector-${index}`, {
         priority_sector: `Sector ${index}`,
@@ -322,7 +280,7 @@ describe("native market aggregate adapter", () => {
     );
     const digest = buildMarketData(rows, "SG").slices.intelligenceDigest!;
     expect(digest.map((row) => row.key)).toEqual(
-      Array.from({ length: 8 }, (_, index) => `sector-${index}`),
+      Array.from({ length: 7 }, (_, index) => `sector-${index}`),
     );
   });
   it("builds no digest from sector rows that carry no posting count", () => {
@@ -346,26 +304,10 @@ describe("native market aggregate adapter", () => {
       sliceRow("glassdoorGlobalBenchmark", "thin", { review_count: 20, min_reviews: 30 }),
       sliceRow("glassdoorGlobalBenchmark", "withheld", { review_count: null, min_reviews: 30 }),
     ];
-    const benchmark = buildScopedMarketData(rows, "SG", "market").slices.glassdoorBenchmark!;
+    const benchmark = buildScopedMarketData(rows, "SG", "market").slices.glassdoorGlobalBenchmark!;
     expect(benchmark.map((row) => row.key)).toEqual(
-      Array.from({ length: 12 }, (_, index) => `global-g${index}`),
+      Array.from({ length: 12 }, (_, index) => `g${index}`),
     );
     expect(benchmark[0]!.values.overall_count).toBe(100);
-  });
-  it("marks imported market depth present and unproduced depth pending", () => {
-    const present = marketDepth(buildMarketData(marketFixtureRows("market"), "SG"));
-    expect(present.filter((item) => item.status === "present").map((item) => item.id)).toEqual([
-      "jobPostings",
-      "glassdoorReviews",
-      "talentFlowSentiment",
-      "signalQuality",
-      "dataGallery",
-    ]);
-    expect(present.filter((item) => item.status === "pending").map((item) => item.id)).toEqual([
-      "sentimentWordCloud",
-      "marketOutlook",
-      "rawTables",
-    ]);
-    expect(marketDepth(emptyMarket()).every((item) => item.status === "pending")).toBe(true);
   });
 });

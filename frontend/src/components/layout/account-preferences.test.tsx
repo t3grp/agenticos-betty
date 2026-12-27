@@ -27,6 +27,13 @@ vi.mock("@/hooks/use-user-appearance", () => ({
   useUserAppearance: () => ({ preferences: {}, pending: false, save: env.save }),
 }));
 
+vi.mock("./status-menu", () => ({
+  StatusMenu: ({ expanded, toggle }: { expanded: boolean; toggle: () => void }) => (
+    <button type="button" aria-expanded={expanded} onClick={toggle}>
+      Status
+    </button>
+  ),
+}));
 vi.mock("@/hooks/use-phone-layout", () => ({ usePhoneLayout: () => env.phone }));
 vi.mock("@/hooks/use-mounted", () => ({ useMounted: () => env.mounted }));
 vi.mock("@/hooks/use-choose-locale", () => ({ useChooseLocale: () => env.choose }));
@@ -79,7 +86,7 @@ describe("AppearanceMenu", () => {
     "allows repeated palette and mode changes without closing Appearance (phone %s)",
     async (phone) => {
       env.phone = phone;
-      inMenu(<AccountPreferences />);
+      inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
       await openSubmenu(/Appearance/);
       const option = (name: string) => screen.getByRole("menuitemradio", { name });
       expect(screen.queryByRole("menuitem", { name: /Compare shades/i })).not.toBeInTheDocument();
@@ -101,7 +108,7 @@ describe("AppearanceMenu", () => {
 
   it.each([false, true])("changes the reply font in the open menu (phone %s)", async (phone) => {
     env.phone = phone;
-    inMenu(<AccountPreferences />);
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
     await openSubmenu(/Appearance/);
     expect(screen.getByRole("menuitemradio", { name: "Inter" })).toBeChecked();
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Serif" }));
@@ -113,7 +120,7 @@ describe("AppearanceMenu", () => {
 
   it("keeps the phone theme choices inside the account menu", async () => {
     env.phone = true;
-    inMenu(<AccountPreferences />);
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
     await openSubmenu(/Appearance/);
     expect(screen.getAllByRole("menu")).toHaveLength(1);
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Dark" }));
@@ -125,8 +132,28 @@ describe("AppearanceMenu", () => {
     // offers no Language section at all (upstream's one-panel-at-a-time test
     // assumed a second panel to switch to).
     env.phone = true;
-    inMenu(<AccountPreferences />);
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
     expect(screen.queryByRole("menuitem", { name: /Language/ })).toBeNull();
+    await openSubmenu(/Appearance/);
+    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toBeVisible();
+  });
+
+  it("collapses Status when a different phone preference opens", async () => {
+    env.phone = true;
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
+    const status = screen.getByRole("button", { name: "Status" });
+    await userEvent.click(status);
+    expect(status).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(status);
+    expect(status).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(status);
+    await userEvent.click(screen.getByRole("menuitem", { name: /Appearance/ }));
+    expect(status).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows only one preference panel at a time on a phone", async () => {
+    env.phone = true;
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
     await openSubmenu(/Appearance/);
     expect(screen.getByRole("menuitemradio", { name: "Dark" })).toBeVisible();
   });
@@ -148,7 +175,7 @@ describe("AppearanceMenu", () => {
   it("keeps one phone panel open at a time when a language choice exists", async () => {
     env.phone = true;
     env.localeChoice = true;
-    inMenu(<AccountPreferences />);
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
     const language = screen.getByRole("menuitem", { name: /Language/ });
     const appearance = screen.getByRole("menuitem", { name: /Appearance/ });
     await userEvent.click(language);
@@ -165,7 +192,7 @@ describe("AppearanceMenu", () => {
   });
 
   it("switches the theme", async () => {
-    inMenu(<AccountPreferences />);
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
     expect(screen.getByRole("menuitem", { name: /Appearance/ })).toHaveTextContent("Standard");
     await openSubmenu(/Appearance/);
 
@@ -189,7 +216,7 @@ describe("AppearanceMenu", () => {
   it("names no theme before mount", () => {
     env.mounted = false;
     useThemeStore.setState({ theme: "dark" });
-    inMenu(<AccountPreferences />);
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
 
     expect(screen.getByRole("menuitem", { name: /Appearance/ })).not.toHaveTextContent("Dark");
   });
@@ -198,7 +225,7 @@ describe("AppearanceMenu", () => {
     "selects %s without changing the light/dark preference",
     async (name) => {
       useThemeStore.setState({ theme: "dark", look: "paper" });
-      inMenu(<AccountPreferences />);
+      inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
       expect(screen.getByRole("menuitem", { name: /Appearance/ })).toHaveTextContent("Paper");
       await openSubmenu(/Appearance/);
       expect(screen.getByRole("menuitemradio", { name: "Paper" })).toBeChecked();
@@ -211,7 +238,7 @@ describe("AppearanceMenu", () => {
   );
 
   it("lets the keyboard select a style", async () => {
-    inMenu(<AccountPreferences />);
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
     await openSubmenu(/Appearance/);
     screen.getByRole("menuitemradio", { name: "Standard" }).focus();
     await userEvent.keyboard("{ArrowDown}{Enter}");
@@ -221,7 +248,7 @@ describe("AppearanceMenu", () => {
   it("checks no style before mount", async () => {
     env.mounted = false;
     useThemeStore.setState({ look: "midnight" });
-    inMenu(<AccountPreferences />);
+    inMenu(<AccountPreferences userId="me" onCustom={vi.fn()} />);
     await openSubmenu(/Appearance/);
     for (const item of screen.getAllByRole("menuitemradio")) expect(item).not.toBeChecked();
   });

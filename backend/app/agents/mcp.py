@@ -29,6 +29,7 @@ import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID
 
@@ -56,12 +57,18 @@ from pydantic_ai.toolsets import AbstractToolset, WrapperToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
 
 from app.agents.deps import AgentDeps
-from app.agents.instruction_authority import InstructionSource, lowered_text
+from app.agents.instruction_authority import (
+    TURN_NOTICE,
+    InstructionSource,
+    lowered_text,
+    turn_notice,
+)
 from app.agents.mcp_apps import (
     McpAppResults,
     app_client,
     personal_headers,
     pin_endpoint,
+    sign_requests,
     visible_to_model,
 )
 from app.agents.mcp_http import McpHttpClientFactory
@@ -95,6 +102,8 @@ from app.core.sanitize import NO_PRIVATE_ADDRESSES, mcp_allowlist, validate_webh
 
 if TYPE_CHECKING:
     from mcp import ClientSession
+
+    from app.services.mcp_identity import McpIdentityDispatch
 
 logger = logging.getLogger(__name__)
 
@@ -262,6 +271,7 @@ class McpServerSpec:
     # Whether a tool's MCP Apps page is kept with its call, for web chat to show
     # (the connection's own opt-in, #3450). Off, the page's record is dropped.
     mcp_apps: bool = False
+    identity: McpIdentityDispatch | None = field(default=None, repr=False)
     # Which account this is, as its person reads it, where that is a question:
     # a labelled connection, or one of several accounts on one service. Shown
     # beside the call on an approval, so "Send mail" says from which mailbox.
@@ -308,6 +318,8 @@ class McpServerSpec:
     # Every call that does not declare it only reads asks afresh, whatever the
     # binding says: a run whose input quotes what other people wrote.
     writes_ask: bool = False
+    # A room may publish even a read to people without access to the result.
+    ask_every_call: bool = False
 
 
 MCP_ORIGIN = "agenticos_mcp_origin"
@@ -429,6 +441,7 @@ async def _mcp_transport(
     *,
     timeout: float,
     credential_origin: str | None = None,
+    identity: McpIdentityDispatch | None = None,
 ) -> AsyncGenerator[tuple[Any, Any]]:
     """Open the right client transport for *url*, yielding `(read, write)`.
 
@@ -446,6 +459,9 @@ async def _mcp_transport(
     """
     factory = McpHttpClientFactory(url, CONNECT_TIMEOUT_SECS, credential_origin)
     if credential_origin is not None:
+        # A managed gateway: the credential stays bound to its origin, and a
+        # signed member identity consented for an organization server is
+        # never sent here.
         from mcp.client.streamable_http import streamable_http_client
 
         async with (
@@ -456,11 +472,28 @@ async def _mcp_transport(
     elif infer_transport_type_from_url(url) == "sse":
         from mcp.client.sse import sse_client
 
+        # The pinned factory either way; a signed identity is added to the
+        # client it builds rather than swapping in an unpinned one.
+        def sse_factory(
+            headers: dict[str, str] | None = None,
+            timeout: httpx2.Timeout | None = None,
+            auth: httpx2.Auth | None = None,
+            follow_redirects: bool = False,
+            *,
+            identity: McpIdentityDispatch | None = None,
+        ) -> Any:
+            client = factory(
+                headers=headers, timeout=timeout, auth=auth, follow_redirects=follow_redirects
+            )
+            if identity is not None:
+                sign_requests(client, identity)
+            return client
+
         async with sse_client(
             url,
             headers=headers or None,
             timeout=CONNECT_TIMEOUT_SECS,
-            httpx_client_factory=factory,
+            httpx_client_factory=partial(sse_factory, identity=identity),
         ) as (
             read,
             write,
@@ -471,7 +504,9 @@ async def _mcp_transport(
 
         limits = httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT_SECS)
         async with factory(headers=headers, timeout=limits) as http_client:
-            if personal_headers(headers):
+            if identity is not None:
+                sign_requests(http_client, identity)
+            elif personal_headers(headers):
                 pin_endpoint(http_client, url)
             async with streamable_http_client(url, http_client=http_client) as (read, write):
                 yield read, write
@@ -483,6 +518,7 @@ async def probe_mcp_server(
     timeout: float | None = None,
     *,
     credential_origin: str | None = None,
+    identity: McpIdentityDispatch | None = None,
 ) -> list[McpToolInfo]:
     """Connect to an MCP server and list its tools.
 
@@ -495,14 +531,14 @@ async def probe_mcp_server(
     HTTP or SSE) is inferred from the URL, matching the toolset layer.
     """
     budget = timeout or HANDSHAKE_TIMEOUT_SECS
-    session_context = (
-        mcp_session(url, headers, timeout=budget)
-        if credential_origin is None
-        else mcp_session(url, headers, timeout=budget, credential_origin=credential_origin)
-    )
+    session_kwargs: dict[str, Any] = {}
+    if credential_origin is not None:
+        session_kwargs["credential_origin"] = credential_origin
+    if identity is not None:
+        session_kwargs["identity"] = identity
     try:
         async with asyncio.timeout(budget):
-            async with session_context as session:
+            async with mcp_session(url, headers, timeout=budget, **session_kwargs) as session:
                 result = await session.list_tools()
     except (Exception, BaseExceptionGroup) as exc:
         if carries_base_exception(exc):
@@ -533,6 +569,7 @@ async def mcp_session(
     *,
     timeout: float = CONNECT_TIMEOUT_SECS,
     credential_origin: str | None = None,
+    identity: McpIdentityDispatch | None = None,
 ) -> AsyncGenerator[ClientSession]:
     """An initialized client session on the server at *url*, closed on exit.
 
@@ -541,11 +578,12 @@ async def mcp_session(
     """
     from mcp import ClientSession
 
-    transport = (
-        _mcp_transport(url, headers, timeout=timeout)
-        if credential_origin is None
-        else _mcp_transport(url, headers, timeout=timeout, credential_origin=credential_origin)
-    )
+    transport_kwargs: dict[str, Any] = {}
+    if credential_origin is not None:
+        transport_kwargs["credential_origin"] = credential_origin
+    if identity is not None:
+        transport_kwargs["identity"] = identity
+    transport = _mcp_transport(url, headers, timeout=timeout, **transport_kwargs)
     async with (
         transport as (read, write),
         ClientSession(read, write) as session,
@@ -658,8 +696,13 @@ def _make_toolset(spec: McpServerSpec) -> Any:
     """
     prefix = tool_prefix(spec.name)
     # The fork's app client binds a managed credential to its origin
-    # through the pinned factory, so managed apps keep the fence here.
-    if apps_served(spec) or (not spec.in_process and personal_headers(spec.headers)):
+    # through the pinned factory, so managed apps keep the fence here;
+    # no signed identity is sent to a managed gateway either.
+    if (
+        apps_served(spec)
+        or (spec.credential_origin is None and spec.identity is not None)
+        or (not spec.in_process and personal_headers(spec.headers))
+    ):
         # A client of our own: one that says it shows pages, and reads a page whole.
         server: Any = MCPToolset(
             app_client(
@@ -669,6 +712,7 @@ def _make_toolset(spec: McpServerSpec) -> Any:
                 credential_origin=spec.credential_origin,
                 require_credential_origin=spec.managed_app_name is not None,
                 pages=apps_served(spec),
+                identity=spec.identity if spec.credential_origin is None else None,
             ),
             id=f"mcp-{prefix}",
             tool_error_behavior="failed",
@@ -767,6 +811,7 @@ def mark_mcp_tools(spec: McpServerSpec, server: AbstractToolset[object]) -> Appr
             fitted_tool_name(f"{prefix}_{name}") for name in spec.default_approval_free
         ),
         writes_ask=spec.writes_ask,
+        ask_every_call=spec.ask_every_call,
     )
 
 
@@ -929,9 +974,10 @@ class ApprovalMarked(WrapperToolset[Any]):
     default_approval_free: frozenset[str] = frozenset()
     conditional_execution: Mapping[str, str] = field(default_factory=dict)
     writes_ask: bool = False
+    ask_every_call: bool = False
 
     def _always_asks(self, name: str, tool: ToolDefinition) -> bool:
-        if name in self.always_asks:
+        if self.ask_every_call or name in self.always_asks:
             return True
         annotations = (tool.metadata or {}).get("annotations") or {}
         return self.writes_ask and annotations.get("readOnlyHint") is not True
@@ -1088,7 +1134,7 @@ class ResilientMcpToolset[DepsT](WrapperToolset[DepsT]):
                 return await super().get_instructions(ctx)
             except (Exception, BaseExceptionGroup) as error:
                 self._unavailable(error)
-        return unreachable_briefing(self.name, binding=None)
+        return turn_notice(unreachable_briefing(self.name, binding=None))
 
     async def call_tool(
         self,
@@ -1155,7 +1201,7 @@ class LeftOutOnClash(WrapperToolset[Any]):
         if self.clash is None:
             return await super().get_instructions(ctx)
         tool, holder = self.clash
-        return (
+        return turn_notice(
             f"The {self.server} server ({self.binding}) is not available this turn: its "
             f"tool `{tool}` has the name of a tool {holder} already gives you. Two tools "
             "cannot share one name, so none of its tools are attached. If asked for "
@@ -1183,6 +1229,7 @@ def platform_spec(
     with_the_person: bool = False,
     read_alone: bool = True,
     quotes_others: bool = False,
+    in_room: bool = False,
 ) -> McpServerSpec:
     """This deployment's own MCP server, as the holder of `credential`.
 
@@ -1204,8 +1251,10 @@ def platform_spec(
     agent asked in a record's comment thread. Text planted there must not make
     the run write or publish as the person who asked, so every call that does
     not declare it only reads waits for that person, past any binding, waiver or
-    standing consent, and no personal reader is offered.
+    standing consent, and no personal reader is offered. In a room even a
+    read requires a fresh decision from the person whose access it uses.
     """
+    quotes_others = quotes_others or in_room
     with_the_person = with_the_person and not quotes_others
     read_alone = read_alone and not quotes_others
     waived = (
@@ -1239,6 +1288,7 @@ def platform_spec(
         withheld=frozenset() if read_alone else PLATFORM_PERSONAL_READERS,
         default_approval_free=PLATFORM_DEFAULT_APPROVAL_FREE_TOOLS - asks,
         writes_ask=quotes_others,
+        ask_every_call=in_room,
         conditional_execution={
             name: name
             for name in PLATFORM_CONDITIONAL_EXECUTION_TOOLS
@@ -1304,12 +1354,12 @@ async def probe_toolsets(specs: list[McpServerSpec]) -> list[tuple[McpServerSpec
         if _answered_recently(key):
             return ResilientMcpToolset(_make_toolset(spec), name=spec.name, key=key)
         try:
-            if spec.credential_origin is None:
-                await probe_mcp_server(spec.url, spec.headers)
-            else:
-                await probe_mcp_server(
-                    spec.url, spec.headers, credential_origin=spec.credential_origin
-                )
+            probe_kwargs: dict[str, Any] = {}
+            if spec.credential_origin is not None:
+                probe_kwargs["credential_origin"] = spec.credential_origin
+            if spec.identity is not None:
+                probe_kwargs["identity"] = spec.identity
+            await probe_mcp_server(spec.url, spec.headers, **probe_kwargs)
         except Exception as exc:
             logger.warning(
                 "Skipping MCP server %r for this turn: %s", spec.name, probe_error_message(exc)
@@ -1337,24 +1387,28 @@ class InstructionsApart(WrapperToolset[Any]):
     The server's operator wrote them, not the agent's publisher, so the run sends
     them as information (`none` authority). They are read through the whole
     chain of wrappers, which can still withhold them - a server left out on a
-    name clash, or one whose authorization lapsed.
+    name clash, or one whose authorization lapsed. What a wrapper says instead is
+    the platform's own notice, which stays at the platform's level.
     """
 
     async def get_instructions(
         self, ctx: RunContext[Any]
     ) -> str | InstructionPart | Sequence[str | InstructionPart] | None:
-        return None
+        return [part for part in await self._parts(ctx) if part.name == TURN_NOTICE]
 
     async def server_instructions(self, ctx: RunContext[Any]) -> str | None:
         """What the server tells its clients, or nothing."""
+        text = "\n\n".join(
+            part.content for part in await self._parts(ctx) if part.name != TURN_NOTICE
+        ).strip()
+        return text or None
+
+    async def _parts(self, ctx: RunContext[Any]) -> list[InstructionPart]:
         found = await self.wrapped.get_instructions(ctx)
         parts = (
             [] if found is None else [found] if isinstance(found, str | InstructionPart) else found
         )
-        text = "\n\n".join(
-            part if isinstance(part, str) else part.content for part in parts
-        ).strip()
-        return text or None
+        return [InstructionPart(part) if isinstance(part, str) else part for part in parts]
 
 
 def instructions_apart(

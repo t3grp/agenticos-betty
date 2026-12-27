@@ -818,18 +818,11 @@ mobile-check:
 # the whole of it; the script's own 0/1/75 is for callers that invoke it directly.
 AUDIT_ATTEMPTS ?= 3
 AUDIT_TIMEOUT ?= 30
-# The temporary Mirage exception (#4029) applies only to the reviewed pair of
-# locked releases. Set AUDIT_PY_IGNORE= to run without any exceptions. On this
-# fork it currently yields nothing: the patched meteorjson compatibility
-# package replaces upstream orjson throughout the resolved dependency graph,
-# so there are no default advisory exclusions. The pillow exception
-# (GHSA-rr9w-vmjp-9cg9, approved by Sherman 2026-12-22) applies only while
-# the lock pins pillow 13.0.0; the fix is in unreleased 13.1.0 and ImageMath
-# is unused in backend/app. Upgrading the lock expires it automatically.
-# Through the pinned interpreter, not system python3: the audit script uses
+# The temporary exceptions, for Mirage (#4029) and for Pillow, apply only to the
+# reviewed locked releases. Set # Through the pinned interpreter, not system python3: the audit script uses
 # syntax a system Python older than the backend pin cannot parse, and a
 # SyntaxError in $(shell) silently empties the exception list.
-AUDIT_PY_IGNORE ?= $(shell uv run --directory backend python3 ../scripts/audit_dependencies.py --mirage-exceptions uv.lock) $(shell uv run --directory backend python3 ../scripts/audit_dependencies.py --pillow-exceptions uv.lock)
+AUDIT_PY_IGNORE ?= $(shell uv run --directory backend python3 ../scripts/audit_dependencies.py --reviewed-exceptions uv.lock)
 
 audit:
 	cd backend && uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt

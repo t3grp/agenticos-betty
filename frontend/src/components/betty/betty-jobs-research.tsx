@@ -91,7 +91,7 @@ export async function BettyJobsResearch({ data }: { data: BettyJobsResearchData 
         <p className="mt-2 text-[var(--betty-text-muted)]">{t("description")}</p>
       </header>
 
-      <section className="rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
+      <section className="betty-panel">
         <h2 className="text-lg font-semibold">{t("todayBrief")}</h2>
         {data.brief ? (
           <>

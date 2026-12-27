@@ -113,6 +113,9 @@ export {
   useGroupsQuality,
 } from "./use-groups";
 export { useDirectoryMappings } from "./use-directory-mappings";
+// The rooms directory's actions (create/join/mute/...), aliased so they do
+// not collide with the in-room message actions exported from "./use-room" above.
+export { useRoomActions as useRoomsActions, useRoomMembers, useRooms } from "./use-rooms";
 export { useDiscordRoleMappings, useDiscordServers } from "./use-discord-role-mappings";
 export { useCanCreateTrigger } from "./use-can-create-trigger";
 export { useOnboardingTour, type OnboardingTourState } from "./use-onboarding";
@@ -208,7 +211,7 @@ export {
 } from "./use-dashboard-data";
 export { useAllWorkspaceFiles, useWorkspaceFiles } from "./use-sandbox-workspaces";
 export { useFileActions, useFileBytes, useFileText } from "./use-file-content";
-export { useSkillChanges } from "./use-skill-changes";
+export { useSkillChangeScan, useSkillChanges } from "./use-skill-changes";
 export { useSkill, useSkillResource, useSkills } from "./use-skills";
 export { useSkillSections } from "./use-skill-sections";
 export {

@@ -571,6 +571,37 @@ class TestMemberService:
                 org_id, uuid.uuid4(), ctx=_ctx(role="owner", organization_id=org_id)
             )
 
+    @pytest.mark.anyio
+    async def test_transfer_ownership_refuses_a_disabled_account_before_either_role_moves(
+        self, service
+    ):
+        """The member list shows disabled accounts too, and an owner who cannot
+        sign in leaves nobody able to administer the organization."""
+        org_id = uuid.uuid4()
+        requester, new_owner = MagicMock(role="owner"), MagicMock(role="admin")
+        update_role = AsyncMock()
+        with (
+            patch(
+                "app.services.member.member_repo.get",
+                new=AsyncMock(side_effect=[requester, new_owner]),
+            ),
+            patch(
+                "app.services.member.organization_repo.get_by_id",
+                new=AsyncMock(return_value=MagicMock(is_personal=False)),
+            ),
+            patch(
+                "app.services.member.user_repo.get_by_id_for_update",
+                new=AsyncMock(return_value=MagicMock(is_active=False)),
+            ),
+            patch("app.services.member.member_repo.update_role", new=update_role),
+            pytest.raises(BadRequestError, match="disabled account"),
+        ):
+            await service.transfer_ownership(
+                org_id, uuid.uuid4(), ctx=_ctx(role="owner", organization_id=org_id)
+            )
+
+        update_role.assert_not_awaited()
+
 
 class TestAccessChangeAudit:
     """Every path that changes who belongs to an organization leaves one audit entry.
@@ -626,6 +657,8 @@ class TestAccessChangeAudit:
                 new=AsyncMock(return_value=0),
             ),
             patch("app.services.member.member_repo.delete", new=AsyncMock()),
+            patch("app.services.member.member_repo.get", new=AsyncMock()),
+            patch("app.services.member.RoomService.leave_organization", new=AsyncMock()),
             patch("app.services.member.resource_grant_repo.lower_edit_data", new=AsyncMock()),
             patch(
                 "app.services.whatsapp_personal_linking.WhatsAppPersonalLinkingService.prepare_owner_removal",
@@ -820,6 +853,7 @@ class TestAccessChangeAudit:
                 new=AsyncMock(),
             ),
             patch("app.services.member.member_repo.update_role", new=AsyncMock()),
+            patch("app.services.member.RoomService.hand_over_global", new=AsyncMock()),
             patch("app.services.member.record_audit", new=AsyncMock()) as audit,
         ):
             await member_service.transfer_ownership(

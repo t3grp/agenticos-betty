@@ -1,19 +1,17 @@
 import { useTranslations } from "next-intl";
 import { createNavigation } from "next-intl/navigation";
-import type { ReactNode } from "react";
 
 import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
 import type { AccountVisionRows } from "@/lib/betty/account-vision-rows";
 import { routing } from "@/lib/locale-routing";
 import { BettyAccountVisionSingaporeLive } from "./betty-account-vision-singapore-live";
 import {
-  CoverageBands,
-  CoverageRows,
-  GraduateRows,
-  LeverNames,
-  LeversHeader,
-  ScarcityGroups,
-  SnapshotRows,
+  AsiaOceaniaCoverage,
+  GraduatesTable,
+  LeversTable,
+  ScarcityTable,
+  Slide,
+  SnapshotTable,
 } from "./betty-account-vision-parts";
 
 // The same locale-aware `Link` `@/lib/locale-navigation` exports, taken
@@ -22,44 +20,11 @@ import {
 // page importing anything from it fails `next build`.
 const { Link } = createNavigation(routing);
 
-type PanelProps = {
-  testId: string;
-  heading: string;
-  subtitle?: string;
-  source?: string;
-  children?: ReactNode;
-};
-
-function Panel({ testId, heading, subtitle, source, children }: PanelProps) {
-  const t = useTranslations("betty.accountVision");
-  return (
-    <section
-      data-testid={testId}
-      className="grid min-w-0 gap-3 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4"
-    >
-      <h2 className="text-base font-semibold text-[var(--betty-text)]">{heading}</h2>
-      {subtitle ? <p className="text-sm text-[var(--betty-text-muted)]">{subtitle}</p> : null}
-      {children}
-      <p className="text-[var(--betty-text-muted)]">{t("figures.gated")}</p>
-      {source ? <p className="text-xs text-[var(--betty-text-muted)]">{source}</p> : null}
-    </section>
-  );
-}
-
-function GatedFigures() {
-  const t = useTranslations("betty.accountVision");
-  return (
-    <section
-      data-testid="betty-account-vision-gated"
-      className="grid gap-2 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4"
-    >
-      <h2 className="text-base font-semibold text-[var(--betty-text)]">{t("figures.title")}</h2>
-      <p className="text-[var(--betty-text-muted)]">{t("figures.gated")}</p>
-    </section>
-  );
-}
-
 type Deck = "asia-oceania" | "singapore";
+
+const DECK_LINK =
+  "inline-flex items-center rounded-[6px] px-2.5 py-1 text-sm text-[var(--betty-text-muted)] pointer-coarse:min-h-11 " +
+  "aria-[current=page]:bg-[var(--betty-surface)] aria-[current=page]:font-medium aria-[current=page]:text-[var(--betty-text)] aria-[current=page]:shadow-[var(--betty-shadow-card)]";
 
 function DeckNav({ deck }: { deck: Deck }) {
   const t = useTranslations("betty.accountVision");
@@ -67,23 +32,74 @@ function DeckNav({ deck }: { deck: Deck }) {
     <nav
       data-tour="betty-account-vision-deck"
       aria-label={t("deck.label")}
-      className="flex flex-wrap gap-4 text-sm"
+      className="flex w-fit gap-0.5 rounded-[10px] bg-[color-mix(in_srgb,var(--betty-text)_1%,transparent)] p-1"
     >
       <Link
         href="/apps/betty/account-vision"
         aria-current={deck === "asia-oceania" ? "page" : undefined}
-        className="underline aria-[current=page]:font-semibold"
+        className={DECK_LINK}
       >
         {t("deck.asiaOceania")}
       </Link>
       <Link
         href="/apps/betty/account-vision?deck=singapore"
         aria-current={deck === "singapore" ? "page" : undefined}
-        className="underline aria-[current=page]:font-semibold"
+        className={DECK_LINK}
       >
         {t("deck.singapore")}
       </Link>
     </nav>
+  );
+}
+
+function AsiaOceaniaDeck({
+  graduates,
+  heldCopy,
+}: {
+  graduates: AccountVisionRows["graduates"];
+  heldCopy: HeldCopy | null;
+}) {
+  const t = useTranslations("betty.accountVision");
+  return (
+    <>
+      <Slide
+        number={1}
+        testId="betty-account-vision-snapshot"
+        heading={t("snapshot.title")}
+        subtitle={t("snapshot.subtitle")}
+        source={t("snapshot.source")}
+      >
+        <SnapshotTable />
+        <AsiaOceaniaCoverage />
+      </Slide>
+      <Slide
+        number={2}
+        testId="betty-account-vision-levers"
+        heading={t("levers.title")}
+        subtitle={t("levers.subtitle")}
+        source={t("levers.source")}
+      >
+        <LeversTable />
+      </Slide>
+      <Slide
+        number={3}
+        testId="betty-account-vision-scarcity"
+        heading={t("scarcity.title")}
+        subtitle={t("scarcity.subtitle")}
+        source={heldCopy?.["betty.accountVision.scarcity.source"] ?? t("scarcity.source")}
+      >
+        <ScarcityTable />
+      </Slide>
+      <Slide
+        number={4}
+        testId="betty-account-vision-graduates"
+        heading={t("graduates.title")}
+        subtitle={graduates?.subtitle}
+        source={graduates?.source}
+      >
+        <GraduatesTable />
+      </Slide>
+    </>
   );
 }
 
@@ -97,62 +113,26 @@ export function BettyAccountVision({
   heldCopy: HeldCopy | null;
 }) {
   const t = useTranslations("betty.accountVision");
+  const tSingapore = useTranslations("betty.accountVisionSingapore");
+  const namesHeld = deck === "singapore" && rows.singapore.mode === "aggregate";
   return (
     <article className="grid min-w-0 gap-4">
-      <h1
-        data-tour="betty-account-vision"
-        className="text-2xl font-semibold text-[var(--betty-text)]"
-      >
-        {t("title")}
-      </h1>
-      <DeckNav deck={deck} />
+      {/* The toolbar shows the deck's name, so the page's own heading is for assistive tech only. */}
+      <h1 className="sr-only">{t("title")}</h1>
+      <div data-tour="betty-account-vision" className="grid gap-3">
+        <DeckNav deck={deck} />
+        <p
+          data-testid="betty-account-vision-gated"
+          className="text-[13px] leading-[18px] text-[var(--betty-text-muted)]"
+        >
+          {t("figures.gated")}
+          {namesHeld ? <> {tSingapore("rowsHeld")}</> : null}
+        </p>
+      </div>
       {deck === "singapore" ? (
         <BettyAccountVisionSingaporeLive view={rows.singapore} />
       ) : (
-        <>
-          <GatedFigures />
-          <Panel
-            testId="betty-account-vision-snapshot"
-            heading={t("snapshot.title")}
-            subtitle={t("snapshot.subtitle")}
-            source={t("snapshot.source")}
-          >
-            <SnapshotRows />
-          </Panel>
-          <Panel
-            testId="betty-account-vision-levers"
-            heading={t("levers.title")}
-            subtitle={t("levers.subtitle")}
-            source={t("levers.source")}
-          >
-            <LeversHeader />
-            <LeverNames />
-          </Panel>
-          <Panel
-            testId="betty-account-vision-scarcity"
-            heading={t("scarcity.title")}
-            subtitle={t("scarcity.subtitle")}
-            source={heldCopy?.["betty.accountVision.scarcity.source"] ?? t("scarcity.source")}
-          >
-            <ScarcityGroups />
-          </Panel>
-          <Panel
-            testId="betty-account-vision-coverage"
-            heading={t("coverage.heading")}
-            subtitle={t("coverage.subtitle")}
-          >
-            <CoverageRows />
-            <CoverageBands />
-          </Panel>
-          <Panel
-            testId="betty-account-vision-graduates"
-            heading={t("graduates.title")}
-            subtitle={rows.graduates?.subtitle}
-            source={rows.graduates?.source}
-          >
-            <GraduateRows />
-          </Panel>
-        </>
+        <AsiaOceaniaDeck graduates={rows.graduates} heldCopy={heldCopy} />
       )}
     </article>
   );

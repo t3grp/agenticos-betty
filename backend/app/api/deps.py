@@ -551,6 +551,15 @@ def get_knowledge_base_service(db: DBSession) -> KnowledgeBaseService:
 
 
 KnowledgeBaseSvc = Annotated[KnowledgeBaseService, Depends(get_knowledge_base_service)]
+from app.services.document_group import DocumentGroupService
+
+
+def get_document_group_service(db: DBSession) -> DocumentGroupService:
+    """Create DocumentGroupService instance with database session."""
+    return DocumentGroupService(db)
+
+
+DocumentGroupSvc = Annotated[DocumentGroupService, Depends(get_document_group_service)]
 from app.services.collection_access import CollectionAccessService
 
 
@@ -742,6 +751,15 @@ def get_agent_message_service(db: DBSession) -> AgentMessageService:
 
 
 AgentMessageSvc = Annotated[AgentMessageService, Depends(get_agent_message_service)]
+from app.services.person_card import PersonCardService
+
+
+def get_person_card_service(db: DBSession) -> PersonCardService:
+    return PersonCardService(db)
+
+
+PersonCardSvc = Annotated[PersonCardService, Depends(get_person_card_service)]
+
 from app.services.app_task import AppTaskService
 
 
@@ -1341,6 +1359,7 @@ from app.services.skill_catch_up import SkillCatchUpService
 from app.services.skill_versions import SkillVersionService
 from app.services.skills import SkillService
 from app.services.skill_package import SkillPackageService
+from app.services.skill_github import SkillGitHubService
 
 
 def get_skill_service(db: DBSession) -> SkillService:
@@ -1366,6 +1385,14 @@ def get_skill_package_service(db: DBSession) -> SkillPackageService:
 
 
 SkillPackageSvc = Annotated[SkillPackageService, Depends(get_skill_package_service)]
+
+
+def get_skill_github_service(db: DBSession) -> SkillGitHubService:
+    """Create SkillGitHubService instance with database session."""
+    return SkillGitHubService(db)
+
+
+SkillGitHubSvc = Annotated[SkillGitHubService, Depends(get_skill_github_service)]
 
 
 def get_skill_version_service(db: DBSession) -> SkillVersionService:
@@ -1499,6 +1526,59 @@ def get_virtual_table_service(db: DBSession) -> VirtualTableService:
 
 
 VirtualTableSvc = Annotated[VirtualTableService, Depends(get_virtual_table_service)]
+
+from app.services.room import RoomService
+
+
+def get_room_service(db: DBSession) -> RoomService:
+    """Create RoomService instance with database session."""
+    return RoomService(db)
+
+
+RoomSvc = Annotated[RoomService, Depends(get_room_service)]
+
+from app.services.room_activity import RoomActivityService
+
+
+def get_room_activity_service(db: DBSession) -> RoomActivityService:
+    """Create RoomActivityService instance with database session."""
+    return RoomActivityService(db)
+
+
+RoomActivitySvc = Annotated[RoomActivityService, Depends(get_room_activity_service)]
+
+
+from app.services.room_tasks import RoomTaskService
+
+
+def get_room_task_service(db: DBSession) -> RoomTaskService:
+    """Create RoomTaskService instance with database session."""
+    return RoomTaskService(db)
+
+
+RoomTaskSvc = Annotated[RoomTaskService, Depends(get_room_task_service)]
+
+
+from app.services.room_schedule import RoomScheduleService
+
+
+def get_room_schedule_service(db: DBSession) -> RoomScheduleService:
+    """Create RoomScheduleService instance with database session."""
+    return RoomScheduleService(db)
+
+
+RoomScheduleSvc = Annotated[RoomScheduleService, Depends(get_room_schedule_service)]
+
+
+from app.services.room_call import RoomCallService
+
+
+def get_room_call_service(db: DBSession) -> RoomCallService:
+    """Create RoomCallService instance with database session."""
+    return RoomCallService(db)
+
+
+RoomCallSvc = Annotated[RoomCallService, Depends(get_room_call_service)]
 
 
 def get_streaming_virtual_table_service(db: StreamingDBSession) -> VirtualTableService:
@@ -3056,6 +3136,14 @@ def get_nav_pins_service(db: DBSession) -> NavPinsService:
 
 
 NavPinsSvc = Annotated[NavPinsService, Depends(get_nav_pins_service)]
+from app.services.presence import PresenceService
+
+
+def get_presence_service(db: DBSession) -> PresenceService:
+    return PresenceService(db)
+
+
+PresenceSvc = Annotated[PresenceService, Depends(get_presence_service)]
 from app.services.dashboard_preset import DashboardPresetService
 
 
@@ -3108,6 +3196,14 @@ def get_suggestion_service(db: DBSession) -> SuggestionService:
 
 
 SuggestionSvc = Annotated[SuggestionService, Depends(get_suggestion_service)]
+from app.services.overview import OverviewService
+
+
+def get_overview_service(db: DBSession) -> OverviewService:
+    return OverviewService(db)
+
+
+OverviewSvc = Annotated[OverviewService, Depends(get_overview_service)]
 from app.services.watches import WatchService
 
 

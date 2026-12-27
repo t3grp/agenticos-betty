@@ -1,6 +1,6 @@
 [project]
 name = "agenticos"
-version = "1.131.0"
+version = "1.134.0"
 description = "OS for your agents."
 requires-python = ">=3.15"
 license = { text = "Apache-2.0" }
@@ -27,12 +27,12 @@ dependencies = [
     # is what makes the request's transaction commit before the response is sent
     # (#353), and an older FastAPI answers `TypeError` at import rather than
     # quietly reverting. CI exercises the version recorded in uv.lock.
-    "fastapi>=0.167.0",
+    "fastapi>=0.168.4",
     "uvicorn[standard]>=0.54.0",
     "pydantic[email]>=2.14.4",
     "pydantic-settings>=2.16.3",
     "python-multipart>=0.0.34",
-    "logfire[fastapi,asyncpg,redis,httpx]>=6.2.0",
+    "logfire[fastapi,asyncpg,redis,httpx]>=6.3.0",
     "sqlalchemy[asyncio]>=2.1.9",
     "asyncpg>=0.32.0",
     # Alembic's, not the application's. Every application URL is
@@ -70,9 +70,9 @@ dependencies = [
     # whatever is current, which is fine as long as the lock resolves to at least
     # as new: this group's bump once locked 2.30.0 while `main` already held
     # 2.31.0, and the image installs the lock verbatim (`uv sync --frozen`).
-    "pydantic-ai-slim[openai,typesafe,openrouter,anthropic,google,duckduckgo,web-fetch,groq,mistral,cohere,huggingface,xai,openai-realtime,google-realtime,xai-realtime,elevenlabs-realtime,jsonschema]>=2.82.0",
-    "genai-prices>=0.3.0",
-    "pydantic-ai-slim[mcp]>=2.82.0",
+    "pydantic-ai-slim[openai,typesafe,openrouter,anthropic,google,duckduckgo,web-fetch,groq,mistral,cohere,huggingface,xai,openai-realtime,google-realtime,xai-realtime,elevenlabs-realtime,jsonschema]>=2.84.0",
+    "genai-prices>=0.4.0",
+    "pydantic-ai-slim[mcp]>=2.84.0",
     # The MCP SDK. Uncapped since #1820 moved the one path where our code and
     # the SDK exchange HTTP objects onto `httpx2`, which 2.0 migrated the whole
     # SDK to: `PinnedAsyncClient` (`app/core/pinned_http.py`) and the MCP OAuth
@@ -92,10 +92,10 @@ dependencies = [
     # search all build and send their own requests.
     "mcp>=2.3.0",
     # The platform's own MCP server and its OAuth endpoints (#2058, #2059).
-    "fastmcp>=4.2.10",
-    # The code `fastmcp` wraps, declared so a dependency update moves both: the
-    # override in `[tool.uv]` replaces the exact pin that otherwise ties them.
-    "fastmcp-slim[client,server]>=4.2.10",
+    "fastmcp>=4.2.11",
+    # The code `fastmcp` wraps, with the extras the platform's server needs;
+    # `fastmcp` pins it to its own release.
+    "fastmcp-slim[client,server]>=4.2.11",
     # Wrapped by three capabilities: `guardrails` (the ready-made secret/PII
     # detectors and the input/output/tool guard edges), `planning` (the plan
     # store, tools and cache-safe tail reminder) and `compaction` (the
@@ -104,10 +104,11 @@ dependencies = [
     # freeze the detectors and the model registry they read. Every agent also
     # wraps RepairToolArguments, whose json-repair dependency is selected by
     # its capability extra in the 0.64 release.
-    "pydantic-ai-harness[boxd,code-mode,e2b,opensandbox,repair-tool-arguments]>=0.82.0",
+    "pydantic-ai-harness[boxd,code-mode,e2b,opensandbox,repair-tool-arguments]>=1.0.0",
     # The provider adapter uses SDK 1.2 retry and transport configuration explicitly.
     "opensandbox>=1.2.1,<2",
     "websockets>=17.4",
+    "protobuf>=6.33.6",
     # Required, not optional: hybrid retrieval fuses BM25 with the vector search
     # and a deployment cannot choose otherwise. It is also the only reason
     # `numpy` (24 MB) is installed - a real cost, taken deliberately (#155).
@@ -737,6 +738,7 @@ include = [
     "app/api/routes/v1/_browser_procedure_teaching_http.py",
     "app/api/routes/v1/browser_procedure_teaching.py",
     "app/core/skill_files.py",
+    "app/core/github_public.py",
     "app/core/tool_identity.py",
     "app/core/vault.py",
     # The audit trail, fail-closed and part of the caller's transaction. Every
@@ -876,6 +878,7 @@ include = [
     "app/repositories/skill_check.py",
     "app/repositories/skill_merge.py",
     "app/repositories/skill_version.py",
+    "app/repositories/skill_github.py",
     "app/services/attachments.py",
     # The one subprocess in the chat attachment feature (#1591): a managed,
     # killable `soffice` for DOC. Every branch is a refusal or a teardown - a
@@ -924,6 +927,7 @@ include = [
     "app/services/usage_report.py",
     "app/services/skill_agents.py",
     "app/services/skill_catch_up.py",
+    "app/services/skill_github.py",
     "app/services/skill_merge.py",
     "app/services/skill_proposal.py",
     "app/services/skill_versions.py",
@@ -967,6 +971,7 @@ include = [
     "app/services/channels/slack_manifest.py",
     "app/services/channels/teams_card.py",
     "app/services/channels/telegram_format.py",
+    "app/services/channels/telegram_lazy.py",
     "app/services/channels/telegram_press.py",
     "app/services/channels/whatsapp_format.py",
     "app/services/channels/whatsapp_interactive.py",
@@ -975,6 +980,16 @@ include = [
     "app/services/channels/whatsapp_window.py",
     # What the Discord adapter says and reads, without the I/O (#2079).
     "app/services/channels/discord_protocol.py",
+    # Feishu / Lark: the signed webhook, the tenant token, what a message and a card
+    # say, and the Open API calls.
+    "app/services/channels/feishu_auth.py",
+    "app/services/channels/feishu_protocol.py",
+    "app/services/channels/feishu.py",
+    "app/services/channels/feishu_cards.py",
+    "app/services/channels/feishu_inbound.py",
+    "app/services/channels/feishu_frames.py",
+    "app/services/channels/feishu_socket.py",
+    "app/api/routes/v1/feishu_webhook.py",
     "app/repositories/channel_prompt.py",
     "app/services/collection_access.py",
     "app/services/criterion_access.py",
@@ -1059,6 +1074,7 @@ include = [
     "app/services/portals/outlook_calendar.py",
     "app/services/portals/registry.py",
     "app/services/mcp_connection.py",
+    "app/services/mcp_identity.py",
     "app/services/app_connections/**",
     "app/services/network_connections/**",
     "app/services/smb_source.py",
@@ -1218,6 +1234,7 @@ include = [
     "app/repositories/ingestion_spend.py",
     "app/repositories/rag_model_call.py",
     "app/repositories/mcp_connection.py",
+    "app/repositories/mcp_identity.py",
     "app/repositories/mcp_server_check.py",
     "app/repositories/organization_secret.py",
     "app/repositories/secret_request.py",
@@ -1236,6 +1253,7 @@ include = [
     "app/api/routes/v1/skill_changes.py",
     "app/api/routes/v1/auto_skill_learning.py",
     "app/api/routes/v1/skill_checks.py",
+    "app/api/routes/v1/skill_github.py",
     "app/api/routes/v1/workspaces.py",
     "app/api/routes/v1/_workspace_bytes.py",
     "app/api/routes/v1/sharing.py",
@@ -1264,6 +1282,9 @@ include = [
     "app/services/context.py",
     "app/repositories/project.py",
     "app/services/project.py",
+    "app/schemas/person.py",
+    "app/services/person_card.py",
+    "app/api/routes/v1/people.py",
     "app/services/project_execution_readiness.py",
     "app/db/models/project_resource.py",
     "app/schemas/project_context.py",
@@ -1301,6 +1322,8 @@ include = [
     "app/services/skill_check_rules.py",
     "app/schemas/skill_check.py",
     "app/schemas/skill_merge.py",
+    "app/db/models/skill_github.py",
+    "app/schemas/skill_github.py",
     "app/services/skill_check.py",
     "app/repositories/knowledge_gap.py",
     "app/services/knowledge_gaps.py",
@@ -1343,6 +1366,7 @@ include = [
     "app/schemas/artifact_slides.py",
     "app/schemas/artifact_workspace.py",
     "app/schemas/artifact_share_request.py",
+    "app/schemas/artifact_scan.py",
     "app/repositories/artifact.py",
     "app/repositories/artifact_workspace.py",
     "app/repositories/artifact_share_request.py",
@@ -1374,6 +1398,7 @@ include = [
     "app/services/_artifact_builder_launcher.py",
     "app/services/artifact_render.py",
     "app/services/artifact_thumbnails.py",
+    "app/services/artifact_scan.py",
     "app/api/routes/v1/_artifact_bytes.py",
     "app/api/routes/v1/artifacts.py",
     "app/api/routes/v1/artifact_documents.py",
@@ -1426,6 +1451,7 @@ include = [
     "app/repositories/apns_device.py",
     "app/api/routes/v1/mcp_oauth.py",
     "app/api/public_api.py",
+    "app/api/public_document.py",
     "app/api/routes/v1/public_openapi.py",
     "app/services/platform_mcp/__init__.py",
     "app/services/platform_mcp/_api.py",
@@ -1442,6 +1468,16 @@ include = [
     "app/schemas/change_event.py",
     "app/services/change_feed.py",
     "app/api/routes/v1/change_events.py",
+    "app/services/org_presence.py",
+    "app/schemas/presence.py",
+    "app/services/presence.py",
+    "app/api/routes/v1/presence.py",
+    "app/repositories/user_status.py",
+    "app/api/routes/v1/me_status.py",
+    "app/services/table_viewers.py",
+    "app/services/meeting_presence.py",
+    "app/services/calendar_presence.py",
+    "app/worker/tasks/presence_tasks.py",
     "app/services/device_hub/__init__.py",
     "app/services/device_hub/_hub.py",
     "app/services/device_hub/_protocol.py",
@@ -1577,6 +1613,7 @@ include = [
     "app/services/skill_search_access.py",
     "app/api/routes/v1/skill_improvements.py",
     "app/worker/tasks/skill_check_tasks.py",
+    "app/worker/tasks/skill_github_tasks.py",
     "app/db/models/context_proposal.py",
     "app/repositories/context_proposal.py",
     "app/schemas/context_proposal.py",
@@ -1895,6 +1932,7 @@ include = [
     # route file. Every branch here is also a refusal - a private view another
     # member owns, a rename that collides, a non-owner without `tables:edit` `ALL`.
     "app/db/models/table_view.py",
+    "app/db/models/user_status.py",
     "app/repositories/table_view.py",
     "app/schemas/table_view.py",
     "app/api/routes/v1/table_views.py",
@@ -1917,12 +1955,25 @@ include = [
     "app/repositories/rag_image_description.py",
     "app/repositories/rag_document_picture.py",
     "app/db/models/rag_document_picture.py",
+    "app/db/models/rag_document_group.py",
+    "app/repositories/rag_document_group.py",
+    "app/schemas/document_group.py",
+    "app/services/document_group.py",
+    "app/services/rag/editions.py",
+    "app/services/rag/edition_names.py",
+    "app/services/rag/document_lookup.py",
     "app/db/models/personal_context.py",
     "app/schemas/personal_context.py",
     "app/services/suggestions.py",
     "app/services/role_packs.py",
     "app/repositories/suggestion.py",
     "app/api/routes/v1/me_suggestions.py",
+    # One person's Overview page: their ongoing chat beside their work in groups.
+    "app/db/models/overview.py",
+    "app/repositories/overview.py",
+    "app/schemas/overview.py",
+    "app/services/overview.py",
+    "app/api/routes/v1/me_overview.py",
     "app/worker/tasks/proactive_tasks.py",
     # Watches over a person's own connections, and the presets they start from.
     "app/services/watches.py",
@@ -1942,6 +1993,28 @@ include = [
     "app/services/mcp_app_approval.py",
     "app/services/mcp_app_policy.py",
     "app/schemas/mcp_app.py",
+    # Rooms (#3902): who is in a room is the whole of who reads it.
+    "app/db/models/conversation_member.py",
+    "app/repositories/conversation_member.py",
+    "app/agents/room_reader.py",
+    "app/repositories/room.py",
+    "app/repositories/room_reading.py",
+    "app/schemas/room.py",
+    "app/services/room.py",
+    "app/services/room_link.py",
+    "app/services/room_push.py",
+    "app/services/room_reading.py",
+    "app/api/routes/v1/rooms.py",
+    "app/db/models/room_activity.py",
+    "app/repositories/room_activity.py",
+    "app/repositories/room_call.py",
+    "app/repositories/room_schedule.py",
+    "app/schemas/room_activity.py",
+    "app/services/room_activity.py",
+    "app/services/room_call.py",
+    "app/services/room_schedule.py",
+    "app/services/room_tasks.py",
+    "app/worker/tasks/room_tasks.py",
 ]
 # Mirrors `[tool.coverage.run] omit` - one definition of "ours", asserted equal
 # by tests/test_coverage_gate.py.
@@ -2065,6 +2138,7 @@ include = [
     "app/api/routes/v1/_browser_procedure_teaching_http.py",
     "app/api/routes/v1/browser_procedure_teaching.py",
     "app/core/skill_files.py",
+    "app/core/github_public.py",
     "app/core/tool_identity.py",
     "app/core/vault.py",
     # The audit trail, fail-closed and part of the caller's transaction. Every
@@ -2207,6 +2281,7 @@ include = [
     "app/repositories/skill_check.py",
     "app/repositories/skill_merge.py",
     "app/repositories/skill_version.py",
+    "app/repositories/skill_github.py",
     "app/services/attachments.py",
     # The one subprocess in the chat attachment feature (#1591): a managed,
     # killable `soffice` for DOC. Every branch is a refusal or a teardown - a
@@ -2255,6 +2330,7 @@ include = [
     "app/services/usage_report.py",
     "app/services/skill_agents.py",
     "app/services/skill_catch_up.py",
+    "app/services/skill_github.py",
     "app/services/skill_merge.py",
     "app/services/skill_proposal.py",
     "app/services/skill_versions.py",
@@ -2298,6 +2374,7 @@ include = [
     "app/services/channels/slack_manifest.py",
     "app/services/channels/teams_card.py",
     "app/services/channels/telegram_format.py",
+    "app/services/channels/telegram_lazy.py",
     "app/services/channels/telegram_press.py",
     "app/services/channels/whatsapp_format.py",
     "app/services/channels/whatsapp_interactive.py",
@@ -2306,6 +2383,16 @@ include = [
     "app/services/channels/whatsapp_window.py",
     # What the Discord adapter says and reads, without the I/O (#2079).
     "app/services/channels/discord_protocol.py",
+    # Feishu / Lark: the signed webhook, the tenant token, what a message and a card
+    # say, and the Open API calls.
+    "app/services/channels/feishu_auth.py",
+    "app/services/channels/feishu_protocol.py",
+    "app/services/channels/feishu.py",
+    "app/services/channels/feishu_cards.py",
+    "app/services/channels/feishu_inbound.py",
+    "app/services/channels/feishu_frames.py",
+    "app/services/channels/feishu_socket.py",
+    "app/api/routes/v1/feishu_webhook.py",
     "app/repositories/channel_prompt.py",
     "app/services/collection_access.py",
     "app/services/criterion_access.py",
@@ -2420,6 +2507,7 @@ include = [
     "app/services/portals/outlook_calendar.py",
     "app/services/portals/registry.py",
     "app/services/mcp_connection.py",
+    "app/services/mcp_identity.py",
     "app/services/app_connections/**",
     "app/services/network_connections/**",
     "app/services/smb_source.py",
@@ -2579,6 +2667,7 @@ include = [
     "app/repositories/ingestion_spend.py",
     "app/repositories/rag_model_call.py",
     "app/repositories/mcp_connection.py",
+    "app/repositories/mcp_identity.py",
     "app/repositories/mcp_server_check.py",
     "app/repositories/organization_secret.py",
     "app/repositories/secret_request.py",
@@ -2597,6 +2686,7 @@ include = [
     "app/api/routes/v1/skill_changes.py",
     "app/api/routes/v1/auto_skill_learning.py",
     "app/api/routes/v1/skill_checks.py",
+    "app/api/routes/v1/skill_github.py",
     "app/api/routes/v1/workspaces.py",
     "app/api/routes/v1/_workspace_bytes.py",
     "app/api/routes/v1/sharing.py",
@@ -2625,6 +2715,9 @@ include = [
     "app/services/context.py",
     "app/repositories/project.py",
     "app/services/project.py",
+    "app/schemas/person.py",
+    "app/services/person_card.py",
+    "app/api/routes/v1/people.py",
     "app/services/project_execution_readiness.py",
     "app/db/models/project_resource.py",
     "app/schemas/project_context.py",
@@ -2662,6 +2755,8 @@ include = [
     "app/services/skill_check_rules.py",
     "app/schemas/skill_check.py",
     "app/schemas/skill_merge.py",
+    "app/db/models/skill_github.py",
+    "app/schemas/skill_github.py",
     "app/services/skill_check.py",
     "app/repositories/knowledge_gap.py",
     "app/services/knowledge_gaps.py",
@@ -2704,6 +2799,7 @@ include = [
     "app/schemas/artifact_slides.py",
     "app/schemas/artifact_workspace.py",
     "app/schemas/artifact_share_request.py",
+    "app/schemas/artifact_scan.py",
     "app/repositories/artifact.py",
     "app/repositories/artifact_workspace.py",
     "app/repositories/artifact_share_request.py",
@@ -2735,6 +2831,7 @@ include = [
     "app/services/_artifact_builder_launcher.py",
     "app/services/artifact_render.py",
     "app/services/artifact_thumbnails.py",
+    "app/services/artifact_scan.py",
     "app/api/routes/v1/_artifact_bytes.py",
     "app/api/routes/v1/artifacts.py",
     "app/api/routes/v1/artifact_documents.py",
@@ -2787,6 +2884,7 @@ include = [
     "app/repositories/apns_device.py",
     "app/api/routes/v1/mcp_oauth.py",
     "app/api/public_api.py",
+    "app/api/public_document.py",
     "app/api/routes/v1/public_openapi.py",
     "app/services/platform_mcp/__init__.py",
     "app/services/platform_mcp/_api.py",
@@ -2803,6 +2901,16 @@ include = [
     "app/schemas/change_event.py",
     "app/services/change_feed.py",
     "app/api/routes/v1/change_events.py",
+    "app/services/org_presence.py",
+    "app/schemas/presence.py",
+    "app/services/presence.py",
+    "app/api/routes/v1/presence.py",
+    "app/repositories/user_status.py",
+    "app/api/routes/v1/me_status.py",
+    "app/services/table_viewers.py",
+    "app/services/meeting_presence.py",
+    "app/services/calendar_presence.py",
+    "app/worker/tasks/presence_tasks.py",
     "app/services/device_hub/__init__.py",
     "app/services/device_hub/_hub.py",
     "app/services/device_hub/_protocol.py",
@@ -2938,6 +3046,7 @@ include = [
     "app/services/skill_search_access.py",
     "app/api/routes/v1/skill_improvements.py",
     "app/worker/tasks/skill_check_tasks.py",
+    "app/worker/tasks/skill_github_tasks.py",
     "app/db/models/context_proposal.py",
     "app/repositories/context_proposal.py",
     "app/schemas/context_proposal.py",
@@ -3256,6 +3365,7 @@ include = [
     # route file. Every branch here is also a refusal - a private view another
     # member owns, a rename that collides, a non-owner without `tables:edit` `ALL`.
     "app/db/models/table_view.py",
+    "app/db/models/user_status.py",
     "app/repositories/table_view.py",
     "app/schemas/table_view.py",
     "app/api/routes/v1/table_views.py",
@@ -3278,12 +3388,25 @@ include = [
     "app/repositories/rag_image_description.py",
     "app/repositories/rag_document_picture.py",
     "app/db/models/rag_document_picture.py",
+    "app/db/models/rag_document_group.py",
+    "app/repositories/rag_document_group.py",
+    "app/schemas/document_group.py",
+    "app/services/document_group.py",
+    "app/services/rag/editions.py",
+    "app/services/rag/edition_names.py",
+    "app/services/rag/document_lookup.py",
     "app/db/models/personal_context.py",
     "app/schemas/personal_context.py",
     "app/services/suggestions.py",
     "app/services/role_packs.py",
     "app/repositories/suggestion.py",
     "app/api/routes/v1/me_suggestions.py",
+    # One person's Overview page: their ongoing chat beside their work in groups.
+    "app/db/models/overview.py",
+    "app/repositories/overview.py",
+    "app/schemas/overview.py",
+    "app/services/overview.py",
+    "app/api/routes/v1/me_overview.py",
     "app/worker/tasks/proactive_tasks.py",
     # Watches over a person's own connections, and the presets they start from.
     "app/services/watches.py",
@@ -3303,6 +3426,28 @@ include = [
     "app/services/mcp_app_approval.py",
     "app/services/mcp_app_policy.py",
     "app/schemas/mcp_app.py",
+    # Rooms (#3902): who is in a room is the whole of who reads it.
+    "app/db/models/conversation_member.py",
+    "app/repositories/conversation_member.py",
+    "app/agents/room_reader.py",
+    "app/repositories/room.py",
+    "app/repositories/room_reading.py",
+    "app/schemas/room.py",
+    "app/services/room.py",
+    "app/services/room_link.py",
+    "app/services/room_push.py",
+    "app/services/room_reading.py",
+    "app/api/routes/v1/rooms.py",
+    "app/db/models/room_activity.py",
+    "app/repositories/room_activity.py",
+    "app/repositories/room_call.py",
+    "app/repositories/room_schedule.py",
+    "app/schemas/room_activity.py",
+    "app/services/room_activity.py",
+    "app/services/room_call.py",
+    "app/services/room_schedule.py",
+    "app/services/room_tasks.py",
+    "app/worker/tasks/room_tasks.py",
 ]
 branch = true
 omit = [
@@ -3356,21 +3501,12 @@ constraint-dependencies = [
 # held a known advisory in the lock. xai-sdk reads versions with packaging's
 # stable API; the xAI realtime tests exercise it. Drop this once xai-sdk allows 26.
 #
-# pydantic-ai-slim from 2.78 caps fastmcp-slim below 4.2.6, where a dropped
-# kept-alive stdio client leaks its server process. Every MCP server here is
-# reached over HTTP, so the leak cannot occur, and the cap would hold Pydantic AI
-# at 2.77 or our own MCP server below 4.2.6. Both extras, because an override
-# replaces fastmcp's own exact pin on fastmcp-slim too, which also means the lock
-# no longer moves fastmcp-slim with fastmcp: upgrade both packages together.
-# tests/test_fastmcp_override.py refuses a stdio transport, fails when the two
-# versions part, and fails once slim drops the cap; remove this then.
+# e2b caps wcmatch below 13, which is the first release with the fix for
+# CVE-2026-141598 (a pattern with several `**` can take polynomial time). e2b calls
+# only `glob.glob`, to list the files of a template built from code, which nothing
+# here does. Drop this once e2b allows 13.
 override-dependencies = [
     "pydantic[email]>=2.14.4",
     "packaging>=26.3",
-    "fastmcp-slim[client,server]>=4.2.10",
-    # e2b caps wcmatch below 12, which holds GHSA-5fhc-4v76-7q52 (globstar
-    # ReDoS, fixed in wcmatch 13.0) in the lock. wcmatch is used for glob
-    # matching by e2b and pydantic-ai-backend; the override lifts only that
-    # cap. Drop this once e2b allows wcmatch 13.
-    "wcmatch>=13.0",
+    "wcmatch>=13.0.2",
 ]

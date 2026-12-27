@@ -1046,9 +1046,7 @@ it("keeps the open folder selected when moving it into another directory", async
   const view = render(<FileExplorer {...props} files={before} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Project files" }));
-  const [, tile] = screen.getAllByRole("button", { name: "notes" });
-  if (!tile) throw new Error("Missing folder tile");
-  await user.click(tile);
+  await user.click(screen.getByRole("button", { name: "notes 0 files" }));
   expect(screen.getByText("This folder is empty.")).toBeVisible();
 
   const archive = screen.getByRole("button", { name: "archive" });

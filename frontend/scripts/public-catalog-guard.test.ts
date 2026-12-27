@@ -771,9 +771,9 @@ describe("the real source", { timeout: 60_000 }, () => {
   for (const [route, extra] of Object.entries(PUBLIC_ROUTE_NAMESPACES)) {
     it(`sends the ${route} route what it reads beyond the root, and not more`, () => {
       const read = namesOf([...rootEntries, ...entriesUnder(route)]);
-      expect(read.filter((name) => !(ROOT_NAMESPACES as readonly string[]).includes(name))).toEqual(
-        [...extra].sort(),
-      );
+      expect(
+        read.filter((name) => !(ROOT_NAMESPACES as readonly string[]).includes(name)).sort(),
+      ).toEqual([...extra].sort());
     });
   }
 

@@ -67,7 +67,7 @@ describe("frozen business data flow graph", () => {
   });
 
   it("offers the guided tour alongside the diagram views and defaults missing or unknown views to business", () => {
-    expect(DATA_FLOW_VIEWS).toEqual(["business", "guided", "technical", "architecture", "three"]);
+    expect(DATA_FLOW_VIEWS).toEqual(["business", "technical", "architecture", "guided", "three"]);
     expect(parseDataFlowView("guided")).toBe("guided");
     expect(parseDataFlowView("technical")).toBe("technical");
     expect(parseDataFlowView("architecture")).toBe("architecture");

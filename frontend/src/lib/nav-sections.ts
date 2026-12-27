@@ -7,6 +7,7 @@ import {
   ChartNoAxesColumn,
   Building2,
   CalendarClock,
+  Layers,
   LayoutDashboard,
   MessagesSquare,
   Plug,
@@ -65,8 +66,9 @@ export type NavItem = {
    * A count beside the label: how much waits there. The inbox counts its open
    * items; Connections counts the connections needing attention - expired or
    * needing re-auth - so a broken one is visible before a run fails on it.
+   * Chats and rooms count what is unread in each.
    */
-  count?: "inbox" | "connectionHealth";
+  count?: "inbox" | "connectionHealth" | "chat" | "rooms";
 };
 
 /** The section hue a group carries - see "Section hues" in `globals.css`. */
@@ -95,9 +97,11 @@ export const NAV_GROUPS: NavGroup[] = [
     labelKey: null,
     domain: "use",
     items: [
+      { labelKey: "overview", href: ROUTES.OVERVIEW, icon: Layers },
       { labelKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
       { labelKey: "today", href: ROUTES.TODAY, icon: CalendarClock },
-      { labelKey: "chat", href: ROUTES.CHAT, icon: MessageSquare },
+      { labelKey: "chat", href: ROUTES.CHAT, icon: MessageSquare, count: "chat" },
+      { labelKey: "rooms", href: ROUTES.ROOM, icon: MessagesSquare, count: "rooms" },
       { labelKey: "explore", href: ROUTES.EXPLORE, icon: Compass },
       {
         labelKey: "inbox",

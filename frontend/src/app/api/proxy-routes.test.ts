@@ -14,6 +14,7 @@ import * as adminSettings from "./admin/settings/[[...path]]/route";
 import * as adminStats from "./admin/stats/route";
 import * as adminSystem from "./admin/system/route";
 import * as adminUserPasswordReset from "./admin/users/[userId]/password-reset/route";
+import * as adminUserDeploymentAdmin from "./admin/users/[userId]/deployment-admin/route";
 import * as adminUserEmailConfirmation from "./admin/users/[userId]/email-confirmation/route";
 import * as adminUserDetail from "./admin/users/[userId]/detail/route";
 import * as adminUser from "./admin/users/[userId]/route";
@@ -26,6 +27,7 @@ import * as approvals from "./approvals/[[...path]]/route";
 import * as apps from "./apps/[[...path]]/route";
 import * as appTasks from "./app-tasks/[[...path]]/route";
 import * as audit from "./audit/[[...path]]/route";
+import * as bee from "./bee/[[...path]]/route";
 import * as catalog from "./catalog/[[...path]]/route";
 import * as phone from "./phone/[[...path]]/route";
 import * as channels from "./channels/[[...path]]/route";
@@ -86,6 +88,7 @@ import * as orgInvitations from "./orgs/[id]/invitations/route";
 import * as orgInvitation from "./orgs/[id]/invitations/[invitationId]/route";
 import * as orgMembers from "./orgs/[id]/members/route";
 import * as orgMember from "./orgs/[id]/members/[userId]/route";
+import * as orgTransferOwnership from "./orgs/[id]/transfer-ownership/route";
 import * as orgRetention from "./orgs/[id]/retention/route";
 import * as orgBifrostKey from "./orgs/[id]/bifrost-key/route";
 import * as orgGroups from "./orgs/[id]/groups/route";
@@ -119,6 +122,7 @@ import * as skills from "./skills/[[...path]]/route";
 import * as spend from "./spend/[[...path]]/route";
 import * as stats from "./stats/[[...path]]/route";
 import * as syncSources from "./sync-sources/[[...path]]/route";
+import * as rooms from "./rooms/[[...path]]/route";
 import * as tables from "./tables/[[...path]]/route";
 import * as bettyPhase3 from "./betty/phase3/[[...path]]/route";
 import * as tasks from "./tasks/[[...path]]/route";
@@ -127,6 +131,9 @@ import * as triggers from "./triggers/[[...path]]/route";
 import * as users from "./users/[userId]/route";
 import * as workflowApprovals from "./workflow-approvals/[[...path]]/route";
 import * as workflowLogs from "./workflow-logs/[[...path]]/route";
+import * as presence from "./presence/route";
+import * as person from "./people/[userId]/route";
+import * as myStatus from "./me/status/route";
 import * as workflowRuns from "./workflow-runs/[[...path]]/route";
 import * as workflows from "./workflows/[[...path]]/route";
 import * as userLocale from "./users/me/locale/route";
@@ -137,6 +144,7 @@ import * as consoleExperience from "./users/me/console-experience/route";
 import * as sidebarPromotions from "./users/me/sidebar-promotions/route";
 import * as desktopDismissal from "./users/me/sidebar-promotions/desktop-dismissal/route";
 import * as mySuggestions from "./me/suggestions/[[...path]]/route";
+import * as myOverview from "./me/overview/[[...path]]/route";
 import * as myOnboarding from "./me/onboarding/[[...path]]/route";
 import * as myWatches from "./me/watches/[[...path]]/route";
 import * as voice from "./voice/[[...path]]/route";
@@ -247,6 +255,7 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["spend", spend],
   ["stats", stats],
   ["sync-sources", syncSources],
+  ["rooms", rooms],
   ["tables", tables],
   ["betty/phase3", bettyPhase3],
   ["tasks", tasks],
@@ -264,12 +273,42 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["me/dashboard-layout/presets", dashboardPresets],
   ["me/dashboard-layout/presets/[presetId]", dashboardPreset],
   ["me/suggestions", mySuggestions],
+  ["me/overview", myOverview],
   ["me/watches", myWatches],
 ];
 
 const VERBS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 describe("the proxied route mounts", () => {
+  it("mounts BEE under /api/bee and preserves its query when forwarding", async () => {
+    const { NextRequest } = await import("next/server");
+    const { ACCESS_TOKEN_COOKIE } = await import("@/lib/session-cookie");
+    expect(Object.keys(bee)).toEqual(["POST"]);
+
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ accepted: true }));
+    try {
+      const request = new NextRequest(
+        "http://localhost:3000/api/bee/runs?source=dashboard",
+        {
+          method: "POST",
+        },
+      );
+      request.cookies.set(ACCESS_TOKEN_COOKIE, "session-token");
+
+      const response = await bee.POST(request);
+
+      expect(response.status).toBe(200);
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        "http://localhost:8000/api/v1/bee/runs?source=dashboard",
+        expect.objectContaining({ method: "POST", cache: "no-store" }),
+      );
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("the old local-services proxy route is gone", async () => {
     const { existsSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -281,7 +320,23 @@ describe("the proxied route mounts", () => {
     const { NextRequest } = await import("next/server");
     expect(Object.keys(adminUserPasswordReset)).toEqual(["POST"]);
     const response = await adminUserPasswordReset.POST(
-      new NextRequest("http://localhost/api/admin/users/user-1/password-reset", { method: "POST" }),
+      new NextRequest(
+        "http://localhost/api/admin/users/user-1/password-reset",
+        { method: "POST" },
+      ),
+    );
+    expect(response.status).toBe(401);
+  });
+  it("mounts deployment access as a session-authenticated PUT only", async () => {
+    const { NextRequest } = await import("next/server");
+    expect(Object.keys(adminUserDeploymentAdmin)).toEqual(["PUT"]);
+    const response = await adminUserDeploymentAdmin.PUT(
+      new NextRequest(
+        "http://localhost/api/admin/users/user-1/deployment-admin",
+        {
+          method: "PUT",
+        },
+      ),
     );
     expect(response.status).toBe(401);
   });
@@ -289,16 +344,21 @@ describe("the proxied route mounts", () => {
     const { NextRequest } = await import("next/server");
     expect(Object.keys(adminUserEmailConfirmation)).toEqual(["PUT"]);
     const response = await adminUserEmailConfirmation.PUT(
-      new NextRequest("http://localhost/api/admin/users/user-1/email-confirmation", {
-        method: "PUT",
-      }),
+      new NextRequest(
+        "http://localhost/api/admin/users/user-1/email-confirmation",
+        {
+          method: "PUT",
+        },
+      ),
     );
     expect(response.status).toBe(401);
   });
   it("limits an attachment's state to session-authenticated reads", async () => {
     const { NextRequest } = await import("next/server");
     expect(Object.keys(fileInfo)).toEqual(["GET"]);
-    const response = await fileInfo.GET(new NextRequest("http://localhost/api/files/f1/info"));
+    const response = await fileInfo.GET(
+      new NextRequest("http://localhost/api/files/f1/info"),
+    );
     expect(response.status).toBe(401);
   });
 
@@ -311,20 +371,63 @@ describe("the proxied route mounts", () => {
     expect(response.status).toBe(401);
   });
 
+  it("forwards an ownership transfer as a session-authenticated write only", async () => {
+    const { NextRequest } = await import("next/server");
+    const { ACCESS_TOKEN_COOKIE } = await import("@/lib/session-cookie");
+    expect(Object.keys(orgTransferOwnership)).toEqual(["POST"]);
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const body = JSON.stringify({ new_owner_user_id: "u-2" });
+      const request = new NextRequest(
+        "http://localhost/api/orgs/o1/transfer-ownership",
+        {
+          method: "POST",
+          body,
+        },
+      );
+      expect((await orgTransferOwnership.POST(request)).status).toBe(401);
+      expect(fetch).not.toHaveBeenCalled();
+
+      const signedIn = new NextRequest(
+        "http://localhost/api/orgs/o1/transfer-ownership",
+        {
+          method: "POST",
+          body,
+        },
+      );
+      signedIn.cookies.set(ACCESS_TOKEN_COOKIE, "own-session");
+      expect((await orgTransferOwnership.POST(signedIn)).status).toBe(204);
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/\/api\/v1\/orgs\/o1\/transfer-ownership$/),
+        expect.objectContaining({ method: "POST" }),
+      );
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("limits received invitations to session-authenticated reads and acceptance", async () => {
     const { NextRequest } = await import("next/server");
     expect(Object.keys(receivedInvitations)).toEqual(["GET"]);
     expect(Object.keys(acceptReceivedInvitation)).toEqual(["POST"]);
     expect(
-      (await receivedInvitations.GET(new NextRequest("http://localhost/api/invitations/received")))
-        .status,
+      (
+        await receivedInvitations.GET(
+          new NextRequest("http://localhost/api/invitations/received"),
+        )
+      ).status,
     ).toBe(401);
     expect(
       (
         await acceptReceivedInvitation.POST(
-          new NextRequest("http://localhost/api/invitations/received/invite/accept", {
-            method: "POST",
-          }),
+          new NextRequest(
+            "http://localhost/api/invitations/received/invite/accept",
+            {
+              method: "POST",
+            },
+          ),
         )
       ).status,
     ).toBe(401);
@@ -332,7 +435,9 @@ describe("the proxied route mounts", () => {
   it("mounts only the supported start verbs behind session authentication", async () => {
     const { NextRequest } = await import("next/server");
     expect(Object.keys(myOnboarding).sort()).toEqual(["GET", "PATCH", "POST"]);
-    const response = await myOnboarding.GET(new NextRequest("http://localhost/api/me/onboarding"));
+    const response = await myOnboarding.GET(
+      new NextRequest("http://localhost/api/me/onboarding"),
+    );
     expect(response.status).toBe(401);
   });
   it.each(MOUNTED)("%s handles every verb", (_name, module) => {
@@ -352,6 +457,17 @@ describe("the proxied route mounts", () => {
     expect(response.status).toBe(401);
   });
 
+  it("mounts presence as a read-only forwarder that refuses an unauthenticated request", async () => {
+    const { NextRequest } = await import("next/server");
+
+    expect(Object.keys(presence)).toEqual(["GET"]);
+    const response = await presence.GET(
+      new NextRequest("http://localhost:3000/api/presence?user_ids=u1"),
+    );
+
+    expect(response.status).toBe(401);
+  });
+
   it("mounts a queued run's outcome as a read-only forwarder that refuses an unauthenticated request", async () => {
     const { NextRequest } = await import("next/server");
 
@@ -361,6 +477,32 @@ describe("the proxied route mounts", () => {
     );
 
     expect(response.status).toBe(401);
+  });
+
+  it("mounts a person's card as a read-only forwarder that refuses an unauthenticated request", async () => {
+    const { NextRequest } = await import("next/server");
+
+    expect(Object.keys(person)).toEqual(["GET"]);
+    const response = await person.GET(
+      new NextRequest("http://localhost:3000/api/people/u1"),
+    );
+
+    expect(response.status).toBe(401);
+  });
+
+  it("requires authentication to read, set or clear the caller's status", async () => {
+    const { NextRequest } = await import("next/server");
+
+    expect(Object.keys(myStatus).sort()).toEqual(["DELETE", "GET", "PUT"]);
+    for (const [method, handler] of Object.entries(myStatus)) {
+      const response = await handler(
+        new NextRequest("http://localhost:3000/api/me/status", {
+          method,
+          body: method === "PUT" ? "{}" : undefined,
+        }),
+      );
+      expect(response.status).toBe(401);
+    }
   });
 
   it("mounts one forwarder per file rather than sharing an instance", () => {
@@ -377,7 +519,9 @@ describe("the proxied route mounts", () => {
 
     for (const [name, module] of MOUNTED) {
       const handler = module.GET as (request: unknown) => Promise<Response>;
-      const response = await handler(new NextRequest(`http://localhost:3000/api/${name}`));
+      const response = await handler(
+        new NextRequest(`http://localhost:3000/api/${name}`),
+      );
 
       expect(response.status, name).toBe(401);
     }
@@ -393,7 +537,12 @@ it("the phone proxy exposes only its read and admitted effect verbs", () => {
 
 it("coding accounts forwards only credential operations and requires a session", async () => {
   const { NextRequest } = await import("next/server");
-  expect(Object.keys(codingAccounts).sort()).toEqual(["DELETE", "GET", "PATCH", "POST"]);
+  expect(Object.keys(codingAccounts).sort()).toEqual([
+    "DELETE",
+    "GET",
+    "PATCH",
+    "POST",
+  ]);
   const response = await codingAccounts.GET(
     new NextRequest("http://localhost:3000/api/coding-accounts"),
   );
@@ -403,21 +552,31 @@ it("coding accounts forwards only credential operations and requires a session",
 it.each([
   ["connected-accounts", connectedAccounts],
   ["me/connected-accounts", myConnectedAccounts],
-] as const)("mounts the account wizard and lifecycle proxy at %s", async (name, route) => {
-  const { NextRequest } = await import("next/server");
-  expect(Object.keys(route).sort()).toEqual(["DELETE", "GET", "POST"]);
-  const response = await route.GET(
-    new NextRequest(`http://localhost:3000/api/${name}/setup/google`),
-  );
-  expect(response.status).toBe(401);
-});
+] as const)(
+  "mounts the account wizard and lifecycle proxy at %s",
+  async (name, route) => {
+    const { NextRequest } = await import("next/server");
+    expect(Object.keys(route).sort()).toEqual(["DELETE", "GET", "POST"]);
+    const response = await route.GET(
+      new NextRequest(`http://localhost:3000/api/${name}/setup/google`),
+    );
+    expect(response.status).toBe(401);
+  },
+);
 
 it("subscription accounts forwards list, sign-in and disconnect only, behind a session", async () => {
   const { NextRequest } = await import("next/server");
-  expect(Object.keys(subscriptionAccounts).sort()).toEqual(["DELETE", "GET", "POST"]);
+  expect(Object.keys(subscriptionAccounts).sort()).toEqual([
+    "DELETE",
+    "GET",
+    "POST",
+  ]);
   for (const method of ["GET", "POST", "DELETE"] as const) {
     const response = await subscriptionAccounts[method](
-      new NextRequest("http://localhost:3000/api/subscription-accounts/sign-ins", { method }),
+      new NextRequest(
+        "http://localhost:3000/api/subscription-accounts/sign-ins",
+        { method },
+      ),
     );
     expect(response.status).toBe(401);
   }
@@ -425,10 +584,17 @@ it("subscription accounts forwards list, sign-in and disconnect only, behind a s
 
 it("personal model keys require a signed-in session for every exposed verb", async () => {
   const { NextRequest } = await import("next/server");
-  expect(Object.keys(personalModelKeys).sort()).toEqual(["DELETE", "GET", "POST", "PUT"]);
+  expect(Object.keys(personalModelKeys).sort()).toEqual([
+    "DELETE",
+    "GET",
+    "POST",
+    "PUT",
+  ]);
   for (const method of ["GET", "POST", "PUT", "DELETE"] as const) {
     const response = await personalModelKeys[method](
-      new NextRequest("http://localhost:3000/api/personal-model-keys", { method }),
+      new NextRequest("http://localhost:3000/api/personal-model-keys", {
+        method,
+      }),
     );
     expect(response.status).toBe(401);
   }
@@ -436,10 +602,16 @@ it("personal model keys require a signed-in session for every exposed verb", asy
 
 it("appearance only exposes read, save and reset behind the session boundary", async () => {
   const { NextRequest } = await import("next/server");
-  expect(Object.keys(userAppearance).sort()).toEqual(["DELETE", "GET", "PATCH"]);
+  expect(Object.keys(userAppearance).sort()).toEqual([
+    "DELETE",
+    "GET",
+    "PATCH",
+  ]);
   for (const method of ["GET", "PATCH", "DELETE"] as const) {
     const response = await userAppearance[method](
-      new NextRequest("http://localhost:3000/api/users/me/appearance", { method }),
+      new NextRequest("http://localhost:3000/api/users/me/appearance", {
+        method,
+      }),
     );
     expect(response.status, method).toBe(401);
   }
@@ -452,16 +624,27 @@ it("forwards only authenticated console-experience reads and partial edits with 
   const fetch = vi.spyOn(globalThis, "fetch");
   try {
     for (const method of ["GET", "PATCH"] as const) {
-      const body = { preferences: { inbox: false }, reminders: { snooze_days: 7 } };
-      const request = new NextRequest("http://localhost/api/users/me/console-experience", {
-        method,
-        headers: { "X-Organization-Id": "org-one", "Content-Type": "application/json" },
-        ...(method === "PATCH" ? { body: JSON.stringify(body) } : {}),
-      });
+      const body = {
+        preferences: { inbox: false },
+        reminders: { snooze_days: 7 },
+      };
+      const request = new NextRequest(
+        "http://localhost/api/users/me/console-experience",
+        {
+          method,
+          headers: {
+            "X-Organization-Id": "org-one",
+            "Content-Type": "application/json",
+          },
+          ...(method === "PATCH" ? { body: JSON.stringify(body) } : {}),
+        },
+      );
       expect((await consoleExperience[method](request)).status).toBe(401);
       expect(fetch).not.toHaveBeenCalled();
       request.cookies.set(ACCESS_TOKEN_COOKIE, "own-session");
-      fetch.mockResolvedValueOnce(Response.json({ effective: { inbox: false } }));
+      fetch.mockResolvedValueOnce(
+        Response.json({ effective: { inbox: false } }),
+      );
       expect((await consoleExperience[method](request)).status).toBe(200);
       expect(fetch).toHaveBeenCalledWith(
         expect.stringMatching(/\/api\/v1\/users\/me\/console-experience$/),
@@ -474,10 +657,15 @@ it("forwards only authenticated console-experience reads and partial edits with 
         }),
       );
       if (method === "PATCH")
-        expect(await new Response(fetch.mock.calls[0]?.[1]?.body).json()).toEqual(body);
+        expect(
+          await new Response(fetch.mock.calls[0]?.[1]?.body).json(),
+        ).toEqual(body);
       fetch.mockClear();
       fetch.mockResolvedValueOnce(
-        Response.json({ error: { message: "Membership not found" } }, { status: 403 }),
+        Response.json(
+          { error: { message: "Membership not found" } },
+          { status: 403 },
+        ),
       );
       const refused = new NextRequest(request.url, {
         method,
@@ -512,7 +700,10 @@ it("forwards authenticated promotion decisions and fixed snoozes with the client
     for (const { path, method, handle } of paths) {
       const request = new NextRequest(`http://localhost${path}`, {
         method,
-        headers: { "X-Organization-Id": "org-one", "Content-Type": "application/json" },
+        headers: {
+          "X-Organization-Id": "org-one",
+          "Content-Type": "application/json",
+        },
         ...(method === "POST" ? { body: "{}" } : {}),
       });
       expect((await handle(request)).status).toBe(401);
@@ -531,7 +722,9 @@ it("forwards authenticated promotion decisions and fixed snoozes with the client
         }),
       );
       if (method === "POST")
-        expect(await new Response(fetch.mock.calls[0]?.[1]?.body).json()).toEqual({});
+        expect(
+          await new Response(fetch.mock.calls[0]?.[1]?.body).json(),
+        ).toEqual({});
       fetch.mockClear();
     }
   } finally {
@@ -544,9 +737,13 @@ it("exposes own security activity only as an authenticated read and preserves it
   const { ACCESS_TOKEN_COOKIE } = await import("@/lib/session-cookie");
   expect(Object.keys(userSecurityActivity)).toEqual(["GET"]);
   const history = { items: [], total: 0 };
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(history));
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(Response.json(history));
   try {
-    const request = new NextRequest("http://localhost/api/users/me/security-activity?limit=20");
+    const request = new NextRequest(
+      "http://localhost/api/users/me/security-activity?limit=20",
+    );
     expect((await userSecurityActivity.GET(request)).status).toBe(401);
     expect(fetch).not.toHaveBeenCalled();
 
@@ -555,10 +752,14 @@ it("exposes own security activity only as an authenticated read and preserves it
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(history);
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/v1\/users\/me\/security-activity\?limit=20$/),
+      expect.stringMatching(
+        /\/api\/v1\/users\/me\/security-activity\?limit=20$/,
+      ),
       expect.objectContaining({
         method: "GET",
-        headers: expect.objectContaining({ Authorization: "Bearer own-session" }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer own-session",
+        }),
       }),
     );
   } finally {
@@ -574,7 +775,8 @@ it("exposes the pre-confirmation review as an authenticated read and its actions
     .spyOn(globalThis, "fetch")
     .mockResolvedValue(new Response(null, { status: 204 }));
   try {
-    const path = "http://localhost/api/users/me/pre-confirmation/routine/r-1/resume";
+    const path =
+      "http://localhost/api/users/me/pre-confirmation/routine/r-1/resume";
     const request = new NextRequest(path, { method: "POST" });
     expect((await preConfirmation.POST(request)).status).toBe(401);
     expect(fetch).not.toHaveBeenCalled();
@@ -582,7 +784,9 @@ it("exposes the pre-confirmation review as an authenticated read and its actions
     request.cookies.set(ACCESS_TOKEN_COOKIE, "own-session");
     expect((await preConfirmation.POST(request)).status).toBe(204);
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/v1\/users\/me\/pre-confirmation\/routine\/r-1\/resume$/),
+      expect.stringMatching(
+        /\/api\/v1\/users\/me\/pre-confirmation\/routine\/r-1\/resume$/,
+      ),
       expect.objectContaining({ method: "POST" }),
     );
   } finally {
