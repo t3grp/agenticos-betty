@@ -22,10 +22,10 @@ export type Lead = { lead: string; rest: string };
 export type Rival = {
   account: string;
   tier: string;
-  advisory?: string;
-  localIt?: string;
-  globalIt?: string;
-  price?: string;
+  advisory?: string | null;
+  localIt?: string | null;
+  globalIt?: string | null;
+  price?: string | null;
 };
 
 export type SingaporeRows = {
@@ -35,7 +35,7 @@ export type SingaporeRows = {
     bullets: Record<"buy" | "borrow", Lead>;
   };
   demand: {
-    accounts: { name: string; ambition?: string; read: string }[];
+    accounts: { name: string; ambition?: string | null; read: string }[];
     tools: { name: string; framework: string }[];
   };
   positioning: {
@@ -113,6 +113,16 @@ function hasTextFields(value: unknown, fields: string[]): boolean {
   return isRecord(value) && fields.every((field) => typeof value[field] === "string");
 }
 
+function hasOptionalTextFields(value: unknown, fields: string[]): boolean {
+  return (
+    isRecord(value) &&
+    fields.every((field) => {
+      const cell = value[field];
+      return cell === undefined || cell === null || typeof cell === "string";
+    })
+  );
+}
+
 function isRowsData(value: unknown): value is RowsData {
   if (!isRecord(value) || !isRecord(value.singapore) || !isRecord(value.graduates)) return false;
   const rows = value.singapore;
@@ -136,11 +146,19 @@ function isRowsData(value: unknown): value is RowsData {
     return false;
   if (
     !Array.isArray(rows.demand.accounts) ||
-    !rows.demand.accounts.every((account) => hasTextFields(account, ["name", "read"])) ||
+    !rows.demand.accounts.every(
+      (account) =>
+        hasTextFields(account, ["name", "read"]) &&
+        hasOptionalTextFields(account, ["ambition"]),
+    ) ||
     !Array.isArray(rows.demand.tools) ||
     !rows.demand.tools.every((tool) => hasTextFields(tool, ["name", "framework"])) ||
     !Array.isArray(rows.positioning.rivals) ||
-    !rows.positioning.rivals.every((rival) => hasTextFields(rival, ["account", "tier"]))
+    !rows.positioning.rivals.every(
+      (rival) =>
+        hasTextFields(rival, ["account", "tier"]) &&
+        hasOptionalTextFields(rival, ["advisory", "localIt", "globalIt", "price"]),
+    )
   )
     return false;
   return (

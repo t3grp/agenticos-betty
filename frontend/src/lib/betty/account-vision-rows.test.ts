@@ -13,12 +13,73 @@ import { SYNTHETIC_PRIVATE_COPY_ENV } from "../../components/betty/fixtures/priv
 const TEST_ROWS_ENV = SYNTHETIC_PRIVATE_COPY_ENV;
 const malformedDir = mkdtempSync(join(tmpdir(), "betty-private-rows-"));
 const malformedPath = join(malformedDir, "malformed.json");
+const optionalRowsPath = join(malformedDir, "optional-cells.json");
 writeFileSync(malformedPath, "{malformed synthetic fixture", "utf8");
 
 afterAll(() => rmSync(malformedDir, { recursive: true, force: true }));
 
 function loadRows(env: Record<string, string | undefined> = process.env) {
   return loadAccountVisionRows({ ...TEST_ROWS_ENV, ...env });
+}
+
+const OPTIONAL_CELL_FIELDS = ["ambition", "advisory", "localIt", "globalIt", "price"] as const;
+type OptionalCellField = (typeof OPTIONAL_CELL_FIELDS)[number];
+type SingaporeRowsFixture = {
+  demand: { accounts: unknown[] };
+  positioning: { rivals: unknown[] };
+};
+type RowsFixture = {
+  singapore: SingaporeRowsFixture;
+};
+
+function cloneRowsFixture(): RowsFixture {
+  return JSON.parse(JSON.stringify(data)) as RowsFixture;
+}
+
+function optionalRow(
+  rows: SingaporeRowsFixture,
+  field: OptionalCellField,
+): Record<string, unknown> {
+  const row =
+    field === "ambition"
+      ? rows.demand.accounts[0]
+      : rows.positioning.rivals[0];
+  if (row === null || typeof row !== "object" || Array.isArray(row))
+    throw new Error(`expected a synthetic object row for ${field}`);
+  return row as Record<string, unknown>;
+}
+
+function rowsWithOptionalCells(
+  cellCase: "string" | "missing" | "null",
+): RowsFixture {
+  const rows = cloneRowsFixture();
+  for (const field of OPTIONAL_CELL_FIELDS) {
+    const row = optionalRow(rows.singapore, field);
+    if (cellCase === "missing") delete row[field];
+    else row[field] = cellCase === "null" ? null : `Synthetic ${field}`;
+  }
+  return rows;
+}
+
+function expectWithheldEmptyAggregate(result: ReturnType<typeof loadAccountVisionRows>): void {
+  expect(result.singapore.mode).toBe("aggregate");
+  if (result.singapore.mode !== "aggregate") throw new Error("expected aggregate fallback");
+  const emptyTally = {
+    accounts: null,
+    advisory: null,
+    localIt: null,
+    globalIt: null,
+    price: null,
+  };
+  expect(result.singapore.counts.tiers).toEqual(
+    ["diamond", "portfolio", "foundation", "opportunistic"].map((tier) => ({
+      tier,
+      ...emptyTally,
+    })),
+  );
+  expect(result.singapore.counts.total).toEqual(emptyTally);
+  expect(result.singapore.counts.demand).toEqual({ accounts: null, withAmbition: null });
+  expect(result.graduates).toBeNull();
 }
 
 
@@ -170,6 +231,69 @@ describe("loadAccountVisionRows", () => {
       price: "<5",
     });
   });
+
+  const malformedOptionalCells: Array<[OptionalCellField, unknown]> = [
+    ["ambition", { unexpected: "object" }],
+    ["advisory", { unexpected: "object" }],
+    ["localIt", 7],
+    ["globalIt", false],
+    ["price", ["unexpected", "array"]],
+  ];
+
+  for (const [field, invalidCell] of malformedOptionalCells) {
+    for (const enabled of [false, true]) {
+      it(`withholds malformed optional ${field} with rows ${enabled ? "enabled" : "disabled"}`, () => {
+        const rows = cloneRowsFixture();
+        optionalRow(rows.singapore, field)[field] = invalidCell;
+        writeFileSync(optionalRowsPath, JSON.stringify(rows), "utf8");
+
+        const result = loadAccountVisionRows({
+          ...TEST_ROWS_ENV,
+          [ACCOUNT_VISION_ROWS_ENV]: enabled ? "true" : "false",
+          BETTY_PRIVATE_SINGAPORE_ROWS_FILE: optionalRowsPath,
+        });
+
+        expect(result.enabled).toBe(enabled);
+        expectWithheldEmptyAggregate(result);
+      });
+    }
+  }
+
+  for (const cellCase of ["string", "missing", "null"] as const) {
+    for (const enabled of [false, true]) {
+      it(`accepts ${cellCase} optional cells with rows ${enabled ? "enabled" : "disabled"}`, () => {
+        const rows = rowsWithOptionalCells(cellCase);
+        writeFileSync(optionalRowsPath, JSON.stringify(rows), "utf8");
+
+        const result = loadAccountVisionRows({
+          ...TEST_ROWS_ENV,
+          [ACCOUNT_VISION_ROWS_ENV]: enabled ? "true" : "false",
+          BETTY_PRIVATE_SINGAPORE_ROWS_FILE: optionalRowsPath,
+        });
+
+        expect(result.enabled).toBe(enabled);
+        if (enabled) {
+          expect(result.singapore.mode).toBe("rows");
+          if (result.singapore.mode !== "rows") throw new Error("expected rows view");
+          for (const field of OPTIONAL_CELL_FIELDS) {
+            const row = optionalRow(rows.singapore, field);
+            const shownRow = optionalRow(result.singapore.rows, field);
+            if (cellCase === "missing")
+              expect(Object.prototype.hasOwnProperty.call(shownRow, field)).toBe(false);
+            else expect(shownRow[field]).toBe(cellCase === "null" ? null : `Synthetic ${field}`);
+            expect(row[field]).toBe(cellCase === "missing" ? undefined : shownRow[field]);
+          }
+          expect(result.graduates).toEqual(data.graduates);
+        } else {
+          expect(result.singapore.mode).toBe("aggregate");
+          if (result.singapore.mode !== "aggregate") throw new Error("expected aggregate view");
+          expect(result.singapore.counts.total.accounts).not.toBeNull();
+          expect(result.singapore.counts.demand.accounts).not.toBeNull();
+          expect(result.graduates).toBeNull();
+        }
+      });
+    }
+  }
 
   it("reads the process environment when it is called without an environment", () => {
     expect(typeof loadRows().enabled).toBe("boolean");
