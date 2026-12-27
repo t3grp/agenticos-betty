@@ -1,7 +1,6 @@
 "use client";
 import { useTranslations } from "next-intl";
 import { LEVERS } from "@/lib/betty/planning";
-import { approvedInputsStatus } from "@/lib/betty/future-action";
 import { BettyFutureAction } from "./betty-future-action";
 
 /** Action planning: readiness, watchlist, owners, interventions and the workforce shape. */
@@ -11,7 +10,6 @@ export function BettyAction() {
       {(activeTab) => (
         <>
           {activeTab === "owners" ? <BettyActionOwnerGrid /> : null}
-          <BettyApprovedInputsDetail />
         </>
       )}
     </BettyFutureAction>
@@ -42,21 +40,6 @@ function BettyActionOwnerGrid() {
           </li>
         ))}
       </ul>
-    </section>
-  );
-}
-
-function BettyApprovedInputsDetail() {
-  const t = useTranslations("betty.futureAction");
-  const inputs = approvedInputsStatus();
-  if (inputs.status !== "pending") return null;
-  return (
-    <section
-      aria-label={t("approvedInputs.title")}
-      className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
-    >
-      <h2 className="mb-4 font-semibold">{t("approvedInputs.title")}</h2>
-      <p className="text-sm text-[var(--betty-text-muted)]">{t("approvedInputs.pending")}</p>
     </section>
   );
 }
