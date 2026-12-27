@@ -40,11 +40,6 @@ export const MARKET_TABS = [
 ] as const;
 export const DDSS_TABS = [
   "overview",
-  "demand",
-  "urgent",
-  "tension",
-  "competitor",
-  "action",
 ] as const;
 export const DDSS_PANELS: MarketPanel[] = [
   {
