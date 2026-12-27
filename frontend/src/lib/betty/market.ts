@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { latestLandscapeSnapshot } from "./landscape";
 import { isRemainder } from "./market-labels";
+import { releasedSlices } from "./people-disclosure";
 import type { BettyScope } from "./scope";
 import { readBettyDdssMarket } from "@/lib/tables-api";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
@@ -117,10 +118,15 @@ export async function fetchBettyMarket(
   if (scope.sector !== "all") return emptyMarket();
   if (moduleId === "ddss-sea") {
     const snapshot = await readBettyDdssMarket();
-    const rows: BettyRow[] = snapshot.rows.map((row) => ({
-      ...row,
-      payload: JSON.stringify(row.payload),
-    }));
+    // The server projection is totals-only; keep the released-slice limit here too, so a
+    // withheld slice (candidate pipeline counts) is dropped even if it is ever sent.
+    const released = new Set(releasedSlices("agg_ddss_native", []));
+    const rows: BettyRow[] = snapshot.rows
+      .filter((row) => released.has(row.slice_key))
+      .map((row) => ({
+        ...row,
+        payload: JSON.stringify(row.payload),
+      }));
     return buildScopedMarketData(rows, scope.country, moduleId);
   }
   const rows: BettyRow[] = [];
