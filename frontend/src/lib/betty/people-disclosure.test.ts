@@ -9,7 +9,12 @@ import {
   releasedSlices,
 } from "./people-disclosure";
 
-const api = vi.hoisted(() => ({ listTables: vi.fn(), getTable: vi.fn(), queryRecords: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listTables: vi.fn(),
+  getTable: vi.fn(),
+  queryRecords: vi.fn(),
+  readBettyDdssMarket: vi.fn(),
+}));
 vi.mock("@/lib/tables-api", () => api);
 
 const COLUMNS = [
@@ -124,13 +129,19 @@ describe("people disclosure policy", () => {
   });
 
   it("keeps open roles and drops candidate pipeline counts from the demand table", async () => {
-    serve([
-      row("totals", { demand_roles: 120 }),
-      row("clusterGap", { open_roles: 120, with_pipeline: 40 }),
-      row("statusCounts", { stage: "Proposed", role_count: 40 }),
-    ]);
+    // DDSS reads the server projection, never the demand table itself; even a projection
+    // that carried the withheld slices would have them dropped before rendering.
+    api.readBettyDdssMarket.mockResolvedValue({
+      rows: [
+        row("totals", { demand_roles: 120 }),
+        row("clusterGap", { open_roles: 120, with_pipeline: 40 }),
+        row("statusCounts", { stage: "Proposed", role_count: 40 }),
+      ],
+    });
     const { fetchBettyMarket } = await import("./market");
     expect(Object.keys((await fetchBettyMarket("ddss-sea", SG)).slices)).toEqual(["totals"]);
+    expect(api.listTables).not.toHaveBeenCalled();
+    expect(api.queryRecords).not.toHaveBeenCalled();
   });
 
   it("reads no headcount, peer or snapshot date for the synthesis report", async () => {

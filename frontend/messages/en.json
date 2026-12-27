@@ -39027,6 +39027,9 @@
       "missing": "—",
       "ddssExcluded": "Individual demand roles are excluded.",
       "snapshot": "Snapshot: {date}",
+      "ddssSnapshot": "DDSS snapshot: {date}",
+      "ddssSnapshotUnavailable": "DDSS snapshot date unavailable",
+      "ddssBreakdownsDeferred": "Role breakdowns, filters and competitor panels are under privacy review. The overall total appears only when every group meets the privacy threshold.",
       "ddssTitle": "DDSS demand command view",
       "tabs": {
         "overview": "Overview",

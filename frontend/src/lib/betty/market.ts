@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { latestLandscapeSnapshot } from "./landscape";
 import { isRemainder } from "./market-labels";
+import { releasedSlices } from "./people-disclosure";
 import type { BettyScope } from "./scope";
+import { readBettyDdssMarket } from "@/lib/tables-api";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 
 export type MarketModule = "market" | "pipeline" | "clients" | "ddss-sea";
@@ -114,26 +116,36 @@ export async function fetchBettyMarket(
   scope: BettyScope,
 ): Promise<MarketData> {
   if (scope.sector !== "all") return emptyMarket();
+  if (moduleId === "ddss-sea") {
+    const snapshot = await readBettyDdssMarket();
+    // The server projection is totals-only; keep the released-slice limit here too, so a
+    // withheld slice (candidate pipeline counts) is dropped even if it is ever sent.
+    const released = new Set(releasedSlices("agg_ddss_native", []));
+    const rows: BettyRow[] = snapshot.rows
+      .filter((row) => released.has(row.slice_key))
+      .map((row) => ({
+        ...row,
+        payload: JSON.stringify(row.payload),
+      }));
+    return buildScopedMarketData(rows, scope.country, moduleId);
+  }
   const rows: BettyRow[] = [];
   for (let skip = 0; skip <= 10_000; skip += 100) {
-    const page = await readBettyRows(
-      moduleId === "ddss-sea" ? "agg_ddss_native" : "agg_market_native",
-      {
-        columns: [
-          "country_code",
-          "sector_scope",
-          "slice_key",
-          "row_key",
-          "payload",
-          "withheld",
-          "snapshot_at",
-          "scope_marker",
-        ],
-        filters: [{ column: "sector_scope", op: "eq", value: "all" }],
-        limit: 100,
-        skip,
-      },
-    );
+    const page = await readBettyRows("agg_market_native", {
+      columns: [
+        "country_code",
+        "sector_scope",
+        "slice_key",
+        "row_key",
+        "payload",
+        "withheld",
+        "snapshot_at",
+        "scope_marker",
+      ],
+      filters: [{ column: "sector_scope", op: "eq", value: "all" }],
+      limit: 100,
+      skip,
+    });
     rows.push(...page);
     if (page.length < 100) return buildScopedMarketData(rows, scope.country, moduleId);
   }
