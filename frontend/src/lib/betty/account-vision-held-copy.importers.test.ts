@@ -21,7 +21,8 @@ function walk(dir: string): string[] {
   });
 }
 
-const IMPORT_OF_HELD_COPY = /from\s+["'][^"']*account-vision-held-copy(\.rows\.json)?["']/;
+const IMPORT_OF_HELD_COPY = /from\s+["'][^"']*account-vision-held-copy(?:\.rows\.json)?["']/;
+const PRIVATE_RUNTIME_IMPORT = /from\s+["'][^"']*private-runtime["']/;
 const TYPE_ONLY = /import\s+type\s/;
 
 function offenders(files: Array<[string, string]>): string[] {
@@ -40,15 +41,17 @@ const files: Array<[string, string]> = walk(SRC)
   .map((file) => [path.relative(SRC, file).split(path.sep).join("/"), readFileSync(file, "utf8")]);
 
 describe("held-copy importers", () => {
-  it("lets only the loader, the server pages and tests import the loader or its rows", () => {
+  it("lets only the loader, server pages and tests import the held-copy loader", () => {
     expect(offenders(files)).toEqual([]);
   });
 
-  it("keeps the rows JSON behind the loader alone", () => {
-    const importers = files
-      .filter(([, text]) => /account-vision-held-copy\.rows(\.json)?["']/.test(text))
-      .map(([rel]) => rel);
-    expect(importers).toEqual(["lib/betty/account-vision-held-copy.ts"]);
+  it("loads private copy through the server-only runtime boundary, not a packaged rows file", () => {
+    const loader = files.find(([rel]) => rel === "lib/betty/account-vision-held-copy.ts")?.[1] ?? "";
+    const runtime = files.find(([rel]) => rel === "lib/betty/private-runtime.ts")?.[1] ?? "";
+    expect(loader).toMatch(PRIVATE_RUNTIME_IMPORT);
+    expect(runtime).toMatch(/^import\s+["']server-only["'];/m);
+    expect(loader).not.toMatch(/account-vision-held-copy\.rows(?:\.json)?/);
+    expect(files.filter(([, text]) => /account-vision-held-copy\.rows(?:\.json)?["']/.test(text))).toEqual([]);
   });
 
   it("sees the pages that load the copy, so the walk is not empty", () => {
