@@ -96,10 +96,14 @@ describe("Market with the released slices only", () => {
     expect(screen.getByText(/^Partial totals/)).toBeInTheDocument();
   });
 
-  it("says the DDSS candidate pipeline is withheld", () => {
+  it("defers DDSS breakdowns under privacy review and shows only the demand total", () => {
     load(released("ddss-sea", "agg_ddss_native"));
     open("ddss-sea");
-    expect(screen.getByText(POLICY)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Role breakdowns, filters and competitor panels are under privacy review/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("240")).toBeInTheDocument();
+    expect(screen.queryByText(POLICY)).not.toBeInTheDocument();
     expect(screen.queryByText("66.7%")).not.toBeInTheDocument();
   });
 });
