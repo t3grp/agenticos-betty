@@ -2,6 +2,7 @@ import { z } from "zod";
 import { latestLandscapeSnapshot } from "./landscape";
 import { isRemainder } from "./market-labels";
 import type { BettyScope } from "./scope";
+import { readBettyDdssMarket } from "@/lib/tables-api";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 
 export type MarketModule = "market" | "pipeline" | "clients" | "ddss-sea";
@@ -114,10 +115,18 @@ export async function fetchBettyMarket(
   scope: BettyScope,
 ): Promise<MarketData> {
   if (scope.sector !== "all") return emptyMarket();
+  if (moduleId === "ddss-sea") {
+    const snapshot = await readBettyDdssMarket();
+    const rows: BettyRow[] = snapshot.rows.map((row) => ({
+      ...row,
+      payload: JSON.stringify(row.payload),
+    }));
+    return buildScopedMarketData(rows, scope.country, moduleId);
+  }
   const rows: BettyRow[] = [];
   for (let skip = 0; skip <= 10_000; skip += 100) {
     const page = await readBettyRows(
-      moduleId === "ddss-sea" ? "agg_ddss_native" : "agg_market_native",
+      "agg_market_native",
       {
         columns: [
           "country_code",

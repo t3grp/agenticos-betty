@@ -2,18 +2,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildMarketData,
   buildScopedMarketData,
+  emptyMarket,
   fetchBettyMarket,
   marketNumber,
   marketWithheld,
   type MarketRow,
 } from "./market";
 import { marketFixtureRows } from "./market-fixtures";
+import { readBettyDdssMarket } from "@/lib/tables-api";
 import { readBettyRows, type BettyRow } from "./tables-source";
+vi.mock("@/lib/tables-api", () => ({ readBettyDdssMarket: vi.fn() }));
 vi.mock("./tables-source", () => ({
   readBettyRows: vi.fn(),
   BettyTableError: class extends Error {},
 }));
-beforeEach(() => vi.mocked(readBettyRows).mockReset());
+beforeEach(() => {
+  vi.mocked(readBettyRows).mockReset();
+  vi.mocked(readBettyDdssMarket).mockReset();
+});
 const SNAPSHOT = "2026-11-16T00:00:00Z";
 function sliceRow(slice: string, rowKey: string, payload: Record<string, unknown>): BettyRow {
   return {
@@ -109,14 +115,28 @@ describe("native market aggregate adapter", () => {
     });
     expect(readBettyRows).not.toHaveBeenCalled();
   });
-  it("reads Tables using bounded pages and original field labels", async () => {
-    vi.mocked(readBettyRows).mockResolvedValue(marketFixtureRows("ddss-sea"));
-    const data = await fetchBettyMarket("ddss-sea", { country: "SG", sector: "all" });
+  it("uses only the server projection for DDSS, including an empty response", async () => {
+    const scope = { country: "SG", sector: "all" } as const;
+    vi.mocked(readBettyDdssMarket)
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            country_code: "SG",
+            sector_scope: "all",
+            slice_key: "totals",
+            row_key: "totals",
+            snapshot_at: SNAPSHOT,
+            scope_marker: false,
+            withheld: false,
+            payload: { demand_roles: 240 },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+    const data = await fetchBettyMarket("ddss-sea", scope);
     expect(data.slices.totals![0]!.values.demand_roles).toBe(240);
-    expect(readBettyRows).toHaveBeenCalledWith(
-      "agg_ddss_native",
-      expect.objectContaining({ limit: 100, skip: 0 }),
-    );
+    expect(await fetchBettyMarket("ddss-sea", scope)).toEqual(emptyMarket());
+    expect(readBettyRows).not.toHaveBeenCalled();
   });
   it("preserves each peer snapshot when building live country review comparisons", async () => {
     const rows = [
