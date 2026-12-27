@@ -3,7 +3,7 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "4bb856618e6524d6b65e6bc10e33c929dd74883a"
+    "commit": "8982e18b387c8bbbea454f5176baf98bc72fb21d"
   },
   "upstream_release": "v1.134.0",
   "upstream_commit": "d8bf79157c452e002a3bfb91dea5948b26b796c5",
@@ -16,7 +16,7 @@
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
-    "reason": "Pinned to t3grp/agenticos head 4bb85661 (v1.134.0-t3.1), which includes upstream v1.134.0 and the T3 overlay. Backend and frontend packages declare 1.134.0. Migration histories join at 0519_merge_betty_v11340. This is a source sync; Betty compatibility, migration rehearsal and live acceptance remain untested.",
+    "reason": "Pinned to t3grp/agenticos commit 8982e18 (Overview landing #590 on v1.134.0-t3.1), which includes upstream v1.134.0 and the T3 overlay; the 1.134.0-t3.2 cut is not taken. Backend and frontend packages declare 1.134.0. Migration histories join at 0520_merge_betty_overview. This is a source sync; Betty compatibility, migration rehearsal and live acceptance remain untested.",
     "evidence": []
   },
   "source_declared_version": "1.134.0"
