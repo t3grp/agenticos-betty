@@ -17,11 +17,12 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions import ExportTooLargeError, ValidationError
+from app.agents.failures import ASK_ALL_OWNER_LOST_CONFIGURATION
+from app.core.exceptions import AuthorizationError, ExportTooLargeError, ValidationError
 from app.core.permissions import AuthContext, Scope
 from app.repositories import agent_run_repo
 from app.repositories.agent_run import ApprovalFilters, ApprovalRow, ChatAsker, RunFilters
-from app.services import run_export
+from app.services import approval_authority, run_export
 from app.services.run_export import MAX_EXPORT_ROWS, RunExportService
 
 pytestmark = pytest.mark.anyio
@@ -34,18 +35,30 @@ def _ctx(scope: Scope, *, user_id=None, org_id=None) -> MagicMock:
 
     A mock because no built-in role holds `runs:view` below `ALL` yet - the
     member/viewer scope decision (#45 §4) is what lands that - and the floor has
-    to be correct the day it does. The real derivation is `permissions.py`'s to
-    test; here it is only the input to `_own_floor`.
+    to be correct the day it does. Scope comes from PrincipalService (M6).
     """
+    uid = user_id or uuid4()
     ctx = MagicMock(spec=AuthContext)
     ctx.scope_for.return_value = scope
-    ctx.subject_id = user_id or uuid4()
+    ctx.user_id = uid
+    ctx.subject_id = uid
+    ctx.api_key_id = None
+    ctx.key_scopes = None
+    ctx.subject_is_publisher_fallback = False
+    ctx.fired_as_creator = None
+    ctx.routine_id = None
     ctx.organization_id = org_id or uuid4()
+    ctx._test_runs_view_scope = scope
     return ctx
 
 
 def _service(monkeypatch) -> RunExportService:
     monkeypatch.setattr(run_export, "record_audit", AsyncMock())
+
+    def scope_for(ctx, perm, **_kwargs):
+        return getattr(ctx, "_test_runs_view_scope", Scope.ALL)
+
+    monkeypatch.setattr(run_export.PrincipalService, "scope_for", staticmethod(scope_for))
     return RunExportService(MagicMock())
 
 
@@ -204,6 +217,26 @@ class TestRunsExport:
         assert header[-1] == "partial_reason"
         column = header.index("partial_reason")
         assert [row[column] for row in rows] == ["request_limit", ""]
+
+    async def test_a_run_still_waiting_exports_no_failure(self, monkeypatch):
+        service = _service(monkeypatch)
+        runs = [
+            _run(status="awaiting_approval", error=ASK_ALL_OWNER_LOST_CONFIGURATION),
+            _run(status="failed", error="The model failed"),
+        ]
+        monkeypatch.setattr(agent_run_repo, "list_runs", AsyncMock(return_value=(runs, 2)))
+
+        result = await service.export_runs(
+            _ctx(Scope.ALL),
+            agent_id=None,
+            parent_run_id=None,
+            include_delegations=False,
+            filters=RunFilters(started_from=_WINDOW[0], started_to=_WINDOW[1]),
+        )
+
+        header, *rows = _parsed(result.content)
+        column = header.index("error")
+        assert [row[column] for row in rows] == ["", "The model failed"]
 
     async def test_a_negative_cost_exports_as_a_plain_summable_number(self, monkeypatch):
         """A credit or adjustment exports as `-1.50`, not the quoted `'-1.50` a
@@ -427,6 +460,64 @@ class TestApprovalsExport:
 
         rows = _parsed(result.content)
         assert rows[1][rows[0].index("tool_args")] == '{"claim_id": "c-1"}'
+
+    @pytest.mark.security
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("api_key_id", uuid4()),
+            ("key_scopes", frozenset()),
+            ("subject_is_publisher_fallback", True),
+            ("fired_as_creator", "schedule"),
+            ("routine_id", uuid4()),
+            ("user_id", None),
+        ],
+    )
+    async def test_own_scope_nonhuman_export_is_refused(self, monkeypatch, field, value):
+        service = _service(monkeypatch)
+        listed = AsyncMock()
+        monkeypatch.setattr(agent_run_repo, "list_approvals", listed)
+        ctx = _ctx(Scope.OWN)
+        setattr(ctx, field, value)
+        with pytest.raises(AuthorizationError):
+            await service.export_approvals(
+                ctx,
+                filters=ApprovalFilters(created_from=_WINDOW[0], created_to=_WINDOW[1]),
+                oldest_first=True,
+            )
+        listed.assert_not_awaited()
+
+    @pytest.mark.security
+    async def test_own_scope_impersonated_export_is_refused(self, monkeypatch):
+        service = _service(monkeypatch)
+        listed = AsyncMock()
+        monkeypatch.setattr(agent_run_repo, "list_approvals", listed)
+        monkeypatch.setattr(approval_authority, "current_impersonator", lambda: uuid4())
+        with pytest.raises(AuthorizationError):
+            await service.export_approvals(
+                _ctx(Scope.OWN),
+                filters=ApprovalFilters(created_from=_WINDOW[0], created_to=_WINDOW[1]),
+                oldest_first=True,
+            )
+        listed.assert_not_awaited()
+
+    @pytest.mark.security
+    async def test_own_scope_export_uses_current_person_and_org(self, monkeypatch):
+        service = _service(monkeypatch)
+        listed = AsyncMock(return_value=([], 0))
+        monkeypatch.setattr(agent_run_repo, "list_approvals", listed)
+        ctx = _ctx(Scope.OWN)
+        await service.export_approvals(
+            ctx,
+            filters=ApprovalFilters(
+                created_from=_WINDOW[0], created_to=_WINDOW[1], triggered_by_user_id=uuid4()
+            ),
+            oldest_first=True,
+        )
+        kwargs = listed.await_args.kwargs
+        assert kwargs["organization_id"] == ctx.organization_id
+        assert kwargs["filters"].own_user_id == ctx.user_id
+        assert kwargs["filters"].triggered_by_user_id is None
 
     async def test_the_record_exports_with_its_resolved_emails(self, monkeypatch):
         service = _service(monkeypatch)

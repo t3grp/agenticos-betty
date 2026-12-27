@@ -152,7 +152,8 @@ export function EmbeddingProviderFields({
   const entry = models.providers.find((item) => item.provider === provider);
   const anyModel = entry?.any_model === true;
   const secretKind = entry?.secret_kind ?? "api_key";
-  const viaConnection = entry?.keyless === true || anyModel;
+  const envCredentials = entry?.env_credentials === true;
+  const viaConnection = !envCredentials && (entry?.keyless === true || anyModel);
   const { connections } = useServiceConnections(viaConnection);
   const keys = secrets.filter(
     (secret) => secret.purpose === provider && secret.kind === secretKind,
@@ -212,7 +213,11 @@ export function EmbeddingProviderFields({
           />
         </div>
       )}
-      {viaConnection ? (
+      {envCredentials ? (
+        <p className="text-muted-foreground text-xs">
+          {t("envCredentialsProvider", { provider: entry?.name ?? provider })}
+        </p>
+      ) : viaConnection ? (
         <div className="space-y-1.5">
           <div className="flex items-center gap-1">
             <Label htmlFor={`${idPrefix}-server`}>{t("server")}</Label>

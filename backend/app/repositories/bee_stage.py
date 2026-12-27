@@ -39,6 +39,30 @@ async def get(db: AsyncSession, *, stage_id: uuid.UUID) -> BeeStageBatch | None:
     return await db.get(BeeStageBatch, stage_id)
 
 
+async def latest(
+    db: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    revision: str,
+    table_name: str,
+    now: datetime,
+) -> BeeStageBatch | None:
+    """The newest unexpired batch of one kind in one organization, or None."""
+    return (
+        await db.execute(
+            select(BeeStageBatch)
+            .where(
+                BeeStageBatch.organization_id == organization_id,
+                BeeStageBatch.revision == revision,
+                BeeStageBatch.table_name == table_name,
+                BeeStageBatch.expires_at > now,
+            )
+            .order_by(BeeStageBatch.created_at.desc(), BeeStageBatch.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
 async def delete_expired(
     db: AsyncSession, *, organization_id: uuid.UUID, cutoff: datetime, limit: int
 ) -> int:

@@ -57,9 +57,11 @@ describe("BettyInsightsToBeTested", () => {
     expect(screen.getByRole("heading", { level: 2, name: heading }).textContent).toBe(heading);
   });
 
-  it.each(rowLabels)("labels the finding %s", (label) => {
-    renderView();
-    expect(screen.getByText(label).textContent).toBe(label);
+  it.each(rowLabels)("links to the finding %s", (label) => {
+    const { container } = renderView();
+    const target = screen.getByRole("link", { name: new RegExp(label) }).getAttribute("href")!;
+    const row = Object.values(copy.findings.rows).find((entry) => entry.short === label)!;
+    expect(container.querySelector(target)).toHaveTextContent(row.lead);
   });
 
   it("states that the figures are withheld, once", () => {

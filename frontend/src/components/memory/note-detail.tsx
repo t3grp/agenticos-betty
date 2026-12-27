@@ -1,8 +1,10 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Download, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+import Link from "next/link";
 import { saveBlob } from "@/lib/file-access";
 import {
   Badge,
@@ -16,16 +18,22 @@ import {
   DialogFooter,
 } from "@/components/ui";
 import { FileEditor } from "@/components/files/file-editor";
+import { ArtifactFindings } from "@/components/shared/artifact-findings";
 import { DIALOG_WIDE, DIALOG_COLUMN, DIALOG_BODY } from "@/lib/dialog-sizes";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
-import type { MemoryNote } from "@/lib/memory-api";
+import { getMemoryNoteScan, shareMemoryNote, type MemoryNote } from "@/lib/memory-api";
+import { qk } from "@/lib/query-keys";
+import { useOrgStore } from "@/stores";
 import type { AgentUsage } from "@/types/agents";
 import { MemoryAgentAvatar } from "./memory-agent-avatar";
+import { MemoryPublication } from "./memory-publication";
+import { NoteMaintenance } from "./note-maintenance";
 
 export function NoteDetail({
   note,
   agent,
+  canShare,
   onClose,
   setActive,
   remove,
@@ -33,6 +41,7 @@ export function NoteDetail({
 }: {
   note: MemoryNote;
   agent?: AgentUsage;
+  canShare?: boolean;
   onClose: () => void;
   setActive: (id: string, active: boolean) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
@@ -44,12 +53,19 @@ export function NoteDetail({
   const files = useTranslations("files");
   const format = useFormatter();
   const unsavedId = useId();
-  const [original] = useState(note);
+  const [original, setOriginal] = useState(note);
   const [content, setContent] = useState(note.content);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const dirty = content !== original.content;
+  const manual = note.manually_created && !note.written_at;
   const stamp = note.written_at ?? note.created_at;
+  const agentName = note.agent_name ?? t("anAgent");
+  const org = useOrgStore((state) => state.activeOrgId) ?? "current";
+  const { data: scan } = useQuery({
+    queryKey: qk.memory.noteScan(org, note.id),
+    queryFn: () => getMemoryNoteScan(note.id),
+  });
   const save = async (): Promise<boolean> => {
     if (busy || !content.trim()) return false;
     setBusy(true);
@@ -78,16 +94,28 @@ export function NoteDetail({
               <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
                 <MemoryAgentAvatar agent={agent} />
                 <span className="min-w-0 wrap-anywhere">
-                  {t("writtenBy", {
-                    agent: note.agent_name ?? t("anAgent"),
-                    when: stamp ? format.dateTime(new Date(stamp), { dateStyle: "medium" }) : "",
-                  })}
+                  {manual
+                    ? agentName
+                    : t("writtenBy", {
+                        agent: agentName,
+                        when: stamp
+                          ? format.dateTime(new Date(stamp), { dateStyle: "medium" })
+                          : "",
+                      })}
                 </span>
               </p>
               {note.deactivated_at && <Badge variant="outline">{t("suppressed")}</Badge>}
             </div>
+            <ArtifactFindings scan={scan} />
             {note.description && (
               <p className="text-muted-foreground text-sm">{note.description}</p>
+            )}
+            {note.object_id && (
+              <Button variant="link" asChild disabled={busy || dirty} className="px-0">
+                <Link href={`/settings/memory?object=${note.object_id}`}>
+                  {view("noteOpenObject")}
+                </Link>
+              </Button>
             )}
             <FileEditor
               name={note.name.endsWith(".md") ? note.name : `${note.name}.md`}
@@ -100,9 +128,18 @@ export function NoteDetail({
               initialMode="preview"
               className="h-[min(25rem,50dvh)]"
             />
+            <NoteMaintenance
+              note={original}
+              disabled={busy || dirty}
+              onToggled={setOriginal}
+              onRestored={onClose}
+            />
           </div>
           <DialogFooter className="flex-wrap sm:justify-between">
             <div className="flex flex-wrap gap-2">
+              {canShare && !dirty && !note.deactivated_at && (
+                <MemoryPublication publish={(group) => shareMemoryNote(note, group)} />
+              )}
               <Button
                 variant="ghost"
                 disabled={busy}

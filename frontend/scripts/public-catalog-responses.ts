@@ -49,6 +49,7 @@ export const PAGES = [
   "/betty",
   "/betty/monthly-perspective",
   "/betty/account-vision",
+  "/betty/jobs-research",
 ] as const;
 
 const DASHBOARD_ROUTE_ROOTS = new Set([

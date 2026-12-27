@@ -30,7 +30,7 @@ export function BettyComingSoon({ moduleId }: { moduleId: BettyModuleId }) {
       </p>
       <div>
         <Link
-          href={`/betty?${query}`}
+          href={`/apps/betty?${query}`}
           className="inline-flex min-h-9 items-center rounded-lg bg-[var(--betty-accent-500)] px-4 text-sm font-medium text-white"
         >
           {t("comingSoon.back")}

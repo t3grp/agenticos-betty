@@ -61,6 +61,7 @@ from app.core.permissions import Perm
 from app.schemas.rag import (
     EmbeddingModelsResponse,
     EndpointEmbeddingModels,
+    OlderEditions,
     RAGCollectionInfo,
     RAGCollectionList,
     RAGDocumentList,
@@ -76,6 +77,7 @@ from app.schemas.rag import (
     RAGSyncRequest,
     RAGSyncResponse,
     RAGTrackedDocumentList,
+    ResultOlderEditions,
     SupportedFormatsResponse,
 )
 from app.schemas.sync_source import (
@@ -116,6 +118,7 @@ async def list_embedding_models() -> Any:
                 "keyless": entry.keyless,
                 "any_model": entry.any_model,
                 "secret_kind": None if entry.via_connection else entry.secret_kind,
+                "env_credentials": entry.env_credentials,
             }
             for entry in embedding_providers.providers()
         ],
@@ -207,7 +210,7 @@ async def list_collections(access: CollectionAccessSvc, ctx: Auth) -> Any:
     "/collections/{name}",
     status_code=status.HTTP_201_CREATED,
     response_model=RAGMessageResponse,
-    dependencies=[Depends(require(Perm.COLLECTIONS_EDIT))],
+    dependencies=[Depends(require(Perm.COLLECTIONS_CREATE))],
 )
 async def create_collection(
     name: str,
@@ -234,7 +237,6 @@ async def create_collection(
     "/collections/{name}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_model=None,
-    dependencies=[Depends(require(Perm.COLLECTIONS_EDIT))],
 )
 async def drop_collection(
     name: str,
@@ -328,6 +330,11 @@ async def search_documents(
     Every collection named is resolved before the first vector is read, and one
     the caller cannot reach refuses the whole search rather than being dropped
     from it - see `CollectionAccessService.readable_all`.
+
+    A document kept in several editions is read in its current one, and
+    `older_editions` says which others there are. `document` searches one document
+    and `edition` another edition of it. `filters.parent_doc_id` reads the stored
+    document it names, whichever edition that is.
     """
     names = request.collection_names or [request.collection_name]
     # The authorized knowledge base for each name carries the scope its rows are
@@ -335,7 +342,6 @@ async def search_documents(
     # was authorized for, not a same-named base the store would otherwise resolve
     # without checking resource access (#1684, #2537).
     kbs = await access.readable_all(ctx, names)
-    collections = [kb.collection_name for kb in kbs]
     # One scope per base, built from *its own* vector scope - `AppScope` for a
     # base with no tenant, `TenantScope` for an org one, each naming the base -
     # never from `ctx.organization_id` directly, which cannot match an app-scoped
@@ -344,26 +350,45 @@ async def search_documents(
     # supplied filter can only narrow, never widen, access (FA-039 §2.2).
     scopes = {kb.collection_name: scope_for(kb.vector_scope) for kb in kbs}
     filters = resolve_legacy_filter(request.filter, request.filters)
-    if len(collections) > 1:
+    reading = await retrieval_service.reading(
+        scopes, document=request.document, edition=request.edition, filters=filters
+    )
+    searched = list(reading.selections)
+    if len(searched) > 1:
         results = await retrieval_service.retrieve_multi(
             query=request.query,
-            collection_names=collections,
+            collection_names=searched,
             scopes=scopes,
             filters=filters,
             limit=request.limit,
             min_score=request.min_score,
+            selections=reading.selections,
         )
     else:
         results = await retrieval_service.retrieve(
             query=request.query,
-            collection_name=collections[0],
-            scope=scopes[collections[0]],
+            collection_name=searched[0],
+            scope=scopes[searched[0]],
             filters=filters,
             limit=request.limit,
             min_score=request.min_score,
+            selection=reading.selections[searched[0]],
         )
-    api_results = [RAGSearchResult(**hit.model_dump()) for hit in results]
-    return RAGSearchResponse(results=api_results)
+    left_out = reading.left_out(results)
+    return RAGSearchResponse(
+        results=[
+            RAGSearchResult(
+                **hit.model_dump(),
+                older_editions=(
+                    None
+                    if (older := reading.older_than(hit)) is None
+                    else ResultOlderEditions(document=older[0], editions=list(older[1]))
+                ),
+            )
+            for hit in results
+        ],
+        older_editions=None if left_out is None else OlderEditions.model_validate(left_out),
+    )
 
 
 @router.get(
@@ -398,7 +423,6 @@ async def list_filter_values(
     "/collections/{name}/documents/{document_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_model=None,
-    dependencies=[Depends(require(Perm.COLLECTIONS_EDIT))],
 )
 async def delete_document(
     name: str,
@@ -423,7 +447,6 @@ async def delete_document(
     "/collections/{name}/ingest",
     response_model=RAGIngestResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require(Perm.COLLECTIONS_EDIT))],
 )
 async def ingest_file(
     name: str,
@@ -457,11 +480,10 @@ async def ingest_file(
     on this collection already allows changing its configuration outright.
     """
     collection = await access.writable(ctx, name)
-    data = await file.read()
     return await rag_doc_svc.dispatch_upload(
         ctx=ctx,
         collection=collection,
-        file_data=data,
+        file_data=file.file,
         filename=file.filename or "unknown",
         replace=replace,
         vector_store=vector_store,
@@ -530,7 +552,6 @@ async def download_rag_document(
     "/documents/{doc_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_model=None,
-    dependencies=[Depends(require(Perm.COLLECTIONS_EDIT))],
 )
 async def delete_rag_document(
     doc_id: str,
@@ -542,6 +563,27 @@ async def delete_rag_document(
     """Delete a document from SQL, vector store, and file storage."""
     doc = await access.writable_document(ctx, doc_id)
     await rag_doc_svc.delete_document(str(doc.id), ingestion_service)
+
+
+@router.post(
+    "/documents/{doc_id}/retry-pictures",
+    response_model=RAGRetryResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def retry_pictures(
+    doc_id: str,
+    rag_doc_svc: RAGDocumentSvc,
+    access: CollectionAccessSvc,
+    ctx: Auth,
+) -> Any:
+    """Retry missing picture descriptions using the indexed original's saved settings.
+
+    Requires document edit access. The worker reuses cached descriptions and
+    refreshes the searchable chunks only when more pictures were described.
+    """
+    tracked = await access.writable_document(ctx, doc_id)
+    doc = await rag_doc_svc.retry_ingestion(str(tracked.id), pictures_only=True)
+    return RAGRetryResponse(id=str(doc.id), status="processing", message="Picture retry queued")
 
 
 @router.post(

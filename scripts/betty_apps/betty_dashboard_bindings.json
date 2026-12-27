@@ -1,56 +1,6 @@
 {
-  "note": "Six approved aggregate bindings, all used by the three views.",
+  "note": "Only bindings approved for viewer delivery. Workforce and job-family values remain withheld because cross-scope differencing is not ruled out.",
   "bindings": {
-    "scope_rollup": {
-      "table": "Betty · dashboard_workforce_scope_rollup",
-      "fields": {
-        "country_code": "country_code",
-        "country": "country",
-        "source_headcount": "source_headcount",
-        "scoped_headcount": "scoped_headcount",
-        "excluded_headcount": "excluded_headcount",
-        "refreshed_at": "refreshed_at"
-      },
-      "limit": 1000
-    },
-    "metrics": {
-      "table": "Betty · agg_dashboard_metrics_by_sector",
-      "fields": {
-        "country_code": "country_code",
-        "sector": "sector",
-        "table_name": "table_name",
-        "count": "count"
-      },
-      "limit": 1000
-    },
-    "job_family": {
-      "table": "Betty · agg_job_family_structure",
-      "fields": {
-        "country_code": "country_code",
-        "sector": "sector",
-        "group_to_family": "group_to_family",
-        "family_to_profile": "family_to_profile",
-        "total": "total",
-        "other_group_count": "other_group_count",
-        "other_family_count": "other_family_count",
-        "other_profile_count": "other_profile_count",
-        "partial": "partial"
-      },
-      "limit": 1000
-    },
-    "composition": {
-      "table": "Betty · agg_landscape_composition",
-      "fields": {
-        "country_code": "country_code",
-        "sector": "sector",
-        "country_rows": "country_rows",
-        "service_rows": "service_rows",
-        "worker_type_rows": "worker_type_rows",
-        "role_family_rows": "role_family_rows",
-        "job_family_group_rows": "job_family_group_rows"
-      },
-      "limit": 1000
-    },
     "data_quality_by_source": {
       "table": "Betty · agg_data_quality_by_source_family",
       "fields": {
@@ -84,10 +34,6 @@
   },
   "apps": {
     "betty_dashboard": [
-      "scope_rollup",
-      "metrics",
-      "job_family",
-      "composition",
       "data_quality_by_source",
       "source_freshness"
     ]

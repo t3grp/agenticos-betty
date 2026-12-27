@@ -86,6 +86,8 @@ def test_deployer_gateway_overlay_survives_a_target_that_predates_the_file(
 ) -> None:
     for name in ("docker-compose-prod.yml", "docker-compose-prod.traefik.yml"):
         shutil.copy2(ROOT / name, tmp_path / name)
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "backend" / ".env").write_text("")
     assert not (tmp_path / "docker-compose.project-filesystem.yml").exists()
     source = (ROOT / "scripts/deploy.sh").read_text()
     start = source.index('FILESYSTEM_GATEWAY="$(env_value')

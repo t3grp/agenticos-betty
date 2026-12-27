@@ -8,22 +8,28 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Maximize2, MessagesSquare, Minimize2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui";
 import { useRoomThread } from "@/hooks/use-room-thread";
 import { useRoomThreadActions } from "@/hooks/use-room-thread-actions";
 import { useMessageJump } from "@/hooks/use-message-jump";
-import { useRoomDraft } from "@/hooks/use-room-draft";
+import { useRoomDraft, useRoomDraftReply } from "@/hooks/use-room-draft";
 import { useTenantId } from "@/hooks/use-organizations";
 import { useAgents } from "@/hooks/use-agents";
+import { useFollowContent } from "@/hooks/use-follow-content";
+import { useReaderScrolledUp } from "@/hooks/use-reader-scrolled-up";
 import { conversationMessageToChatMessage } from "@/lib/conversation-to-chat";
 import { dockedPlan } from "@/lib/plan-state";
 import { getErrorMessage } from "@/lib/api-error";
+import { cn } from "@/lib/utils";
 import { useAuthStore, useChatStore, useConversationStore } from "@/stores";
+import { useRoomLayoutStore } from "@/stores/room-layout-store";
+import type { ChatMessage, ChatPerson, MessageReply } from "@/types";
 import { MessageList, type MessagePinActions } from "./message-list";
 import { PinnedMessages, type PinnedMessageTarget } from "./pinned-messages";
 import { MessageJumpNotice } from "./message-jump-notice";
@@ -32,6 +38,11 @@ import { PlanStrip } from "./plan-strip";
 import { RoomComposer } from "./team-room-composer";
 import { RoomRoutingPanel } from "./room-routing-panel";
 import { RoomThreadContextPanel } from "./room-thread-context-panel";
+import { TypingIndicator } from "./typing-indicator";
+import { ChatInput } from "./chat-input";
+import { ChatPanelHeader, ChatSidePanel } from "./chat-side-panel";
+import { useChatWorkspace } from "./chat-workspace-context";
+import { RoomThreadsContext, type RoomThreads } from "./room-threads";
 
 const OVERLAY_QUERY = "(max-width: 1023px)";
 
@@ -41,7 +52,7 @@ function subscribeOverlay(onChange: () => void): () => void {
   return () => media.removeEventListener("change", onChange);
 }
 
-export function RoomThreadPanel({
+function ProjectRoomThreadPanel({
   conversationId,
   conversationTitle = "",
   isRoom: roomMode,
@@ -84,7 +95,11 @@ export function RoomThreadPanel({
   const { agents } = useAgents({ includeArchived: true });
   const query = useRoomThread(conversationId, rootId);
   const threadActions = useRoomThreadActions(conversationId, rootId);
-  const draft = useRoomDraft(conversationId, rootId);
+  // Not useRoomDraft: that subscribes this panel to the draft, so every
+  // keystroke re-rendered the whole thread - transcript, routing, context -
+  // where the main room re-renders only its composer. The draft lives in
+  // ThreadRoomComposer below; the panel only sets the reply target.
+  const setReply = useRoomDraftReply(conversationId, rootId);
   const accountId = useAuthStore((state) => state.user?.id ?? null);
   const tenantId = useTenantId();
   const selectionVersion = useConversationStore((state) => state.selectionVersion);
@@ -456,7 +471,7 @@ export function RoomThreadPanel({
                       canReactToRoomMessages={canPost}
                       threadRootPreview
                       allowReply={canPost}
-                      onReply={draft.setReply}
+                      onReply={setReply}
                       onTogglePin={messagePinActions?.togglePin}
                       pinPending={messagePinActions?.pendingMessageId === preview.id}
                       agent={agents.find((agent) => agent.id === preview.agentId)}
@@ -502,7 +517,7 @@ export function RoomThreadPanel({
                   messages={messages}
                   roomReactionsEnabled={reactionsEnabled}
                   canReactToRoomMessages={canPost}
-                  onReply={draft.setReply}
+                  onReply={setReply}
                   allowReply={canPost}
                   messagePinActions={messagePinActions}
                 />
@@ -514,13 +529,11 @@ export function RoomThreadPanel({
                 {actions?.(!canPost)}
                 <PlanStrip plan={plan} live={isProcessing} />
                 {isRoom && canPost ? (
-                  <RoomComposer
+                  <ThreadRoomComposer
                     conversationId={conversationId}
                     allowLead={projectId !== null}
-                    readOnly={false}
+                    rootId={rootId}
                     onTyping={onTyping}
-                    draft={draft}
-                    threadRootMessageId={rootId}
                   />
                 ) : (
                   <p className="text-muted-foreground p-3 text-center text-xs">{t("readOnly")}</p>
@@ -531,5 +544,201 @@ export function RoomThreadPanel({
         </aside>
       </DialogPrimitive.Content>
     </DialogPrimitive.Root>
+  );
+}
+
+/**
+ * The thread draft's owner, mirroring TeamRoomComposer in the main room:
+ * a keystroke re-renders this leaf (queue and form) and nothing above it.
+ */
+function ThreadRoomComposer({
+  conversationId,
+  allowLead,
+  rootId,
+  onTyping,
+}: {
+  conversationId: string;
+  allowLead: boolean;
+  rootId: string;
+  onTyping: () => void;
+}) {
+  const draft = useRoomDraft(conversationId, rootId);
+  return (
+    <RoomComposer
+      conversationId={conversationId}
+      allowLead={allowLead}
+      readOnly={false}
+      onTyping={onTyping}
+      draft={draft}
+      threadRootMessageId={rootId}
+    />
+  );
+}
+
+/** Lines stay readable across a whole window: one centred column. */
+const FULL_SCREEN_COLUMN = "mx-auto w-full max-w-4xl";
+
+/**
+ * A room's thread docked beside it (#3902): its first message, the replies under
+ * it, and a composer writing into it. The room stays open and writable
+ * beside it; on a narrow screen, or when the reader asks, the thread takes the
+ * whole of it. `composer` is the room's own, given the thread.
+ */
+function MembershipRoomThreadPanel({
+  root,
+  replies,
+  typing = [],
+  roomAccess,
+  contained,
+  onClose,
+  onAnswer,
+  composer,
+  present,
+  approval,
+}: {
+  root: ChatMessage;
+  replies: ChatMessage[];
+  typing?: ChatPerson[];
+  roomAccess?: Pick<
+    RoomThreads,
+    "myId" | "roomId" | "canModerate" | "people" | "onReaders" | "keep" | "forgetQuotes"
+  >;
+  contained: boolean;
+  onClose: () => void;
+  /** Answer one of the replies, which the composer then quotes. */
+  onAnswer: (reply: MessageReply) => void;
+  composer: ComponentProps<typeof ChatInput>;
+  /** Who has the room open now, by user id. */
+  present: ReadonlySet<string>;
+  /** What an agent's run asked in the thread waits on, as the room draws it. */
+  approval?: RoomThreads["approval"];
+}) {
+  const t = useTranslations("chat.thread");
+  const workspace = useChatWorkspace();
+  // Escape returns to the thread before dismissing it. Keep the editor mounted.
+  const [fullScreen, setFullScreen] = useState(false);
+  const leaveFullScreen = useCallback(() => setFullScreen(false), []);
+  const dismiss = workspace?.activePanel ? workspace.close : fullScreen ? leaveFullScreen : onClose;
+  const threadWidth = useRoomLayoutStore((state) => state.threadWidth);
+  const setThreadWidth = useRoomLayoutStore((state) => state.setThreadWidth);
+  const FullScreenIcon = fullScreen ? Minimize2 : Maximize2;
+  const dropArea = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const scrolledUp = useRef(false);
+  const readingHistory = useCallback(() => scrolledUp.current, []);
+  useReaderScrolledUp(scroller, scrolledUp);
+  useFollowContent(scroller, content, readingHistory);
+
+  function sendReply(...args: Parameters<typeof composer.onSend>) {
+    composer.onSend(...args);
+    scrolledUp.current = false;
+    const element = scroller.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }
+
+  // Inside the thread nothing opens another one: a reply to a reply quotes it here.
+  const inThread = useMemo<RoomThreads>(
+    () => ({
+      roomId: roomAccess?.roomId,
+      myId: roomAccess?.myId,
+      people: roomAccess?.people,
+      onReaders: roomAccess?.onReaders,
+      canModerate: roomAccess?.canModerate,
+      keep: roomAccess?.keep,
+      forgetQuotes: roomAccess?.forgetQuotes,
+      replies: () => [],
+      answer: onAnswer,
+      present,
+      approval,
+    }),
+    [present, approval, roomAccess, onAnswer],
+  );
+  // The message heads the thread here, alone: how its run ended is drawn in the
+  // room, under the answer, and alone here it would read as never answered.
+  const heading = useMemo(() => [{ ...root, runFailed: undefined }], [root]);
+  return (
+    <ChatSidePanel
+      label={t("title")}
+      contained={contained}
+      onClose={dismiss}
+      sizing="thread"
+      savedWidth={threadWidth}
+      onWidthChange={setThreadWidth}
+      fullScreen={fullScreen}
+    >
+      {/* The sidebar's shade, not the card's: the room stays the brightest, the
+          thread reads as the column beside it. */}
+      <div ref={dropArea} className="bg-sidebar relative flex min-h-0 flex-1 flex-col">
+        <ChatPanelHeader
+          title={t("title")}
+          icon={<MessagesSquare className="size-4" />}
+          closeLabel={t("close")}
+          onClose={onClose}
+          actions={
+            !contained && (
+              <button
+                type="button"
+                onClick={() => setFullScreen(!fullScreen)}
+                aria-label={t(fullScreen ? "exitFullScreen" : "fullScreen")}
+                title={t(fullScreen ? "exitFullScreen" : "fullScreen")}
+                className={cn(
+                  "text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring size-8 shrink-0 items-center justify-center rounded-lg outline-none focus-visible:ring-2",
+                  // A narrow chat already gives the thread the whole screen.
+                  fullScreen ? "flex" : "hidden @min-[680px]/sources-layout:flex",
+                )}
+              >
+                <FullScreenIcon className="size-4" aria-hidden />
+              </button>
+            )
+          }
+        />
+        <div
+          ref={scroller}
+          data-thread-scroller
+          className="min-h-0 flex-1 scrollbar-thin overflow-y-auto overscroll-contain px-4 py-3"
+        >
+          <div ref={content} className={cn(fullScreen && FULL_SCREEN_COLUMN)}>
+            <RoomThreadsContext value={inThread}>
+              <MessageList messages={heading} />
+              <div className="text-muted-foreground flex items-center gap-3 py-1 text-xs font-medium">
+                {t("replies", { count: replies.length })}
+                <span className="bg-border h-px flex-1" aria-hidden />
+              </div>
+              <MessageList
+                messages={replies}
+                previousTimestamp={root.timestamp}
+                question={root.role === "user" && root.content ? root.content : undefined}
+              />
+            </RoomThreadsContext>
+          </div>
+        </div>
+        {/* The room's own box: a thread is written in the same way the room is. */}
+        <div className={cn("shrink-0 p-3", fullScreen && FULL_SCREEN_COLUMN)}>
+          <TypingIndicator people={typing} />
+          <div className="panel composer-box focus-within:border-foreground/20 rounded-2xl px-2.5 pt-1 pb-0.5 transition-colors">
+            <ChatInput {...composer} dropArea={dropArea} onSend={sendReply} />
+          </div>
+        </div>
+      </div>
+    </ChatSidePanel>
+  );
+}
+
+/**
+ * Two thread panels share this name: the fork's project team-room thread
+ * (named by conversation and root id, read fresh from the server) and the
+ * membership room's thread (#3902, handed its root and replies). The props
+ * say which: only the membership panel is given a `root` message.
+ */
+export function RoomThreadPanel(
+  props:
+    | ComponentProps<typeof ProjectRoomThreadPanel>
+    | ComponentProps<typeof MembershipRoomThreadPanel>,
+) {
+  return "root" in props ? (
+    <MembershipRoomThreadPanel {...props} />
+  ) : (
+    <ProjectRoomThreadPanel {...props} />
   );
 }

@@ -38,7 +38,7 @@ class BeeWriteTableInput(BaseModel):
     plan_status: Literal["ready"]
     stage_ref: str = Field(min_length=1, max_length=64)
     revision: str = Field(min_length=1, max_length=128)
-    checked_at: str = Field(min_length=1)
+    checked_at: datetime | str
 
 
 class BeeWriteTableOutput(BaseModel):
@@ -55,7 +55,9 @@ async def check_resources(db, ctx, config: BaseModel) -> list[tuple[str, str]]:
     return await check_table(db, ctx, config.table, writes=True)
 
 
-def _clock(value: str) -> datetime | None:
+def _clock(value: datetime | str) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else None
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:

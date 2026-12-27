@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import KBDetailPage from "./page";
 import { apiClient } from "@/lib/api-client";
+import { NO_EDITIONS } from "@/test-utils/editions";
 import { DEFAULT_INGESTION_CONFIG } from "@/lib/ingestion-config";
 import type { KnowledgeBaseDetail } from "@/types";
 import { Perm } from "@/types/permissions";
@@ -38,6 +39,7 @@ const COLLECTION: KnowledgeBaseDetail = {
   collection_name: "org handbook",
   scope: "org",
   is_default: false,
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-small",
   embedding_provider: "openrouter",
@@ -53,6 +55,7 @@ const COLLECTION: KnowledgeBaseDetail = {
 };
 
 const opened: string[] = [];
+let finishSecond: (() => void) | undefined;
 
 class FakeXhr {
   status = 202;
@@ -66,7 +69,10 @@ class FakeXhr {
     opened.push(url);
   }
   send() {
-    queueMicrotask(() => this.onload?.());
+    if (opened.length === 2) {
+      this.responseText = JSON.stringify({ id: "doc-10", status: "stored" });
+      finishSecond = () => this.onload?.();
+    } else queueMicrotask(() => this.onload?.());
   }
 }
 
@@ -83,9 +89,12 @@ describe("adding files to a knowledge base", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     opened.length = 0;
+    finishSecond = undefined;
     vi.stubGlobal("XMLHttpRequest", FakeXhr);
     vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
       if (path === "/kb/kb-1/documents/doc-9") return { id: "doc-9", parse_state: null };
+      if (path.includes("/editions")) return NO_EDITIONS;
+      if (path.endsWith("/pages")) return { pages: [] };
       if (path.endsWith("/ingestion")) return { indexing_status: "complete" };
       if (path.includes("/documents")) return { items: [], total: 0 };
       if (path.endsWith("/connectors")) return { items: [] };
@@ -96,6 +105,27 @@ describe("adding files to a knowledge base", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("keeps the active PDF mounted and its pages cached as later uploads finish", async () => {
+    const { container } = await act(async () =>
+      render(<KBDetailPage params={Promise.resolve({ id: "kb-1" })} />, { wrapper }),
+    );
+    await screen.findByRole("heading", { name: "Handbook", level: 1 });
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    fireEvent.change(input, {
+      target: { files: [new File(["a"], "first.pdf"), new File(["b"], "second.pdf")] },
+    });
+    const original = await screen.findByText("original of first.pdf");
+    await waitFor(() => expect(finishSecond).toBeDefined());
+    await act(async () => finishSecond?.());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Remove second.pdf" })).toBeEnabled(),
+    );
+    expect(screen.getByText("original of first.pdf")).toBe(original);
+    expect(
+      vi.mocked(apiClient.get).mock.calls.filter(([path]) => path.endsWith("/pages")),
+    ).toHaveLength(1);
   });
 
   it("stores the file and opens the preview instead of indexing it", async () => {

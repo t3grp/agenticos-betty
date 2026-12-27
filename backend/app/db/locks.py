@@ -39,6 +39,9 @@ class LockScope(IntEnum):
     CONVERSATION_TASKS = 24
     #: Retained copied transcript bytes, serialized through the clone commit.
     CONVERSATION_FORK_STORAGE_PER_ORG = 31
+    # Room writes take the room row first, then serialize the retained byte total.
+    ROOM_POST_STORAGE_PER_ORG = 50
+    ROOM_CREATION_PER_ORG = 51
     CONNECTED_ACCOUNTS = 25
     MCP_OAUTH_CLIENTS_PER_ORG = 39
     #: Resumable transfers serialize request replay and open-operation ceilings.
@@ -52,6 +55,8 @@ class LockScope(IntEnum):
     COLLECTION_TEARDOWN = 3
     #: Runtime vector DDL, in its own transaction after a writer holds its target.
     COLLECTION_DDL = 30
+    #: Serialize in-place chunk refreshes with removal of the same vector id.
+    VECTOR_DOCUMENT = 47
     #: Which of a member's accounts on one service is the default. The partial
     #: unique index allows one, and the write is read-then-clear-then-set - so
     #: two nominations racing each found no sibling to clear and both set it.
@@ -166,6 +171,20 @@ class LockScope(IntEnum):
     #: A member's Dropbox hold: a Save and the delayed revoke of an unsaved grant take
     #: it, so a grant being saved is never revoked under it.
     DROPBOX_HOLD_PER_MEMBER = 44
+    #: The file-storage bytes one organization's table imports hold: a start reads
+    #: the total and then reserves its file, so two starts must not read it together.
+    TABLE_IMPORT_STAGING_PER_ORG = 45
+    #: An agent's app names being handed out: a save that finds a free name holds
+    #: it until it commits, so a second save with the same title cannot find the
+    #: same one and republish the first save's app instead of making its own.
+    ARTIFACT_NAMES_PER_AGENT = 46
+    #: File bytes, previews and file count across all Apps in one organization.
+    ARTIFACT_FILES_PER_ORG = 48
+    #: Creation and autosave share one allowance for Apps with draft history.
+    ARTIFACT_DRAFTS_PER_ORG = 49
+    #: One person's Overview: two looks at once would each find the same chat waiting
+    #: and both tell them about it.
+    OVERVIEW_PER_PERSON = 52
 
 
 def _key(subject: UUID) -> int:

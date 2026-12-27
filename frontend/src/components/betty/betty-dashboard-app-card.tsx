@@ -16,7 +16,7 @@ export function BettyDashboardAppCard() {
   return (
     <Card className="peek-card group hover:border-foreground/20 relative flex h-full flex-col overflow-hidden">
       <Link
-        href={ROUTES.BETTY}
+        href={ROUTES.BETTY_APP}
         className="focus-visible:ring-ring absolute inset-0 rounded-2xl outline-none focus-visible:ring-2"
         aria-label={tc("openNamed", { name: title })}
       />

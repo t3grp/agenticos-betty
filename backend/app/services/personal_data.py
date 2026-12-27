@@ -36,7 +36,13 @@ from app.core.memory_keys import person_owner_key
 from app.db.locks import LockScope, hold_subject
 from app.db.models.notification import Notification
 from app.db.models.virtual_table import VirtualTableSchemaVersion
-from app.repositories import oidc_username_repo, personal_data_repo, user_repo
+from app.repositories import (
+    message_reaction_repo,
+    oidc_username_repo,
+    personal_data_repo,
+    run_outcome_repo,
+    user_repo,
+)
 from app.repositories import personal_context as context_repo
 from app.schemas.personal_data import (
     ChatGPTRegistrationRead,
@@ -61,6 +67,7 @@ from app.schemas.personal_data import (
 from app.schemas.personal_model_key import PersonalModelGenerationRead, PersonalModelKeyRead
 from app.services.dataset import redact_credentials
 from app.services.mfa import require_organization_session
+from app.services.tool_visibility import view_exported_call
 
 logger = logging.getLogger(__name__)
 
@@ -75,8 +82,11 @@ _TOOL_CALL_FIELDS = (
     "script_calls",
     "status",
     "started_at",
+    "ui_visibility",
 )
 _RATING_FIELDS = ("id", "message_id", "rating", "comment", "created_at")
+_REACTION_FIELDS = ("id", "message_id", "emoji", "created_at")
+_OUTCOME_FIELDS = ("id", "run_id", "label", "verdict", "value", "note", "observed_at", "created_at")
 _VERDICT_FIELDS = ("id", "dataset_id", "case_id", "human_passed", "human_note", "reviewed_at")
 _SCORED_ANSWER_FIELDS = ("id", "dataset_id", "case_id", "run_id", "answer", "created_at")
 _SESSION_FIELDS = ("id", "device_name", "device_type", "ip_address", "created_at", "last_used_at")
@@ -104,6 +114,7 @@ _CLAIM_FIELDS = (
 _IDENTITY_FIELDS = ("id", "platform", "platform_user_id", "platform_username", "server_url")
 _COMMAND_FIELDS = ("id", "name", "prompt", "created_at")
 _LAYOUT_FIELDS = ("id", "organization_id", "entries", "updated_at")
+_STATUS_FIELDS = ("organization_id", "state", "until", "text", "updated_at")
 # Which site, where and when - never `sealed_state`, which is their live session
 # on that site and would make the export a key to it.
 _SIGN_IN_FIELDS = ("id", "organization_id", "site", "created_at", "last_used_at")
@@ -165,6 +176,8 @@ _SUGGESTION_FIELDS = (
     "decided_at",
 )
 
+_OVERVIEW_GROUP_FIELDS = ("id", "organization_id", "name", "reason", "created_at")
+
 _WATCH_FIELDS = (
     "id",
     "organization_id",
@@ -212,6 +225,7 @@ _PROFILE_FIELDS = (
     "about",
     "working_hours",
     "proactive_opt_out",
+    "calendar_presence",
 )
 
 
@@ -301,13 +315,13 @@ class PersonalDataService:
     async def _work_context(self, user_id: UUID) -> list[dict[str, JsonValue]]:
         from pydantic import TypeAdapter
 
-        from app.services.access import member_context
+        from app.services.authz import PrincipalService
         from app.services.conversation import ConversationService
 
         result: list[dict[str, JsonValue]] = []
         for row in await context_repo.for_user(self.db, user_id=user_id):
-            ctx = await member_context(
-                self.db, organization_id=row.organization_id, user_id=user_id
+            ctx = await PrincipalService(self.db).for_member(
+                organization_id=row.organization_id, user_id=user_id
             )
             if ctx is None:
                 continue
@@ -364,7 +378,9 @@ class PersonalDataService:
             await personal_data_repo.conversations_of(self.db, user_id)
         )
         conversation_ids = [conversation.id for conversation in conversations]
-        await self._refuse_if_too_large(conversation_ids, user_id=user_id)
+        # A patch belongs to a conversation and has no author to filter on.
+        coding_ids = [chat.id for chat in conversations if chat.kind != "room"]
+        await self._refuse_if_too_large(conversation_ids, coding_ids, user_id=user_id)
         messages = await personal_data_repo.messages_in(self.db, conversation_ids, user_id=user_id)
         profile = personal_data_repo.as_rows([user], _PROFILE_FIELDS)[0]
         profile["id"] = str(user.id)
@@ -410,7 +426,7 @@ class PersonalDataService:
             coding_task_changes=[
                 CodingTaskChangeExport.model_validate(row)
                 for row in await content_mfa.rows(
-                    await personal_data_repo.coding_changes_in(self.db, conversation_ids)
+                    await personal_data_repo.coding_changes_in(self.db, coding_ids)
                 )
             ],
             outcomes=[
@@ -471,17 +487,28 @@ class PersonalDataService:
             profile=profile,
             conversations=personal_data_repo.as_rows(conversations, _CONVERSATION_FIELDS),
             messages=personal_data_repo.as_rows(messages, _MESSAGE_FIELDS),
-            tool_calls=personal_data_repo.as_rows(
-                await personal_data_repo.tool_calls_in(
-                    self.db, [message.id for message in messages]
-                ),
-                _TOOL_CALL_FIELDS,
-            ),
+            tool_calls=[
+                exported
+                for row in personal_data_repo.as_rows(
+                    await personal_data_repo.tool_calls_in(
+                        self.db, [message.id for message in messages]
+                    ),
+                    _TOOL_CALL_FIELDS,
+                )
+                if (exported := view_exported_call(row)) is not None
+            ],
             memberships=await content_mfa.memberships(
                 await personal_data_repo.memberships_of(self.db, user_id)
             ),
             personal_work_context=await content_mfa.work_context(await self._work_context(user_id)),
             ratings=personal_data_repo.as_rows(ratings, _RATING_FIELDS),
+            reactions=personal_data_repo.as_rows(
+                await message_reaction_repo.of_user(self.db, user_id), _REACTION_FIELDS
+            ),
+            run_outcomes=personal_data_repo.as_rows(
+                await content_mfa.rows(await run_outcome_repo.reported_by(self.db, user_id)),
+                _OUTCOME_FIELDS,
+            ),
             case_verdicts=personal_data_repo.as_rows(
                 await content_mfa.rows(await personal_data_repo.verdicts_of(self.db, user_id)),
                 _VERDICT_FIELDS,
@@ -525,6 +552,9 @@ class PersonalDataService:
             ),
             dashboard_layouts=personal_data_repo.as_rows(
                 await personal_data_repo.dashboard_layouts_of(self.db, user_id), _LAYOUT_FIELDS
+            ),
+            statuses=personal_data_repo.as_rows(
+                await personal_data_repo.statuses_of(self.db, user_id), _STATUS_FIELDS
             ),
             notifications=personal_data_repo.as_rows(
                 await content_mfa.notifications(
@@ -587,6 +617,12 @@ class PersonalDataService:
                 await content_mfa.rows(await personal_data_repo.watches_of(self.db, user_id)),
                 _WATCH_FIELDS,
             ),
+            overview_groups=personal_data_repo.as_rows(
+                await content_mfa.rows(
+                    await personal_data_repo.overview_groups_of(self.db, user_id)
+                ),
+                _OVERVIEW_GROUP_FIELDS,
+            ),
         )
 
         details: dict[str, Any] = {
@@ -606,7 +642,9 @@ class PersonalDataService:
         )
         return export
 
-    async def _refuse_if_too_large(self, conversation_ids: list[UUID], *, user_id: UUID) -> None:
+    async def _refuse_if_too_large(
+        self, conversation_ids: list[UUID], coding_ids: list[UUID], *, user_id: UUID
+    ) -> None:
         """Refuse an export this process would have to hold in memory whole.
 
         The document is assembled and serialized in one response and
@@ -626,8 +664,8 @@ class PersonalDataService:
                 `PERSONAL_DATA_EXPORT_MAX_CHARS`, naming both numbers so an
                 operator can act on it.
         """
-        size = await personal_data_repo.export_size(self.db, conversation_ids)
-        size += await personal_data_repo.coding_change_export_size(self.db, conversation_ids)
+        size = await personal_data_repo.export_size(self.db, conversation_ids, user_id=user_id)
+        size += await personal_data_repo.coding_change_export_size(self.db, coding_ids)
         size += await personal_data_repo.routine_answer_export_size(self.db, user_id)
         size += await personal_data_repo.routine_device_wait_export_size(self.db, user_id)
         size += await personal_data_repo.routine_health_export_size(self.db, user_id)
@@ -735,6 +773,7 @@ class PersonalDataService:
         gap_reasons = await personal_data_repo.clear_gap_reasons_of(self.db, user_id)
         scored_answers = await personal_data_repo.purge_scored_answers_of(self.db, user_id)
         case_proposals = await personal_data_repo.delete_case_proposals_of(self.db, user_id)
+        table_authorship = await personal_data_repo.forget_table_authorship_of(self.db, user_id)
         # Last: which runs answered them through a chat account is read through the link.
         identities = await personal_data_repo.purge_identities_of(self.db, user_id)
         purged = PersonalDataPurge(
@@ -755,6 +794,7 @@ class PersonalDataService:
             knowledge_gap_reasons=gap_reasons,
             scored_answers=scored_answers,
             case_proposals=case_proposals,
+            table_authorship=table_authorship,
         )
         if any(purged.model_dump().values()):
             logger.info(

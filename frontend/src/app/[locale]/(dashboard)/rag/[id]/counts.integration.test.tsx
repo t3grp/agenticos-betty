@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import KBDetailPage from "./page";
 import { apiClient } from "@/lib/api-client";
+import { NO_EDITIONS } from "@/test-utils/editions";
 import { DEFAULT_INGESTION_CONFIG } from "@/lib/ingestion-config";
 import type { KBDocument, KBIngestion, KnowledgeBase } from "@/types";
 import { Perm } from "@/types/permissions";
@@ -56,6 +57,7 @@ const COLLECTION: KnowledgeBase = {
   collection_name: "org_handbook",
   scope: "org",
   is_default: false,
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-small",
   embedding_provider: "openrouter",
@@ -117,6 +119,7 @@ const SECOND_PAGE = Array.from({ length: 3 }, (_, i) => document_(3 + i, 4));
  */
 function serve({ total = 57 } = {}) {
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+    if (path.includes("/editions")) return NO_EDITIONS;
     if (path.includes("/documents")) {
       const skip = Number(new URL(path, "http://x").searchParams.get("skip"));
       return { items: skip === 0 ? FIRST_PAGE : SECOND_PAGE, total };
@@ -145,46 +148,33 @@ async function mount() {
   await screen.findByRole("heading", { name: "Handbook", level: 1 });
 }
 
-describe("the counts under a collection's title", () => {
+describe("the Documents tab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     serve();
   });
 
-  it("states what the collection holds, not what the table fetched", async () => {
+  it("shows a single numeric total beside the tab name across pages", async () => {
     await mount();
-
-    expect(screen.getByText("57 documents")).toBeVisible();
-    expect(screen.queryByText("3 documents")).toBeNull();
-  });
-
-  it("does not climb when a second page is loaded", async () => {
-    await mount();
-
-    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
-
-    // The second page really arrived - without this the assertion below would
-    // pass against a button that did nothing.
+    const tab = screen.getByRole("tab", { name: "Documents" });
+    expect(tab).toHaveAccessibleDescription("57 documents");
+    expect(tab).toHaveTextContent("57");
+    expect(screen.queryByText("57 documents")).toBeNull();
+    expect(screen.queryByText(/vectors/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(await screen.findByText("handbook-5.pdf")).toBeVisible();
-    expect(screen.getByText("57 documents")).toBeVisible();
-    expect(screen.queryByText("6 documents")).toBeNull();
+    expect(screen.queryByText("handbook-0.pdf")).toBeNull();
+    expect(screen.getByText("2 / 3")).toBeVisible();
+    expect(tab).toHaveTextContent("57");
   });
 
-  it("says a partial vector sum is only of what is loaded", async () => {
-    // Three documents of four chunks, out of fifty-seven documents. Twelve is
-    // the honest number for the three; it is not the collection's, and the page
-    // has nothing that would let it claim otherwise.
-    await mount();
-
-    expect(screen.getByText("12 vectors in the documents loaded")).toBeVisible();
-  });
-
-  it("states the vector sum plainly once every document is loaded", async () => {
-    // Nothing left to page in, so the sum over the table *is* the collection's.
+  it("keeps the count on the tab when every document fits on one page", async () => {
     serve({ total: 3 });
     await mount();
-
-    expect(screen.getByText("12 vectors")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Documents" })).toHaveAccessibleDescription(
+      "3 documents",
+    );
+    expect(screen.queryByText(/vectors/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
   });
 });

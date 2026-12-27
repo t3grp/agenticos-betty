@@ -40,6 +40,7 @@ from app.db.models.user import User
 from app.db.models.workflow_run import WorkflowRun, WorkflowRunStatus
 from app.repositories import agent_repo
 from app.services.agent_registry import AgentRegistryService
+from app.services.rag.document_lookup import Reading
 from app.services.rag.models import SearchResult
 from app.services.workflow_agents import WorkflowAgentService
 from app.workflows.contracts.io import Binding, LiteralValue, NodeOutputRef
@@ -47,6 +48,7 @@ from app.workflows.graph.errors import GraphValidationError
 from app.workflows.graph.model import Edge, NodeInstance, NodePosition, WorkflowGraph
 from app.workflows.graph.validate import validate_graph
 from app.workflows.nodes.knowledge_search import _handler as search_handler
+from tests.authority_blocks import is_framework_text
 from tests.integration.workflow_run_support import (
     SeededRun,
     drive,
@@ -54,6 +56,7 @@ from tests.integration.workflow_run_support import (
     seed_member,
     seed_run,
 )
+from tests.retrieval_fakes import reads_everything
 
 pytestmark = pytest.mark.anyio
 
@@ -87,7 +90,7 @@ class _Model:
                             continue
                         if not isinstance(content, str):
                             continue
-                        if part.part_kind == "user-prompt":
+                        if part.part_kind == "user-prompt" and not is_framework_text(content):
                             self.prompts.append(content)
                         elif part.part_kind == "system-prompt":
                             self.instructions.append(content)
@@ -429,6 +432,9 @@ async def test_a_question_is_answered_through_retrieval_and_an_agent(
         async def resolve_scope(self, name: str, organization_id: uuid.UUID) -> str:
             return name
 
+        async def reading(self, scopes: Any, **asked: Any) -> Reading:
+            return await reads_everything(scopes, **asked)
+
         async def retrieve(self, **_kwargs: Any) -> list[SearchResult]:
             return [
                 SearchResult(
@@ -624,13 +630,32 @@ async def test_an_image_reaches_the_agent_as_a_picture(engine: AsyncEngine, mode
     assert recorder.prompts == ["Score this lead"]
 
 
-async def test_a_document_is_not_an_attachment_an_agent_is_shown(
-    engine: AsyncEngine, model, tmp_path
-):
+async def test_a_pdf_attachment_is_read_for_the_agent(engine: AsyncEngine, model, tmp_path):
+    """#540: Document Extraction binds an upload straight to the agent, so a
+    PDF's text layer must reach the prompt instead of failing the step."""
+    import pymupdf
+
+    recorder = model("Total is 42.")
+    held: list[Any] = []
+    seeded = await _setup(engine, _with_attachments(held))
+    document = pymupdf.open()
+    document.new_page().insert_text((72, 72), "Invoice INV-1 Total 42")
+    storage, ref = await _picture(engine, seeded, tmp_path, document.tobytes(), "application/pdf")
+    seeded = await _bind_attachment(seeded, held[0], ref)
+
+    with patch("app.workflows.files.get_file_storage", return_value=storage):
+        run = await drive(seeded)
+
+    assert run.status == WorkflowRunStatus.SUCCEEDED.value
+    (prompt,) = recorder.prompts
+    assert "Invoice INV-1 Total 42" in prompt
+
+
+async def test_an_unreadable_document_is_not_an_attachment(engine: AsyncEngine, model, tmp_path):
     model("unused")
     held: list[Any] = []
     seeded = await _setup(engine, _with_attachments(held))
-    storage, ref = await _picture(engine, seeded, tmp_path, b"%PDF-1.7", "application/pdf")
+    storage, ref = await _picture(engine, seeded, tmp_path, b"plain", "text/plain")
     seeded = await _bind_attachment(seeded, held[0], ref)
 
     with patch("app.workflows.files.get_file_storage", return_value=storage):

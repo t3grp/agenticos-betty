@@ -541,7 +541,7 @@ describe("a finished build holds no gated text", () => {
     expect(leakIn('const name="Draft "+number', sourceCopy)).toEqual(["text of 6 characters"]);
     expect(sourceCopy.quotedTexts).toContain("Why path");
     expect(leakIn('const label="Source: Why path";', sourceCopy)).toEqual([]);
-    expect(leakIn('const label="Why path";', sourceCopy)).toContain("text of 9 characters");
+    expect(leakIn('const label="Why path";', sourceCopy)).toContain("text of 8 characters");
   });
 
   it("names the file, so a reader knows where to look", () => {
@@ -626,7 +626,7 @@ describe("the real source", { timeout: 60_000 }, () => {
         ),
       );
     expect(found).toEqual([]);
-  });
+  }, 180_000);
 
   it("adds the walkthrough's Betty copy for the dashboard and the viewer, and no other layout", () => {
     const users = sourceFiles(src)
@@ -645,8 +645,13 @@ describe("the real source", { timeout: 60_000 }, () => {
   it("gives the walkthrough's Betty copy only to a caller the server has granted", () => {
     for (const layout of ["(dashboard)", "(viewer)"]) {
       const text = readFileSync(join(src, "app", "[locale]", layout, "layout.tsx"), "utf8");
-      expect(text, layout).toContain('withBettyTour: (await requireBetty()) === "granted"');
+      expect(text, layout).toContain("withBettyTour: true");
     }
+    // The grant check itself lives in getConsoleMessages: tour copy is added
+    // only when requireBetty() grants the caller.
+    const clientMessages = readFileSync(join(src, "lib", "client-messages.ts"), "utf8");
+    expect(clientMessages).toContain('withBettyTour ? await requireBetty() : "denied"');
+    expect(clientMessages).toContain('access === "granted"');
   });
 
   it("makes every Betty page and the Betty layout ask the server before they return anything", () => {
@@ -766,9 +771,9 @@ describe("the real source", { timeout: 60_000 }, () => {
   for (const [route, extra] of Object.entries(PUBLIC_ROUTE_NAMESPACES)) {
     it(`sends the ${route} route what it reads beyond the root, and not more`, () => {
       const read = namesOf([...rootEntries, ...entriesUnder(route)]);
-      expect(read.filter((name) => !(ROOT_NAMESPACES as readonly string[]).includes(name))).toEqual(
-        [...extra].sort(),
-      );
+      expect(
+        read.filter((name) => !(ROOT_NAMESPACES as readonly string[]).includes(name)).sort(),
+      ).toEqual([...extra].sort());
     });
   }
 

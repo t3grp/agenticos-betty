@@ -10,35 +10,30 @@ import {
   type AggregateCell,
   type AggregateRow,
   type AggregateTable,
-  type PanelReason,
-  type PanelStatus,
 } from "./native-aggregate";
 import { fetchInsightCards } from "./tables-source";
 import type { BettyInsight } from "./types";
 
-export type InternalPanel = { id: string; status: PanelStatus; reason: PanelReason | null };
-
 /**
- * Every panel of betty-next's Source Controls page (`/internal`, fed by `fetchInternalContext`
- * at a62994725), in the order the Batch 2 contract lists them. Row-level panels are `gated`
- * on #100, as the M16 panels are, and their counts appear as aggregates beside them.
+ * The Source Controls panels, in page order. The held ones list single records, which this view
+ * does not read: their counts appear in the panels beside them.
  */
-export const INTERNAL_PANELS: readonly InternalPanel[] = [
-  { id: "answers.questions", status: "partial", reason: "substitution" },
-  { id: "cards.summary", status: "partial", reason: "rowText" },
-  { id: "cards.rows", status: "gated", reason: "gated" },
-  { id: "evidence.links", status: "gated", reason: "gated" },
-  { id: "evidence.coverage", status: "ported", reason: null },
-  { id: "evidence.validation", status: "ported", reason: null },
-  { id: "evidence.type", status: "ported", reason: null },
-  { id: "evidence.source", status: "ported", reason: null },
-  { id: "requirements.skills", status: "gated", reason: "gated" },
-  { id: "requirements.priority", status: "ported", reason: null },
-  { id: "requirements.horizon", status: "ported", reason: null },
-  { id: "quality.byFamily", status: "partial", reason: "suppression" },
-  { id: "freshness.byFamily", status: "ported", reason: null },
-  { id: "pending.notOnPage", status: "gap", reason: "producer" },
-];
+export const INTERNAL_PANELS = [
+  "answers.questions",
+  "cards.summary",
+  "cards.rows",
+  "evidence.links",
+  "evidence.coverage",
+  "evidence.validation",
+  "evidence.type",
+  "evidence.source",
+  "requirements.skills",
+  "requirements.priority",
+  "requirements.horizon",
+  "quality.byFamily",
+  "freshness.byFamily",
+] as const;
+export type InternalPanelId = (typeof INTERNAL_PANELS)[number];
 
 export const INTERNAL_TABLE_IDS = [
   "cards.summary",

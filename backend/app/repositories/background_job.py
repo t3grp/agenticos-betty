@@ -253,7 +253,8 @@ def _finished_payload(terminal: ColumnElement[bool]) -> ColumnElement[dict[str, 
     """Drop what a finished job must not keep.
 
     A reply keeps its delivery identity and fences but not the duplicate answer
-    bodies; a Dropbox grant retirement keeps its ids but not the sealed grant.
+    bodies; a Dropbox grant retirement keeps its ids but not the sealed grant; a
+    lesson from a person's edit keeps where the draft was but not their text.
     """
     return case(
         (
@@ -267,6 +268,10 @@ def _finished_payload(terminal: ColumnElement[bool]) -> ColumnElement[dict[str, 
         (
             (BackgroundJob.kind == "deferred-whatsapp-reply") & terminal,
             BackgroundJob.payload.op("||")({"text": "", "chat_id": "", "reply_to": ""}),
+        ),
+        (
+            (BackgroundJob.kind == "learn-from-correction") & terminal,
+            BackgroundJob.payload.op("||")({"text": ""}),
         ),
         else_=BackgroundJob.payload,
     )
@@ -451,6 +456,8 @@ _RESCUE = text(
         ) THEN payload || '{"output":"","tool_calls":[],"generated_files":[]}'::jsonb
         WHEN kind = 'retire-dropbox-grant' AND attempts >= max_attempts
             THEN payload || '{"sealed":""}'::jsonb
+        WHEN kind = 'learn-from-correction' AND attempts >= max_attempts
+            THEN payload || '{"text":""}'::jsonb
         ELSE payload END
     WHERE id IN (
         SELECT id FROM background_jobs
@@ -535,6 +542,16 @@ async def mark_settled(db: AsyncSession, job_id: UUID) -> None:
         .where(BackgroundJob.id == job_id, BackgroundJob.settled_at.is_(None))
         .values(settled_at=func.now())
     )
+
+
+async def active_for_dedupe_key(db: AsyncSession, dedupe_key: str) -> bool:
+    """Whether a queued or running job holds `dedupe_key` now, read without waiting."""
+    result = await db.execute(
+        select(BackgroundJob.id)
+        .where(BackgroundJob.dedupe_key == dedupe_key, BackgroundJob.status.in_(ACTIVE_STATUSES))
+        .limit(1)
+    )
+    return result.scalar_one_or_none() is not None
 
 
 async def _active_with_key(db: AsyncSession, dedupe_key: str) -> bool:
@@ -974,7 +991,14 @@ async def retained_payload_usage(
 
 
 def _api_run_identity(job: RunAgent) -> ColumnElement[bool]:
-    """An issuer's other key (or session) must not drive this credential's tools."""
+    """An issuer's other key (or session) must not drive this credential's tools.
+
+    The actor context is part of it too: a correction is only steered into a run
+    admitted under the same impersonation state, so a correction an administrator
+    queued while impersonating the member never joins a run the member asked for
+    themselves, or the other way round (#4267). A payload queued before the flag
+    existed carries none, which is not impersonated.
+    """
     return (
         (BackgroundJob.kind == RUN_AGENT.kind)
         & (BackgroundJob.organization_id == job.organization_id)
@@ -987,6 +1011,10 @@ def _api_run_identity(job: RunAgent) -> ColumnElement[bool]:
             job.model_dump(
                 mode="json", include={"agent_id", "user_id", "api_key_id", "environment_id"}
             )
+        )
+        & (
+            func.coalesce(BackgroundJob.payload["impersonated"].astext, "false")
+            == ("true" if job.impersonated else "false")
         )
     )
 

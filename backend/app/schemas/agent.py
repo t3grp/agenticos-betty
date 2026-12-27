@@ -26,6 +26,8 @@ from app.db.models.agent import AgentKind
 from app.db.models.agent_run import PartialReason, RunStatus
 from app.db.models.resource_grant import Visibility
 from app.schemas.base import BaseSchema
+from app.schemas.conversation import ChatPerson
+from app.schemas.mcp_connection import McpPersonalField
 from app.schemas.promotion_gate import PromotionOverrideRead
 from app.schemas.resource_grant import AudienceChoice
 
@@ -250,6 +252,10 @@ class AgentRead(BaseSchema):
             "endpoints answer with the default rather than paying a count nobody reads."
         ),
     )
+    my_departments: list[str] = Field(
+        default_factory=list,
+        description="Departments the current member belongs to that have a grant on this resource.",
+    )
     shared_groups: list[str] = Field(
         default_factory=list,
         description=(
@@ -291,6 +297,13 @@ class AgentRead(BaseSchema):
         description=(
             "The explicit context window in tokens, set in the published compaction binding. "
             "Null when the binding leaves the window to the model. Filled by the listing."
+        ),
+    )
+    hides_tool_calls: bool = Field(
+        default=False,
+        description=(
+            "Whether the published version hides some tool calls from the people using it. "
+            "Asking about every tool then needs permission to view the configuration."
         ),
     )
     can_view_configuration: bool = False
@@ -418,6 +431,13 @@ class AgentCard(BaseSchema):
     can_edit: bool = False
     can_publish: bool = False
     can_view_configuration: bool
+    hides_tool_calls: bool = Field(
+        default=False,
+        description=(
+            "Whether the published version hides some tool calls from the people using it. "
+            "Asking about every tool then needs permission to view the configuration."
+        ),
+    )
     starters: list[str] = Field(default_factory=list)
 
 
@@ -696,11 +716,7 @@ class AgentVersionRead(BaseSchema):
     published_by_user_id: UUID | None = None
     published_by_email: str | None = Field(
         default=None,
-        description=(
-            "Who published it. A uuid answers 'who changed this' with another "
-            "question; null means that account has since left the organization, "
-            "which is itself the answer somebody is looking for."
-        ),
+        description="Publisher email, or null without members:view or a current membership.",
     )
     created_at: datetime | None = None
     overrides: list[PromotionOverrideRead] = Field(
@@ -964,6 +980,9 @@ class McpCatalogCheck(BaseSchema):
 class McpCatalogEntry(BaseSchema):
     """One connectable MCP server, curated, mirrored or custom."""
 
+    personal_fields: tuple[McpPersonalField, ...] = ()
+    field_revision: str | None = None
+
     key: str
     name: str
     description: str
@@ -1079,6 +1098,14 @@ class PlatformMcpTool(BaseSchema):
         description=(
             "Whether every binding asks before it, whatever the binding or the tool's own "
             "approval says; every call requires a fresh human confirmation"
+        ),
+    )
+    waivable: bool = Field(
+        default=False,
+        description=(
+            "Whether a tool that always asks may be set to `never`, which releases it only in "
+            "a conversation with the person the agent runs for; routines, triggers, workflows, "
+            "group chats and delegates still ask"
         ),
     )
     held: bool = Field(
@@ -1233,6 +1260,14 @@ class ParkedCall(BaseSchema):
         default=False,
         description="As `ApprovalRead.may_approve`: whether an approval from the caller is accepted",
     )
+    waits_for: ChatPerson | None = Field(
+        default=None,
+        description=(
+            "The one person whose answer this call waits for: the run's own person, for a "
+            "platform call that always asks. Null when anybody holding `approvals:decide` "
+            "may answer it"
+        ),
+    )
 
 
 class ParkedQuestion(BaseSchema):
@@ -1317,6 +1352,10 @@ class RunStep(BaseSchema):
     tool_name: str
     tool_id: str | None = None
     presentation_kind: Literal["draft", "generic", "platform"] | None = None
+    ui_visibility: Literal["redacted", "private"] | None = Field(
+        default=None,
+        description="How the agent's author hid this call; null for a public call.",
+    )
     args: dict[str, Any] = Field(default_factory=dict)
     result: str | None = Field(
         default=None,
@@ -1335,6 +1374,10 @@ class SettledCall(BaseSchema):
         description="The step a surface already drew, which is the one to update rather than add."
     )
     result: str
+    ui_visibility: Literal["redacted", "private"] | None = Field(
+        default=None,
+        description="How the agent's author hid this call; null for a public call.",
+    )
 
 
 class SettledDelegation(BaseSchema):

@@ -38,11 +38,24 @@ from app.db.vector_tables import (
     is_runtime_vector_table,
     validate_collection_name,
 )
-from app.repositories import collection_teardown_repo, knowledge_base_repo, rag_document_repo
+from app.repositories import (
+    collection_teardown_repo,
+    knowledge_base_repo,
+    rag_document_group_repo,
+    rag_document_repo,
+)
 from app.schemas.rag import RAGDocumentItem, RAGDocumentList
 from app.schemas.token_pricing import TokenPricing
 from app.services.rag._embedding_text import EMBEDDING_TEXT_VERSION, embedding_text
-from app.services.rag.filters import AppScope, RetrievalQuery, RetrievalScope, TenantScope
+from app.services.rag.activity import capture_calls
+from app.services.rag.editions import KnownDocument, OlderEdition, older_editions
+from app.services.rag.filters import (
+    AppScope,
+    DocumentSelection,
+    RetrievalQuery,
+    RetrievalScope,
+    TenantScope,
+)
 from app.services.rag.models import (
     CollectionInfo,
     Document,
@@ -87,6 +100,17 @@ def _document_is_unaddressed(doc: DocumentInfo) -> bool:
 _PORTABLE_CHUNK_METADATA = TypeAdapter(dict[str, JsonValue])
 
 
+def _without_nul(value: Any) -> Any:
+    """Postgres text and jsonb both refuse U+0000; extracted text can carry it."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {_without_nul(key): _without_nul(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_nul(item) for item in value]
+    return value
+
+
 class BaseVectorStore(ABC):
     supports_knowledge_overlay = False
 
@@ -102,7 +126,12 @@ class BaseVectorStore(ABC):
 
     @abstractmethod
     async def insert_document(
-        self, collection_name: str, document: Document, scope: VectorScope
+        self,
+        collection_name: str,
+        document: Document,
+        scope: VectorScope,
+        *,
+        refresh_attempt: int | None = None,
     ) -> None:
         """Write a document's chunks, stamped with the collection's tenant and base.
 
@@ -139,6 +168,29 @@ class BaseVectorStore(ABC):
         organization and hands it to `search`; see the `PgVectorStore`
         implementation for the semantics.
         """
+
+    async def older_editions(
+        self, collection_name: str, scope: RetrievalScope
+    ) -> tuple[OlderEdition, ...]:
+        """The stored documents a normal search of this scope leaves out for a newer edition.
+
+        Asked on every search rather than kept as a flag on the chunks: chunks and
+        document rows are not written in one transaction, and a missed update would
+        leave a document with two current editions or none. A store that keeps no
+        record of editions has none.
+        """
+        return ()
+
+    async def known_documents(
+        self, collection_name: str, scope: RetrievalScope
+    ) -> tuple[KnownDocument, ...]:
+        """The stored documents this scope reads, by the names somebody may ask for them.
+
+        Never one outside the scope, `authorized_document_ids` included: what is
+        found here is named back to whoever asked. A store that keeps no record of
+        its documents' names knows none.
+        """
+        return ()
 
     @abstractmethod
     async def delete_collection(self, collection_name: str) -> None:
@@ -457,7 +509,7 @@ class BaseVectorStore(ABC):
         # The rules the chunk was embedded under, so the probe rebuilds the same text.
         if chunk.dialect == "markdown":
             metadata["embedding_text"] = EMBEDDING_TEXT_VERSION
-        return metadata
+        return _without_nul(metadata)
 
     def _sanitize_id(self, document_id: str) -> str:
         """Sanitize document_id to prevent filter injection."""
@@ -651,6 +703,19 @@ def _retrieval_conjuncts(query_filter: RetrievalQuery) -> tuple[list[str], dict[
     if filters.parent_doc_id is not None:
         conjuncts.append("parent_doc_id = :f_parent_doc_id")
         params["f_parent_doc_id"] = filters.parent_doc_id
+
+    selection = query_filter.selection
+    if selection.only is not None:
+        named = "parent_doc_id = ANY(:sel_only)" if selection.only else "FALSE"
+        if selection.only:
+            params["sel_only"] = sorted(selection.only)
+        conjuncts.append(f"({named} OR parent_doc_id IS NULL)" if selection.or_drafts else named)
+    if selection.without:
+        # A gap draft being checked has no document id, and `<> ALL` of a null is null.
+        conjuncts.append(
+            "(parent_doc_id IS NULL OR parent_doc_id <> ALL(CAST(:sel_without AS varchar[])))"
+        )
+        params["sel_without"] = sorted(selection.without)
 
     return conjuncts, params
 
@@ -947,7 +1012,12 @@ class PgVectorStore(BaseVectorStore):
             return result.scalar() is not None
 
     async def insert_document(
-        self, collection_name: str, document: Document, scope: VectorScope
+        self,
+        collection_name: str,
+        document: Document,
+        scope: VectorScope,
+        *,
+        refresh_attempt: int | None = None,
     ) -> None:
         """Write a document's chunks, a batch of rows per statement.
 
@@ -974,7 +1044,10 @@ class PgVectorStore(BaseVectorStore):
         # resolved it; it is stamped on every chunk so the shared runtime table
         # can be scoped per tenant (#1684) and per base (#2537) afterwards.
         embedder, _ = await self._for_collection(collection_name)
-        vectors = await run_blocking_settled(embedder.embed_document, document)
+        async with capture_calls(
+            "embedding", organization_id=scope.tenant, knowledge_base_id=scope.knowledge_base_id
+        ):
+            vectors = await run_blocking_settled(embedder.embed_document, document)
         statement = text(f"""
             INSERT INTO {table} (id, parent_doc_id, content, embedding, metadata)
             VALUES (:id, :parent_doc_id, :content, :embedding, :metadata)
@@ -1000,12 +1073,26 @@ class PgVectorStore(BaseVectorStore):
                     },
                 )
             writer_kind = document.metadata.writer_kind
-            if document.metadata.rag_document_id is not None:
+            row_id = document.metadata.rag_document_id
+            if refresh_attempt is not None and (
+                row_id is None
+                or await rag_document_repo.get_superseded(
+                    session,
+                    collection_name=collection_name,
+                    vector_document_id=document.id,
+                    keep_id=row_id,
+                )
+            ):
+                raise KnowledgeBaseRemovedError(
+                    message="The index no longer belongs to this document alone"
+                )
+            if row_id is not None:
                 recorded_kind = await rag_document_repo.hold_for_vector_write(
                     session,
-                    document.metadata.rag_document_id,
+                    row_id,
                     collection=collection_name,
                     knowledge_base_id=scope.knowledge_base_id,
+                    refresh=(document.id, refresh_attempt) if refresh_attempt is not None else None,
                 )
                 if recorded_kind is None:
                     raise KnowledgeBaseRemovedError(
@@ -1016,6 +1103,27 @@ class PgVectorStore(BaseVectorStore):
             # The target locks remain held through creation and the chunk commit, so
             # a completed teardown cannot be followed by an empty replacement.
             await self._ensure_collection(collection_name)
+            if refresh_attempt is not None:
+                # The delete and every insert share one transaction. Readers
+                # see either the old chunks or the complete replacement.
+                await hold_name(session, LockScope.VECTOR_DOCUMENT, document.id)
+                clause, params = _vector_scope_clause(scope)
+                old = await session.execute(
+                    text(f"""
+                        WITH removed AS (
+                            DELETE FROM {table} WHERE parent_doc_id = :doc_id AND {clause}
+                            RETURNING metadata->>'doc_date' AS doc_date
+                        )
+                        SELECT doc_date FROM removed LIMIT 1
+                    """),
+                    {"doc_id": document.id, **params},
+                )
+                previous = old.first()
+                if previous is None:
+                    # An ordinary replacement can remove the vectors before
+                    # retiring their tracking row. Never recreate them here.
+                    raise KnowledgeBaseRemovedError(message="The indexed document was replaced")
+                document.metadata.doc_date = previous.doc_date
             for batch in batched(
                 enumerate(document.chunked_pages), _CHUNK_INSERT_BATCH, strict=False
             ):
@@ -1025,7 +1133,7 @@ class PgVectorStore(BaseVectorStore):
                         {
                             "id": chunk.chunk_id,
                             "parent_doc_id": chunk.parent_doc_id,
-                            "content": chunk.chunk_content,
+                            "content": chunk.chunk_content.replace("\x00", ""),
                             "embedding": str(vectors[i]),
                             "metadata": json.dumps(
                                 self._build_chunk_metadata(chunk, document, scope, writer_kind)
@@ -1033,6 +1141,19 @@ class PgVectorStore(BaseVectorStore):
                         }
                         for i, chunk in batch
                     ],
+                )
+            if refresh_attempt is not None and row_id is not None:
+                # The row lock guards both writes. A second worker taking over
+                # the same attempt sees DONE and cannot publish a different result.
+                from app.services.rag_document import RAGDocumentService
+
+                await RAGDocumentService(session).complete_ingestion(
+                    str(row_id),
+                    document.id,
+                    chunk_count=len(document.chunked_pages),
+                    replaced_document_id=None,
+                    warnings=document.ingestion_warnings(),
+                    attempt=refresh_attempt,
                 )
             await session.commit()
 
@@ -1071,29 +1192,41 @@ class PgVectorStore(BaseVectorStore):
             return []
         embedder, dim = await self._for_collection(collection_name, query_filter.organization_id)
         overlay_params: dict[str, str] = {}
-        if documents:
-            if any(
-                (doc.embedding_model is not None and doc.embedding_model != embedder.provider.model)
-                or (doc.embedding_dim is not None and doc.embedding_dim != dim)
-                for doc in documents
-            ):
-                assert overlay is not None
-                overlay.failed = True
-                raise ValueError(
-                    "The embedding model changed since the knowledge check was confirmed"
+        async with capture_calls(
+            "search_embedding",
+            organization_id=query_filter.organization_id,
+            knowledge_base_id=query_filter.scope.knowledge_base_id
+            if isinstance(query_filter.scope, (AppScope, TenantScope))
+            else None,
+        ):
+            if documents:
+                if any(
+                    (
+                        doc.embedding_model is not None
+                        and doc.embedding_model != embedder.provider.model
+                    )
+                    or (doc.embedding_dim is not None and doc.embedding_dim != dim)
+                    for doc in documents
+                ):
+                    assert overlay is not None
+                    overlay.failed = True
+                    raise ValueError(
+                        "The embedding model changed since the knowledge check was confirmed"
+                    )
+                vectors = await run_blocking_settled(
+                    embedder.embed_query_and_chunks,
+                    query,
+                    [embedding_text(doc.content, EMBEDDING_TEXT_VERSION) for doc in documents],
                 )
-            vectors = await run_blocking_settled(
-                embedder.embed_query_and_chunks,
-                query,
-                [embedding_text(doc.content, EMBEDDING_TEXT_VERSION) for doc in documents],
-            )
-            if len(vectors) != len(documents) + 1 or any(len(vector) != dim for vector in vectors):
-                assert overlay is not None
-                overlay.failed = True
-                raise ValueError("The knowledge overlay's embedding dimensions do not match")
-            query_vector = vectors[0]
-        else:
-            query_vector = await run_blocking_settled(embedder.embed_query, query)
+                if len(vectors) != len(documents) + 1 or any(
+                    len(vector) != dim for vector in vectors
+                ):
+                    assert overlay is not None
+                    overlay.failed = True
+                    raise ValueError("The knowledge overlay's embedding dimensions do not match")
+                query_vector = vectors[0]
+            else:
+                query_vector = await run_blocking_settled(embedder.embed_query, query)
 
         conjuncts, filter_params = _retrieval_conjuncts(query_filter)
         where_clause = f"WHERE {' AND '.join(conjuncts)}" if conjuncts else ""
@@ -1120,11 +1253,11 @@ class PgVectorStore(BaseVectorStore):
                 )
                 overlay_params.update(
                     {
-                        f"overlay_content_{index}": doc.content,
+                        f"overlay_content_{index}": doc.content.replace("\x00", ""),
                         f"overlay_metadata_{index}": json.dumps(
                             {
                                 "organization_id": str(doc.organization_id),
-                                "filename": doc.title,
+                                "filename": doc.title.replace("\x00", ""),
                                 "source": "upload",
                                 "document_type": "md",
                                 "chunk_num": 0,
@@ -1138,10 +1271,20 @@ class PgVectorStore(BaseVectorStore):
             params.update(overlay_params)
         async with self.async_session() as session:
             await self._apply_search_tuning(session)
+            if query_filter.selection != DocumentSelection():
+                # Planned with the ids in hand. The plan Postgres would reuse for a
+                # prepared statement compares every row with every id in turn, over a
+                # second where thousands of editions are left out, and does not know
+                # that one document's few rows are quicker read than searched for.
+                await session.execute(
+                    text("SELECT set_config('plan_cache_mode', 'force_custom_plan', true)")
+                )
+            # The distance as it is ordered by, so that it is worked out once per row:
+            # `1 -` it here would read every candidate's vector a second time.
             result = await session.execute(
                 text(f"""
                     SELECT content, parent_doc_id, metadata,
-                           1 - ({distance} <=> {query_expr}) AS score{", overlay_token" if documents else ""}
+                           {distance} <=> {query_expr} AS distance{", overlay_token" if documents else ""}
                     FROM {table}
                     {where_clause}
                     ORDER BY {distance} <=> {query_expr}
@@ -1153,8 +1296,8 @@ class PgVectorStore(BaseVectorStore):
         results = [
             SearchResult(
                 content=row[0],
-                score=float(row[3]),
-                similarity=float(row[3]),
+                score=1 - float(row[3]),
+                similarity=1 - float(row[3]),
                 metadata=row[2] if isinstance(row[2], dict) else json.loads(row[2]),
                 parent_doc_id=row[1],
                 overlay_token=row[4] if documents else None,
@@ -1166,6 +1309,39 @@ class PgVectorStore(BaseVectorStore):
         # rather than trusting the scan's order (FA-039 H1).
         results.sort(key=lambda r: r.score, reverse=True)
         return results
+
+    async def older_editions(
+        self, collection_name: str, scope: RetrievalScope
+    ) -> tuple[OlderEdition, ...]:
+        if not isinstance(scope, TenantScope | AppScope) or scope.knowledge_base_id is None:
+            return ()
+        async with self.async_session() as session:
+            files = await rag_document_group_repo.searchable_editions(
+                session,
+                collection_name=collection_name,
+                knowledge_base_ids=(
+                    scope.knowledge_base_id,
+                    *scope.additional_knowledge_base_ids,
+                ),
+            )
+        allowed = scope.authorized_document_ids
+        return older_editions(
+            file for file in files if allowed is None or file.vector_document_id in allowed
+        )
+
+    async def known_documents(
+        self, collection_name: str, scope: RetrievalScope
+    ) -> tuple[KnownDocument, ...]:
+        if not isinstance(scope, TenantScope | AppScope):
+            return ()
+        async with self.async_session() as session:
+            files = await rag_document_group_repo.known_documents(
+                session, collection_name=collection_name, scope=scope.vectors()
+            )
+        allowed = scope.authorized_document_ids
+        return tuple(
+            file for file in files if allowed is None or file.vector_document_id in allowed
+        )
 
     async def _apply_search_tuning(self, session: AsyncSession) -> None:
         """Tune HNSW recall for this search's transaction (FA-039 H1).
@@ -1268,6 +1444,9 @@ class PgVectorStore(BaseVectorStore):
         # wrote (#2537).
         org_clause, org_params = _vector_scope_clause(scope)
         async with self.async_session() as session:
+            # Take this before DELETE obtains its snapshot, so it also sees
+            # any refreshed chunks that committed while waiting.
+            await hold_name(session, LockScope.VECTOR_DOCUMENT, sanitized)
             await session.execute(
                 text(f"DELETE FROM {table} WHERE parent_doc_id = :doc_id AND {org_clause}"),
                 {"doc_id": sanitized, **org_params},

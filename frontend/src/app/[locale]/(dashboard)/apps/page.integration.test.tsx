@@ -127,7 +127,7 @@ describe("the artifacts list", () => {
 
     expect(await screen.findByRole("link", { name: "Open Betty" })).toHaveAttribute(
       "href",
-      "/betty",
+      "/apps/betty",
     );
     expect(apiClient.get).toHaveBeenCalledWith("/betty-app-availability", {
       headers: { "X-Organization-Id": "betty-org" },

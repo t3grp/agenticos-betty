@@ -139,6 +139,7 @@ Skills live in `.claude/skills/<name>/SKILL.md`. Read the skills matching the ta
 | A reusable workflow node, ports, retries or handler | `workflow-node` |
 | Changing `AgentSpec`, `SPEC_VERSION` or publish validation | `agent-spec` |
 | Anything authorization | `permissions-rbac` |
+| Filling or verifying the M0 authorization inventory | `authz-inventory` |
 | Anything with a credential at rest | `vault-secrets` |
 | MCP servers, or an integration with a SaaS product | `mcp-connections` |
 | Ingestion, retrieval, connectors, parsers | `rag-knowledge` |
@@ -315,6 +316,7 @@ retranslated is how a stale translation stops being visible.
 | Test layers and what belongs in each | `docs/testing.md` |
 | The load suite: the workload, the thresholds, the measured runs | `docs/load-testing.md` |
 | The retrieval evaluation: the docs question set, hit@k and MRR, running it, its cost | `docs/retrieval-eval.md` |
+| The parsing benchmark: 126 PDFs, PyMuPDF and LiteParse, the measures, the baseline CI holds | `docs/parsing-eval.md` |
 | Why the job queue is Postgres: ten engines, the OOM test, the limits | `docs/task-queue-benchmark.md` |
 | The automated pull request reviewer | `docs/code-review.md` |
 | Branches, rulesets and what protects `main` | `docs/branching.md` |

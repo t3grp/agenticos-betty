@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field
 
 from app.db.models.resource_grant import Visibility
+from app.schemas.artifact_scan import ArtifactScanRead
 from app.schemas.base import BaseSchema
 from app.schemas.resource_grant import AudienceChoice
 
@@ -30,8 +31,12 @@ class ProjectCreate(AudienceChoice):
         ),
     )
     backend: Literal["auto", "service", "state"] = Field(
-        default="state",
-        description="Shared stored files by default; explicitly choose automatic sandbox selection or a service container",
+        default="auto",
+        description=(
+            "Automatic pins the organization's default sandbox at creation, "
+            "falling back to stored files if none is configured. "
+            "Use state for files only or service to require a container."
+        ),
     )
     sandbox_connection_id: UUID | None = Field(
         default=None, description="The organization's sandbox connection; omitted uses its default"
@@ -115,6 +120,10 @@ class ProjectRead(BaseSchema):
     )
     shared_groups: list[str] = Field(default_factory=list)
     can_use: bool = Field(default=False, description="Whether the caller may chat and add files")
+    can_edit_task_board: bool | None = Field(
+        default=None,
+        description="Whether the caller has task board edit access through the role or a grant. Null in project lists.",
+    )
     can_edit: bool = Field(
         default=False, description="Whether the caller may change, share or delete it"
     )
@@ -140,6 +149,13 @@ class ProjectFileText(BaseSchema):
     model_config = {"str_strip_whitespace": False}
     content: str
     revision: str
+    scan: ArtifactScanRead | None = Field(
+        default=None,
+        description=(
+            "Text in the file that matches an attack pattern - a warning for whoever edits it. "
+            "It blocks no save and changes nothing about how agents read the file"
+        ),
+    )
 
 
 class ProjectFileEdit(BaseSchema):

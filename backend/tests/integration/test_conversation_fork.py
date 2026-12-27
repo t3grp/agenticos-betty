@@ -525,6 +525,32 @@ async def test_copied_tools_keep_their_stable_identity_and_presentation(db: Asyn
     assert copied.presentation_kind == "draft"
 
 
+@pytest.mark.parametrize("visibility", ["redacted", "private"])
+async def test_a_copied_hidden_call_stays_hidden(db: AsyncSession, visibility: str) -> None:
+    source = await _source(db)
+    answer = await _turn(db, source, "assistant", "Checked")
+    db.add(
+        ToolCall(
+            message_id=answer.id,
+            tool_call_id="hidden-1",
+            tool_name="run_python",
+            args={"code": "secret"},
+            result="secret",
+            status="completed",
+            started_at=datetime.now(UTC),
+            ui_visibility=visibility,
+        )
+    )
+    await db.flush()
+    fork = await conversation_repo.fork_conversation(
+        db, source=source, through=answer, copy_bytes=0
+    )
+    copied = (
+        await db.scalars(select(ToolCall).join(Message).where(Message.conversation_id == fork.id))
+    ).one()
+    assert copied.ui_visibility == visibility
+
+
 @pytest.mark.parametrize(
     "field",
     ["content", "thinking", "attachment_context", "parts", "tool_args", "tool_result", "summary"],
@@ -597,14 +623,16 @@ async def test_copy_locks_fence_concurrent_payload_changes(db: AsyncSession, tar
         db, source=source, through=answer, message_limit=10, tool_call_limit=10
     )
     assert counts == conversation_repo.ForkRowCounts(1, 1)
+    statement = None
     if target == "message":
         statement = update(Message).where(Message.id == answer.id).values(content="Changed")
     elif target == "tool_call":
         statement = update(ToolCall).where(ToolCall.id == call.id).values(result="Changed")
     elif target == "new_message":
-        statement = insert(Message).values(
-            conversation_id=source.id, role="assistant", content="Late"
-        )
+        # Through the writer every message goes through, which locks the
+        # parent before inserting: the deferred foreign-key check (0514) no
+        # longer fences a raw insert, so the parent lock is the fence.
+        pass
     elif target == "new_call":
         statement = insert(ToolCall).values(
             message_id=answer.id,
@@ -619,18 +647,27 @@ async def test_copy_locks_fence_concurrent_payload_changes(db: AsyncSession, tar
         statement = (
             update(Conversation).where(Conversation.id == source.id).values(summary_messages=[])
         )
+
+    async def attempt(session: AsyncSession) -> None:
+        if statement is None:
+            await conversation_repo.create_message(
+                session, conversation_id=source.id, role="assistant", content="Late"
+            )
+        else:
+            await session.execute(statement)
+
     assert db.bind is not None
     async with AsyncSession(bind=db.bind, expire_on_commit=False) as other:
         await other.execute(text("SET LOCAL lock_timeout = '100ms'"))
         with pytest.raises(DBAPIError) as failed:
-            await other.execute(statement)
+            await attempt(other)
         assert getattr(failed.value.orig, "sqlstate", None) == "55P03"
         await other.rollback()
         fork = await conversation_repo.fork_conversation(
             db, source=source, through=answer, copy_bytes=0
         )
         await db.commit()
-        await other.execute(statement)
+        await attempt(other)
         await other.commit()
     assert (
         await db.scalar(select(Message.content).where(Message.conversation_id == fork.id))

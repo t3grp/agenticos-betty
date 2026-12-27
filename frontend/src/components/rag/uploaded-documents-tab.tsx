@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Loader2, Upload } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { FileViewer } from "@/components/kb/file-viewer";
+import { SnapshotViewer } from "@/components/kb/file-viewer";
+import { DocumentPreviewDialog } from "@/components/kb/parse-preview-dialog";
 import { ErrorState } from "@/components/states";
 import { FileIcon } from "@/components/files/file-icon";
 import { RagStatusBadge } from "@/components/rag/rag-status-badge";
@@ -140,9 +141,19 @@ export function UploadedDocumentsTab() {
           </ListCardFootRow>
         )}
       </ListCard>
-      {viewing && (
-        <FileViewer kbId={viewing.kb.id} doc={viewing.doc} open onClose={() => setViewing(null)} />
-      )}
+      {viewing &&
+        (viewing.doc.has_file === false ? (
+          <SnapshotViewer kbId={viewing.kb.id} doc={viewing.doc} onClose={() => setViewing(null)} />
+        ) : (
+          <DocumentPreviewDialog
+            kbId={viewing.kb.id}
+            kbName={viewing.kb.name}
+            document={viewing.doc}
+            onClose={() => setViewing(null)}
+            onIndexed={() => uploads.refetch()}
+            mayEdit={false}
+          />
+        ))}
     </>
   );
 }

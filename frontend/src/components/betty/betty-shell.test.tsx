@@ -71,6 +71,19 @@ describe("BettyShell", () => {
     expect(screen.getByRole("heading", { level: 1, name: "page title" })).toBeInTheDocument();
   });
 
+  it("shows no toolbar over the data flow page, which has its own heading", () => {
+    route.pathname = "/apps/betty/data-flow";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <h1>page title</h1>
+        </BettyShell>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByTestId("betty-toolbar-title")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "page title" })).toBeInTheDocument();
+  });
+
   it("renders the header on the /betty/settings page", () => {
     // /betty/settings is a static route under /betty, not a module route:
     // bettyModulePath maps "settings" to its platform app route, so the
@@ -89,6 +102,33 @@ describe("BettyShell", () => {
     expect(screen.getByTestId("betty-toolbar-title")).toHaveTextContent("modules.settings.title");
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
+
+  const launcher = () => screen.queryByRole("link", { name: "openAskBetty" });
+  const showAt = (pathname: string) => {
+    route.pathname = pathname;
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <p>page body</p>
+        </BettyShell>
+      </QueryClientProvider>,
+    );
+  };
+  it.each(["/apps/betty", "/betty/market", "/apps/betty/data-flow", "/apps/betty/whats-new"])(
+    "floats an Ask Betty link that keeps the scope on %s",
+    (pathname) => {
+      showAt(pathname);
+      expect(launcher()).toHaveAttribute("href", "/apps/betty/chat?country=SG&sector=all");
+    },
+  );
+  it.each(["chat", "settings", "internal", "architecture"])(
+    "shows no floating Ask Betty link on %s",
+    (page) => {
+      showAt(`/apps/betty/${page}`);
+      expect(screen.getByText("page body")).toBeInTheDocument();
+      expect(launcher()).toBeNull();
+    },
+  );
 
   it("toggles mobile navigation and closes it with Escape", () => {
     render(

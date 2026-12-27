@@ -50,6 +50,8 @@ class PersonalCodingSessionFactory:
     agent_id: UUID
     redis: RedisClient | None = None
     project_id: UUID | None = None
+    time_zone: str | None = None
+    """The run's zone, which the private workspace's commands keep their clock in."""
 
     async def _active(
         self, account_id: UUID, generation: UUID, conversation_id: UUID | None = None
@@ -66,7 +68,7 @@ class PersonalCodingSessionFactory:
         *,
         lock: bool = False,
     ) -> bool:
-        membership = await member_repo.get(
+        membership = await member_repo.get_active(
             db,
             organization_id=self.ctx.organization_id,
             user_id=account_owner(self.ctx),
@@ -84,11 +86,14 @@ class PersonalCodingSessionFactory:
         if row is None or not row.enabled or row.generation != generation:
             return False
         if self.project_id is not None:
-            fresh = AuthContext(
-                user_id=self.ctx.user_id,
+            from app.services.authz import PrincipalService
+
+            fresh = await PrincipalService(db).for_member(
                 organization_id=self.ctx.organization_id,
-                role=membership.role,
+                user_id=account_owner(self.ctx),
             )
+            if fresh is None:
+                return False
             try:
                 await project_for_workspace(db, fresh, self.project_id)
             except NotFoundError, AuthorizationError:
@@ -253,11 +258,12 @@ class PersonalCodingSessionFactory:
                     organization_id=self.ctx.organization_id,
                     user_id=str(owner),
                     agent_id=self.agent_id,
-                    run_id=task_id,
+                    run_id=ctx.deps.run_id,
                     conversation_id=ctx.deps.conversation_id,
                     namespace=namespace,
                 ),
                 scope_override="user",
+                time_zone=self.time_zone,
             )
             if opened is None:
                 raise RuntimeError("A personal coding task did not obtain its isolated workspace")

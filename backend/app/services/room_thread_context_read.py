@@ -11,7 +11,7 @@ from app.db.models.room_thread import RoomThread
 from app.repositories import conversation as conversation_repo
 from app.repositories import room_message_reaction as reaction_repo
 from app.repositories import room_thread as thread_repo
-from app.schemas.conversation import MessageRead
+from app.schemas.conversation import MessageReactionRead, MessageRead
 from app.schemas.room_submission import RoomThreadContextCandidatesRead
 from app.schemas.room_thread import RoomThreadContextRead, RoomThreadMovedStubRead
 from app.services.conversation import ConversationService
@@ -100,9 +100,20 @@ class RoomThreadContextReadService:
             user_id=ctx.subject_id,
         )
         result = []
-        for row in rows:
-            message = MessageRead.model_validate(row)
-            message.reactions = reactions.get(row.id, [])
+        # Hidden tool calls filtered per app.services.tool_visibility.
+        for row in await self.conversations.shown_calls(rows, ctx):
+            message = row if isinstance(row, MessageRead) else MessageRead.model_validate(row)
+            # Room aggregates carry no reactor names; `mine` is the unified
+            # spelling of the room store's `reacted_by_me`.
+            message.reactions = [
+                MessageReactionRead(
+                    emoji=reaction.emoji,
+                    count=reaction.count,
+                    mine=reaction.reacted_by_me,
+                    reacted_by_me=reaction.reacted_by_me,
+                )
+                for reaction in reactions.get(row.id, [])
+            ]
             result.append(message)
         return result
 

@@ -628,10 +628,13 @@ async def test_private_task_lifecycle_copies_results_and_always_closes(
             ctx: AuthContext,
             identity: WorkspaceIdentity,
             scope_override: str,
+            time_zone: str | None,
         ) -> OpenWorkspace | None:
             assert scope_override == "user" and identity.project_id is None
+            # The private workspace keeps the run's clock, as the run's own does.
+            assert time_zone == "Asia/Ho_Chi_Minh"
             assert identity.namespace is not None
-            assert identity.run_id is not None and identity.run_id != run.deps.run_id
+            assert identity.run_id is not None and identity.run_id == run.deps.run_id
             identifiers.append(identity.run_id)
             if ending == "missing_workspace":
                 return None
@@ -717,6 +720,7 @@ async def test_private_task_lifecycle_copies_results_and_always_closes(
         SandboxConfig(backend="service"),
         uuid4(),
         redis=redis,
+        time_zone="Asia/Ho_Chi_Minh",
     )
 
     if ending in {
@@ -840,6 +844,7 @@ async def test_private_task_lifecycle_copies_results_and_always_closes(
     assert not redis.values and len(identifiers) == 1
     assert (shared / "app.py").read_text() == "old"
     if ending in ("success", "codex", "wait"):
+        assert archive_path != f"coding-results/{run.deps.run_id}.zip"
         with ZipFile(BytesIO(await parent.read_bytes(archive_path))) as archive:
             assert archive.read("app.py") == b"new"
     elif ending != "cleanup":
@@ -1140,6 +1145,30 @@ async def test_publication_authority_locks_serialize_concurrent_revocation(
         assert not await factory._active_in(db, account.id, account.generation, lock=True)
 
 
+@pytest.mark.parametrize("lock", [False, True])
+async def test_a_person_deactivated_mid_run_no_longer_reaches_their_account(
+    engine: AsyncEngine, lock: bool
+) -> None:
+    """Deactivating keeps the membership row, so the recheck has to read the account too (F-103)."""
+    async with AsyncSession(engine, expire_on_commit=False) as db:
+        owner = await person(db)
+        org = await organization(db, owner)
+        auth = context(owner, org)
+        account = await CodingAccountService(db).create(auth, request(enabled=True))
+        await db.commit()
+    factory = PersonalCodingSessionFactory(
+        auth, AgentSpec(name="Test"), SandboxConfig(backend="service"), uuid4(), redis=MemoryRedis()
+    )
+    async with AsyncSession(engine, expire_on_commit=False) as db:
+        assert await factory._active_in(db, account.id, account.generation, lock=lock)
+        deactivated = await db.get(User, owner.id)
+        assert deactivated is not None
+        deactivated.is_active = False
+        await db.commit()
+    async with AsyncSession(engine, expire_on_commit=False) as db:
+        assert not await factory._active_in(db, account.id, account.generation, lock=lock)
+
+
 async def test_named_personal_sessions_keep_files_and_source_revision_without_sharing_them(
     engine: AsyncEngine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1161,8 +1190,9 @@ async def test_named_personal_sessions_keep_files_and_source_revision_without_sh
         def __init__(self, db: AsyncSession) -> None:
             self.db = db
 
-        async def open(self, spec, *, ctx, identity, scope_override):
+        async def open(self, spec, *, ctx, identity, scope_override, time_zone):
             assert scope_override == "user" and identity.namespace is not None
+            assert time_zone is None
             namespaces.append(identity.namespace)
             folder = tmp_path / str(identity.namespace)
             folder.mkdir(exist_ok=True)

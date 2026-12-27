@@ -112,6 +112,11 @@ class WorkflowRunStart(BaseSchema):
         description="Test only this step of the draft, or continue the draft from it "
         "with `onward`; `test` mode only",
     )
+    notify_when_done: bool = Field(
+        default=False,
+        description="Tell the person the run acts for when it ends, in their "
+        "notifications with a link to the run",
+    )
 
     @model_validator(mode="after")
     def _a_step_is_tested_on_the_draft(self) -> WorkflowRunStart:
@@ -197,10 +202,10 @@ class WorkflowRunRead(BaseSchema, TimestampSchema):
     )
     can_cancel: bool = Field(
         default=False,
-        description="Whether the caller may cancel this run and resolve its steps: its "
-        "starter who may run the workflow, or an editor of it; for a test run, an editor. "
-        "Only the single-run read and the answers to cancel and resolve say so; it is "
-        "false elsewhere",
+        description="On live list rows, whether the caller may cancel: a workflow editor "
+        "or the execution principal with permission to run the workflow. Ended list rows "
+        "report false. A single-run read uses step-resolution authority, which also "
+        "requires edit permission for test runs.",
     )
     started_at: datetime | None
     ended_at: datetime | None
