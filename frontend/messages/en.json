@@ -40095,12 +40095,12 @@
         "empty": "No skills data is available.",
         "emptyLens": "{lens} · selected countries",
         "retryNote": "Try again to refresh the planning view."
-      },
-      "foresightDemo": {
-        "title": "Synthetic 2028 workforce scenario",
-        "description": "Explore a resettable AI-adoption plan using synthetic figures only. It does not read or write Betty data.",
-        "open": "Open planning demo"
       }
+    },
+    "foresightDemo": {
+      "title": "Synthetic 2028 workforce scenario",
+      "description": "Explore a resettable AI-adoption plan using synthetic figures only. It does not read or write Betty data.",
+      "open": "Open planning demo"
     },
     "aggregate": {
       "withheld": "Withheld",

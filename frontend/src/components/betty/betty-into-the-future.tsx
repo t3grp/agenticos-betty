@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/lib/locale-navigation";
 import {
   FUTURE_SKILLS_LENSES,
-  seaGateStatus,
   type FutureSkillsLens,
 } from "@/lib/betty/future-action";
 import { BettyFutureAction } from "./betty-future-action";
@@ -23,7 +22,7 @@ export function BettyIntoTheFuture() {
   return (
     <div className="grid min-w-0 gap-5">
       <ForesightDemoEntry />
-      <BettyFutureAction moduleId="into-the-future" headerExtra={<BettyFutureSkillsGate />}>
+      <BettyFutureAction moduleId="into-the-future">
         <BettyFutureSkillsLenses />
       </BettyFutureAction>
     </div>
@@ -31,7 +30,7 @@ export function BettyIntoTheFuture() {
 }
 
 function ForesightDemoEntry() {
-  const t = useTranslations("betty.futureAction.foresightDemo");
+  const t = useTranslations("betty.foresightDemo");
   return (
     <section
       aria-labelledby="foresight-demo-entry-title"
@@ -53,18 +52,6 @@ function ForesightDemoEntry() {
           {t("open")}
         </Link>
       </div>
-    </section>
-  );
-}
-
-function BettyFutureSkillsGate() {
-  const t = useTranslations("betty.futureAction");
-  const gate = seaGateStatus();
-  if (gate.enforced) return null;
-  return (
-    <section className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
-      <h2 className="mb-2 font-semibold">{t("seaGate.title")}</h2>
-      <p className="text-sm text-[var(--betty-text-muted)]">{t("seaGate.note")}</p>
     </section>
   );
 }
