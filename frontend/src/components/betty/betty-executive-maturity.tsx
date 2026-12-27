@@ -420,6 +420,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
   const locale = useLocale();
   const query = useBettyExecutiveAi(
     buildMaturityRubricNames((key) => t(`executive.ai.rubric.${key}.name`)),
+    locale,
   );
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const returnRef = useRef<string | null>(null);

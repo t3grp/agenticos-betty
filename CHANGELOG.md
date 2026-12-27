@@ -26751,7 +26751,7 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.134.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.134.0-betty.1...HEAD
 [1.134.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.133.0-t3.1...v1.134.0-t3.1
 [1.134.0]: https://github.com/vstorm-co/agenticos/compare/v1.133.0...v1.134.0
 [1.133.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.132.0-t3.1...v1.133.0-t3.1
