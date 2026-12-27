@@ -95,9 +95,7 @@ async def test_unfiltered_reads_exclude_legacy_and_withdrawn_plans(db: AsyncSess
 
     await refresh(_row(table, "published", _SCOPE, _SCOPE, {"planning": 2}))
     released = _row(table, "published", "leversV2", "build", {"value": 40})
-    receipt = await service.create_record(
-        ctx, table.id, released, operation_key="planning-release"
-    )
+    receipt = await service.create_record(ctx, table.id, released, operation_key="planning-release")
     record_id = receipt.record.id
     marker_key = "SG|all|__scope__|__scope__"
     published = await service.get_record_by_external_id(reader, table.id, marker_key)
@@ -239,9 +237,7 @@ async def test_unfiltered_reads_exclude_legacy_and_withdrawn_plans(db: AsyncSess
     # A similar table in the same organization keeps ordinary Tables behavior.
     ordinary = await service.create_table(
         ctx,
-        TableCreate(
-            name=f"{_NAME} notes", visibility="org", columns=[column("Note", "text")]
-        ),
+        TableCreate(name=f"{_NAME} notes", visibility="org", columns=[column("Note", "text")]),
     )
     note = RecordCreate(values={cid(ordinary, "Note"): "ordinary"})
     created = await service.create_record(ctx, ordinary.id, note)

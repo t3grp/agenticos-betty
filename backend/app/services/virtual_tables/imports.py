@@ -496,7 +496,10 @@ class ImportOperations(Operations):
         rows: Sequence[TableImport] = ()
         if table.name != betty_planning.TABLE_NAME:
             rows = await table_import_repo.recent(
-                self.db, organization_id=ctx.organization_id, table_id=table.id, limit=RECENT_IMPORTS
+                self.db,
+                organization_id=ctx.organization_id,
+                table_id=table.id,
+                limit=RECENT_IMPORTS,
             )
         held = await virtual_table_repo.count_records(
             self.db,

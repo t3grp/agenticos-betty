@@ -263,7 +263,12 @@ async def test_planning_updates_never_forward_a_previous_snapshot(
         event="updated", values={}, before={"payload": "withdrawn"}, author_id=_TRIGGER_MEMBER
     )
     result = await consumer._decide(
-        trigger, event, snapshot, None, principal_user=None, locked_principal_user_id=_TRIGGER_MEMBER
+        trigger,
+        event,
+        snapshot,
+        None,
+        principal_user=None,
+        locked_principal_user_id=_TRIGGER_MEMBER,
     )
     assert result is None
     consumer.runs.admit_pinned.assert_not_awaited()
