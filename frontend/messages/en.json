@@ -6545,7 +6545,6 @@
     "joined": "Joined",
     "memberRemoved": "Member removed",
     "ownershipTransferred": "Ownership transferred",
-    "pendingInvitations": "Pending invitations",
     "revoke": "Revoke",
     "revokeSuccess": "Invitation revoked",
     "roleUpdated": "Role updated",
