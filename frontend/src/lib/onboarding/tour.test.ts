@@ -91,7 +91,10 @@ const BUILDER_STEPS = [
   "agent-knowledge",
   "agent-skills",
   "agent-limits",
+  "agent-approval-reviewer",
+  "agent-tool-call-judge",
   "agent-availability",
+  "agent-background",
   "agent-evals",
   "agent-eval-suites",
   "agent-gaps",
@@ -111,6 +114,8 @@ const BUILDER_STEPS = [
 const KB_STEPS = [
   "kb-header",
   "kb-documents",
+  "kb-versions",
+  "kb-search",
   "kb-ingestion",
   "kb-sync",
   "kb-gaps",
@@ -123,6 +128,7 @@ const KB_STEPS = [
 const ORG_STEPS = [
   "organization-console-navigation",
   "organization-console-notices",
+  "organization-member-setup",
   "organization-chat-costs",
   "org-profile",
   "org-governance",
@@ -134,16 +140,24 @@ const ORG_STEPS = [
   "org-voice",
   "org-assistant",
   "org-system-agents",
+  "org-reports",
   "org-members",
   "org-role-navigation",
   "org-roles",
+  "org-custom-roles",
+  "org-custom-roles-new",
 ];
 
 describe("pageKey", () => {
-  it("describes the run ID and offers an optional question stop on a workflow's single run", () => {
+  it("maps the Betty app address onto the legacy Betty pages", () => {
+    expect(pageKey("/apps/betty")).toBe(pageKey("/betty"));
+    expect(pageKey("/apps/betty/readiness")).toBe(pageKey("/betty/readiness"));
+  });
+  it("describes the run ID and offers optional approval and question stops on a workflow's single run", () => {
     expect(pageKey("/workflows/wf/runs/run")).toBe(WORKFLOW_RUN_DETAIL);
     expect(stepsForPage("/workflows/wf/runs/run", () => true)).toEqual([
       expect.objectContaining({ id: "workflow-run-id", target: "workflow-run-id" }),
+      expect.objectContaining({ id: "workflow-run-approvals", optional: true }),
       expect.objectContaining({ id: "workflow-run-questions", optional: true }),
     ]);
   });
@@ -224,6 +238,7 @@ describe("pageKey", () => {
       "record-access",
     ]);
     expect(stepsForPage(ROUTES.TABLES, () => true).map((step) => step.id)).toEqual([
+      "tables-start-with",
       "tables-catalog",
       "tables-new",
     ]);
@@ -299,6 +314,7 @@ describe("visibleTourSteps", () => {
       "agent-skills",
       "agent-limits",
       "agent-availability",
+      "agent-background",
       "agent-history",
       "agent-failure-learning",
       "agent-publish",
@@ -314,7 +330,7 @@ describe("visibleTourSteps", () => {
     // Instructions and the toolbox render for anyone who may view an agent, and
     // the collection's documents for anyone who may view a collection; Publish
     // is agents:publish, which a Viewer lacks, so that stop drops. The
-    // edit-gated create buttons (agents-new, skills-new, …) drop too.
+    // creation controls (agents-new, skills-new, …) drop too.
     const held = new Set<Permission>([Perm.agentsView, Perm.skillsView, Perm.collectionsView]);
     expect(visibleTourSteps((permission) => held.has(permission)).map((step) => step.id)).toEqual([
       "welcome",
@@ -327,6 +343,7 @@ describe("visibleTourSteps", () => {
       "agent-skills",
       "agent-limits",
       "agent-availability",
+      "agent-background",
       "agent-history",
       "agent-failure-learning",
       "kb-documents",
@@ -336,7 +353,7 @@ describe("visibleTourSteps", () => {
   });
 
   it("includes a stop once the caller holds the permission its target needs", () => {
-    const ids = visibleTourSteps((permission) => permission === Perm.agentsEdit).map(
+    const ids = visibleTourSteps((permission) => permission === Perm.agentsCreate).map(
       (step) => step.id,
     );
     expect(ids).toContain("agents-new");
@@ -375,6 +392,7 @@ describe("stepsForPage", () => {
   });
 
   it("returns every highlight on a standalone page — launch and '?'-only — never an interstitial", () => {
+    expect(stepsForPage(ROUTES.ROOM, () => true).map((step) => step.id)).toContain("chat-rooms");
     expect(stepsForPage(ROUTES.CHAT, () => true).map((step) => step.id)).toEqual([
       "chat-start",
       "chat-message-search",
@@ -404,6 +422,7 @@ describe("stepsForPage", () => {
       "chat-visual",
       "chat-trace-filter",
       "chat-model-selector",
+      "chat-choice",
       "chat-mcp-app",
       "chat-environments",
       "chat-workspace-tabs",
@@ -500,6 +519,8 @@ describe("stepsForPage", () => {
       "desktop-local-agents",
       "settings-appearance",
       "memory-views",
+      "memory-create-claim",
+      "memory-create-note",
       "my-memory",
       "my-claims",
       "sign-in-to-site",
@@ -524,7 +545,7 @@ describe("stepsForPage", () => {
   });
 
   it("is permission-filtered the same way the tour is", () => {
-    // agents-new is edit-gated, agents-filters and agents-system are not, and the
+    // agents-new requires creation, agents-filters and agents-system are not, and the
     // builder walk is agents:view — a caller who can do nothing still gets the
     // ungated stops.
     expect(stepsForPage(ROUTES.AGENTS, () => false).map((step) => step.id)).toEqual([
@@ -532,9 +553,10 @@ describe("stepsForPage", () => {
       "agents-system",
     ]);
     expect(
-      stepsForPage(ROUTES.AGENTS, (permission) => permission === Perm.agentsEdit).map(
-        (step) => step.id,
-      ),
+      stepsForPage(
+        ROUTES.AGENTS,
+        (permission) => permission === Perm.agentsEdit || permission === Perm.agentsCreate,
+      ).map((step) => step.id),
     ).toEqual([
       "agents-templates",
       "agents-new",
@@ -543,6 +565,46 @@ describe("stepsForPage", () => {
       "agent-assistant-strip",
       "agent-test",
     ]);
+  });
+
+  it("stops at the approval reviewer on an ordinary agent wherever the card renders", () => {
+    const step = TOUR_STEPS.find((entry) => entry.id === "agent-approval-reviewer");
+    expect(step).toMatchObject({
+      target: "agent-approval-reviewer",
+      activate: "agent-tab-limits",
+      permission: Perm.agentsView,
+      optional: true,
+      agentKind: "ordinary",
+    });
+    expect(step?.inTour).toBeUndefined();
+    // A viewer with an edit grant on this agent sees the card without agents:edit.
+    const granted = (permission: Permission) => permission === Perm.agentsView;
+    expect(stepsForPage("/agents/some-id", granted).map((entry) => entry.id)).toContain(
+      "agent-approval-reviewer",
+    );
+    expect(stepsForPage("/agents/some-id", granted, true).map((entry) => entry.id)).not.toContain(
+      "agent-approval-reviewer",
+    );
+  });
+
+  it("stops at the tool-call judge on an ordinary agent wherever the card renders", () => {
+    const step = TOUR_STEPS.find((entry) => entry.id === "agent-tool-call-judge");
+    expect(step).toMatchObject({
+      target: "agent-tool-call-judge",
+      activate: "agent-tab-limits",
+      permission: Perm.agentsView,
+      optional: true,
+      agentKind: "ordinary",
+    });
+    expect(step?.inTour).toBeUndefined();
+    // A viewer with an edit grant on this agent sees the card without agents:edit.
+    const granted = (permission: Permission) => permission === Perm.agentsView;
+    expect(stepsForPage("/agents/some-id", granted).map((entry) => entry.id)).toContain(
+      "agent-tool-call-judge",
+    );
+    expect(stepsForPage("/agents/some-id", granted, true).map((entry) => entry.id)).not.toContain(
+      "agent-tool-call-judge",
+    );
   });
 
   it("hands the builder walk to anyone who may view an agent", () => {
@@ -618,9 +680,9 @@ describe("stepsForPage", () => {
 
   it("chains the two organization routes into one walk from the Workspaces list", () => {
     expect(stepsForPage(ROUTES.ORGS, () => true).map((step) => step.id)).toEqual([
-      ...ORG_STEPS.slice(0, 3),
+      ...ORG_STEPS.slice(0, 4),
       "orgs-new",
-      ...ORG_STEPS.slice(3),
+      ...ORG_STEPS.slice(4),
     ]);
   });
 
@@ -638,6 +700,7 @@ describe("stepsForPage", () => {
       "proactivity",
       "voice",
       "assistant",
+      "reports",
       "members",
     ]) {
       expect(steps.find((step) => step.id === `org-${section}`)?.activate).toBe(
@@ -660,9 +723,12 @@ describe("stepsForPage", () => {
       "org-proactivity",
       "org-proactivity-model",
       "org-system-agents",
+      "org-reports",
       "org-members",
       "org-role-navigation",
       "org-roles",
+      "org-custom-roles",
+      "org-custom-roles-new",
     ]);
   });
 
@@ -679,7 +745,7 @@ describe("stepsForPage", () => {
   );
 
   it("requires both budget and connection permissions for inline model guidance", () => {
-    for (const missing of [Perm.budgetsManage, Perm.connectionsManage]) {
+    for (const missing of [Perm.budgetsManage, Perm.modelsManage]) {
       expect(
         stepsForPage("/orgs/id/members", (permission) => permission !== missing).some(
           (step) => step.id === "org-proactivity-model",
@@ -697,6 +763,8 @@ describe("stepsForPage", () => {
     expect(stepsForPage("/orgs/some-id/roles", () => true).map((step) => step.id)).toEqual([
       "org-role-navigation",
       "org-roles",
+      "org-custom-roles",
+      "org-custom-roles-new",
     ]);
   });
 
@@ -707,6 +775,7 @@ describe("stepsForPage", () => {
       ),
     ).toEqual([
       "app-connections",
+      "personal-integration-accounts",
       "mcp-catalog",
       "mcp-filter",
       "mcp-add",
@@ -822,11 +891,29 @@ describe("the Routines page", () => {
       "routine-access",
       "routines-create",
       "routine-advanced",
+      "routine-event-prompt",
     ]);
   });
 });
 
 describe("an artifact's page", () => {
+  it("only guides editors through creating private drafts in Apps and chat", () => {
+    for (const [page, id] of [
+      [ROUTES.CHAT, "chat-choice"],
+      [ROUTES.ARTIFACTS, "app-create"],
+    ] as const) {
+      expect(
+        stepsForPage(page, (permission) => permission === Perm.artifactsView).some(
+          (step) => step.id === id,
+        ),
+      ).toBe(false);
+      expect(stepsForPage(page, () => true).find((step) => step.id === id)).toMatchObject({
+        optional: true,
+        permission: Perm.artifactsCreate,
+      });
+    }
+  });
+
   it("collapses every artifact route onto one identity, apart from the list", () => {
     expect(pageKey("/apps/some-id")).toBe(ARTIFACT_DETAIL);
     expect(pageKey(ROUTES.ARTIFACTS)).toBe(ROUTES.ARTIFACTS);
@@ -893,6 +980,17 @@ describe("every step's copy", () => {
         .map((step) => step.id)
         .sort(),
     );
+  });
+});
+
+describe("the Status stop (#3902)", () => {
+  it("shows where a member sets Focus or Away, on the dashboard's help tour like the other sidebar controls", () => {
+    const step = TOUR_STEPS.find((s) => s.id === "my-status");
+
+    // Optional like the organization switcher: the phone's drawer may be closed.
+    expect(step).toMatchObject({ page: ROUTES.DASHBOARD, target: "my-status", optional: true });
+    expect(step?.permission).toBeUndefined();
+    expect(step?.inTour).toBeFalsy();
   });
 });
 
@@ -966,6 +1064,23 @@ it("uses the improvement walkthrough while the start modal is open over an agent
   expect(pageKey("/agents/a1?tab=evals&improve=baseline")).toBe(IMPROVEMENT_START);
 });
 
+describe("the channels page's conditional stops", () => {
+  it("offers the binding requests and the customers button only to a channel manager, optionally", () => {
+    const byId = new Map(TOUR_STEPS.map((step) => [step.id, step]));
+    for (const id of ["channels-binding-requests", "channels-customers"]) {
+      expect(byId.get(id)).toMatchObject({
+        page: ROUTES.CHANNELS,
+        target: id,
+        permission: Perm.channelsManage,
+        optional: true,
+      });
+    }
+    const ids = stepsForPage(ROUTES.CHANNELS, () => false).map((step) => step.id);
+    expect(ids).not.toContain("channels-binding-requests");
+    expect(ids).not.toContain("channels-customers");
+  });
+});
+
 it("spotlights binding on the channels page, optional and gated on channels:manage", () => {
   const steps = TOUR_STEPS.filter((step) => step.page === ROUTES.CHANNELS);
   const ids = steps.map((step) => step.id);
@@ -987,7 +1102,7 @@ it("gives subscription settings their own help instead of hunting for the old pr
 
 it("opens configuration panels for optional help without expanding the required first-run tour", () => {
   expect(TOUR_STEPS.find((step) => step.id === "personal-console-navigation")).toMatchObject({
-    activate: "personal-console-navigation-open",
+    activate: ["personal-console-expand", "personal-console-navigation-open"],
     optional: true,
   });
   expect(stepsForPage("/projects/project-1", () => true)).toContainEqual(

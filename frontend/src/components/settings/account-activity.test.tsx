@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -13,7 +14,8 @@ const members = vi.fn();
 
 vi.mock("@/hooks/use-account-activity", () => ({
   useSecurityActivity: () => mine(),
-  useMemberAccountActivity: (organizationId: string) => members(organizationId),
+  useMemberAccountActivity: (organizationId: string, memberId?: string) =>
+    members(organizationId, memberId),
 }));
 
 const SIGN_IN: AccountActivity = {
@@ -76,6 +78,24 @@ describe("AccountActivityRows", () => {
     expect(screen.getByText("ada@acme.com")).toBeInTheDocument();
   });
 
+  it("folds repeats of one event into a row with a count and shows the latest five", async () => {
+    const repeats = Array.from({ length: 12 }, (_, index) => ({ ...SIGN_IN, id: `s${index}` }));
+    const others = Array.from({ length: 6 }, (_, index) => ({
+      ...REVOKED,
+      id: `r${index}`,
+      // Alternating addresses keep each of these a run of its own.
+      ip_address: index % 2 ? "198.51.100.1" : "198.51.100.2",
+    }));
+    render(<AccountActivityRows items={[...repeats, ...others]} showPerson={false} />);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.getByText("12 times in a row")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show all 7 entries" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(7);
+    await userEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+  });
+
   it("says when nothing happened yet", () => {
     render(<AccountActivityRows items={[]} showPerson={false} />);
 
@@ -112,14 +132,23 @@ describe("SecurityActivitySection", () => {
 });
 
 describe("MemberAccountActivitySection", () => {
-  it("lists the members' activity with who it happened to", () => {
+  it("names the member on the organization-wide activity tab", () => {
     members.mockReturnValue({ isError: false, data: { items: [REVOKED], total: 1 } });
 
     render(<MemberAccountActivitySection organizationId="o1" />);
 
-    expect(members).toHaveBeenCalledWith("o1");
-    expect(screen.getByText("Members' account activity")).toBeInTheDocument();
-    expect(screen.getByText("ada@acme.com")).toBeInTheDocument();
+    expect(members).toHaveBeenCalledWith("o1", undefined);
+    expect(screen.getByText("ada@acme.com")).toBeVisible();
+  });
+
+  it("loads only the selected account inside the member's detail", () => {
+    members.mockReturnValue({ isError: false, data: { items: [REVOKED], total: 1 } });
+
+    render(<MemberAccountActivitySection organizationId="o1" memberId="u1" />);
+
+    expect(members).toHaveBeenCalledWith("o1", "u1");
+    expect(screen.getByRole("listitem")).toBeVisible();
+    expect(screen.queryByText("ada@acme.com")).not.toBeInTheDocument();
   });
 
   it("shows nothing while it loads", () => {

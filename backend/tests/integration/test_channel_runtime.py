@@ -238,8 +238,9 @@ async def test_consumed_native_receipts_survive_compaction(db: AsyncSession) -> 
     assert not await ConversationService(db).model_history(conversation.id, limit=200)
 
 
+@pytest.mark.parametrize("kind", ["process-channel-message", "process-channel-press"])
 async def test_erasure_removes_durable_messages_from_the_linked_native_sender(
-    db: AsyncSession,
+    db: AsyncSession, kind: str
 ) -> None:
     from sqlalchemy import select
 
@@ -251,13 +252,13 @@ async def test_erasure_removes_durable_messages_from_the_linked_native_sender(
     await db.flush()
     db.add(ChannelIdentity(platform="mattermost", platform_user_id="alice", user_id=user.id))
     own = BackgroundJob(
-        kind="process-channel-message",
+        kind=kind,
         pool="agent",
         max_attempts=1,
         payload={"platform": "mattermost", "platform_user_id": "alice", "text": "private words"},
     )
     other = BackgroundJob(
-        kind="process-channel-message",
+        kind=kind,
         pool="agent",
         max_attempts=1,
         payload={"platform": "mattermost", "platform_user_id": "bob", "text": "other words"},
@@ -453,7 +454,9 @@ async def test_native_turn_receipts_and_controls_are_bound_to_the_actual_sender(
     ) == {"question", "answer"}
 
 
-@pytest.mark.parametrize("platform", ["slack", "mattermost", "telegram", "discord", "matrix"])
+@pytest.mark.parametrize(
+    "platform", ["slack", "mattermost", "telegram", "discord", "matrix", "feishu"]
+)
 async def test_native_redeliveries_are_durable_and_thread_queues_stay_isolated(
     db: AsyncSession, platform: str
 ) -> None:

@@ -52,7 +52,7 @@ def test_every_copied_page_matches_its_source(gen: GuideGenerator) -> None:
 def test_a_link_the_copy_cannot_resolve_points_at_the_published_page(gen: GuideGenerator) -> None:
     """The skill carries a subset flat under `docs/`, so some links must leave."""
     rendered = gen.render("features.md")
-    assert "](https://vstorm-co.github.io/agenticos/resources/" in rendered
+    assert "](https://os.t3.group/help/resources/" in rendered
     # A page the copy does carry stays a relative link.
     assert "](desktop.md" in rendered
 
@@ -83,12 +83,12 @@ def test_fresh_generation_is_the_same_as_regeneration(
         (
             "reference/glossary.md",
             "[Capabilities](capabilities.md#budget)",
-            "[Capabilities](https://vstorm-co.github.io/agenticos/reference/capabilities/#budget)",
+            "[Capabilities](https://os.t3.group/help/reference/capabilities/#budget)",
         ),
         (
             "features.md",
             "[Resources](resources/index.md#help)",
-            "[Resources](https://vstorm-co.github.io/agenticos/resources/#help)",
+            "[Resources](https://os.t3.group/help/resources/#help)",
         ),
         (
             "features.md",
@@ -142,12 +142,13 @@ def test_the_skill_offers_every_copied_page_by_name(gen: GuideGenerator) -> None
         assert f"`{relative}`" in skill.content
 
 
-def test_the_architect_guide_remains_optional() -> None:
+@pytest.mark.parametrize("key", ["general/platform-assistant", "general/agenticos"])
+def test_shipped_agents_have_the_product_guide(key: str) -> None:
     from app.services import agent_templates
 
-    architect = agent_templates.get("general/platform-assistant")
-    assert architect is not None
-    assert "software/agenticos-guide" not in architect.skills
+    template = agent_templates.get(key)
+    assert template is not None
+    assert "software/agenticos-guide" in template.skills
     assert skill_library.gallery_get("software/agenticos-guide") is not None
 
 

@@ -1,13 +1,18 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { avatarPalette } from "@/lib/avatar-color";
 import { MessageItem } from "./message-item";
+import { MessageList } from "./message-list";
 import { MainChatContext } from "./main-chat-context";
+import { RoomThreadsContext, type RoomThreads } from "./room-threads";
 import { draftsAsText, draftsOf } from "@/lib/drafts";
+import { correctionKey, useDraftCorrectionsStore } from "@/stores/draft-corrections-store";
 import * as motion from "@/lib/motion";
 import { groupWorkParts } from "@/lib/turn-timeline";
 import { runsOf, TurnParts } from "./turn-parts";
+import { apiClient } from "@/lib/api-client";
 import { useAuthStore, useChatStore, useFilePreviewStore } from "@/stores";
 import { ChatScope } from "@/stores/chat-scope";
 import { useWorkingStore } from "@/stores/working-store";
@@ -40,18 +45,40 @@ const sideThreadRender = vi.hoisted(() => ({
 // The MCP connections a step is named from. `MessageItem` reads them once per turn
 // and hands them to each step, so a public surface can render the same step without
 // a session - the fetch would need one, and a query client to run it in.
+// Its own test proves what a room keeps under a message; here only that it is drawn.
+vi.mock("@/components/rooms/message-keeps", () => ({
+  MessageKeeps: ({ messageId }: { messageId: string }) => (
+    <div data-testid="keeps">{messageId}</div>
+  ),
+  MessageWords: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ can: () => true }) }));
-vi.mock("@/hooks", () => ({ useMcpToolServers: () => [] }));
+vi.mock("@/hooks", () => ({ useAgents: () => ({ agents: [] }), useMcpToolServers: () => [] }));
 vi.mock("./conversation-side-threads", () => ({
   ConversationSideThreads: (props: SideThreadComponentProps) => {
     sideThreadRender.render(props);
     return null;
   },
 }));
-vi.mock("@/components/artifacts/artifact-thumbnail", () => ({
-  ArtifactThumbnail: ({ title }: { title: string }) => <span>thumbnail of {title}</span>,
+// Anna (u-2) has the console open; nobody else is known.
+vi.mock("@/hooks/use-presence", () => ({
+  usePresence: (userId: string) =>
+    userId === "u-2" ? { user_id: userId, state: "available" } : null,
+}));
+vi.mock("@/components/artifacts/artifact-frame", () => ({
+  ArtifactFrame: ({ title }: { title: string }) => <span>page of {title}</span>,
 }));
 vi.mock("@/hooks/use-knowledge-bases", () => ({ useKnowledgeBaseFor: () => () => undefined }));
+// Who the reader blocked, and the report a flag files: the chat folds a blocked
+// teammate's turn and offers Report on what is not the reader's own.
+const moderation = vi.hoisted(() => ({
+  blocked: new Set<string>(),
+  report: vi.fn(),
+}));
+vi.mock("@/hooks/use-moderation", () => ({
+  useBlockedIds: () => moderation.blocked,
+  useReportMessage: () => ({ mutateAsync: moderation.report, isPending: false }),
+}));
 vi.mock("./markdown-content", () => ({
   MarkdownContent: ({
     content,
@@ -87,11 +114,41 @@ vi.mock("./tool-call-card", () => ({
     </div>
   ),
 }));
-// The shortcuts are tested on their own; here it only matters where they are offered.
+// The shortcuts are tested on their own; here it only matters where they are
+// offered, so each is a menu row naming what it was handed.
 vi.mock("./turn-shortcuts", () => ({
-  TurnShortcuts: ({ request, agentId }: { request: string; agentId: string | null }) => (
-    <div data-testid="turn-shortcuts" data-agent={agentId ?? ""} data-request={request} />
-  ),
+  useTurnShortcuts: (input: { request: string; agentId: string | null } | null) => ({
+    actions: input
+      ? [
+          {
+            id: "keep",
+            label: `Keep: ${input.request} (${input.agentId ?? "no agent"})`,
+            icon: () => null,
+            onSelect: () => {},
+          },
+        ]
+      : [],
+    dialog: null,
+  }),
+}));
+vi.mock("@/components/datasets/use-dataset-target", () => ({ useCanAddToDataset: () => true }));
+const reactionsApi = vi.hoisted(() => ({ addReaction: vi.fn(), removeReaction: vi.fn() }));
+vi.mock("@/lib/message-reactions-api", () => reactionsApi);
+// The room reactions hook is covered in its own suite; here it echoes what
+// MessageItem hands it, so the mapping into the room's shape is what's tested.
+vi.mock("@/hooks/use-room-message-reactions", () => ({
+  useRoomMessageReactions: (
+    _conversationId: string,
+    _messageId: string,
+    initialReactions: unknown[],
+  ) => ({
+    reactions: initialReactions,
+    add: vi.fn(),
+    remove: vi.fn(),
+    retry: vi.fn(),
+    isPending: false,
+    hasError: false,
+  }),
 }));
 // What a turn left - memory notes, cards - is tested on its own; here only that
 // it sits above the time and actions, named by the agent that answered.
@@ -102,9 +159,15 @@ vi.mock("./turn-extras", () => ({
     agentName ? <div data-testid="turn-extras" data-agent={agentName} /> : null,
 }));
 vi.mock("./skill-shortcut", () => ({
-  SkillShortcut: ({ request, answer }: { request: string; answer: string }) => (
-    <div data-testid="skill-shortcut" data-request={request} data-answer={answer} />
-  ),
+  useSkillShortcut: (input: { request: string; answer: string } | null) =>
+    input
+      ? {
+          id: "skill",
+          label: `Skill: ${input.request} -> ${input.answer}`,
+          icon: () => null,
+          onSelect: () => {},
+        }
+      : null,
 }));
 // Ratings own their own fetch; this file cares only that they are offered.
 vi.mock("./rating-buttons", () => ({
@@ -161,13 +224,26 @@ function item(
     onTogglePin?: (messageId: string, pinned: boolean) => void;
     pinPending?: boolean;
     sideThreadActions?: ConversationSideThreadActions;
+    roomReactionsEnabled?: boolean;
+    canReactToRoomMessages?: boolean;
   } = {},
 ) {
   return render(<MessageItem message={message(overrides)} {...props} />);
 }
 
+/** Open the message's "⋯" menu. */
+async function openActions() {
+  await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+}
+
+/** What the message's "⋯" menu offers, by name, the menu left open. */
+async function actionNames(): Promise<string[]> {
+  await openActions();
+  return screen.getAllByRole("menuitem").map((row) => row.textContent ?? "");
+}
+
 beforeEach(() => {
-  useChatStore.setState({ messages: [], isStreaming: false });
+  useChatStore.setState({ messages: [], isStreaming: false, replyTo: null });
   useFilePreviewStore.getState().close();
   useSourcesPanelStore.getState().close();
   useAuthStore.setState({ user: null, avatarVersion: 0 });
@@ -280,30 +356,36 @@ describe("a turn in the transcript", () => {
   it("renders an answer as Markdown and a question as plain text", () => {
     const { unmount } = item();
     expect(screen.getByTestId("markdown")).toHaveTextContent("Refunds run to thirty days.");
+    expect(screen.getByTestId("markdown").closest(".chat-agent-reply")).not.toBeNull();
     unmount();
 
     item({ role: "user", content: "How long?" });
     expect(screen.queryByTestId("markdown")).toBeNull();
     expect(screen.getByText("How long?")).toBeInTheDocument();
+    expect(screen.getByText("How long?").closest(".chat-agent-reply")).toBeNull();
   });
 
-  it("lets the test panel pin a question, and unpin it, from the question itself (#2075)", () => {
+  it("lets the test panel pin a question, and unpin it, from the question's menu (#2075)", async () => {
     const toggle = vi.fn();
     const { unmount } = item(
       { role: "user", content: "Refunds?" },
       { pins: { pinned: [], toggle } },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Pin to ask again after each change" }));
+    await openActions();
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Pin to ask again after each change" }),
+    );
     unmount();
 
     item({ role: "user", content: "Refunds?" }, { pins: { pinned: ["Refunds?"], toggle } });
-    fireEvent.click(screen.getByRole("button", { name: "Unpin this question" }));
+    await openActions();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Unpin this question" }));
     expect(toggle.mock.calls).toEqual([["Refunds?"], ["Refunds?"]]);
   });
 
-  it("offers no pin outside the test panel, nor on an answer", () => {
+  it("offers no pin outside the test panel, nor on an answer", async () => {
     item({ role: "user", content: "Refunds?" });
-    expect(screen.queryByRole("button", { name: /Pin to ask again/ })).toBeNull();
+    expect(await actionNames()).not.toContain("Pin to ask again after each change");
   });
 
   it("pins a saved turn for this reader and shows its current personal state", () => {
@@ -348,56 +430,59 @@ describe("a turn in the transcript", () => {
     expect(screen.getByRole("button", { name: "Pin message" })).toBeDisabled();
   });
 
-  it("puts what the turn left under the answer and above its time and actions", () => {
+  it("puts what the turn left under the answer and above the question whether it helped", () => {
     item(
       { content: "Here they are", timestamp: new Date() },
-      { agent: { id: "a-1", slug: "support", name: "Support" } as Agent },
+      { agent: { id: "a-1", slug: "support", name: "Support" } as Agent, latest: true },
     );
 
     const extras = screen.getByTestId("turn-extras");
     expect(extras).toHaveAttribute("data-agent", "Support");
-    const time = screen.getByRole("button", { name: "rate" });
-    // Before the footer in the document: read with the answer, not after its receipt.
-    expect(extras.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const asked = screen.getByText("Was this helpful?");
+    // Before it in the document: read with the answer, not after its receipt.
+    expect(extras.compareDocumentPosition(asked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("offers to keep a person's request, but not an answer, nor in the test panel", () => {
-    const { rerender } = item(
+  it("offers to keep a person's request, but not an answer, nor in the test panel", async () => {
+    const { unmount } = item(
       { role: "user", content: "Refunds?" },
       { agent: { id: "a-1", slug: "support", name: "Support" } as Agent },
     );
-    expect(screen.getByTestId("turn-shortcuts")).toHaveAttribute("data-agent", "a-1");
-    expect(screen.getByTestId("turn-shortcuts")).toHaveAttribute("data-request", "Refunds?");
+    expect(await actionNames()).toContain("Keep: Refunds? (a-1)");
+    unmount();
 
-    rerender(<MessageItem message={message({ content: "Here they are" })} />);
-    expect(screen.queryByTestId("turn-shortcuts")).toBeNull();
+    const answer = render(<MessageItem message={message({ content: "Here they are" })} />);
+    expect((await actionNames()).filter((name) => name.startsWith("Keep"))).toEqual([]);
+    answer.unmount();
 
-    rerender(
+    render(
       <MessageItem
         message={message({ role: "user", content: "Refunds?" })}
         pins={{ pinned: [], toggle: vi.fn() }}
       />,
     );
-    expect(screen.queryByTestId("turn-shortcuts")).toBeNull();
+    expect((await actionNames()).filter((name) => name.startsWith("Keep"))).toEqual([]);
   });
 
-  it("offers to make a skill of a finished answer it was handed the request for", () => {
-    const { rerender } = render(
+  it("offers to make a skill of a finished answer it was handed the request for", async () => {
+    const { unmount } = render(
       <MessageItem message={message({ content: "Here they are" })} request="Refunds?" />,
     );
-    expect(screen.getByTestId("skill-shortcut")).toHaveAttribute("data-request", "Refunds?");
-    expect(screen.getByTestId("skill-shortcut")).toHaveAttribute("data-answer", "Here they are");
+    expect(await actionNames()).toContain("Skill: Refunds? -> Here they are");
+    unmount();
 
-    rerender(
+    // Still streaming: nothing to act on yet.
+    const streaming = render(
       <MessageItem
         message={message({ content: "Here they", isStreaming: true })}
         request="Refunds?"
       />,
     );
-    expect(screen.queryByTestId("skill-shortcut")).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    streaming.unmount();
 
-    rerender(<MessageItem message={message({ content: "Here they are" })} />);
-    expect(screen.queryByTestId("skill-shortcut")).toBeNull();
+    render(<MessageItem message={message({ content: "Here they are" })} />);
+    expect((await actionNames()).filter((name) => name.startsWith("Skill"))).toEqual([]);
   });
 
   it("names the agent that answered, and the version that did", () => {
@@ -422,11 +507,11 @@ describe("a turn in the transcript", () => {
     expect(screen.queryByText("Support")).toBeNull();
   });
 
-  it("says it is thinking until anything arrives", () => {
+  it("says what it is doing until anything arrives", () => {
     // An empty bubble reads as an answer of nothing.
     item({ content: "", isStreaming: true });
 
-    expect(screen.getByRole("status")).toHaveTextContent("Thinking...");
+    expect(screen.getByRole("status")).toHaveTextContent("Working out what you need");
   });
 
   it("stops saying so as soon as a tool call lands", () => {
@@ -437,7 +522,7 @@ describe("a turn in the transcript", () => {
     });
 
     expect(screen.queryByRole("status")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Working|Worked/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Searching the documents/ }));
     expect(screen.getByTestId("tool-tc-1")).toBeVisible();
   });
 
@@ -473,7 +558,7 @@ describe("a turn in the narrow chat beside a page (the Architect, the test panel
       ],
     });
 
-    expect(screen.getByText("use the EU numbers")).toBeInTheDocument();
+    expect(screen.getByText("use the EU numbers").closest(".chat-bubble-self")).toBeInTheDocument();
     expect(screen.getByText("You").className).toContain("text-xs");
   });
 
@@ -548,21 +633,70 @@ describe("the ordered timeline", () => {
       expect(screen.queryByText("Reply to Marta")).toBeNull();
     });
 
+    it("allows correcting a draft only after the conversation turn is saved", () => {
+      const draft = message({
+        conversationId: "c-1",
+        fileSource: { kind: "conversation", id: "c-1" },
+        parts: drafted("Drafted Reply."),
+      });
+      const view = render(<MessageItem message={{ ...draft, isTemporaryId: true }} />);
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+      view.rerender(<MessageItem message={{ ...draft, isStreaming: true }} />);
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+      view.rerender(<MessageItem message={draft} />);
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      expect(screen.getByRole("textbox", { name: "Your version" })).toHaveValue("Hi Marta,");
+    });
+
     it("copies the answer and the draft with the message's own action", async () => {
       item({ content: "Here you go.", toolCalls: [write] });
 
-      // The card's own copy buttons come first; the message's action is last.
-      await userEvent.click(screen.getAllByRole("button", { name: "Copy to clipboard" }).at(-1)!);
+      await openActions();
+      await userEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
 
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
         "Here you go.\n\n" + draftsAsText(draftsOf([write])),
       );
     });
 
+    it("copies a part the person corrected as corrected, not as the agent wrote it", async () => {
+      // Codex on #3959: the card showed the correction, the message's Copy the original.
+      useDraftCorrectionsStore.getState().correct(correctionKey("c-1", "tc-d", 0, 0), "Hi Marta!");
+      try {
+        item({ content: "Here you go.", toolCalls: [write], conversationId: "c-1" });
+
+        await openActions();
+        await userEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
+
+        const copied = vi.mocked(navigator.clipboard.writeText).mock.calls.at(-1)?.[0];
+        expect(copied).toContain("Hi Marta!");
+        expect(copied).not.toContain("Hi Marta,");
+      } finally {
+        useDraftCorrectionsStore.getState().reset();
+      }
+    });
+
+    it("leaves another conversation's draft with the same call id as written", async () => {
+      // Codex on #3959: call ids repeat across conversations, so corrections are per chat.
+      useDraftCorrectionsStore.getState().correct(correctionKey("c-1", "tc-d", 0, 0), "Hi Marta!");
+      try {
+        item({ content: "Here you go.", toolCalls: [write], conversationId: "c-2" });
+
+        await openActions();
+        await userEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
+
+        const copied = vi.mocked(navigator.clipboard.writeText).mock.calls.at(-1)?.[0];
+        expect(copied).not.toContain("Hi Marta!");
+      } finally {
+        useDraftCorrectionsStore.getState().reset();
+      }
+    });
+
     it("offers the copy action when the draft is all the turn produced", async () => {
       item({ content: "", parts: [{ id: "p-d", type: "tool", toolCall: write }] });
 
-      await userEvent.click(screen.getAllByRole("button", { name: "Copy to clipboard" }).at(-1)!);
+      await openActions();
+      await userEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
 
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(draftsAsText(draftsOf([write])));
     });
@@ -604,26 +738,31 @@ describe("the ordered timeline", () => {
       ],
     });
 
-    expect(getByText("Asked you")).toBeInTheDocument();
-    expect(getByText("Which region?")).toBeInTheDocument();
-    expect(getByText("Asked you").closest("summary")).toHaveTextContent("eu-west-1");
-    expect(getByText("Asked you").closest("summary")).toHaveTextContent("eu-west-1");
+    const line = getByText("Asked you").closest("summary");
+    expect(line).toHaveTextContent("Which region? eu-west-1");
   });
 
-  it("shows what the person added mid-run where it landed in the turn (#2087)", () => {
-    const { getByText } = item({
-      parts: [
-        { id: "p-1", type: "text", content: "Pulling the US numbers." },
-        { id: "p-2", type: "steer", content: "use the EU numbers" },
-        { id: "p-3", type: "text", content: "Switching to the EU numbers." },
-      ],
-    });
+  it.each([true, false])(
+    "styles a mid-run addition as my message (streaming %s)",
+    (isStreaming) => {
+      const { getByText } = item({
+        isStreaming,
+        parts: [
+          { id: "p-1", type: "text", content: "Pulling the US numbers." },
+          { id: "p-2", type: "steer", content: "use the EU numbers" },
+          { id: "p-3", type: "text", content: "Switching to the EU numbers." },
+        ],
+      });
 
-    // As the person's own message, not an aside saying they "added" something.
-    expect(screen.queryByText("You added:")).toBeNull();
-    expect(getByText("You")).toBeInTheDocument();
-    expect(getByText("use the EU numbers")).toBeInTheDocument();
-  });
+      // As the person's own message, not an aside saying they "added" something.
+      expect(screen.queryByText("You added:")).toBeNull();
+      expect(getByText("You")).toBeInTheDocument();
+      expect(getByText("use the EU numbers").closest(".chat-bubble-self")).toHaveClass(
+        "chat-bubble",
+      );
+      expect(getByText("Switching to the EU numbers.").closest(".chat-bubble")).toBeNull();
+    },
+  );
 
   it("names the delegate that asked, where one did (#1042)", () => {
     // "the deployer asked" and "the agent asked" are different things to read on
@@ -644,23 +783,35 @@ describe("the ordered timeline", () => {
     expect(queryByText("Asked you")).not.toBeInTheDocument();
   });
 
-  it("keeps live reasoning behind the activity disclosure, and shows it once opened", () => {
+  it("says what the reasoning is about while it runs, and leaves no line once it answered", () => {
     const parts: ChatMessage["parts"] = [{ id: "p-1", type: "thinking", content: "Checking." }];
     const { container, unmount } = item({ parts, isStreaming: true, content: "" });
-    const toggle = screen.getByRole("button", { name: /Working/ });
+    const toggle = screen.getByRole("button", { name: /Working out the answer/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Checking.")).toBeNull();
     fireEvent.click(toggle);
     expect(screen.getByText("Checking.")).toBeVisible();
     unmount();
-    const closed = item({ parts, isStreaming: false });
+    item({ parts, isStreaming: false });
+    // "Thought for 3s" over an answer said nothing the answer does not.
+    expect(screen.queryByRole("button", { name: /Thought/ })).toBeNull();
     expect(screen.queryByText("Checking.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Thought about it" }));
-    // The fold's own label names the thoughts; no second row repeats it.
-    expect(screen.getByText("Checking.")).toBeVisible();
-    expect(screen.getAllByText("Thought about it")).toHaveLength(1);
     expect(container.querySelector("details")).toBeNull();
-    expect(closed.container.querySelector("details")).toBeNull();
+  });
+
+  it("names the step the reasoning is on by the heading it last wrote", () => {
+    item({
+      isStreaming: true,
+      content: "",
+      parts: [
+        {
+          id: "p-1",
+          type: "thinking",
+          content: "**Reading the file**\nok\n\n**Comparing the totals**\nhm",
+        },
+      ],
+    });
+    expect(screen.getByRole("button", { name: /Comparing the totals/ })).toBeInTheDocument();
   });
 
   it("shows a concise answer receipt with one disclosure for its full question", async () => {
@@ -677,7 +828,7 @@ describe("the ordered timeline", () => {
     );
   });
 
-  it("leaves the reasoning folded once something newer is streaming", async () => {
+  it("drops the reasoning's line once the answer is streaming", async () => {
     const reduced = vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(true);
     const { container } = item({
       isStreaming: true,
@@ -690,8 +841,7 @@ describe("the ordered timeline", () => {
     expect(container.querySelector("details")).toBeNull();
     expect(await screen.findByText("Thirty")).toBeVisible();
     expect(screen.queryByText("Checking.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Thought about it" }));
-    expect(screen.getByText("Checking.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Working out the answer|Thought/ })).toBeNull();
     reduced.mockRestore();
   });
 
@@ -720,7 +870,9 @@ describe("the ordered timeline", () => {
     const [answer, more] = getAllByTestId("markdown")
       .slice(-2)
       .map((node) => node.parentElement!);
+    // Set on the page, no bubble; the one after the thinking stands a little off it.
     expect(answer!.className).toContain("pt-1");
+    expect(answer!.className).not.toContain("chat-bubble");
     expect(more!.className).not.toContain("pt-1");
   });
 
@@ -788,14 +940,20 @@ describe("an app the turn published", () => {
   it("is a card under the answer, opening the version this turn wrote", () => {
     item(publishing);
 
-    const card = screen.getByRole("link", { name: /Revenue dashboard/ });
-    expect(card).toHaveAttribute("href", "/apps/app-1?version=v-2");
+    const card = screen.getByRole("region", { name: "Revenue dashboard" });
+    expect(card).toHaveTextContent("Version 2");
+    expect(card.querySelector("iframe, img")).toBeNull();
+    expect(within(card).getByRole("link", { name: /Open the page/ })).toHaveAttribute(
+      "href",
+      "/apps/app-1?version=v-2",
+    );
   });
 
   it("returns to the saved conversation from the app it opened", () => {
     item({ ...publishing, conversationId: "123e4567-e89b-42d3-a456-426614174000" });
 
-    expect(screen.getByRole("link", { name: /Revenue dashboard/ })).toHaveAttribute(
+    const card = screen.getByRole("region", { name: "Revenue dashboard" });
+    expect(within(card).getByRole("link", { name: /Open the page/ })).toHaveAttribute(
       "href",
       expect.stringContaining("returnTo=%2Fchat%3Fid%3D123e4567-e89b-42d3-a456-426614174000"),
     );
@@ -804,7 +962,17 @@ describe("an app the turn published", () => {
   it("shows an already published app while the parent continues", () => {
     item({ ...publishing, isStreaming: true });
 
-    expect(screen.getByRole("link", { name: /Revenue dashboard/ })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Revenue dashboard" })).toBeVisible();
+  });
+
+  it("opens the published version with a way back to its saved conversation", () => {
+    const conversationId = "866b63c3-92b5-4ac7-82b9-8e97b6f09b9f";
+    item({ ...publishing, conversationId });
+    const link = screen.getByRole("link", { name: /Open the page/ });
+    expect(link).toHaveAttribute(
+      "href",
+      "/apps/app-1?version=v-2&returnTo=" + encodeURIComponent("/chat?id=" + conversationId),
+    );
   });
 });
 
@@ -943,7 +1111,7 @@ describe("citations", () => {
 });
 
 describe("what a person attached", () => {
-  it("shows an image inline, and opens it in the preview", async () => {
+  it("shows an image inline, and opens it over the whole window", async () => {
     item({
       role: "user",
       content: "See this",
@@ -952,7 +1120,7 @@ describe("what a person attached", () => {
 
     await userEvent.click(screen.getByTitle("Open logo.png"));
 
-    expect(openedFile()?.filename).toBe("logo.png");
+    expect(useFilePreviewStore.getState().picture?.filename).toBe("logo.png");
   });
 
   it("treats a file the server did not classify as an image by its MIME type", async () => {
@@ -1070,6 +1238,32 @@ describe("what a person attached", () => {
     // The reader's own turn, signed with their own id, is still theirs.
     item({ role: "user", content: "x", sender: { ...anna, user_id: "u-1", name: "Kacper" } });
     expect(screen.getByText("You")).toBeInTheDocument();
+  });
+
+  it("opens a teammate's card from their face, and not the reader's own", () => {
+    useAuthStore.setState({ user: { id: "u-1", email: "k@example.com" } as never });
+    const anna = { user_id: "u-2", name: "Anna", has_avatar: false, avatar_color: null };
+
+    const { unmount } = item({ role: "user", content: "picking this up", sender: anna });
+    expect(screen.getByRole("button", { name: "Show Anna's card" })).toBeInTheDocument();
+    unmount();
+
+    item({ role: "user", content: "x" });
+    expect(screen.queryByRole("button", { name: /card/ })).toBeNull();
+  });
+
+  it("says at a teammate's face whether they can be reached, and nothing at the reader's own", () => {
+    useAuthStore.setState({ user: { id: "u-1", email: "k@example.com" } as never });
+    const anna = { user_id: "u-2", name: "Anna", has_avatar: false, avatar_color: null };
+
+    const { unmount } = item({ role: "user", content: "picking this up", sender: anna });
+    const face = screen.getByRole("button", { name: "Show Anna's card" });
+    expect(face.querySelector("[data-presence-dot]")).not.toBeNull();
+    expect(face).toHaveAccessibleDescription("Available");
+    unmount();
+
+    item({ role: "user", content: "x" });
+    expect(document.querySelector("[data-presence]")).toBeNull();
   });
 
   it("offers Reply on a stored message, and quotes what a reply answers", async () => {
@@ -1247,6 +1441,33 @@ describe("what a person attached", () => {
     expect(useChatStore.getState().replyTo?.selectedText).toBeUndefined();
   });
 
+  it("in a room opens a message's thread on Reply, and quotes nothing it answers", async () => {
+    const open = vi.fn();
+    const room = (threads: RoomThreads, overrides: Partial<ChatMessage>) =>
+      render(
+        <RoomThreadsContext value={threads}>
+          <MessageItem message={message({ conversationId: "c-1", ...overrides })} />
+        </RoomThreadsContext>,
+      );
+    const reply = { messageId: "m-2", role: "assistant" as const, excerpt: "Booked." };
+
+    const { unmount } = room(
+      { open, replies: () => [] },
+      { id: "m-4", role: "user", replyTo: reply },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Reply" }));
+    // A reply in a thread is written in that thread, not under itself.
+    expect(open).toHaveBeenCalledWith("m-2");
+    expect(useChatStore.getState().replyTo).toBeNull();
+    expect(screen.queryByText("Booked.")).toBeNull();
+    unmount();
+
+    // Inside the open thread its composer is the reply.
+    room({ replies: () => [] }, { id: "m-5", role: "assistant", replyTo: reply });
+    expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
+    expect(screen.queryByText("Booked.")).toBeNull();
+  });
+
   it("keeps the quote on a file-only reply with no message text", () => {
     item({
       role: "user",
@@ -1256,6 +1477,20 @@ describe("what a person attached", () => {
     expect(screen.getByText("Please attach the file.")).toBeVisible();
   });
 
+  it("puts the quoted request before the assistant's reply, outside the answer text", () => {
+    item({
+      content: "Seven days.",
+      replyTo: { messageId: "source", role: "user", excerpt: "How long?" },
+    });
+    const quote = screen.getByText("How long?");
+    expect(quote.closest("button")).toBeVisible();
+    expect(quote.closest("[data-message-text]")).toBeNull();
+    expect(
+      quote.compareDocumentPosition(screen.getByText("Seven days.")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("draws a turn whose writer has left as a former member, never as You", () => {
     useAuthStore.setState({ user: { id: "u-1", email: "k@example.com" } as never });
 
@@ -1263,6 +1498,19 @@ describe("what a person attached", () => {
 
     expect(screen.getByText("A former member")).toBeInTheDocument();
     expect(screen.queryByText("You")).toBeNull();
+  });
+
+  it("confirms a phone copy on the button below the answer", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    try {
+      item({ content: "Short answer." }, { latest: true });
+      const button = screen.getByRole("button", { name: "Copy" });
+      await userEvent.click(button);
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith("Short answer.");
+      expect(button).toHaveAccessibleName("Copied!");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("draws the agent's face mid-thought while the turn is still streaming", () => {
@@ -1278,34 +1526,145 @@ describe("what a person attached", () => {
   });
 });
 
-describe("the footer", () => {
-  it("stamps the time, offers a copy, and offers a rating", () => {
+describe("what can be done with a message", () => {
+  it("offers the six reactions behind a face, Reply and the rest behind one menu, the time at its foot", async () => {
+    item({ conversationId: "c-1" }, { onRegenerate: vi.fn() });
+
+    expect(screen.queryByRole("button", { name: "React with 👍" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    for (const emoji of ["👍", "❤️", "😂", "🎉", "😮", "👎"]) {
+      expect(screen.getByRole("button", { name: `React with ${emoji}` })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "Reply" })).toBeInTheDocument();
+    expect(await actionNames()).toEqual([
+      "Copy",
+      "Regenerate response",
+      "Rate this answer",
+      "Add to dataset",
+      "Report",
+    ]);
+    expect(screen.getByText(/\d{1,2}:\d{2}/)).toBeInTheDocument();
+  });
+
+  it("repeats the actions at the end of a long answer, Copy first and the time beside them", async () => {
+    let height: number | undefined = 900;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe() {
+          this.callback(
+            height === undefined ? [] : [{ contentRect: { height } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+          );
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    try {
+      item({ conversationId: "c-1" }, { onRegenerate: vi.fn() });
+
+      const rows = document.querySelectorAll("[data-message-toolbar]");
+      expect(rows).toHaveLength(2);
+      const end = rows[1] as HTMLElement;
+      const buttons = within(end).getAllByRole("button");
+      expect(buttons[0]).toHaveAccessibleName("Copy");
+      expect(end).toHaveTextContent(/\d{1,2}:\d{2}/);
+      await userEvent.click(within(end).getByRole("button", { name: "More actions" }));
+      expect(screen.getAllByRole("menuitem").map((row) => row.textContent)).not.toContain("Copy");
+
+      cleanup();
+      height = 200;
+      item({ conversationId: "c-1" });
+      expect(document.querySelectorAll("[data-message-toolbar]")).toHaveLength(1);
+
+      cleanup();
+      height = undefined;
+      item({ conversationId: "c-1" });
+      expect(document.querySelectorAll("[data-message-toolbar]")).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the row reachable by Tab while no pointer rests on the message", async () => {
+    item({ conversationId: "c-1" });
+
+    const row = document.querySelector("[data-message-toolbar]") as HTMLElement;
+    // `display: none` would take its buttons out of the tab order; it is only unseen.
+    // Keyboard focus shows it; a clicked reaction's focus does not keep it up.
+    expect(row).not.toHaveClass("hidden");
+    expect(row).toHaveClass("opacity-0", "has-[:focus-visible]:opacity-100");
+    expect(row).not.toHaveClass("focus-within:opacity-100");
+    await userEvent.tab();
+    expect(row).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("puts the row on the author's line, at the far end from the name", () => {
+    item({ conversationId: "c-1" }, { continuesTurn: true });
+    const row = document.querySelector("[data-message-toolbar]") as HTMLElement;
+    expect(row).toHaveClass("absolute", "top-0", "right-0");
+  });
+
+  it("puts the row of the reader's own message in its author line, left of the name", async () => {
+    useAuthStore.setState({
+      user: { id: "u-1", email: "k@example.com", full_name: "Kacper" } as never,
+    });
+    item({ role: "user", conversationId: "c-1", userId: "u-1" } as never);
+    const row = document.querySelector("[data-message-toolbar]") as HTMLElement;
+    expect(row).not.toHaveClass("absolute");
+    expect(row.parentElement).toHaveTextContent("You");
+    await userEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    expect(
+      screen.getByRole("button", { name: "React with 👍" }).closest("[data-align]"),
+    ).toHaveAttribute("data-align", "end");
+  });
+
+  it("asks whether the latest answer helped until it is rated, and no other", () => {
+    const { unmount } = item({}, { latest: true });
+    // Asked under the pointer, not standing under every latest answer.
+    expect(screen.getByText("Was this helpful?")).toHaveClass(
+      "opacity-0",
+      "group-hover:opacity-100",
+    );
+    unmount();
+
+    const rated = item({ user_rating: 1 }, { latest: true });
+    expect(screen.queryByText("Was this helpful?")).toBeNull();
+    rated.unmount();
+
+    item();
+    expect(screen.queryByText("Was this helpful?")).toBeNull();
+  });
+
+  it("asks it under any answer somebody chose to rate", async () => {
     item();
 
-    expect(screen.getByText(/\d{1,2}:\d{2}/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /copy/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "rate" })).toBeInTheDocument();
+    await openActions();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rate this answer" }));
+
+    expect(screen.getByText("Was this helpful?")).toBeInTheDocument();
   });
 
-  it("offers no rating on a person's own message", () => {
-    item({ role: "user", content: "x" });
-
-    expect(screen.queryByRole("button", { name: "rate" })).toBeNull();
-  });
-
-  it("offers no rating on an answer the server never saved", () => {
+  it("offers no rating on a person's own message, nor on an answer the server never saved", async () => {
     // A turn that failed before `message_saved` keeps its client id, which the
     // rating endpoint answers with "Message not found".
-    item({ isTemporaryId: true });
+    const { unmount } = item({ role: "user", content: "x" }, { latest: true });
+    expect(await actionNames()).not.toContain("Rate this answer");
+    expect(screen.queryByText("Was this helpful?")).toBeNull();
+    unmount();
 
-    expect(screen.queryByRole("button", { name: "rate" })).toBeNull();
+    item({ isTemporaryId: true }, { latest: true });
+    expect(await actionNames()).not.toContain("Rate this answer");
+    expect(screen.queryByText("Was this helpful?")).toBeNull();
   });
 
-  it("writes a rating back into the message it belongs to", async () => {
+  it("writes a rating back into the message it belongs to, and keeps asking where it was asked", async () => {
     // The store is the source of truth for the transcript; a rating that only
     // lived in the button would vanish on the next re-render.
     useChatStore.getState().addMessage(message());
-    item();
+    item({}, { latest: true });
 
     await userEvent.click(screen.getByRole("button", { name: "rate" }));
 
@@ -1313,37 +1672,42 @@ describe("the footer", () => {
       user_rating: 1,
       rating_count: { likes: 1, dislikes: 0 },
     });
+    // Its dialogs - what went wrong, add to a dataset - outlive the click.
+    expect(screen.getByText("Was this helpful?")).toBeInTheDocument();
   });
 
-  it("shows no footer at all while the answer is streaming", () => {
-    // Copying half an answer, or rating one, is worse than waiting.
-    item({ isStreaming: true });
+  it("offers nothing while the answer is streaming", () => {
+    // Copying half an answer, or reacting to one, is worse than waiting.
+    item({ isStreaming: true }, { latest: true });
 
-    expect(screen.queryByRole("button", { name: /copy/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: "rate" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "React with 👍" })).toBeNull();
+    expect(screen.queryByText("Was this helpful?")).toBeNull();
   });
 
   it("offers a regenerate only where the caller allows one", async () => {
     const onRegenerate = vi.fn();
     const { unmount } = item({}, { onRegenerate });
-    await userEvent.click(screen.getByRole("button", { name: "Regenerate response" }));
+    await openActions();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Regenerate response" }));
     expect(onRegenerate).toHaveBeenCalled();
     unmount();
 
     item();
-    expect(screen.queryByRole("button", { name: "Regenerate response" })).toBeNull();
+    expect(await actionNames()).not.toContain("Regenerate response");
   });
 
   it("offers a fork of a saved answer where the caller may fork", async () => {
     const onFork = vi.fn();
     const { unmount } = item({ id: "m-9" }, { onFork });
-    await userEvent.click(screen.getByRole("button", { name: "Fork into a new conversation" }));
+    await openActions();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Fork into a new conversation" }));
     expect(onFork).toHaveBeenCalledWith("m-9");
     unmount();
 
     // Not the owner's thread: the container passes no handler.
     item();
-    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    expect(await actionNames()).not.toContain("Fork into a new conversation");
   });
 
   it("anchors a side thread to the persisted row after a streamed id alias", async () => {
@@ -1378,8 +1742,14 @@ describe("the footer", () => {
       { sideThreadActions: actions },
     );
 
-    expect(sideThreadRender.render).toHaveBeenCalledOnce();
-    const sideThreadProps = sideThreadRender.render.mock.calls[0]![0];
+    // The row measures itself for the end-of-answer toolbar, so it renders
+    // more than once; every render must anchor to the persisted row, never
+    // the streamed alias.
+    expect(sideThreadRender.render).toHaveBeenCalled();
+    expect(
+      sideThreadRender.render.mock.calls.every(([props]) => props.messageId === "saved-answer"),
+    ).toBe(true);
+    const sideThreadProps = sideThreadRender.render.mock.calls.at(-1)![0];
     expect(sideThreadProps.messageId).toBe("saved-answer");
     await sideThreadProps.onCreate(sideThreadProps.messageId);
     sideThreadProps.onOpen(child);
@@ -1395,36 +1765,219 @@ describe("the footer", () => {
     expect(sideThreadRender.render).not.toHaveBeenCalled();
   });
 
-  it("never offers a fork of a person's message, a system note or an answer not yet saved", () => {
+  it("never offers a fork of a person's message, a system note or an answer not yet saved", async () => {
     const { unmount } = item({ role: "user", content: "x" }, { onFork: vi.fn() });
-    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    expect(await actionNames()).not.toContain("Fork into a new conversation");
     unmount();
 
     const system = item({ role: "system", content: "x" }, { onFork: vi.fn() });
-    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    expect(await actionNames()).not.toContain("Fork into a new conversation");
     system.unmount();
 
     item({ isTemporaryId: true }, { onFork: vi.fn() });
-    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    expect(await actionNames()).not.toContain("Fork into a new conversation");
   });
 
-  it("never offers a regenerate on a person's own message", () => {
+  it("never offers a regenerate on a person's own message", async () => {
     item({ role: "user", content: "x" }, { onRegenerate: vi.fn() });
 
-    expect(screen.queryByRole("button", { name: "Regenerate response" })).toBeNull();
+    expect(await actionNames()).not.toContain("Regenerate response");
   });
 
-  it("shows no footer for a turn that produced no text", () => {
-    // A tool-only turn has nothing to copy.
+  it("offers nothing for a turn that produced no text", () => {
+    // A tool-only turn has nothing to copy, react to or reply to.
     item({ content: "" });
 
-    expect(screen.queryByRole("button", { name: /copy/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
   });
 
-  it("survives a message with no timestamp", () => {
+  it("survives a message with no timestamp", async () => {
     item({ timestamp: undefined as unknown as Date });
 
-    expect(screen.getByRole("button", { name: /copy/i })).toBeInTheDocument();
+    expect(await actionNames()).toContain("Copy");
+  });
+});
+
+describe("reactions", () => {
+  const groups = [
+    {
+      emoji: "👍",
+      count: 2,
+      mine: false,
+      reacted_by_me: false,
+      people: ["Anna Kowal", "Marek Wolny"],
+    },
+    {
+      emoji: "🎉",
+      count: 3,
+      mine: true,
+      reacted_by_me: true,
+      people: ["Anna Kowal", "Marek Wolny", "Kacper"],
+    },
+  ];
+
+  beforeEach(() => {
+    reactionsApi.addReaction.mockReset();
+    reactionsApi.removeReaction.mockReset();
+    useAuthStore.setState({
+      user: { id: "u-1", email: "k@example.com", full_name: "Kacper" } as never,
+    });
+  });
+
+  it("uses the same profile colour beside my reaction and my message", () => {
+    const reader = useAuthStore.getState().user!;
+    useAuthStore.setState({ user: { ...reader, avatar_color: 4 } });
+    item({
+      reactions: [
+        { emoji: "👍", count: 1, mine: true, reacted_by_me: true, people: ["Kacper"] },
+        {
+          emoji: "🎉",
+          count: 2,
+          mine: true,
+          reacted_by_me: true,
+          people: ["Anna Kowal", "Kacper"],
+        },
+        { emoji: "🔥", count: 1, mine: false, reacted_by_me: false, people: ["Kacper"] },
+      ],
+      conversationId: "c-1",
+    });
+    for (const emoji of ["👍", "🎉"]) {
+      const chip = screen.getByRole("button", { name: new RegExp(emoji) });
+      expect(within(chip).getByText("K")).toHaveClass(avatarPalette("u-1", 4).bg);
+    }
+    const other = screen.getByRole("button", { name: /🔥/ });
+    expect(within(other).getByText("K")).toHaveClass(avatarPalette("Kacper").bg);
+  });
+
+  it("sits on the message: who reacted by face while there are two, a number past that", () => {
+    item({ reactions: groups, conversationId: "c-1" });
+
+    const thumbs = screen.getByRole("button", { name: "👍 2: Anna Kowal, Marek Wolny" });
+    expect(thumbs).toHaveTextContent("AK");
+    expect(thumbs).toHaveTextContent("MW");
+    expect(thumbs).toHaveAttribute("aria-pressed", "false");
+    const party = screen.getByRole("button", { name: "🎉 3: Anna Kowal, Marek Wolny, Kacper" });
+    expect(party).toHaveTextContent("3");
+    expect(party).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("hands a room message its reactions in the room's own shape", () => {
+    item(
+      {
+        conversationId: "c-1",
+        reactions: [
+          {
+            emoji: "👍",
+            count: 2,
+            mine: undefined as unknown as boolean,
+            reacted_by_me: true,
+            people: ["Anna Kowal"],
+          },
+          { emoji: "🎉", count: 3, mine: false, reacted_by_me: true, people: [] },
+        ],
+      },
+      { roomReactionsEnabled: true, canReactToRoomMessages: true },
+    );
+
+    // `mine` wins where the upstream shape carries it; `reacted_by_me` stands
+    // in where it does not.
+    expect(screen.getByRole("button", { name: "👍 2" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "🎉 3" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  const react = async (emoji: string) => {
+    await userEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    await userEvent.click(screen.getByRole("button", { name: `React with ${emoji}` }));
+  };
+
+  it("puts the reader's emoji on at once and takes the server's answer after", async () => {
+    const after = [{ emoji: "❤️", count: 1, mine: true, reacted_by_me: true, people: ["Kacper"] }];
+    let answer: (value: typeof after) => void = () => {};
+    reactionsApi.addReaction.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    useChatStore.getState().addMessage(message({ conversationId: "c-1" }));
+    const view = item({ conversationId: "c-1" });
+
+    await react("❤️");
+    expect(reactionsApi.addReaction).toHaveBeenCalledWith("c-1", "m-1", "❤️");
+    expect(useChatStore.getState().messages[0]?.reactions).toEqual([
+      { emoji: "❤️", count: 1, mine: true, reacted_by_me: true, people: ["Kacper"] },
+    ]);
+
+    await act(async () => answer(after));
+    view.rerender(<MessageItem message={useChatStore.getState().messages[0]!} />);
+    expect(screen.getByRole("button", { name: "❤️ 1: Kacper" })).toBeInTheDocument();
+  });
+
+  it("sends a quick add then remove in order and keeps the last click's state", async () => {
+    // Codex on #3959: the add's late answer put the heart back after the remove.
+    const heart = [{ emoji: "❤️", count: 1, mine: true, reacted_by_me: true, people: ["Kacper"] }];
+    let added: (value: typeof heart) => void = () => {};
+    reactionsApi.addReaction.mockReturnValue(new Promise((resolve) => (added = resolve)));
+    reactionsApi.removeReaction.mockResolvedValue([]);
+    useChatStore.getState().addMessage(message({ conversationId: "c-1" }));
+    const view = item({ conversationId: "c-1" });
+
+    await react("❤️");
+    view.rerender(<MessageItem message={useChatStore.getState().messages[0]!} />);
+    await userEvent.click(screen.getByRole("button", { name: "❤️ 1: Kacper" }));
+    expect(useChatStore.getState().messages[0]?.reactions).toEqual([]);
+    // The remove waits for the add to reach the server first.
+    expect(reactionsApi.removeReaction).not.toHaveBeenCalled();
+
+    await act(async () => added(heart));
+    expect(reactionsApi.removeReaction).toHaveBeenCalledWith("c-1", "m-1", "❤️");
+    await vi.waitFor(() => expect(useChatStore.getState().messages[0]?.reactions).toEqual([]));
+  });
+
+  it("ends on the server's last answer when the click after it is refused", async () => {
+    // Codex on #3959: add (refused), remove (saved), add (refused) ended on a heart
+    // the server never had.
+    let refuse: (error: Error) => void = () => {};
+    reactionsApi.addReaction
+      .mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)))
+      .mockRejectedValueOnce(new Error("offline"));
+    reactionsApi.removeReaction.mockResolvedValue([]);
+    useChatStore.getState().addMessage(message({ conversationId: "c-1" }));
+    const view = item({ conversationId: "c-1" });
+
+    await react("❤️");
+    view.rerender(<MessageItem message={useChatStore.getState().messages[0]!} />);
+    await userEvent.click(screen.getByRole("button", { name: "❤️ 1: Kacper" }));
+    await react("❤️");
+
+    await act(async () => refuse(new Error("offline")));
+    await vi.waitFor(() => expect(reactionsApi.addReaction).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(useChatStore.getState().messages[0]?.reactions).toEqual([]));
+  });
+
+  it("takes the reader's own off with a click on its chip", async () => {
+    reactionsApi.removeReaction.mockResolvedValue([groups[0]]);
+    useChatStore.getState().addMessage(message({ conversationId: "c-1", reactions: groups }));
+    item({ conversationId: "c-1", reactions: groups });
+
+    await userEvent.click(screen.getByRole("button", { name: /^🎉 3/ }));
+
+    expect(reactionsApi.removeReaction).toHaveBeenCalledWith("c-1", "m-1", "🎉");
+    await vi.waitFor(() =>
+      expect(useChatStore.getState().messages[0]?.reactions).toEqual([groups[0]]),
+    );
+  });
+
+  it("puts back what was there when the server refuses", async () => {
+    reactionsApi.addReaction.mockRejectedValue(new Error("offline"));
+    useChatStore.getState().addMessage(message({ conversationId: "c-1", reactions: groups }));
+    item({ conversationId: "c-1", reactions: groups });
+
+    await react("😮");
+
+    await vi.waitFor(() => expect(useChatStore.getState().messages[0]?.reactions).toEqual(groups));
+  });
+
+  it("offers no reaction on a message the server has not saved", () => {
+    item({ conversationId: "c-1", isTemporaryId: true, reactions: groups });
+
+    expect(screen.queryByRole("button", { name: "React with 👍" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^👍 2/ })).toBeDisabled();
   });
 });
 
@@ -1451,8 +2004,9 @@ describe("what a turn cost, under the turn", () => {
     context: null,
   };
 
-  it("prices an assistant answer where the answer is", () => {
+  it("prices an assistant answer in its menu, beside the time", async () => {
     item({ usage });
+    await openActions();
 
     // Rounded to the cent, the exact figure on hover, and no token counts.
     expect(screen.getByText("$0.01")).toHaveAttribute("title", "$0.0125");
@@ -1630,7 +2184,7 @@ describe("diagnostic steps in a reopened turn", () => {
         message={message({ parts: [toolPart("a"), toolPart("b")], isStreaming: true })}
       />,
     );
-    const toggle = screen.getByRole("button", { name: /Working/ });
+    const toggle = screen.getByRole("button", { name: /Listing/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("tool-tc-a")).toBeNull();
     fireEvent.click(toggle);
@@ -1709,7 +2263,7 @@ describe("a segment that continues the turn above it", () => {
 
     // The face and the name head the turn once, over the full-width column, so a
     // segment that continues it starts straight with its content.
-    expect(container.querySelector(".rounded-full")).toBeNull();
+    expect(container.querySelector("[data-agent-avatar]")).toBeNull();
     expect(screen.queryByText("Support")).toBeNull();
   });
 });
@@ -1726,29 +2280,32 @@ describe("the footer of a turn drawn in several messages", () => {
     context: null,
   };
 
-  it("says nothing under a segment the turn continues past", () => {
+  it("offers nothing on a segment the turn continues past", async () => {
     // The run reports what it has spent when it parks, so this used to put the
     // time, the tokens and the cost halfway up the answer.
     const { unmount } = item({ content: "Waiting.", usage: USAGE }, { endsTurn: false });
-    expect(screen.queryByTitle("$0.0133")).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
     unmount();
 
     // The same message where the turn does end, so the absence above is the
     // grouping and not a query that matches nothing.
     item({ content: "Waiting.", usage: USAGE });
+    await openActions();
     expect(screen.getByTitle("$0.0133")).toBeInTheDocument();
   });
 
-  it("draws the turn's figure under the message that ends it", () => {
-    // Recorded on an earlier segment, shown under the last one - one figure for
+  it("prices the turn on the message that ends it", async () => {
+    // Recorded on an earlier segment, shown on the last one - one figure for
     // one turn, where the answer actually ends.
     item({ content: "Six sheets." }, { turnUsage: USAGE });
+    await openActions();
 
     expect(screen.getByTitle("$0.0133")).toBeInTheDocument();
   });
 
-  it("falls back to its own figure when it is the whole turn", () => {
+  it("falls back to its own figure when it is the whole turn", async () => {
     item({ content: "Six sheets.", usage: USAGE });
+    await openActions();
 
     expect(screen.getByTitle("$0.0133")).toBeInTheDocument();
   });
@@ -1804,7 +2361,9 @@ describe("the work before an answer", () => {
     });
     expect(screen.queryByText(/Working/)).toBeNull();
     expect(screen.getByText("Questions and answers")).toBeVisible();
-    expect(screen.getByText("Which format?:")).toBeVisible();
+    expect(screen.getByText("Questions and answers").closest("summary")).toHaveTextContent(
+      "Which format?",
+    );
   });
 
   it("does not settle a turn while a delegate still needs approval", () => {
@@ -1864,7 +2423,7 @@ describe("the work before an answer", () => {
         isStreaming: true,
       });
       act(() => vi.advanceTimersByTime(1000));
-      expect(screen.getByRole("button", { name: /Working for 3m 1s/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Listing… 3m 1s/ })).toBeInTheDocument();
     } finally {
       useWorkingStore.getState().reset();
       vi.useRealTimers();
@@ -1905,7 +2464,7 @@ describe("the work before an answer", () => {
     }
   });
 
-  it("keeps saying thinking while the heartbeat is fresh", () => {
+  it("keeps saying it is working while the heartbeat is fresh", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-06T00:03:00Z"));
     useWorkingStore.getState().start("fresh-chat", "2026-11-06T00:00:00Z");
@@ -1913,7 +2472,7 @@ describe("the work before an answer", () => {
     try {
       item({ conversationId: "fresh-chat", content: "", isStreaming: true });
       act(() => vi.advanceTimersByTime(1000));
-      expect(screen.getByRole("status")).toHaveTextContent("Thinking...");
+      expect(screen.getByRole("status")).toHaveTextContent("Working out what you need 3m 1s");
     } finally {
       useWorkingStore.getState().reset();
       vi.useRealTimers();
@@ -1922,11 +2481,11 @@ describe("the work before an answer", () => {
 
   it("says the turn is working while it streams, and only once there is work", () => {
     const { unmount } = item({ parts: [call("a", "running")], isStreaming: true });
-    expect(screen.getByRole("button", { name: /Working/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Listing/ })).toBeInTheDocument();
     unmount();
 
     item({ parts: [text("ans", "Thir")], isStreaming: true });
-    expect(screen.queryByText(/Working/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Working|Listing/)).not.toBeInTheDocument();
   });
 
   it("keeps failures and pending tools reachable in the chronological timeline", async () => {
@@ -1973,36 +2532,53 @@ describe("the work before an answer", () => {
     expect(screen.getByText("The board already exists.")).toBe(prose);
   });
 
-  it("uses identical chronological disclosures while live and after settlement", async () => {
-    const reduced = vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(true);
+  it("keeps the answer outside one disclosure across streaming and settlement", async () => {
     const parts = [
       text("first", "I will check Poland first."),
       call("poland"),
       text("second", "Now I will compare Norway and Australia."),
       call("norway"),
       call("australia"),
-      text("final", "Here is the final comparison."),
     ];
     const view = item({ parts, isStreaming: true });
-    const first = screen.getByText("I will check Poland first.");
-    expect(first).toBeVisible();
+    expect(screen.queryByText("I will check Poland first.")).toBeNull();
     expect(screen.getByText("Now I will compare Norway and Australia.")).toBeVisible();
-    expect(screen.queryByTestId("tool-tc-poland")).toBeNull();
-    expect(screen.getAllByRole("button", { name: /Worked/ })).toHaveLength(2);
-    view.rerender(<MessageItem message={message({ parts, isStreaming: false })} />);
-    expect(screen.getByText("I will check Poland first.")).toBe(first);
-    expect(first).toBeVisible();
-    expect(screen.getByText("Here is the final comparison.")).toBeVisible();
-    const toggles = screen.getAllByRole("button", { name: /Worked/ });
-    expect(toggles).toHaveLength(2);
-    for (const toggle of toggles) {
-      expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await userEvent.click(toggle);
-    }
+    const final = "Here is the final comparison.";
+    view.rerender(
+      <MessageItem
+        message={message({
+          parts: [...parts, { ...text("final", final), phase: "final" }],
+          content: final,
+          isStreaming: false,
+        })}
+      />,
+    );
+    expect(screen.getByText(final)).toBeVisible();
+    expect(screen.queryByText("Now I will compare Norway and Australia.")).toBeNull();
+    const toggle = screen.getByRole("button", { name: /Worked.*3 steps/ });
+    await userEvent.click(toggle);
+    expect(screen.getByText("I will check Poland first.")).toBeVisible();
     expect(screen.getByTestId("tool-tc-poland")).toBeVisible();
     expect(screen.getByTestId("tool-tc-norway")).toBeVisible();
-    expect(screen.getByText("Here is the final comparison.").closest('[role="region"]')).toBeNull();
-    reduced.mockRestore();
+    expect(screen.getByText(final).closest('[role="region"]')).toBeNull();
+  });
+
+  it("groups a stopped timeline even when every tool succeeded", () => {
+    item({
+      parts: [
+        text("one", "Looking."),
+        call("a"),
+        text("two", "Still looking."),
+        call("b"),
+        text("last", "Unfinished."),
+      ],
+      wasStopped: true,
+      runDurationMs: 12400,
+    });
+    expect(screen.getByRole("button", { name: "Stopped after 12s · 2 steps" })).toBeVisible();
+    expect(screen.getByText("Last update · No final answer")).toBeVisible();
+    expect(screen.getByText("Unfinished.")).toBeVisible();
+    expect(screen.queryByText("Looking.")).toBeNull();
   });
 
   it("does not interpret headings in reasoning as process steps", async () => {
@@ -2095,61 +2671,112 @@ describe("a routine created in the conversation", () => {
   });
 });
 
-describe("phone message actions", () => {
-  it.each(["user", "assistant"] as const)(
-    "offers an explicit toggle for a %s message",
-    async (role) => {
-      const regenerate = vi.fn();
-      item({ role }, { onRegenerate: regenerate });
-      const toggle = screen.getByRole("button", { name: "More" });
-      expect(toggle).toHaveAttribute("aria-expanded", "false");
-      const controls = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
-      expect(controls).toContainElement(screen.getByRole("button", { name: "Copy to clipboard" }));
-      await userEvent.click(toggle);
-      expect(toggle).toHaveAttribute("aria-expanded", "true");
-      if (role === "assistant") {
-        await userEvent.click(screen.getByRole("button", { name: "Regenerate response" }));
-        expect(regenerate).toHaveBeenCalledOnce();
-      }
-      await userEvent.click(toggle);
-      expect(toggle).toHaveAttribute("aria-expanded", "false");
-    },
-  );
+describe("on a phone", () => {
+  const row = () => document.querySelector("[data-message-id]")!;
+  const touchAt = (x: number, y = 100) => ({ touches: [{ clientX: x, clientY: y }] });
 
-  it("keeps stopped and interrupted voice status outside the folded actions", () => {
-    item({ wasStopped: true, turnId: "call:1:assistant", interrupted: true });
-    const toggle = screen.getByRole("button", { name: "More" });
-    const controls = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
-    expect(controls).not.toContainElement(screen.getByText("stopped"));
-    expect(controls).not.toContainElement(screen.getByText("Voice"));
-    expect(controls).not.toContainElement(screen.getByText("Interrupted"));
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it("offers the same actions from a short answer's menu without a long press", () => {
+    item({ conversationId: "c-1" }, { latest: true });
+    const menu = screen.getByRole("button", { name: "Message actions" });
+    expect(menu).toHaveAttribute("data-short-answer-menu");
+    fireEvent.click(menu);
+    const sheet = screen.getByRole("dialog", { name: "Message actions" });
+    expect(within(sheet).getByRole("button", { name: "Reply" })).toBeVisible();
   });
 
-  it("keeps actions reachable on the final segment without repeating its speaker", async () => {
-    item({}, { continuesTurn: true, endsTurn: true });
-    const toggle = screen.getByRole("button", { name: "More" });
-    await userEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.queryByText("Agent")).toBeNull();
+  it("opens the reactions and the actions on a long press, and closes before acting", async () => {
+    const regenerate = vi.fn();
+    item({ conversationId: "c-1" }, { onRegenerate: regenerate });
+
+    fireEvent.touchStart(row(), touchAt(10));
+    act(() => vi.advanceTimersByTime(500));
+
+    const sheet = screen.getByRole("dialog", { name: "Message actions" });
+    expect(within(sheet).getByRole("button", { name: "React with 👍" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Reply" })).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Regenerate response" }));
+    expect(regenerate).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: "Message actions" })).toBeNull();
   });
 
-  it("does not offer a toggle before the streamed turn finishes", () => {
+  it("previews only the interrupted fragment in the action sheet", () => {
+    item({
+      conversationId: "c-1",
+      wasStopped: true,
+      content: "Checking.Partial.",
+      parts: [
+        { type: "text", id: "start", content: "Checking." },
+        {
+          type: "tool",
+          id: "a",
+          toolCall: { id: "a", name: "lookup", args: {}, status: "completed" },
+        },
+        { type: "text", id: "end", content: "Partial." },
+      ],
+    });
+    fireEvent.touchStart(row(), touchAt(110));
+    act(() => vi.advanceTimersByTime(450));
+    const sheet = screen.getByRole("dialog", { name: "Message actions" });
+    expect(within(sheet).getByText("Partial.")).toBeVisible();
+    expect(sheet).not.toHaveTextContent("Checking.");
+  });
+
+  it("takes a finger that moves for scrolling, not for a press", () => {
+    item({ conversationId: "c-1" });
+
+    fireEvent.touchStart(row(), touchAt(10));
+    fireEvent.touchMove(row(), touchAt(12, 140));
+    act(() => vi.advanceTimersByTime(600));
+
+    expect(screen.queryByRole("dialog", { name: "Message actions" })).toBeNull();
+  });
+
+  it.each(["user", "assistant"] as const)("never quotes a %s message by dragging", (role) => {
+    item({ role, conversationId: "c-1" });
+    for (const dx of [90, -90]) {
+      fireEvent.touchStart(row(), touchAt(150));
+      fireEvent.touchMove(row(), touchAt(150 + dx));
+      act(() => vi.advanceTimersByTime(600));
+      expect(row()).not.toHaveAttribute("data-gesture");
+      fireEvent.touchEnd(row());
+      expect(useChatStore.getState().replyTo).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Message actions" })).toBeNull();
+    }
+  });
+
+  it("leaves a two-finger touch, a stray move and a tremble alone", () => {
+    item({ conversationId: "c-1" });
+
+    // Two fingers are a pinch: no press starts.
+    fireEvent.touchStart(row(), {
+      touches: [
+        { clientX: 10, clientY: 100 },
+        { clientX: 60, clientY: 100 },
+      ],
+    });
+    act(() => vi.advanceTimersByTime(600));
+    expect(screen.queryByRole("dialog", { name: "Message actions" })).toBeNull();
+    // A move with no touch begun on the message, and one with no finger, do nothing.
+    fireEvent.touchMove(row(), touchAt(90));
+    fireEvent.touchStart(row(), touchAt(10));
+    fireEvent.touchMove(row(), { touches: [] });
+    fireEvent.touchStart(row(), touchAt(10));
+    // A finger trembling within a few pixels is still a press.
+    fireEvent.touchMove(row(), touchAt(12, 102));
+    act(() => vi.advanceTimersByTime(500));
+    expect(screen.getByRole("dialog", { name: "Message actions" })).toBeInTheDocument();
+  });
+
+  it("offers nothing before the streamed turn finishes", () => {
     item({ isStreaming: true });
-    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
-  });
 
-  it("shows the latest answer's actions on a phone, and only on hover on a wider screen", () => {
-    item({}, { latest: true, onRegenerate: vi.fn() });
-    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
-    const regenerate = screen.getByRole("button", { name: "Regenerate response" });
-    const row = regenerate.parentElement!;
-    // A phone has no hover: there the row is in view, not behind "More".
-    expect(row.className).not.toContain("max-sm:hidden");
-    expect(row.className).toContain("max-sm:[&_button]:opacity-100");
-    // On a desktop nothing overrides each button's own hover reveal.
-    expect(row.className.split(" ")).not.toContain("[&_button]:opacity-100");
-    expect(regenerate.className).toContain("sm:opacity-0");
-    expect(regenerate.className).toContain("sm:group-hover:opacity-100");
+    fireEvent.touchStart(row(), touchAt(10));
+    act(() => vi.advanceTimersByTime(600));
+
+    expect(screen.queryByRole("dialog", { name: "Message actions" })).toBeNull();
   });
 });
 
@@ -2267,6 +2894,24 @@ it("keeps a failed run's cause visible outside folded tool work", () => {
   );
 });
 
+it.each([
+  [true, true],
+  [false, false],
+])("says why a decided run still waits, on its last segment only (%s)", (endsTurn, shown) => {
+  render(
+    <MessageItem
+      endsTurn={endsTurn}
+      message={message({
+        runWaitingFor: "approval",
+        runWaitingReason: "ask_all_owner_lost_configuration",
+      })}
+    />,
+  );
+  const notice = screen.queryByRole("status");
+  if (shown) expect(notice).toHaveTextContent(/can no longer view this agent's configuration/);
+  else expect(notice).not.toBeInTheDocument();
+});
+
 it("shows a generic failure notice without inventing an answer", () => {
   render(<MessageItem message={message({ content: "", runFailed: true })} />);
   expect(screen.getByRole("alert")).toHaveTextContent("No final answer was produced.");
@@ -2284,11 +2929,381 @@ it("offers regeneration when a failed response contains only the failure notice"
   render(
     <MessageItem message={message({ content: "", runFailed: true })} onRegenerate={onRegenerate} />,
   );
-  await userEvent.click(screen.getByRole("button", { name: "Regenerate response" }));
+  await openActions();
+  await userEvent.click(screen.getByRole("menuitem", { name: "Regenerate response" }));
   expect(onRegenerate).toHaveBeenCalledOnce();
 });
 
 it("links a failed run to its page", () => {
   render(<MessageItem message={message({ content: "", runFailed: true, runId: "run-7" })} />);
   expect(screen.getByRole("link", { name: "View run" })).toHaveAttribute("href", "/runs?run=run-7");
+});
+
+describe("reporting and blocking", () => {
+  const choose = async (reason: string) => {
+    await userEvent.click(screen.getByRole("combobox", { name: "What is wrong with it?" }));
+    await userEvent.click(await screen.findByRole("option", { name: reason }));
+  };
+  const anna = { user_id: "u-2", name: "Anna", has_avatar: false, avatar_color: null };
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: "u-1", email: "k@example.com" } as never });
+    moderation.blocked = new Set();
+    moderation.report.mockReset();
+  });
+
+  it("offers Report on a saved agent answer, without a block", async () => {
+    moderation.report.mockResolvedValue({ id: "r-1", blocked_author: false });
+    item({ conversationId: "c-1" });
+    await openActions();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Report" }));
+    expect(screen.getByRole("heading", { name: "Report this answer" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    const send = screen.getByRole("button", { name: "Send report" });
+    expect(send).toBeDisabled();
+    await choose("Spam");
+    await userEvent.click(send);
+    expect(moderation.report).toHaveBeenCalledWith({
+      reason: "spam",
+      note: null,
+      block_author: false,
+    });
+    expect(screen.queryByRole("heading", { name: "Report this answer" })).toBeNull();
+  });
+
+  it("reports a teammate's message and blocks its author when asked", async () => {
+    moderation.report.mockResolvedValue({ id: "r-1", blocked_author: true });
+    item({ role: "user", content: "rude words", sender: anna, conversationId: "c-1" });
+    await openActions();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Report" }));
+    await choose("Harassment");
+    await userEvent.type(screen.getByRole("textbox", { name: /Details/ }), "  again  ");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Block Anna" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send report" }));
+    expect(moderation.report).toHaveBeenCalledWith({
+      reason: "harassment",
+      note: "again",
+      block_author: true,
+    });
+  });
+
+  it("keeps the dialog open when the report is refused", async () => {
+    moderation.report.mockRejectedValue(new Error("offline"));
+    item({ conversationId: "c-1" });
+    await openActions();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Report" }));
+    await choose("Offensive");
+    await userEvent.click(screen.getByRole("button", { name: "Send report" }));
+    expect(screen.getByRole("heading", { name: "Report this answer" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("heading", { name: "Report this answer" })).toBeNull();
+  });
+
+  it("offers no Report on the reader's own turn or an unsaved one", async () => {
+    const { unmount } = item({ role: "user", content: "mine", conversationId: "c-1" });
+    expect(await actionNames()).not.toContain("Report");
+    unmount();
+    item({ conversationId: "c-1", isTemporaryId: true });
+    expect(await actionNames()).not.toContain("Report");
+  });
+
+  it("folds a blocked teammate's message until the reader shows it", async () => {
+    moderation.blocked = new Set(["u-2"]);
+    item({ role: "user", content: "rude words", sender: anna, conversationId: "c-1" });
+    expect(screen.queryByText("rude words")).toBeNull();
+    expect(screen.getByText("A message from a member you blocked.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(screen.getByText("rude words")).toBeInTheDocument();
+  });
+});
+
+describe("a message in a room (#3902)", () => {
+  const anna = { user_id: "u-anna", name: "Anna", has_avatar: false, avatar_color: null };
+  const at = message().timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  function roomItem(
+    overrides: Partial<ChatMessage>,
+    props: { agent?: Agent } = {},
+    present: ReadonlySet<string> = new Set(),
+  ) {
+    return render(
+      <RoomThreadsContext value={{ open: vi.fn(), replies: () => [], present }}>
+        <MessageItem message={message(overrides)} {...props} />
+      </RoomThreadsContext>,
+    );
+  }
+
+  it.each([
+    { reader: "reader", moderator: false, everyone: false },
+    { reader: "u-anna", moderator: false, everyone: true },
+    { reader: "owner", moderator: true, everyone: true },
+  ])(
+    "restricts withdrawal to the writer and moderators ($reader)",
+    async ({ reader, moderator, everyone }) => {
+      // An answer in two parts goes whole, whichever part was pressed.
+      const remove = vi
+        .spyOn(apiClient, "delete")
+        .mockResolvedValue({ message_ids: ["m-1", "m-2"] });
+      const forgetQuotes = vi.fn();
+      try {
+        const row = message({ role: "user", content: "Quarterly summary", sender: anna });
+        useChatStore.setState({ messages: [row, message({ id: "m-2", content: "Its end" })] });
+        render(
+          <RoomThreadsContext
+            value={{
+              roomId: "room-1",
+              myId: reader,
+              canModerate: moderator,
+              forgetQuotes,
+              open: vi.fn(),
+              replies: () => [],
+            }}
+          >
+            <MessageItem message={row} />
+          </RoomThreadsContext>,
+        );
+        const choices = await actionNames();
+        expect(choices).toContain("Delete for me");
+        expect(choices.includes("Delete for everyone")).toBe(everyone);
+        await userEvent.click(
+          screen.getByRole("menuitem", {
+            name: everyone ? "Delete for everyone" : "Delete for me",
+          }),
+        );
+        if (everyone) {
+          expect(remove).not.toHaveBeenCalled();
+          await userEvent.click(await screen.findByRole("button", { name: "Delete for everyone" }));
+        }
+        expect(remove).toHaveBeenCalledWith(
+          "/rooms/room-1/messages/m-1?everyone=" + String(everyone),
+        );
+        expect(useChatStore.getState().messages[0]).toMatchObject({
+          roomRemoved: true,
+          content: "",
+        });
+        expect(useChatStore.getState().messages[1]).toMatchObject({ roomRemoved: true });
+        expect(forgetQuotes).toHaveBeenCalled();
+      } finally {
+        remove.mockRestore();
+      }
+    },
+  );
+
+  it("sets everybody's words flat on the left, under their name and the time", () => {
+    useAuthStore.setState({
+      user: { id: "u-1", email: "ada@example.com", full_name: "Ada Admin" } as never,
+    });
+    const own = roomItem({ role: "user", content: "Shipping Friday?" });
+    expect(screen.getByText("Ada Admin")).toBeVisible();
+    expect(screen.queryByText("You")).toBeNull();
+    expect(screen.getByText(at)).toBeVisible();
+    expect(own.container.querySelector(".chat-bubble")).toBeNull();
+    expect(own.container.querySelector("[data-message-id]")).not.toHaveClass("items-end");
+    own.unmount();
+
+    const theirs = roomItem({ role: "user", content: "Friday works.", sender: anna });
+    expect(screen.getByText("Anna")).toBeVisible();
+    expect(screen.getByText("Friday works.")).toBeVisible();
+    expect(theirs.container.querySelector(".chat-bubble")).toBeNull();
+    expect(theirs.container.querySelector("[data-message-id]")).not.toHaveClass("items-end");
+  });
+
+  const post = (id: string, minute = 0, overrides: Partial<ChatMessage> = {}) =>
+    message({
+      id,
+      sender: anna,
+      conversationId: "room-1",
+      role: "user",
+      content: id,
+      timestamp: new Date(2026, 6, 31, 12, minute),
+      ...overrides,
+    });
+
+  function roomList(messages: ChatMessage[], threads: RoomThreads = { replies: () => [] }) {
+    return (
+      <RoomThreadsContext value={threads}>
+        <MessageList messages={messages} />
+      </RoomThreadsContext>
+    );
+  }
+
+  it("shares the heading across quick posts, keeping each time and reply target", async () => {
+    const open = vi.fn();
+    const messages = [post("first"), post("second", 5), post("third", 9)];
+    const { container, rerender } = render(roomList(messages, { open, replies: () => [] }));
+    expect(container.querySelectorAll("[data-room-face]")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-message-author]")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-message-toolbar]")).toHaveLength(3);
+    const second = container.querySelector<HTMLElement>('[data-message-id="second"]')!;
+    expect(second.querySelector("time")).toHaveAttribute(
+      "datetime",
+      messages[1]!.timestamp.toISOString(),
+    );
+    expect(within(second).getByText("Anna")).toHaveClass("sr-only");
+    await userEvent.click(within(second).getByRole("button", { name: "Reply" }));
+    expect(open).toHaveBeenCalledWith("second");
+    rerender(roomList(messages.slice(1)));
+    expect(second.querySelector("[data-room-face]")).toBeInTheDocument();
+    rerender(<MessageList messages={messages} />);
+    expect(container.querySelectorAll("[data-message-author]")).toHaveLength(3);
+  });
+
+  it("opens a quick post's actions from its time on a phone", async () => {
+    const { container } = render(
+      roomList([post("first"), post("second", 5)], { open: vi.fn(), replies: () => [] }),
+    );
+    const second = container.querySelector<HTMLElement>('[data-message-id="second"]')!;
+    const opener = second.querySelector("time")!.parentElement!.querySelector("button")!;
+
+    await userEvent.click(opener);
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("starts a fresh heading after a change of identity, gaps, midnight and withdrawals", () => {
+    const messages = [
+      post("first"),
+      post("another", 1, { sender: { ...anna, user_id: "other-anna" } }),
+      post("back", 2),
+      post("later", 8),
+      post("earlier", 7),
+      post("unknown", 8, { sender: undefined }),
+      post("still unknown", 9, { sender: undefined }),
+      post("former", 10, { senderGone: true, sender: undefined }),
+      post("before withdrawal", 11),
+      post("withdrawn", 12, { roomRemoved: true }),
+      post("after withdrawal", 13),
+      post("agent", 14, { role: "assistant", sender: undefined }),
+      post("after agent", 15),
+      post("evening", 719),
+      post("midnight", 720),
+    ];
+    const { container } = render(roomList(messages));
+    expect(container.querySelectorAll("[data-room-follow-up]")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-message-author]")).toHaveLength(messages.length - 1);
+  });
+
+  it("restarts after a thread link and groups replies only within their thread", () => {
+    const replyTo = { messageId: "root", role: "user" as const, excerpt: "Plans?" };
+    const replies = [post("reply1", 1, { replyTo }), post("reply2", 2, { replyTo })];
+    const { container, rerender } = render(
+      roomList([post("root"), post("next", 3)], {
+        open: vi.fn(),
+        replies: (id) => (id === "root" ? replies : []),
+      }),
+    );
+    expect(container.querySelectorAll("[data-message-author]")).toHaveLength(2);
+    rerender(
+      roomList([...replies, post("different", 3, { replyTo: { ...replyTo, messageId: "next" } })]),
+    );
+    expect(container.querySelectorAll("[data-room-follow-up]")).toHaveLength(1);
+    expect(container.querySelector("[data-room-follow-up]")).toHaveAttribute(
+      "data-message-id",
+      "reply2",
+    );
+  });
+
+  it("identifies a single revealed post when the previous one stays blocked", async () => {
+    moderation.blocked = new Set([anna.user_id]);
+    try {
+      const { container } = render(roomList([post("first"), post("second", 1)]));
+      await userEvent.click(screen.getAllByRole("button", { name: "Show" })[1]!);
+      expect(container.querySelector("[data-message-author]")).toHaveTextContent("Anna");
+      expect(screen.queryByText("first")).toBeNull();
+    } finally {
+      moderation.blocked = new Set();
+    }
+  });
+
+  it("keeps actions on a file sent on its own under a shared heading", async () => {
+    const open = vi.fn();
+    const { container } = render(
+      roomList([post("first"), post("file", 1, { content: "", files: [file()] })], {
+        open,
+        replies: () => [],
+      }),
+    );
+    const row = container.querySelector<HTMLElement>("[data-room-follow-up]")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Reply" }));
+    expect(open).toHaveBeenCalledWith("file");
+  });
+
+  it("sets a room message's words right under its name, the face beside both", () => {
+    const { container } = roomItem({ role: "user", content: "Friday works.", sender: anna });
+    // The face holds no line of its own: the name line is as tall as the name.
+    const name = screen.getByText("Anna").parentElement!;
+    expect(name).toHaveClass("pl-11");
+    expect(name.querySelector("[data-room-face]")).toHaveClass("absolute");
+    expect(container.querySelector("[data-message-id]")).toHaveClass("gap-0.5");
+  });
+
+  it("draws what its run waits on inside the answer, above the question whether it helped", () => {
+    const approval = vi.fn((runId: string) => <p>waits on {runId}</p>);
+    render(
+      <RoomThreadsContext value={{ replies: () => [], approval }}>
+        <MessageItem message={message({ runId: "run-1" })} latest />
+      </RoomThreadsContext>,
+    );
+
+    const waits = screen.getByText("waits on run-1");
+    const asked = screen.getByText("Was this helpful?");
+    expect(waits.compareDocumentPosition(asked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // In the answer's own column, so the gap under the words is the answer's.
+    expect(waits.closest("[data-message-id]")).not.toBeNull();
+    expect(approval).toHaveBeenCalledWith("run-1");
+  });
+
+  it.each([
+    ["a segment the turn goes on after", { runId: "run-1" }, false],
+    ["an answer no run wrote", {}, true],
+    ["a person's message", { role: "user" as const, runId: "run-1" }, true],
+  ])("asks nothing about %s", (_case, overrides, ends) => {
+    const approval = vi.fn(() => <p>waits</p>);
+    render(
+      <RoomThreadsContext value={{ replies: () => [], approval }}>
+        <MessageItem message={message(overrides)} endsTurn={ends} />
+      </RoomThreadsContext>,
+    );
+
+    expect(approval).not.toHaveBeenCalled();
+  });
+
+  it("marks an agent's answer as an agent's, beside its name", () => {
+    roomItem({}, { agent: { id: "a-1", slug: "support", name: "Support" } as Agent });
+    expect(screen.getByText("Support")).toBeVisible();
+    expect(screen.getByText("agent")).toBeVisible();
+    expect(screen.getByText(at)).toBeVisible();
+  });
+
+  it("marks the faces of the people who have the room open now", () => {
+    useAuthStore.setState({ user: { id: "u-1", full_name: "Ada Admin" } as never });
+    const here = new Set(["u-anna", "u-1"]);
+    const theirs = roomItem({ role: "user", content: "Friday works.", sender: anna }, {}, here);
+    expect(theirs.container.querySelectorAll("[data-here]")).toHaveLength(1);
+    expect(theirs.container.querySelector("[data-presence-dot]")).toBeNull();
+    theirs.unmount();
+
+    const own = roomItem({ role: "user", content: "Shipping Friday?" }, {}, here);
+    expect(own.container.querySelectorAll("[data-here]")).toHaveLength(1);
+    own.unmount();
+
+    const away = roomItem(
+      { role: "user", content: "Back Monday.", sender: { ...anna, user_id: "u-ola", name: "Ola" } },
+      {},
+      here,
+    );
+    expect(away.container.querySelector("[data-here]")).toBeNull();
+    away.unmount();
+
+    // An agent is not somebody with the room open.
+    roomItem({}, { agent: { id: "a-1", slug: "support", name: "Support" } as Agent }, here);
+    expect(document.querySelector("[data-here]")).toBeNull();
+  });
+
+  it("keeps a chat's bubbles, sides and You outside a room", () => {
+    const { container } = item({ role: "user", content: "Hello" });
+    expect(container.querySelector(".chat-bubble")).not.toBeNull();
+    expect(container.querySelector("[data-message-id]")).toHaveClass("items-end");
+    expect(screen.queryByText("agent")).toBeNull();
+  });
 });

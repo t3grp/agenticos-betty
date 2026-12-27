@@ -577,6 +577,8 @@ class TestAKeyOnTheLiveView:
     @pytest.mark.security
     async def test_a_key_never_sees_a_person_s_own_browse(self, key: dict[str, Any]) -> None:
         assert await live_browse.access_for(self._meta(personal=True), "aos_key") is None
+        room = self._meta().model_copy(update={"source_room_ids": (uuid.uuid4(),)})
+        assert await live_browse.access_for(room, "aos_key") is None
 
     @pytest.mark.security
     async def test_another_organization_s_key_sees_nothing(self, key: dict[str, Any]) -> None:
@@ -996,6 +998,25 @@ async def test_link_lookup_failure_does_not_erase_the_answer(
 
 async def test_link_lookup_without_redis_is_unavailable(no_redis: None) -> None:
     assert await live_browse.view_links(RUN) == ()
+    assert await live_browse.latest_view(RUN) is None
+
+
+async def test_the_latest_view_is_the_newest_still_open(store: _Store) -> None:
+    assert await live_browse.latest_view(RUN) is None
+    await live_browse.open_view(RUN, "first", _meta())
+    await live_browse.open_view(RUN, "second", _meta())
+    assert await live_browse.latest_view(RUN) == "second"
+    del store.values[f"browse:{RUN}:second:meta"]
+    assert await live_browse.latest_view(RUN) == "first"
+
+
+async def test_a_latest_view_lookup_failure_reads_as_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = MagicMock(spec=RedisClient)
+    client.list_range = AsyncMock(side_effect=ConnectionError("offline"))
+    monkeypatch.setattr(live_browse, "_redis", client)
+    assert await live_browse.latest_view(RUN) is None
 
 
 async def test_owned_pointer_is_ephemeral_and_fenced_by_actor_environment_driver_and_tab(

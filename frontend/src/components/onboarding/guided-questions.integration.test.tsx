@@ -62,6 +62,7 @@ vi.mock("@/hooks/use-permissions", () => ({
 vi.mock("@/components/teams", () => ({
   OrgApprovalWaiver: () => <p>Approval policy</p>,
   OrgPublicLiveData: () => <p>Data policy</p>,
+  OrgRoutineTrust: () => null,
   OrgVoiceSettings: () => <p>Voice controls</p>,
   OrgProactivity: () => <p>Automation</p>,
   OrgAssistant: () => <p>Assistant</p>,
@@ -178,6 +179,18 @@ it("skips optional decisions without applying their unsaved changes", async () =
   expect(env.next).toHaveBeenCalledOnce();
   expect(env.save).not.toHaveBeenCalled();
 });
+it("previews the destination's starting role when the saved role belongs elsewhere", async () => {
+  env.settings.default_organization_id = "another-company";
+  env.settings.default_organization_role = "custom";
+  render(<StartDeployment org={org} onContinue={env.next} />);
+  await proceed();
+  const destination = screen.getByRole("button", { name: /Northwind/ });
+  expect(destination).toHaveTextContent(/starting role is: member/);
+  await userEvent.click(destination);
+  expect(destination).toHaveTextContent(/starting role is: member/);
+  expect(env.save).not.toHaveBeenCalled();
+});
+
 it("does not move old users or change the default role when choosing a company", async () => {
   render(<StartDeployment org={org} onContinue={env.next} />);
   await proceed();
@@ -311,7 +324,7 @@ it("keeps an absent announcement empty when continuing without an edit", async (
   expect(message).toHaveValue("");
   expect(message).toHaveAttribute(
     "placeholder",
-    "Welcome! Start a conversation with AgenticOS, or ask your team for help.",
+    "Welcome! Start a conversation with T3OS, or ask your team for help.",
   );
   expect(screen.getByRole("region", { name: "Live preview" })).toHaveTextContent(
     "No announcement will be displayed.",
@@ -351,7 +364,7 @@ it("allows clearing an existing welcome message", async () => {
   await userEvent.clear(screen.getByRole("textbox", { name: "Team announcement" }));
   expect(screen.getByRole("textbox", { name: "Team announcement" })).toHaveAttribute(
     "placeholder",
-    "Welcome! Start a conversation with AgenticOS, or ask your team for help.",
+    "Welcome! Start a conversation with T3OS, or ask your team for help.",
   );
   await proceed();
   expect(env.save).toHaveBeenCalledWith({ announcement: null });

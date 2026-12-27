@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from app.db.models.rag_document import RAGDocument
+from app.db.models.rag_document import DocumentStatus, ParseState, RAGDocument
 from app.db.vector_tables import VectorScope
 from app.repositories import rag_document_repo
 from app.services.rag.models import IngestionResult, IngestionStatus
@@ -33,6 +33,7 @@ async def _complete(service: RAGDocumentService) -> bool:
         vector_document_id="vec-1",
         chunk_count=2,
         replaced_document_id=None,
+        warnings=None,
         attempt=1,
     )
 
@@ -43,7 +44,7 @@ class TestCompletingAnIngest:
         monkeypatch.setattr(rag_document_repo, "get_by_id", AsyncMock(return_value=None))
         monkeypatch.setattr(rag_document_repo, "update_status", update)
 
-        assert await _complete(RAGDocumentService(MagicMock())) is False
+        assert await _complete(RAGDocumentService(MagicMock(execute=AsyncMock()))) is False
         update.assert_not_awaited()
 
     async def test_a_row_deleted_before_the_update_reports_it(self, monkeypatch) -> None:
@@ -51,7 +52,7 @@ class TestCompletingAnIngest:
         monkeypatch.setattr(rag_document_repo, "update_status", AsyncMock(return_value=None))
         monkeypatch.setattr(rag_document_repo, "is_present", AsyncMock(return_value=False))
 
-        assert await _complete(RAGDocumentService(MagicMock())) is False
+        assert await _complete(RAGDocumentService(MagicMock(execute=AsyncMock()))) is False
 
     async def test_a_superseded_attempt_is_not_mistaken_for_a_deletion(self, monkeypatch) -> None:
         """A newer retry owns the row: these chunks are not this settlement's to drop."""
@@ -61,7 +62,7 @@ class TestCompletingAnIngest:
         monkeypatch.setattr(rag_document_repo, "is_present", AsyncMock(return_value=True))
         monkeypatch.setattr(rag_document_repo, "get_superseded", superseded)
 
-        assert await _complete(RAGDocumentService(MagicMock())) is True
+        assert await _complete(RAGDocumentService(MagicMock(execute=AsyncMock()))) is True
         superseded.assert_not_awaited()
 
     @pytest.mark.parametrize("scoped", [False, True])
@@ -78,7 +79,7 @@ class TestCompletingAnIngest:
         with patch(
             "app.services.eval_suite.EvalSuiteService.dependency_changed", AsyncMock()
         ) as changed:
-            assert await _complete(RAGDocumentService(MagicMock())) is True
+            assert await _complete(RAGDocumentService(MagicMock(execute=AsyncMock()))) is True
 
         if scoped:
             changed.assert_awaited_once_with(
@@ -95,10 +96,29 @@ async def test_the_delete_reads_the_vector_id_from_the_deleted_row(parsed_path: 
     """`RETURNING`, so a settlement committed after the caller loaded the row is seen."""
     result = MagicMock()
     result.all.return_value = [("rag/a.md", parsed_path, "vec-1")]
-    db = MagicMock(execute=AsyncMock(return_value=result), flush=AsyncMock())
+    order: list[str] = []
+    db = MagicMock(flush=AsyncMock())
+
+    async def execute(statement: object) -> MagicMock:
+        order.append(str(statement.compile(dialect=postgresql.dialect())))
+        return result
+
+    async def picture_paths(*_args: object) -> list[str]:
+        order.append("pictures")
+        return []
+
+    db.execute = AsyncMock(side_effect=execute)
     doc_id = uuid.uuid4()
 
-    deleted = await rag_document_repo.delete_with_vectors(db, doc_id)
+    with patch(
+        "app.repositories.rag_document.document_picture_repo.storage_paths_where",
+        picture_paths,
+    ):
+        deleted = await rag_document_repo.delete_with_vectors(db, doc_id)
+
+    # Locked before the picture paths are read, so a picture an ingestion keeps
+    # meanwhile is either read or refused on its parent's key - never orphaned.
+    assert order[0].endswith("FOR UPDATE") and order[1] == "pictures"
 
     assert deleted.vector_document_ids == ["vec-1"]
     assert deleted.storage_paths == ["rag/a.md", *([parsed_path] if parsed_path else [])]
@@ -119,6 +139,37 @@ async def test_presence_is_a_query_not_the_sessions_cached_row(found: bool) -> N
     sql = str(db.scalar.await_args.args[0].compile(dialect=postgresql.dialect()))
     assert sql.startswith("SELECT rag_documents.id")
     assert "WHERE rag_documents.id =" in sql
+
+
+@pytest.mark.parametrize("unless_parsing", [True, False])
+async def test_an_index_claim_may_also_refuse_a_row_a_preview_holds(unless_parsing: bool) -> None:
+    result = MagicMock(rowcount=0)
+    db = MagicMock(execute=AsyncMock(return_value=result))
+
+    claimed = await rag_document_repo.update_status(
+        db,
+        uuid.uuid4(),
+        status=DocumentStatus.PROCESSING,
+        expected_attempt=1,
+        unless_parsing=unless_parsing,
+    )
+
+    assert claimed is None
+    sql = str(db.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
+    assert ("rag_documents.parse_state !=" in sql) is unless_parsing
+
+
+@pytest.mark.parametrize(
+    ("state", "parsing"), [(ParseState.PARSING, True), (ParseState.PARSED, False), (None, False)]
+)
+async def test_parsing_is_read_from_the_row_not_the_session(
+    state: ParseState | None, parsing: bool
+) -> None:
+    db = MagicMock(scalar=AsyncMock(return_value=state))
+
+    assert await rag_document_repo.is_parsing(db, uuid.uuid4()) is parsing
+    sql = str(db.scalar.await_args.args[0].compile(dialect=postgresql.dialect()))
+    assert sql.startswith("SELECT rag_documents.parse_state")
 
 
 @asynccontextmanager

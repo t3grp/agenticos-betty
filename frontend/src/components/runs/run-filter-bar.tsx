@@ -40,12 +40,15 @@ export const SURFACES = [
 
   "discord",
   "matrix",
+  "whatsapp",
+  "feishu",
   "google_chat",
   "schedule",
   "eval",
   "workflow",
   "follow_ups",
   "proactive",
+  "table",
 ] as const;
 
 // The shape and its defaults live in `lib/runs/filter-params.ts`, with the two

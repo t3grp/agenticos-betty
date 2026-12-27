@@ -1,8 +1,17 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SidebarShell } from "./sidebar-shell";
 import { version } from "../../../package.json";
+
+const auth = vi.hoisted(() => ({ user: { is_app_admin: false } }));
+vi.mock("@/stores/auth-store", () => ({
+  useAuthStore: (select: (store: typeof auth) => unknown) => select(auth),
+}));
+beforeEach(() => {
+  auth.user.is_app_admin = false;
+});
+
 vi.mock("@/components/settings/console-navigation-dialog", () => ({
   ConsoleNavigationDialog: () => <button type="button">Customize sidebar</button>,
 }));
@@ -153,6 +162,10 @@ describe("SidebarShell", () => {
   });
   it("leaves the bell to the phone's top bar in the drawer", () => {
     renderShell({ drawer: true });
+    expect(screen.getByRole("link", { name: /Guided setup/ })).toHaveAttribute(
+      "href",
+      "/onboarding",
+    );
     expect(screen.queryByRole("button", { name: "the bell" })).not.toBeInTheDocument();
   });
   it("hands the account its compact shape on the rail", () => {
@@ -186,11 +199,16 @@ describe("SidebarShell", () => {
   });
 });
 
-it("shows the running console version in the column, and leaves it off the rail", () => {
-  const { unmount } = renderShell();
-  expect(screen.getByLabelText(`Console version ${version}`)).toHaveTextContent(`v${version}`);
-  unmount();
-  renderShell({ collapsed: true });
+it("keeps the running console version out of the column when nothing is newer", () => {
+  // Since round 3 the number is the account menu's last line; the column only
+  // shows an update waiting (console-version.test.tsx).
+  auth.user.is_app_admin = true;
+  renderShell();
+  expect(screen.queryByText(`v${version}`)).toBeNull();
+});
+
+it("leaves the running console version out of a member's column", () => {
+  renderShell();
   expect(screen.queryByLabelText(`Console version ${version}`)).toBeNull();
 });
 

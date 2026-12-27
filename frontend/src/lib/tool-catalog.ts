@@ -65,8 +65,10 @@ export type ToolRenderer =
   | "generated-speech"
   | "generated-video"
   | "desktop-screenshot"
+  | "document-picture"
   | "web-search"
   | "rag"
+  | "document-text"
   | "run-python"
   | "coding-agent"
   | "loaded-skill"
@@ -183,6 +185,597 @@ export interface ToolEntry {
  * there.
  */
 export const TOOL_CATALOG: Record<string, ToolEntry> = {
+  business_central_create_draft: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+
+  business_central_find_draft: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_accounts: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_currencies: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_dimension_values: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_dimensions: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_tax_groups: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_vendors: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_read_draft: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_sales_confirm_orders: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_accounting_post_invoices: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_confirm_transfers: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_reserve_transfers: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_validate_transfers: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+
+  odoo_contacts_search_contacts: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_contacts_read_contacts: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_contacts_fields_contacts: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_contacts_create_contacts: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_contacts_update_contacts: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_crm_search_leads: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_crm_read_leads: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  odoo_crm_fields_leads: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_crm_create_leads: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_crm_update_leads: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_sales_search_orders: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_sales_read_orders: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_sales_fields_orders: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_sales_create_orders: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_sales_update_orders: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_sales_search_order_lines: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_sales_read_order_lines: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_sales_fields_order_lines: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_sales_create_order_lines: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_sales_update_order_lines: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_accounting_search_invoices: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_accounting_read_invoices: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_accounting_fields_invoices: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_accounting_create_invoices: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_accounting_update_invoices: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_accounting_search_invoice_lines: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_accounting_read_invoice_lines: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_accounting_fields_invoice_lines: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_accounting_create_invoice_lines: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_accounting_update_invoice_lines: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_search_products: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_read_products: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_fields_products: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_create_products: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_update_products: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_search_transfers: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_read_transfers: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_fields_transfers: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_create_transfers: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_update_transfers: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_search_moves: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_read_moves: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_fields_moves: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_create_moves: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_update_moves: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_inventory_search_stock_levels: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_read_stock_levels: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_inventory_fields_stock_levels: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_projects_search_projects: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_projects_read_projects: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_projects_fields_projects: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_projects_create_projects: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_projects_update_projects: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_projects_search_tasks: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_projects_read_tasks: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_projects_fields_tasks: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  odoo_projects_create_tasks: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  odoo_projects_update_tasks: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+
+  google_drive_read_file: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  google_drive_upload_file: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  microsoft_files_read_file: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  microsoft_files_upload_file: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  word_read_document: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  word_write_document: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+
+  imap_mail_search_messages: {
+    kind: "search",
+    render: "generic",
+    verbs: { now: "searchingFor", done: "searchedFor" },
+  },
+  imap_mail_read_message: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  gmail_search_threads: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  gmail_read_thread: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  gmail_read_message: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  gmail_list_labels: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  gmail_create_draft: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  gmail_send_message: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  gmail_modify_labels: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_calendar_list_events: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  google_calendar_free_busy: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  google_calendar_create_event: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_calendar_update_event: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_drive_search_files: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  google_drive_file_metadata: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  google_drive_copy_file: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_docs_read: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  google_docs_create: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_docs_batch_update: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_sheets_read: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  google_sheets_create: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_sheets_batch_update: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_sheets_read_range: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  google_sheets_append_rows: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_sheets_update_cells: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_slides_read: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  google_slides_create: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  google_slides_batch_update: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  outlook_mail_search_messages: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  outlook_mail_read_message: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  outlook_mail_create_draft: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  outlook_mail_send_mail: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  outlook_calendar_list_events: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  outlook_calendar_free_busy: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  outlook_calendar_create_event: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  outlook_calendar_update_event: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  microsoft_files_read_metadata: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  microsoft_files_list_children: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  microsoft_files_search_files: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  excel_list_sheets: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  excel_append_rows: { kind: "write", render: "generic", verbs: { now: "writing", done: "wrote" } },
+  teams_list_chats: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  teams_read_messages: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  teams_read_channel: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  teams_post_message: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  teams_post_channel: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  slack_my_mentions: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  slack_search_messages: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  slack_read_history: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  slack_read_thread: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  slack_list_channels: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  slack_list_users: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  slack_lookup_user: { kind: "read", render: "generic", verbs: { now: "reading", done: "read" } },
+  slack_post_message: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  slack_open_dm: { kind: "write", render: "generic", verbs: { now: "writing", done: "wrote" } },
+  slack_react: { kind: "write", render: "generic", verbs: { now: "writing", done: "wrote" } },
+
   // ask_user - multiple-choice questions to the person running the agent (#2064).
   ask_user_question: {
     kind: "read",
@@ -723,6 +1316,19 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
     captionKey: "searchingDocuments",
     displayNameKey: "knowledgeBaseSearch",
   },
+  read_document: {
+    kind: "knowledge",
+    render: "document-text",
+    captionKey: "readingDocument",
+    displayNameKey: "documentText",
+  },
+  // A picture from a document, opened to look at and to show: the picture is the answer.
+  view_picture: {
+    kind: "image",
+    render: "document-picture",
+    captionKey: "openingPicture",
+    displayNameKey: "documentPicture",
+  },
 
   // workflows - starting one is a write: it sets a process going.
   list_workflows: { kind: "list", render: "generic", captionKey: "workflowsListing" },
@@ -732,40 +1338,18 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
   transfer_phone_call: { kind: "write", render: "generic", captionKey: "phoneTransferring" },
   end_phone_call: { kind: "write", render: "generic", captionKey: "phoneEnding" },
   run_workflow: { kind: "write", render: "generic", captionKey: "workflowRunning" },
+  // network_targets - a POST may change the far side, so it is a write.
+  network_request: { kind: "write", render: "generic", captionKey: "networkRequesting" },
   get_workflow_run: { kind: "read", render: "generic", captionKey: "workflowRunReading" },
 
-  // Projects return scoped metadata/text, not sandbox command output.
-  search_projects: {
-    kind: "search",
-    render: "generic",
-    verbs: { now: "lookingFor", done: "lookedFor" },
-  },
-  select_project_context: {
-    kind: "knowledge",
-    render: "generic",
-    captionKey: "selectingProjectContext",
-    displayNameKey: "selectedProjectContext",
-  },
-  list_project_files: {
-    kind: "list",
-    render: "generic",
-    verbs: { now: "listing", done: "listed" },
-  },
-  read_project_file: {
+  // #3686 - an existing file shown as a card under the answer; the step stays a
+  // line, the card is drawn with the turn's produced outputs.
+  present_file: {
     kind: "read",
     render: "generic",
-    verbs: { now: "reading", done: "read" },
-  },
-  write_project_file: {
-    kind: "write",
-    render: "generic",
-    verbs: { now: "writing", done: "wrote" },
-  },
-  transfer_project_file: {
-    kind: "write",
-    render: "generic",
-    captionKey: "transferringProjectFile",
-    displayNameKey: "transferredProjectFile",
+    captionKey: "presentingFile",
+    displayNameKey: "presentedFile",
+    staysClosed: true,
   },
   select_execution_target: {
     kind: "shell",
@@ -786,6 +1370,13 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
   },
 
   // follow_ups - next steps, drawn as buttons under the answer (#2301).
+  offer_buttons: {
+    kind: "tool",
+    render: "generic",
+    captionKey: "suggestingNextSteps",
+    displayNameKey: "nextSteps",
+    hidden: true,
+  },
   suggest_next_steps: {
     kind: "tool",
     render: "generic",
@@ -1096,6 +1687,15 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
     captionKey: "readingToolResult",
     displayNameKey: "toolResult",
   },
+
+  // history_shelf - reads back an earlier tool call that was set aside from the
+  // history, its arguments and its result, a page at a time.
+  recall_tool_call: {
+    kind: "read",
+    render: "generic",
+    captionKey: "recallingToolCall",
+    displayNameKey: "earlierStep",
+  },
 };
 
 /**
@@ -1153,6 +1753,38 @@ export const CALL_TOOLS: Record<string, ToolEntry> = {
 };
 
 /**
+ * Tools a console chat adds where several agents take part, which no capability
+ * registers. `pass_turn` hands the person's message to another agent in the chat,
+ * which answers next. The backend checks this table against the tool's own name.
+ */
+export const CHAT_TOOLS: Record<string, ToolEntry> = {
+  pass_turn: {
+    kind: "delegate",
+    render: "generic",
+    captionKey: "passingTheTurn",
+    displayNameKey: "passedTheTurn",
+  },
+  start_poll: {
+    kind: "chart",
+    render: "generic",
+    captionKey: "startingPoll",
+    displayNameKey: "startedPoll",
+  },
+  read_room: {
+    kind: "read",
+    render: "generic",
+    captionKey: "readingRoom",
+    displayNameKey: "readRoom",
+  },
+  open_room_file: {
+    kind: "read",
+    render: "generic",
+    captionKey: "openingRoomFile",
+    displayNameKey: "openedRoomFile",
+  },
+};
+
+/**
  * Tools no agent emits any more, kept for the conversations that recorded them.
  *
  * A stored turn holds the tool name it actually called and the result it actually
@@ -1166,6 +1798,51 @@ export const CALL_TOOLS: Record<string, ToolEntry> = {
  * registers.
  */
 export const LEGACY_TOOLS: Record<string, ToolEntry> = {
+  // Saved transcripts from before project tools moved to AgenticOS MCP.
+  search_projects: {
+    kind: "search",
+    render: "generic",
+    verbs: { now: "lookingFor", done: "lookedFor" },
+  },
+  select_project_context: {
+    kind: "knowledge",
+    render: "generic",
+    captionKey: "selectingProjectContext",
+    displayNameKey: "selectedProjectContext",
+  },
+  list_project_files: {
+    kind: "list",
+    render: "generic",
+    verbs: { now: "listing", done: "listed" },
+  },
+  inspect_current_project_csv: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  read_project_file: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  write_project_file: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+  transfer_project_file: {
+    kind: "write",
+    render: "generic",
+    captionKey: "transferringProjectFile",
+    displayNameKey: "transferredProjectFile",
+  },
+  present_project_file: {
+    kind: "read",
+    render: "generic",
+    captionKey: "presentingFile",
+    displayNameKey: "presentedFile",
+    staysClosed: true,
+  },
   // Retired Tables capability: saved approvals and transcripts still name these tools.
   // Reads are lookups, writes are edits; `delete_record` is `edit`
   // because `StepKind` has no delete, the same choice `delete_memory` makes.
@@ -1223,6 +1900,7 @@ export function toolEntry(name: string): ToolEntry | null {
     FRAMEWORK_TOOLS[name === "read_skill" ? "load_capability" : name] ??
     PLATFORM_TOOLS[name] ??
     CALL_TOOLS[name] ??
+    CHAT_TOOLS[name] ??
     LEGACY_TOOLS[name] ??
     null
   );

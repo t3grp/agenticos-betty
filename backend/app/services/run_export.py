@@ -54,11 +54,15 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from app.agents.failures import recorded_failure
 from app.core.audit import record_audit
+from app.core.exceptions import AuthorizationError
 from app.core.permissions import Perm, Scope
 from app.repositories import agent_run_repo
 from app.repositories.agent_run import ApprovalFilters, RunFilters
+from app.services.approval_authority import signed_in_person
 from app.services.approvals import ApprovalService
+from app.services.authz import PrincipalService
 from app.services.exporting import (
     MAX_EXPORT_ROWS,
     ExportResult,
@@ -126,6 +130,7 @@ _APPROVALS_HEADER = [
     "created_at",
     "asked_in_chat_platform",
     "asked_in_chat_account",
+    "asked_in_chat_handle",
     "asked_in_chat_bot",
 ]
 
@@ -158,7 +163,7 @@ class RunExportService:
         id otherwise, which pins every row to runs they ran. The route has already
         refused a caller who holds `runs:view` at no scope at all.
         """
-        if ctx.scope_for(Perm.RUNS_VIEW) >= Scope.ALL:
+        if PrincipalService.scope_for(ctx, Perm.RUNS_VIEW) >= Scope.ALL:
             return None
         return ctx.subject_id
 
@@ -227,18 +232,23 @@ class RunExportService:
 
         Gated on `approvals:decide` at the route, and narrowed the same way
         the list is: a caller holding the permission only at `OWN` exports
-        their own runs' rows, not the organization's. The two emails are kept
+        their own runs' rows, not the organization's, and must be signed in as
+        themselves. Room calls also require current membership, just as on
+        the queue. The two emails are kept
         because the queue already resolves them on screen. A chat stranger's
         call leaves them empty and fills the `asked_in_chat_*` columns
         instead: the publisher the run ran as did not ask.
         """
         require_range(filters.created_from, filters.created_to)
         if ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.OWN:
-            filters = replace(filters, triggered_by_user_id=ctx.user_id)
+            if not signed_in_person(ctx):
+                raise AuthorizationError(message="Approval export requires a signed-in person")
+            filters = replace(filters, triggered_by_user_id=None, own_user_id=ctx.user_id)
 
         items, total = await agent_run_repo.list_approvals(
             self.db,
             organization_id=ctx.organization_id,
+            reader_id=ctx.user_id,
             filters=filters,
             oldest_first=oldest_first,
             skip=0,
@@ -346,7 +356,7 @@ def _run_row(run: AgentRun) -> list[object]:
         run.cost_is_partial,
         run.started_at,
         run.ended_at,
-        run.error,
+        recorded_failure(run.status, run.error),
         run.partial_reason,
     ]
 
@@ -372,6 +382,7 @@ def _approval_row(row: ApprovalRow) -> list[object]:
         row.created_at,
         asker.platform if asker else None,
         asker.name if asker else None,
+        asker.handle if asker else None,
         asker.bot_name if asker else None,
     ]
 
@@ -433,5 +444,8 @@ def _applied_approval_filters(filters: ApprovalFilters) -> list[str]:
     named = {
         "statuses": bool(filters.statuses),
         "triggered_by_user_id": filters.triggered_by_user_id is not None,
+        "own_user_id": filters.own_user_id is not None,
+        "agent_id": filters.agent_id is not None,
+        "tool": filters.tool is not None,
     }
     return sorted(name for name, present in named.items() if present)

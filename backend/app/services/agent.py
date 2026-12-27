@@ -21,17 +21,24 @@ from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AppException, AuthorizationError, BadRequestError, NotFoundError
+from app.core.exceptions import (
+    AppException,
+    AuthorizationError,
+    BadRequestError,
+    DatabaseError,
+    NotFoundError,
+)
 from app.core.permissions import AuthContext
 from app.db.models.agent_run import RunStatus
 from app.db.models.conversation import Conversation
 from app.db.session import get_db_context
-from app.repositories import agent_run_repo, member_repo
+from app.repositories import agent_run_repo
 from app.repositories import conversation as conversation_repo
 from app.schemas.conversation import (
     ConversationCreate,
     ConversationUpdate,
     MessageCreate,
+    MessageFileRead,
     MessagePart,
     MessageReplyRef,
     ToolCallComplete,
@@ -39,8 +46,11 @@ from app.schemas.conversation import (
 )
 from app.schemas.mention import Mentionable
 from app.services.accepted_queued_message import AcceptedQueuedMessageService
+from app.services.authz import PrincipalService
+from app.services.chat_participants import ChatParticipantService
 from app.services.conversation import ConversationService
 from app.services.project import ProjectService
+from app.services.room import RoomService
 from app.services.transcript import STOPPED_TOOL_RESULT, what_arrived
 from app.services.usage_report import UsageReport
 
@@ -119,6 +129,10 @@ class PersistedPrompt:
     # The message the turn answers, quoted as the transcript quotes it - for the
     # teammates following the turn live, who have no transcript to read it from.
     reply: MessageReplyRef | None = None
+    # Room followers draw this turn before the next transcript refresh. File
+    # cards come from the validated upload rows, never from socket metadata.
+    room_files: tuple[MessageFileRead, ...] = ()
+    room_mentions: tuple[Mentionable, ...] = ()
 
 
 def _message_uuid(message_id: str) -> UUID:
@@ -193,13 +207,12 @@ async def _project_to_start_in(
         raise BadRequestError(
             message="That is not a project id", details={"project_id": project_id}
         ) from exc
-    membership = await member_repo.get(db, organization_id=organization_id, user_id=user.id)
-    if membership is None:
+    ctx = await PrincipalService(db).for_member(organization_id=organization_id, user_id=user.id)
+    if ctx is None:
         raise AuthorizationError(
             message="You are not a member of this organization",
             details={"org_id": str(organization_id)},
         )
-    ctx = AuthContext(user_id=user.id, organization_id=organization_id, role=membership.role)
     return (await ProjectService(db).check_can_start(ctx, requested)).id
 
 
@@ -217,6 +230,8 @@ async def persist_user_turn(
     client_message_id: str | None = None,
     accepted_queue_id: UUID | None = None,
     queue_context: AuthContext | None = None,
+    participant_agent_ids: Sequence[UUID] = (),
+    retry_of: str | None = None,
 ) -> PersistedPrompt:
     """Resolve the conversation, persist the user message, and link any uploaded files.
 
@@ -236,6 +251,9 @@ async def persist_user_turn(
     its own placeholder before sending, so only a raw client reaches this - and
     used to leave the one blank user turn left in the product (#750). A typed
     message is never replaced.
+
+    Console participants reserve their seats in the same transaction as the
+    prompt. A failed reservation refuses the turn before any agent can answer.
 
     Raises:
         BadRequestError: If `requested_conversation_id` is not a UUID, or a
@@ -257,10 +275,58 @@ async def persist_user_turn(
             message="Invalid client message id",
             details={"field": "client_message_id"},
         )
+    if retry_of is not None:
+        # A retry reuses the saved prompt. Its files and link to the original
+        # run must stay on that row, even when a different participant answers.
+        if not requested_conversation_id:
+            raise BadRequestError(message="Retry requires the original conversation")
+        conversation_id = _conversation_uuid(requested_conversation_id)
+        async with get_db_context() as db:
+            service = ConversationService(db)
+            thread = await service.get_conversation(
+                conversation_id,
+                organization_id=organization_id,
+                user_id=user.id,
+                for_write=True,
+                turn=True,
+                include_favourite=False,
+            )
+            if thread.is_archived:
+                raise BadRequestError(message="Conversation is archived")
+            try:
+                original = await service.get_message(_message_uuid(retry_of))
+            except NotFoundError as exc:
+                raise BadRequestError(
+                    message="Retry requires your original message in this conversation"
+                ) from exc
+            if (
+                original.conversation_id != conversation_id
+                or original.author_user_id != user.id
+                or original.role != "user"
+                or original.content != user_message.strip()
+            ):
+                raise BadRequestError(
+                    message="Retry requires your original message in this conversation"
+                )
+            if participant_agent_ids:
+                await ChatParticipantService(db).reserve(
+                    conversation_id=conversation_id,
+                    organization_id=organization_id,
+                    agent_ids=participant_agent_ids,
+                )
+            return PersistedPrompt(
+                conversation_id=str(conversation_id),
+                newly_created=False,
+                message_id=original.id,
+                for_model=await service.model_text(original, thread),
+                reply=await service.reply_quoted(original),
+            )
     newly_created = False
     message_id: UUID | None = None
     for_model: str | None = None
     reply: MessageReplyRef | None = None
+    room_files: tuple[MessageFileRead, ...] = ()
+    room_mentions: tuple[Mentionable, ...] = ()
     replied = _message_uuid(reply_to) if reply_to else None
     # The thread as resolved or created here; a turn continuing the socket's own
     # thread names none, and reads to the model as typed.
@@ -354,6 +420,13 @@ async def persist_user_turn(
                     ),
                     organization_id=organization_id,
                     user_id=user.id,
+                    agent_turn=True,
+                )
+            if participant_agent_ids:
+                await ChatParticipantService(db).reserve(
+                    conversation_id=UUID(current_conversation_id),
+                    organization_id=organization_id,
+                    agent_ids=participant_agent_ids,
                 )
             message_id = user_msg.id
             replied = user_msg.reply_to_message_id
@@ -366,8 +439,32 @@ async def persist_user_turn(
             if conversation is not None:
                 spoken = await conv_service.model_text(user_msg, conversation)
                 for_model = spoken if spoken != content else None
+            in_room = getattr(conversation, "kind", "chat") == "room"
+            uploads: list[Any] = []
+            if in_room:
+                room_mentions = tuple(mentions)
+                uploads = (
+                    await conv_service.room_uploads(
+                        file_ids, user_id=user.id, organization_id=organization_id
+                    )
+                    if file_ids
+                    else []
+                )
+                # An accepted queued message was already counted when it was
+                # accepted; charging it again would double-count its storage.
+                if accepted_queue_id is None:
+                    await RoomService(db).charge_prompt(
+                        organization_id,
+                        UUID(current_conversation_id),
+                        content=content,
+                        files=uploads,
+                        client_id=client_message_id,
+                        mentions=mentions,
+                    )
             if file_ids and accepted_queue_id is None:
                 try:
+                    if in_room:
+                        room_files = tuple(MessageFileRead.model_validate(row) for row in uploads)
                     await conv_service.link_files_to_message(user_msg.id, file_ids, user_id=user.id)
                 except AppException:
                     # A refusal - an id that is not the caller's own unlinked
@@ -376,12 +473,16 @@ async def persist_user_turn(
                     raise
                 except Exception as e:
                     logger.warning("Failed to link files: %s", e)
+                    if in_room:
+                        raise DatabaseError(message="Could not attach the room files") from e
     except AppException:
         # A refusal - another organization's conversation, an archived one, an
         # id that is not a UUID. The caller turns it into an error frame; it is
         # not something to log and carry on from.
         raise
     except SQLAlchemyError as e:
+        if participant_agent_ids:
+            raise DatabaseError(message="The chat could not reserve its agents. Try again.") from e
         # The only thing swallowed here, and the only thing the promise above
         # was ever about: the database was briefly unavailable. Everything else
         # - a signature that no longer binds, an attribute that moved - is a
@@ -398,6 +499,8 @@ async def persist_user_turn(
         message_id=message_id,
         for_model=for_model,
         reply=reply,
+        room_files=room_files,
+        room_mentions=room_mentions,
     )
 
 
@@ -426,6 +529,7 @@ async def persist_assistant_turn(
     question_tool_call_ids: Collection[str] = (),
     mcp_origins: Mapping[str, UUID] | None = None,
     draft_tools: Collection[str] = (),
+    reply_to_message_id: UUID | None = None,
 ) -> str | None:
     """Persist the assistant message and any tool calls. Returns the saved message id.
 
@@ -474,6 +578,9 @@ async def persist_assistant_turn(
 
     `mcp_origins` stores each call to an organization MCP connection against it,
     as the transcript service does for every other surface (#2072).
+
+    `reply_to_message_id` is the room's thread the turn was asked in, so the
+    answer is read in that thread rather than in the room's own line (#3902).
     """
     try:
         async with get_db_context() as db:
@@ -503,6 +610,7 @@ async def persist_assistant_turn(
                     model_name=model_name,
                     agent_id=agent_id,
                     agent_version_id=agent_version_id,
+                    reply_to_message_id=reply_to_message_id,
                     # Stored, not only streamed. It used to live in the `complete`
                     # frame alone, so it existed for as long as the tab did and a
                     # reopened conversation showed no cost anywhere - which is
@@ -568,6 +676,7 @@ async def persist_assistant_turn(
                         tool_id=tc.get("tool_id"),
                         presentation_kind=tc.get("presentation_kind")
                         or ("draft" if tc["tool_name"] in draft_tools else None),
+                        ui_visibility=tc.get("ui_visibility"),
                         mcp_app=tc.get("mcp_app"),
                         script_calls=tc.get("script_calls"),
                     )

@@ -28,6 +28,7 @@ import base64
 import hashlib
 import html
 import io
+import json
 import logging
 import mimetypes
 import re
@@ -35,10 +36,12 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import httpx2
 from PIL import Image, UnidentifiedImageError
+from pydantic import JsonValue
 
 from app.agents.capabilities.channel_tools import ChannelDetails, ChannelMember
 from app.clients.redis import RedisClient
@@ -60,7 +63,9 @@ from app.services.channels.base import (
     thread_key,
 )
 from app.services.channels.exceptions import ChannelNotConfigured, PartlyDelivered
+from app.services.channels.i18n import DEFAULT_LOCALE, phrase
 from app.services.channels.teams_auth import TeamsAuth, TeamsCredentials, is_connector_url
+from app.services.channels.teams_card import CardTooLarge, TeamsCardFields, card_actions, card_body
 from app.services.transcription import MAX_BYTES as TRANSCRIPTION_MAX_BYTES
 
 logger = logging.getLogger(__name__)
@@ -253,7 +258,9 @@ def _card(text: str, choices: list[ChannelChoice]) -> dict[str, Any]:
         "version": "1.5",
         "body": [{"type": "TextBlock", "text": text, "wrap": True}],
         "actions": [
-            {
+            {"type": "Action.OpenUrl", "title": choice.label, "url": choice.url}
+            if choice.url
+            else {
                 "type": "Action.Execute",
                 "title": choice.label[:80],
                 "verb": PRESS_VERB,
@@ -265,7 +272,26 @@ def _card(text: str, choices: list[ChannelChoice]) -> dict[str, Any]:
     }
 
 
-def _feedback_card(run_id: str) -> dict[str, Any]:
+def _card_activity(prompt: PromptMessage, layout: TeamsCardFields | None) -> dict[str, JsonValue]:
+    card = _card(prompt.text, prompt.choices)
+    if layout is not None:
+        card["body"] = card_body(layout, prompt.text)
+        card["actions"].extend(card_actions(layout))
+        card["fallbackText"] = prompt.text
+    activity: dict[str, JsonValue] = {
+        "type": "message",
+        "attachments": [{"contentType": ADAPTIVE_CARD, "content": card}],
+    }
+    # Splitting an activity would break message identity and the signed replies.
+    if (
+        layout is not None
+        and len(json.dumps(activity, ensure_ascii=False).encode()) > MESSAGE_LIMIT_BYTES
+    ):
+        raise CardTooLarge(details={"max_bytes": MESSAGE_LIMIT_BYTES})
+    return activity
+
+
+def _feedback_card(run_id: str, locale: str) -> dict[str, Any]:
     """Thumbs-up and thumbs-down for the answer a run gave (#2084).
 
     A card of its own under the answer rather than one on it: replacing an
@@ -279,7 +305,7 @@ def _feedback_card(run_id: str) -> dict[str, Any]:
         "body": [
             {
                 "type": "TextBlock",
-                "text": "Was this answer helpful? A linked AgenticOS account is required to rate.",
+                "text": phrase("feedback.question", locale),
                 "wrap": True,
                 "isSubtle": True,
                 "size": "Small",
@@ -288,37 +314,45 @@ def _feedback_card(run_id: str) -> dict[str, Any]:
         "actions": [
             {
                 "type": "Action.Execute",
-                "title": title,
+                "title": f"{thumb} {phrase(key, locale)}",
                 "verb": PRESS_VERB,
                 "data": {PRESS_VERB: feedback_value(run_id, helpful=helpful)},
             }
-            for title, helpful in (("👍 Helpful", True), ("👎 Not helpful", False))
+            for thumb, key, helpful in (
+                ("👍", "feedback.helpful", True),
+                ("👎", "feedback.not_helpful", False),
+            )
         ],
     }
 
 
-def _comment_card(run_id: str) -> dict[str, Any]:
+def _comment_card(run_id: str, locale: str) -> dict[str, Any]:
     """Ask what was wrong with an answer, in the card that was just rated down."""
     return {
         "type": "AdaptiveCard",
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
         "version": "1.5",
         "body": [
-            {"type": "TextBlock", "text": "What was wrong?", "wrap": True, "weight": "Bolder"},
+            {
+                "type": "TextBlock",
+                "text": phrase("feedback.what_was_wrong", locale),
+                "wrap": True,
+                "weight": "Bolder",
+            },
             {
                 "type": "Input.Text",
                 "id": COMMENT_INPUT,
                 "isMultiline": True,
                 "maxLength": COMMENT_MAX_CHARS,
-                "placeholder": "Tell the agent's builders",
+                "placeholder": phrase("feedback.tell_builders", locale),
                 "isRequired": True,
-                "errorMessage": "Say what was wrong, or leave the card as it is.",
+                "errorMessage": phrase("feedback.comment_required", locale),
             },
         ],
         "actions": [
             {
                 "type": "Action.Execute",
-                "title": "Send",
+                "title": phrase("feedback.send", locale),
                 "verb": PRESS_VERB,
                 "data": {PRESS_VERB: f"{FEEDBACK_COMMENT_PREFIX}{run_id}"},
             }
@@ -406,8 +440,14 @@ class TeamsAdapter(ChannelAdapter):
         activity_id: str,
         activity: dict[str, Any],
     ) -> None:
+        # Treat the activity ID from the webhook as one path segment.
+        if not re.fullmatch(r"[^/\\?#%\x00-\x20\x7f]+", activity_id) or activity_id in {".", ".."}:
+            raise ChannelNotConfigured("The Teams activity identifier is not a valid path segment")
         ref, target = await self._target(platform_chat_id)
-        url = f"{ref.service_url.rstrip('/')}/v3/conversations/{target}/activities/{activity_id}"
+        activity_segment = quote(activity_id, safe=":")
+        url = (
+            f"{ref.service_url.rstrip('/')}/v3/conversations/{target}/activities/{activity_segment}"
+        )
         response = await self._client.put(
             url, json={**activity, "id": activity_id}, headers=await self._headers(credentials)
         )
@@ -610,15 +650,28 @@ class TeamsAdapter(ChannelAdapter):
 
     async def send_prompt(self, bot_token: str, prompt: PromptMessage) -> None:
         """An approval or a question as an Adaptive Card, a button per choice."""
-        await self._post_activity(
+        await self.post_card(bot_token, prompt)
+
+    async def post_card(
+        self, bot_token: str, prompt: PromptMessage, *, layout: TeamsCardFields | None = None
+    ) -> str | None:
+        """Return the activity id so a workflow can update this message."""
+        return await self._post_activity(
             TeamsCredentials.decode(bot_token),
             prompt.platform_chat_id,
-            {
-                "type": "message",
-                "attachments": [
-                    {"contentType": ADAPTIVE_CARD, "content": _card(prompt.text, prompt.choices)}
-                ],
-            },
+            _card_activity(prompt, layout),
+        )
+
+    async def replace_card(
+        self, bot_token: str, chat_id: str, message_id: str, text: str, layout: TeamsCardFields
+    ) -> None:
+        """Replace one activity with a display card, without opening a new wait."""
+        prompt = PromptMessage(platform_chat_id=chat_id, text=text, choices=[])
+        await self._put_activity(
+            TeamsCredentials.decode(bot_token),
+            chat_id,
+            message_id,
+            _card_activity(prompt, layout),
         )
 
     async def settle_prompt(self, bot_token: str, press: IncomingPress, text: str) -> None:
@@ -641,7 +694,9 @@ class TeamsAdapter(ChannelAdapter):
             msg.platform_chat_id,
             {
                 "type": "message",
-                "attachments": [{"contentType": ADAPTIVE_CARD, "content": _feedback_card(run_id)}],
+                "attachments": [
+                    {"contentType": ADAPTIVE_CARD, "content": _feedback_card(run_id, msg.locale)}
+                ],
             },
         )
 
@@ -657,7 +712,7 @@ class TeamsAdapter(ChannelAdapter):
                 bot_token,
                 press.platform_chat_id,
                 press.message_id,
-                "👍 Thanks for rating this answer.",
+                f"👍 {phrase('feedback.thanks', press.locale)}",
             )
 
     async def ask_feedback_comment(
@@ -668,7 +723,9 @@ class TeamsAdapter(ChannelAdapter):
             return
         activity = {
             "type": "message",
-            "attachments": [{"contentType": ADAPTIVE_CARD, "content": _comment_card(run_id)}],
+            "attachments": [
+                {"contentType": ADAPTIVE_CARD, "content": _comment_card(run_id, press.locale)}
+            ],
         }
         credentials = TeamsCredentials.decode(bot_token)
         if press.message_id:
@@ -679,13 +736,19 @@ class TeamsAdapter(ChannelAdapter):
             await self._post_activity(credentials, press.platform_chat_id, activity)
 
     async def settle_feedback_comment(
-        self, bot_token: str, platform_chat_id: str, message_id: str | None, *, saved: bool
+        self,
+        bot_token: str,
+        platform_chat_id: str,
+        message_id: str | None,
+        *,
+        saved: bool,
+        locale: str = DEFAULT_LOCALE,
     ) -> None:
         """Replace the "what was wrong?" card with whether the comment was kept."""
         text = (
-            "👎 Thanks - that goes to the agent's builders."
+            f"👎 {phrase('feedback.comment_kept', locale)}"
             if saved
-            else "Your comment was not saved. A current thumbs-down is required."
+            else phrase("feedback.comment_not_saved", locale)
         )
         await self._settle_card(bot_token, platform_chat_id, message_id, text)
 
@@ -874,7 +937,9 @@ class TeamsAdapter(ChannelAdapter):
         response.raise_for_status()
         return True
 
-    async def download_attachment(self, bot_token: str, attachment: IncomingAttachment) -> bytes:
+    async def download_attachment(
+        self, bot_token: str, attachment: IncomingAttachment, *, max_bytes: int | None = None
+    ) -> bytes:
         """Fetch a file somebody sent.
 
         A file in a personal chat arrives with a pre-authorised download URL; a

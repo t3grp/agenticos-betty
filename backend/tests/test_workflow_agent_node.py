@@ -15,8 +15,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 
-from app.core.exceptions import NotFoundError
+from app.agents.failures import OUTPUT_RETRIES
+from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext
 from app.db.models.agent_run import RunStatus
 from app.repositories import conversation as conversation_repo
@@ -66,6 +68,8 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
     monkeypatch.setattr(agent_node, "get_worker_db_context", session)
     monkeypatch.setattr(agent_node, "AgentRunnerService", lambda _db: stub)
+    stub.notify_question = AsyncMock()
+    monkeypatch.setattr(agent_node, "notify_question", stub.notify_question)
     monkeypatch.setattr(
         agent_node,
         "for_agent_step",
@@ -104,6 +108,28 @@ async def test_a_question_parks_the_node_and_enables_the_existing_question_tool(
     assert isinstance(result, Waiting) and result.reason == "question"
     assert scope.waiting_agent_run_id == parked.id
     assert runner.execute.await_args.kwargs["parks_questions"] is True
+    # The person the question is put to is told the workflow waits on them (#3938).
+    assert runner.notify_question.await_args.args[1] is parked
+
+
+async def test_an_approval_or_an_answer_tells_nobody_about_a_question(runner):
+    runner.execute.return_value = ("", _run(RunStatus.AWAITING_APPROVAL))
+    await _call()
+    runner.execute.return_value = ("Hot lead", _run(RunStatus.COMPLETED))
+    await _call()
+
+    runner.notify_question.assert_not_awaited()
+
+
+async def test_a_resumed_run_that_asks_again_tells_again(runner, monkeypatch):
+    monkeypatch.setattr(agent_node, "_cost_so_far", AsyncMock(return_value=Decimal(0)))
+    parked = _run(RunStatus.AWAITING_ANSWER)
+    runner.resume.return_value = SimpleNamespace(output="", run=parked, structured=None)
+
+    result, _scope = await _call(resumed=uuid.uuid4())
+
+    assert isinstance(result, Waiting) and result.reason == "question"
+    assert runner.notify_question.await_args.args[1] is parked
 
 
 @pytest.mark.parametrize(
@@ -205,6 +231,22 @@ async def test_an_unexpected_error_says_nothing_of_the_provider(runner):
 
     assert isinstance(result, Failed) and result.error.code == "AGENT_RUN_FAILED"
     assert "sk-live" not in result.error.model_dump_json()
+    assert "(RuntimeError)" in result.error.message
+
+
+async def test_an_answer_that_never_took_its_shape_says_so(runner):
+    """`AGENT_RUN_FAILED: The agent run stopped with an error` said nothing a person could act on."""
+    runner.execute.side_effect = UnexpectedModelBehavior(
+        f"Exceeded maximum output retries ({OUTPUT_RETRIES})"
+    )
+
+    result, _scope = await _call()
+
+    assert isinstance(result, Failed) and result.error.code == "AGENT_RUN_FAILED"
+    assert result.error.message == (
+        f"The model did not give its answer in the form asked for after {OUTPUT_RETRIES} "
+        "retries. The run stopped without an answer."
+    )
 
 
 async def test_without_an_agent_or_a_prompt_the_node_fails():
@@ -282,8 +324,76 @@ async def test_an_object_that_breaks_the_steps_schema_fails_before_the_next_step
     result, _scope = await _call(config={"structured_output_schema": schema})
 
     assert isinstance(result, Failed) and result.error.code == "STRUCTURED_OUTPUT_MISMATCH"
-    # Where and which rule, never the value: the value is the agent's answer.
-    assert result.error.details == {"path": "score", "rule": "type"}
+    # Never the value: the value is the agent's answer.
+    assert result.error.message == "The answer does not match the schema"
+    assert "high" not in str(result.error.details)
+
+
+def test_a_step_published_with_a_lookahead_pattern_still_checks_the_rest():
+    """A stored step's schema the validator cannot take runs with that pattern relaxed."""
+    schema = {
+        "type": "object",
+        "properties": {"code": {"type": "string", "pattern": "^(?=A)[A-Z]+$"}},
+        "required": ["code"],
+    }
+
+    assert agent_node._structured({"code": "lowercase"}, schema) == {"code": "lowercase"}
+    missing = agent_node._structured({}, schema)
+    assert isinstance(missing, Failed) and missing.error.code == "STRUCTURED_OUTPUT_MISMATCH"
+
+
+_LOOKAHEAD_OVERRIDE = {
+    "type": "object",
+    "properties": {"code": {"type": "string", "pattern": "(a)\\1"}},
+}
+
+
+def test_publishing_refuses_a_step_schema_the_validator_cannot_take():
+    config = AgentRunConfig.model_validate(
+        {"agent": _AGENT, "structured_output_schema": _LOOKAHEAD_OVERRIDE}
+    )
+
+    problems = agent_node.check_config(config)
+
+    assert [field for field, _ in problems] == ["structured_output_schema"]
+    assert "/properties/code" in problems[0][1]
+
+
+def test_publishing_refuses_an_inline_agents_answer_format_on_the_inline_field():
+    config = AgentRunConfig.model_validate(
+        {
+            "inline": {**_SPEC, "output_schema": _LOOKAHEAD_OVERRIDE},
+            "structured_output_schema": {
+                "type": "object",
+                "properties": {"x": {"$schema": "http://json-schema.org/draft-07/schema#"}},
+            },
+        }
+    )
+
+    problems = agent_node.check_config(config)
+
+    assert [field for field, _ in problems] == ["structured_output_schema", "inline"]
+
+
+def test_a_step_with_a_schema_the_validator_takes_has_no_config_problems():
+    assert agent_node.check_config(AgentRunConfig.model_validate({"agent": _AGENT})) == []
+    assert agent_node.check_config(MagicMock()) == []
+
+
+async def test_a_stored_override_the_validator_cannot_take_still_passes_the_run_time_check(
+    monkeypatch,
+):
+    """The dispatcher re-runs `check_resources` for a script call; the schema is not its subject."""
+    registry = _registry(
+        monkeypatch, get_pinned_spec=AsyncMock(return_value=(MagicMock(), MagicMock()))
+    )
+    ctx = AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role="owner")
+    config = AgentRunConfig.model_validate(
+        {"agent": _AGENT, "structured_output_schema": _LOOKAHEAD_OVERRIDE}
+    )
+
+    assert await agent_node.check_resources(MagicMock(), ctx, config) == []
+    registry.get_pinned_spec.assert_awaited_once()
 
 
 _SPEC = {"name": "Lead scorer", "instructions": "Score the lead from 0 to 10."}
@@ -399,10 +509,190 @@ async def test_attachment_list_has_one_byte_budget_even_for_repeated_refs(monkey
     loader = AsyncMock(side_effect=load)
     monkeypatch.setattr(files, "load", loader)
     ref = FileRef(file_id=uuid.uuid4(), content_type="image/png", byte_size=1)
-    result = await agent_node._images((ref, ref))
+    result = await agent_node._attachments((ref, ref))
     assert isinstance(result, Failed) and result.error.code == "FILE_TOO_LARGE"
     assert reads == [6]
     assert [call.kwargs["max_bytes"] for call in loader.call_args_list] == [6, 2]
+
+
+def _attachment(monkeypatch, stored):
+    from app.workflows import files
+    from app.workflows.contracts.io import FileRef
+
+    monkeypatch.setattr(files, "load", AsyncMock(return_value=stored))
+    return FileRef(
+        file_id=uuid.uuid4(), content_type=stored.content_type, byte_size=len(stored.data)
+    )
+
+
+async def test_an_unreadable_attachment_type_fails(monkeypatch):
+    from app.workflows import files
+
+    ref = _attachment(
+        monkeypatch, files.StoredFile(data=b"x", content_type="text/plain", filename="a.txt")
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == "UNSUPPORTED_ATTACHMENT_TYPE"
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        ("DocumentTextTooLong", "TEXT_TOO_LONG"),
+        ("DocumentTooLarge", "DOCUMENT_TOO_LARGE"),
+        ("DocumentEncrypted", "DOCUMENT_ENCRYPTED"),
+        ("DocumentCorrupt", "DOCUMENT_CORRUPT"),
+    ],
+)
+async def test_a_pdf_that_cannot_be_read_fails_with_its_reason(monkeypatch, error, code):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    def unreadable(data, *, max_chars):
+        raise getattr(_documents, error)("no")
+
+    monkeypatch.setattr(_documents, "pdf_text", unreadable)
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename="a.pdf"),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == code
+
+
+async def test_a_pdf_text_layer_reaches_the_documents(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("Invoice 42", ""), scanned_pages=()),
+    )
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename="inv.pdf"),
+    )
+    images, documents = await agent_node._attachments((ref,))
+    assert images == []
+    assert documents == ("Attached document inv.pdf (PDF):\nInvoice 42",)
+
+
+async def test_too_many_scanned_pages_fail(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(
+            pages=("",) * 11, scanned_pages=tuple(range(1, 12))
+        ),
+    )
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == "TOO_MANY_SCANNED_PAGES"
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        ("DocumentTooLarge", "DOCUMENT_TOO_LARGE"),
+        ("DocumentEncrypted", "DOCUMENT_ENCRYPTED"),
+        ("DocumentCorrupt", "DOCUMENT_CORRUPT"),
+    ],
+)
+async def test_a_scanned_pdf_that_cannot_be_measured_fails(monkeypatch, error, code):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("",), scanned_pages=(1,)),
+    )
+
+    def unmeasurable(data):
+        raise getattr(_documents, error)("no")
+
+    monkeypatch.setattr(_documents, "pdf_page_sizes", unmeasurable)
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == code
+
+
+async def test_a_scanned_page_too_large_to_show_fails(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("",), scanned_pages=(1,)),
+    )
+    monkeypatch.setattr(_documents, "pdf_page_sizes", lambda data: ((100_000.0, 100_000.0),))
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == "IMAGE_TOO_LARGE"
+
+
+async def test_a_scanned_page_is_shown_as_a_picture(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("",), scanned_pages=(1,)),
+    )
+    monkeypatch.setattr(_documents, "pdf_page_sizes", lambda data: ((612.0, 792.0),))
+    monkeypatch.setattr(
+        _documents,
+        "pdf_page_png",
+        lambda data, *, page_number, dpi: (b"png-bytes", 1224, 1584),
+    )
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    images, documents = await agent_node._attachments((ref,))
+    assert [image.data for image in images] == [b"png-bytes"]
+    assert documents == (
+        "Attached document document.pdf (PDF):\n(no text layer; its pages are shown as pictures)",
+    )
+
+
+async def test_rendered_pages_share_the_attachment_byte_limit(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(agent_node, "MAX_ATTACHMENT_BYTES", 10)
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("",), scanned_pages=(1,)),
+    )
+    monkeypatch.setattr(_documents, "pdf_page_sizes", lambda data: ((612.0, 792.0),))
+    monkeypatch.setattr(
+        _documents,
+        "pdf_page_png",
+        lambda data, *, page_number, dpi: (b"x" * 20, 1224, 1584),
+    )
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == "FILE_TOO_LARGE"
 
 
 @pytest.mark.security
@@ -527,3 +817,134 @@ async def test_a_deleted_source_stays_closed_without_a_message_to_mark(monkeypat
         await guard.check()
     await guard.keep_refusal(SimpleNamespace(run=_run(RunStatus.GUARDRAIL_BLOCKED)))
     mark.assert_not_awaited()
+
+
+_LIVE = {"agent_id": _AGENT["agent_id"], "follow_live": True}
+
+
+def test_a_pin_names_a_version_or_follows_the_live_one_never_both_or_neither():
+    for pin in (
+        {"agent_id": _AGENT["agent_id"]},
+        {"agent_id": _AGENT["agent_id"], "follow_live": False},
+        {**_AGENT, "follow_live": True},
+    ):
+        with pytest.raises(ValidationError, match="version or follow the live one"):
+            AgentRunConfig.model_validate({"agent": pin})
+    live = AgentRunConfig.model_validate({"agent": _LIVE}).agent
+    assert live is not None and live.follow_live and live.version_id is None
+    legacy = AgentRunConfig.model_validate({"agent": _AGENT}).agent
+    assert legacy is not None and not legacy.follow_live and legacy.version_id is not None
+
+
+def _registry(monkeypatch: pytest.MonkeyPatch, **methods: AsyncMock) -> MagicMock:
+    registry = MagicMock(**methods)
+    monkeypatch.setattr(agent_node, "AgentRegistryService", lambda _db: registry)
+    return registry
+
+
+async def test_a_live_pin_runs_the_version_published_when_the_step_runs(runner, monkeypatch):
+    """Resolved per run: a publish between two runs is the second run's version."""
+    runner.execute.return_value = ("ok", _run(RunStatus.COMPLETED))
+    first, second = uuid.uuid4(), uuid.uuid4()
+    registry = _registry(
+        monkeypatch,
+        get_runnable_spec=AsyncMock(
+            side_effect=[(MagicMock(), MagicMock(), first), (MagicMock(), MagicMock(), second)]
+        ),
+        get_pinned_spec=AsyncMock(),
+    )
+
+    for expected in (first, second):
+        result, _ = await _call({"agent": _LIVE})
+        assert isinstance(result, Completed)
+        assert runner.execute.await_args.kwargs["version_id"] == expected
+        assert agent_node.for_agent_step.await_args.kwargs["version_id"] == expected
+
+    registry.get_pinned_spec.assert_not_awaited()
+    assert registry.get_runnable_spec.await_args.args[1] == uuid.UUID(_AGENT["agent_id"])
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        BadRequestError(message="Agent 'Scorer' is archived"),
+        BadRequestError(message="Agent 'Scorer' has not been published yet"),
+        NotFoundError(message="Agent not found"),
+        AuthorizationError(message="Missing permission: agents:run"),
+    ],
+)
+async def test_a_live_pin_the_agent_cannot_run_fails_the_step_and_never_falls_back(
+    runner, monkeypatch, refusal
+):
+    registry = _registry(
+        monkeypatch, get_runnable_spec=AsyncMock(side_effect=refusal), get_pinned_spec=AsyncMock()
+    )
+
+    result, _ = await _call({"agent": _LIVE})
+
+    assert isinstance(result, Failed)
+    assert result.error.message == refusal.message
+    runner.execute.assert_not_awaited()
+    registry.get_pinned_spec.assert_not_awaited()
+
+
+async def test_publishing_refuses_a_live_pin_the_author_cannot_run(monkeypatch):
+    registry = _registry(
+        monkeypatch,
+        get_runnable_spec=AsyncMock(
+            side_effect=BadRequestError(message="Agent 'Scorer' has not been published yet")
+        ),
+        get_pinned_spec=AsyncMock(),
+    )
+    ctx = AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role="owner")
+
+    problems = await agent_node.check_resources(
+        MagicMock(), ctx, AgentRunConfig.model_validate({"agent": _LIVE})
+    )
+
+    assert problems == [("agent", "Agent 'Scorer' has not been published yet")]
+    registry.get_pinned_spec.assert_not_awaited()
+
+
+async def test_publishing_accepts_a_live_pin_the_author_can_run(monkeypatch):
+    registry = _registry(
+        monkeypatch,
+        get_runnable_spec=AsyncMock(return_value=(MagicMock(), MagicMock(), uuid.uuid4())),
+    )
+    ctx = AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role="owner")
+
+    assert (
+        await agent_node.check_resources(
+            MagicMock(), ctx, AgentRunConfig.model_validate({"agent": _LIVE})
+        )
+        == []
+    )
+    assert registry.get_runnable_spec.await_args.args[1:] == (uuid.UUID(_AGENT["agent_id"]),)
+
+
+@pytest.mark.security
+async def test_a_live_pin_on_a_switched_off_assistant_fails_through_the_real_registry(
+    runner, monkeypatch
+):
+    """`get_runnable_spec` is the only gate live resolution has, so its own refusals count."""
+    from app.services import agent_registry
+
+    agent = SimpleNamespace(id=uuid.uuid4(), name="Architect", status="active")
+    monkeypatch.setattr(
+        agent_registry.AgentRegistryService, "get", AsyncMock(return_value=agent), raising=True
+    )
+    monkeypatch.setattr(
+        agent_registry.organization_assistant_repo,
+        "for_agent",
+        AsyncMock(return_value=SimpleNamespace(enabled=False)),
+    )
+    pinned = AsyncMock()
+    monkeypatch.setattr(agent_registry.AgentRegistryService, "get_pinned_spec", pinned)
+
+    result, _ = await _call({"agent": _LIVE})
+
+    assert isinstance(result, Failed)
+    assert result.error.message == "The assistant is switched off in this organization"
+    runner.execute.assert_not_awaited()
+    pinned.assert_not_awaited()

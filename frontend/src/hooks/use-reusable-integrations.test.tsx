@@ -54,6 +54,7 @@ const TARGET: KnowledgeBase = {
   organization_id: ORG_ID,
   owner_user_id: null,
   is_default: false,
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-large",
   embedding_provider: "openrouter",
@@ -127,6 +128,16 @@ describe("useReusableIntegrations", () => {
     await waitFor(() =>
       expect(result.current.integrations.map((entry) => entry.id)).toEqual(["s9"]),
     );
+  });
+
+  it("tests a connection through the organization without saving it", async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ ok: true });
+    const { result } = await loaded([]);
+    const data = { connector_type: "dropbox", config: { folders: ["/Handbook"] } };
+
+    await expect(result.current.check(data as never)).resolves.toEqual({ ok: true });
+
+    expect(apiClient.post).toHaveBeenCalledWith(`/orgs/${ORG_ID}/integrations/check`, data);
   });
 
   it("hands a rejected configuration back to the caller without announcing it", async () => {

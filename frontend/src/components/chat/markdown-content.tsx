@@ -15,6 +15,8 @@ export interface MarkdownContentProps {
    * paired with the output it produced. An answer's own code blocks never pass it.
    */
   bareCode?: boolean;
+  /** Only the agent's text in the main conversation offers local previews. */
+  conversationAnswer?: boolean;
   /**
    * Draw an image as a link rather than loading it.
    *
@@ -25,13 +27,12 @@ export interface MarkdownContentProps {
    * run was read. Chat does not pass it - there the reader wrote the thread.
    */
   inertImages?: boolean;
+  /** Show link and image destinations as text without opening or fetching them. */
+  inertLinks?: boolean;
   /** Document media: render direct video links with playback controls. */
   documentMedia?: boolean;
-  /**
-   * The text is still arriving: each word is wrapped so it fades in as it
-   * lands. Off once the turn ends, so a finished answer is plain markup.
-   */
-  streaming?: boolean;
+  /** Defer expensive diagrams until settled. Only local setup copy animates word by word. */
+  streaming?: boolean | "replay";
   /** Highlight unresolved template variables when inspecting recorded prompts. */
   highlightVariables?: boolean;
 }
@@ -49,10 +50,10 @@ export interface MarkdownContentProps {
  * markdown output once ready.
  */
 // next/dynamic does not pass the renderer's props to its loading component.
-const PendingMarkdown = createContext("");
+const PendingMarkdown = createContext({ content: "", showLinkDestinations: false });
 
 function MarkdownFallback() {
-  return <MarkdownFallbackText content={useContext(PendingMarkdown)} />;
+  return <MarkdownFallbackText {...useContext(PendingMarkdown)} />;
 }
 
 const loadRenderer = () => import("./markdown-content.impl");
@@ -70,26 +71,12 @@ const MarkdownContentImpl = dynamic(() => loadRenderer().then((m) => m.MarkdownC
   loading: MarkdownFallback,
 });
 
-export const MarkdownContent = memo(function MarkdownContent({
-  content,
-  onCiteClick,
-  bareCode,
-  inertImages,
-  documentMedia,
-  streaming,
-  highlightVariables,
-}: MarkdownContentProps) {
+export const MarkdownContent = memo(function MarkdownContent(props: MarkdownContentProps) {
   return (
-    <PendingMarkdown.Provider value={content}>
-      <MarkdownContentImpl
-        content={content}
-        onCiteClick={onCiteClick}
-        bareCode={bareCode}
-        inertImages={inertImages}
-        documentMedia={documentMedia}
-        streaming={streaming}
-        highlightVariables={highlightVariables}
-      />
+    <PendingMarkdown.Provider
+      value={{ content: props.content, showLinkDestinations: Boolean(props.inertLinks) }}
+    >
+      <MarkdownContentImpl {...props} />
     </PendingMarkdown.Provider>
   );
 });

@@ -16,23 +16,37 @@ from app.core.exceptions import (
     AuthorizationError,
     BadRequestError,
     NotFoundError,
+    RateLimitError,
 )
 from app.db.models.user import User
-from app.schemas.user import UserCreate, UserUpdate
+from app.schemas.user import CurrentUserUpdate, UserCreate, UserUpdate
 from app.services.user import _DUMMY_HASH, UserService, _LockedAccount
+from tests.network_connection_fixtures import network_row
 
 
 def _lock_phase(
-    service: UserService, user: MockUser, *, app_admins: tuple[UUID, ...] = ()
+    service: UserService,
+    user: MockUser,
+    *,
+    app_admins: tuple[UUID, ...] = (),
+    mock_network_cleanup: bool = True,
 ) -> AbstractContextManager[AsyncMock]:
     """`_lock_account` patched to hold `user`: what it locks is tested on its own
-    in `tests/test_account_delete_lock_order.py`."""
+    in `tests/test_account_delete_lock_order.py`. Network cleanup is mocked
+    unless a test asks to run the real `prepare_user_deletion` (#221)."""
     locked = _LockedAccount(user=cast(User, user), heirs=frozenset(), app_admins=app_admins)
     stack = ExitStack()
     stack.enter_context(patch.object(service, "_lock_account", new=AsyncMock(return_value=locked)))
+    if mock_network_cleanup:
+        stack.enter_context(
+            patch(
+                "app.services.user.NetworkConnectionService.prepare_user_deletion",
+                new=AsyncMock(),
+            )
+        )
     stack.enter_context(
         patch(
-            "app.services.user.NetworkConnectionService.prepare_user_deletion",
+            "app.services.whatsapp_personal_linking.WhatsAppPersonalLinkingService.prepare_user_removal",
             new=AsyncMock(),
         )
     )
@@ -545,17 +559,74 @@ class TestUserServicePostgresql:
             patch("app.services.user.personal_data_repo") as mock_personal,
             patch("app.services.user.PersonalDataService") as mock_purge,
             patch("app.services.user.GeneratedMediaService") as mock_generated,
+            patch("app.services.user.RoomService") as mock_rooms,
             _lock_phase(user_service, mock_user),
             patch.object(user_service, "_release_owned_rows", new=AsyncMock()),
         ):
             mock_personal.attachment_paths_of = AsyncMock(return_value=[])
             mock_purge.return_value.purge = AsyncMock()
             mock_generated.return_value.forget_user = AsyncMock()
+            mock_rooms.return_value.leave_everywhere = AsyncMock()
             mock_repo.delete = AsyncMock(return_value=mock_user)
 
             result = await user_service.delete(mock_user.id)
 
             assert result == mock_user
+            # The rooms are left before the cascade takes the memberships (#3902).
+            mock_rooms.return_value.leave_everywhere.assert_awaited_once_with(mock_user.id)
+
+    @pytest.mark.anyio
+    async def test_deleting_an_account_cleans_up_its_network_connections(
+        self, user_service: UserService, mock_user: MockUser
+    ):
+        """The real `prepare_user_deletion` runs here, not its mock (#221):
+        only the repository under it is stubbed, so dropping the cleanup call
+        from `delete` — or breaking the revoke/erase path — fails this test
+        even though the facade's own tests would still pass."""
+        row = network_row(owner_user_id=mock_user.id)
+        order: list[str] = []
+
+        async def updated(_db: object, *, changes: dict[str, object], **_kwargs: object):
+            for key, value in changes.items():
+                setattr(row, key, value)
+            return row
+
+        async def erased(_db: object, *, user_id: UUID) -> int:
+            assert user_id == mock_user.id
+            order.append("network-cleaned")
+            return 1
+
+        async def deleted(_db: object, _user_id: UUID) -> MockUser:
+            order.append("user-deleted")
+            return mock_user
+
+        repo = "app.services.network_connections.facade.network_connection_repo"
+        with (
+            patch("app.services.user.user_repo") as mock_repo,
+            patch("app.services.user.personal_data_repo") as mock_personal,
+            patch("app.services.user.PersonalDataService") as mock_purge,
+            patch("app.services.user.GeneratedMediaService") as mock_generated,
+            patch("app.services.user.RoomService") as mock_rooms,
+            _lock_phase(user_service, mock_user, mock_network_cleanup=False),
+            patch.object(user_service, "_release_owned_rows", new=AsyncMock()),
+            patch(f"{repo}.list_personal_for_user", new=AsyncMock(return_value=[row])) as listed,
+            patch(f"{repo}.update", new=AsyncMock(side_effect=updated)),
+            patch(f"{repo}.settle_inactive", new=AsyncMock(return_value=row)),
+            patch(f"{repo}.delete_inactive_personal", new=AsyncMock(side_effect=erased)) as erase,
+        ):
+            mock_personal.attachment_paths_of = AsyncMock(return_value=[])
+            mock_purge.return_value.purge = AsyncMock()
+            mock_generated.return_value.forget_user = AsyncMock()
+            mock_rooms.return_value.leave_everywhere = AsyncMock()
+            mock_repo.delete = AsyncMock(side_effect=deleted)
+
+            result = await user_service.delete(mock_user.id)
+
+        assert result == mock_user
+        listed.assert_awaited_once_with(user_service.db, user_id=mock_user.id)
+        assert row.desired_state == "revoked"
+        erase.assert_awaited_once_with(user_service.db, user_id=mock_user.id)
+        assert order == ["network-cleaned", "user-deleted"]
 
     @pytest.mark.anyio
     async def test_deleting_an_account_unlinks_the_files_it_uploaded(
@@ -569,6 +640,7 @@ class TestUserServicePostgresql:
             patch("app.services.user.personal_data_repo") as mock_personal,
             patch("app.services.user.PersonalDataService") as mock_purge,
             patch("app.services.user.GeneratedMediaService") as mock_generated,
+            patch("app.services.user.RoomService") as mock_rooms,
             patch("app.services.user.spawn_after_commit") as spawned,
             _lock_phase(user_service, mock_user),
             patch.object(user_service, "_release_owned_rows", new=AsyncMock()),
@@ -577,6 +649,7 @@ class TestUserServicePostgresql:
             mock_personal.attachment_paths_of = AsyncMock(return_value=["chat/a/receipt.pdf"])
             mock_purge.return_value.purge = AsyncMock()
             mock_generated.return_value.forget_user = AsyncMock()
+            mock_rooms.return_value.leave_everywhere = AsyncMock()
 
             await user_service.delete(mock_user.id)
 
@@ -604,6 +677,7 @@ class TestUserServicePostgresql:
             patch("app.services.user.personal_data_repo") as mock_personal,
             patch("app.services.user.PersonalDataService") as mock_purge,
             patch("app.services.user.GeneratedMediaService") as mock_generated,
+            patch("app.services.user.RoomService") as mock_rooms,
             _lock_phase(user_service, mock_user),
             patch.object(user_service, "_release_owned_rows", new=released),
         ):
@@ -611,6 +685,7 @@ class TestUserServicePostgresql:
             mock_personal.attachment_paths_of = AsyncMock(return_value=[])
             mock_purge.return_value.purge = AsyncMock()
             mock_generated.return_value.forget_user = AsyncMock(side_effect=forgot)
+            mock_rooms.return_value.leave_everywhere = AsyncMock()
 
             await user_service.delete(mock_user.id)
 
@@ -633,6 +708,66 @@ class TestUserServicePostgresql:
                 await user_service.delete(uuid4())
 
             released.assert_not_awaited()
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("enabled", [False, True])
+    async def test_calendar_preference_is_personal_and_announced_to_each_organization(
+        self, user_service: UserService, enabled: bool
+    ) -> None:
+        assert "calendar_presence" not in UserUpdate.model_fields
+        user = User(id=uuid4(), calendar_presence=not enabled)
+        changed = User(id=user.id, calendar_presence=enabled)
+        orgs = [uuid4(), uuid4()]
+        with (
+            patch.object(user_service, "get_by_id", AsyncMock(return_value=user)),
+            patch("app.services.user.user_repo.update", AsyncMock(return_value=changed)) as write,
+            patch(
+                "app.services.user.member_repo.list_organization_ids", AsyncMock(return_value=orgs)
+            ),
+            patch("app.services.change_feed.announce_presence") as announce,
+            patch("app.services.user.spawn_after_commit") as spawn,
+        ):
+            await user_service.update(user.id, CurrentUserUpdate(calendar_presence=enabled))
+        assert write.await_args.kwargs["update_data"] == {"calendar_presence": enabled}
+        assert [call.kwargs["organization_id"] for call in announce.call_args_list] == orgs
+        for call in spawn.call_args_list:
+            call.args[1].close()
+        assert spawn.call_count == (0 if enabled else len(orgs))
+
+    @pytest.mark.anyio
+    async def test_repeated_calendar_saves_skip_events_and_never_limit_withdrawal(
+        self, user_service: UserService
+    ) -> None:
+        from app.services import rate_limit
+
+        user = User(id=uuid4(), calendar_presence=True)
+        blocked = rate_limit.Decision(allowed=False, retry_after_seconds=60)
+        with (
+            patch.object(user_service, "get_by_id", AsyncMock(return_value=user)) as fetch,
+            patch("app.services.user.user_repo.update", AsyncMock(return_value=user)) as write,
+            patch(
+                "app.services.user.member_repo.list_organization_ids", AsyncMock(return_value=[])
+            ) as orgs,
+            patch.object(rate_limit, "consume_floored", AsyncMock(return_value=blocked)) as consume,
+        ):
+            assert (
+                await user_service.update(user.id, CurrentUserUpdate(calendar_presence=True))
+                is user
+            )
+            fetch.assert_awaited_once_with(user.id, for_update=True)
+            write.assert_not_awaited()
+            await user_service.update(
+                user.id, CurrentUserUpdate(calendar_presence=True, full_name="Anna")
+            )
+            assert write.await_args.kwargs["update_data"] == {"full_name": "Anna"}
+            orgs.assert_not_awaited()
+            await user_service.update(user.id, CurrentUserUpdate(calendar_presence=False))
+            assert write.await_args.kwargs["update_data"] == {"calendar_presence": False}
+            consume.assert_not_awaited()
+            user.calendar_presence = False
+            with pytest.raises(RateLimitError):
+                await user_service.update(user.id, CurrentUserUpdate(calendar_presence=True))
+            assert write.await_count == 2
 
     @pytest.mark.anyio
     async def test_an_admin_cannot_suspend_their_own_account(self, user_service: UserService):
@@ -765,12 +900,14 @@ class TestUserServicePostgresql:
             patch("app.services.user.personal_data_repo") as mock_personal,
             patch("app.services.user.PersonalDataService") as mock_purge,
             patch("app.services.user.GeneratedMediaService") as mock_generated,
+            patch("app.services.user.RoomService") as mock_rooms,
             _lock_phase(user_service, mock_user, app_admins=(uuid4(), uuid4())),
             patch.object(user_service, "_release_owned_rows", new=AsyncMock()),
         ):
             mock_personal.attachment_paths_of = AsyncMock(return_value=[])
             mock_purge.return_value.purge = AsyncMock()
             mock_generated.return_value.forget_user = AsyncMock()
+            mock_rooms.return_value.leave_everywhere = AsyncMock()
             mock_repo.delete = AsyncMock(return_value=mock_user)
 
             await user_service.admin_delete(mock_user.id, acting_admin_id=uuid4())
@@ -813,12 +950,14 @@ class TestUserServicePostgresql:
             patch("app.services.user.personal_data_repo") as mock_personal,
             patch("app.services.user.PersonalDataService") as mock_purge,
             patch("app.services.user.GeneratedMediaService") as mock_generated,
+            patch("app.services.user.RoomService") as mock_rooms,
             _lock_phase(user_service, mock_user, app_admins=(lone_admin,)),
             patch.object(user_service, "_release_owned_rows", new=AsyncMock()),
         ):
             mock_personal.attachment_paths_of = AsyncMock(return_value=[])
             mock_purge.return_value.purge = AsyncMock()
             mock_generated.return_value.forget_user = AsyncMock()
+            mock_rooms.return_value.leave_everywhere = AsyncMock()
             mock_repo.delete = AsyncMock(return_value=mock_user)
 
             await user_service.admin_delete(mock_user.id, acting_admin_id=lone_admin)

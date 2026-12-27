@@ -46,9 +46,7 @@ permissions:
 
 jobs:
   changes:
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -72,9 +70,7 @@ jobs:
     name: analyze ${{ matrix.language }}
     needs: changes
     if: ${{ !cancelled() }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     # Measured against default setup's own weekly runs, which finish the Python
     # and JavaScript analyses in about six minutes each. Generous enough for a
     # cold query-pack download, tight enough to end a stall - the same bargain
@@ -98,7 +94,7 @@ jobs:
 
       - name: Initialize CodeQL
         if: needs.changes.outputs.reuse != 'true'
-        uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           # Every tree here is analysed from source. Naming it rather than
@@ -112,7 +108,7 @@ jobs:
 
       - name: Perform CodeQL analysis
         if: needs.changes.outputs.reuse != 'true'
-        uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
           output: codeql-results
@@ -137,7 +133,7 @@ jobs:
 
       - name: Publish the equivalent-source results for this commit
         if: needs.changes.outputs.reuse == 'true'
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: codeql-results
           category: /language:${{ matrix.language }}
@@ -147,9 +143,7 @@ jobs:
     name: Record the checked source
     needs: [changes, analyze]
     if: ${{ !cancelled() && needs.changes.outputs.reuse != 'true' && needs.analyze.result == 'success' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       # The run API reports the PR head SHA, whereas checkout analyzes the

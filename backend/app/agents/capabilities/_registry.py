@@ -42,8 +42,10 @@ Builder; `config_schema` is both validation and the source of the form.
 scope is rejected while someone is looking at a form, not mid-conversation.
 """
 
+import importlib
 import logging
 import re
+import sys
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -58,6 +60,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic_ai.capabilities import AbstractCapability, CombinedCapability
+from pydantic_ai.tools import ToolUIVisibility
 
 from app.agents.capabilities._overrides import ToolOverrides
 from app.core.exceptions import BadRequestError
@@ -85,13 +88,17 @@ FRAMEWORK_TOOL_NAMES = frozenset({LOAD_CAPABILITY, READ_SKILL})
 class ToolOverride(BaseModel):
     """How one binding presents one tool to its model.
 
-    Both fields are prompt surface. The description is what the model reads
-    before deciding whether to call the tool; the name is read alongside it and
-    steers just as hard - `search_refund_policy` is not `search_documents`.
-    An agent that needs different behaviour from the same tool usually needs
-    these reworded, not a second tool written.
+    `name` and `description` are prompt surface. The description is what the
+    model reads before deciding whether to call the tool; the name is read
+    alongside it and steers just as hard - `search_refund_policy` is not
+    `search_documents`. An agent that needs different behaviour from the same
+    tool usually needs these reworded, not a second tool written.
 
-    Neither field can reach the tool's identity: `id` stays what code declared
+    `ui_visibility` is not prompt surface: it decides what people who may not
+    configure the agent see of the tool's calls, and the model reads every
+    result whatever it says.
+
+    No field can reach the tool's identity: `id` stays what code declared
     it, which is what keeps an approval decision attached to a renamed tool.
 
     A field nobody set is *absent* from the serialised spec rather than stored
@@ -113,12 +120,24 @@ class ToolOverride(BaseModel):
         max_length=1024,
         description="What the model reads before deciding to call it",
     )
+    ui_visibility: ToolUIVisibility | None = Field(
+        default=None,
+        description=(
+            "What the people using the agent see of this tool's calls: 'public' the call "
+            "and its result, 'redacted' the call without its result, 'private' nothing. "
+            "Whoever may view the agent's configuration still sees every call"
+        ),
+    )
 
     @model_serializer
     def _only_what_was_set(self) -> dict[str, str]:
         return {
             field: value
-            for field, value in (("name", self.name), ("description", self.description))
+            for field, value in (
+                ("name", self.name),
+                ("description", self.description),
+                ("ui_visibility", self.ui_visibility),
+            )
             if value is not None
         }
 
@@ -295,19 +314,6 @@ does for every call of a tool. The gate treats a failure as `True`.
 """
 
 
-type ReleasedWhen = Callable[[AgentDeps, Mapping[str, Any], BaseModel | None], Awaitable[bool]]
-"""Whether one call the binding's own approval would ask about may run unasked.
-
-Handed the binding's config, so a binding chooses whether its calls can be
-released at all. It only ever answers for the binding's own gate: a tool that
-always asks, a session that asks about everything, a routine's floor and a
-pending code continuation still ask. The gate treats a failure as `False`.
-"""
-
-type BoundReleasedWhen = Callable[[AgentDeps, Mapping[str, Any]], Awaitable[bool]]
-"""A :data:`ReleasedWhen` with its binding's config already given, as the gate calls it."""
-
-
 class ProviderExecuted(BaseModel):
     """Which of a capability's tools the model provider runs itself, and when.
 
@@ -447,8 +453,6 @@ class CapabilityDef:
     """Tool id to the :data:`ApprovalDescriber` that names a parked call's ids."""
     always_asks_when: Mapping[str, AlwaysAsksWhen] = field(default_factory=dict)
     """Tool id to the :data:`AlwaysAsksWhen` that decides it for one call."""
-    released_when: Mapping[str, ReleasedWhen] = field(default_factory=dict)
-    """Tool id to the :data:`ReleasedWhen` that may let one gated call run unasked."""
     private_approval_fields: Mapping[str, frozenset[str]] = field(default_factory=dict)
     """Tool id to the argument and context keys that quote what the run's person reads.
 
@@ -560,6 +564,15 @@ REGISTRY: dict[str, CapabilityDef] = {}
 # registry itself - tests add and remove entries around it - only of the import.
 _builtins_loaded = False
 
+# Capability ids that arrived through `EXTRA_CAPABILITY_PACKAGES` rather than
+# the built-in import list, and the package names already imported for them.
+# The layout and frontend-catalog drift tests compare the registry against
+# what this repository ships on disk; a discovered capability is in neither,
+# and naming it here is what keeps those tests about the built-ins instead of
+# failing a fork for the capability it deliberately added (#217).
+DISCOVERED_CAPABILITY_IDS: set[str] = set()
+_extra_packages_loaded: set[str] = set()
+
 
 def register(
     *,
@@ -583,7 +596,6 @@ def register(
     describers: Mapping[str, ApprovalDescriber] | None = None,
     private_approval_fields: Mapping[str, Iterable[str]] | None = None,
     always_asks_when: Mapping[str, AlwaysAsksWhen] | None = None,
-    released_when: Mapping[str, ReleasedWhen] | None = None,
 ) -> Callable[[CapabilityBuilder], CapabilityBuilder]:
     """Register a capability builder.
 
@@ -636,8 +648,8 @@ def register(
     `describers` maps a tool id to the :data:`ApprovalDescriber` that names the
     ids in a parked call of it. A key that is not one of `tools` is a
     `RuntimeError`: it would describe a tool that cannot be parked under that id.
-    `private_approval_fields`, `always_asks_when` and `released_when` are keyed and
-    checked the same way.
+    `private_approval_fields` and `always_asks_when` are keyed and checked the
+    same way.
     """
     declared_tools = tuple(tools)
     declared_ids = {tool.id for tool in declared_tools}
@@ -647,8 +659,6 @@ def register(
         raise RuntimeError(f"Capability '{id}' hides fields of tools it does not declare: {stray}")
     if stray := sorted(set(always_asks_when or {}) - declared_ids):
         raise RuntimeError(f"Capability '{id}' asks about tools it does not declare: {stray}")
-    if stray := sorted(set(released_when or {}) - declared_ids):
-        raise RuntimeError(f"Capability '{id}' releases tools it does not declare: {stray}")
 
     def decorator(builder: CapabilityBuilder) -> CapabilityBuilder:
         definition = CapabilityDef(
@@ -672,7 +682,6 @@ def register(
             test_key_isolates=test_key_isolates,
             describers=dict(describers or {}),
             always_asks_when=dict(always_asks_when or {}),
-            released_when=dict(released_when or {}),
             private_approval_fields={
                 tool_id: frozenset(keys)
                 for tool_id, keys in (private_approval_fields or {}).items()
@@ -864,12 +873,17 @@ def load_builtins() -> None:
     so every other entry point - the CLI, a worker, a migration script - saw an
     empty registry and refused to publish any agent, reporting the capability as
     unknown. Every lookup now loads first, and the flag keeps that free after the
-    first call.
+    first call. The operator's `EXTRA_CAPABILITY_PACKAGES` load beside the
+    built-ins here too, so every entry point discovers the same registry.
     """
     global _builtins_loaded
-    if _builtins_loaded:
-        return
+    if not _builtins_loaded:
+        _load_builtin_modules()
+        _builtins_loaded = True
+    _load_extra_capability_packages()
 
+
+def _load_builtin_modules() -> None:
     from app.agents.capabilities import (  # noqa: F401 - imported for side effects
         agent_messages,
         artifacts,
@@ -879,6 +893,7 @@ def load_builtins() -> None:
         background_tools,
         browser_use,
         burst,
+        business_central,
         channel_actions,
         channel_tools,
         charts,
@@ -893,28 +908,48 @@ def load_builtins() -> None:
         council,
         drafts,
         eval_tool_tuning,
+        excel,
         external_acp,
         follow_ups,
+        gmail,
+        google_calendar,
+        google_docs,
+        google_drive,
+        google_sheets,
+        google_slides,
         guardrails,
         harness,
+        history_shelf,
         image_generation,
+        imap_mail,
         knowledge,
         media,
         memory_files,
+        microsoft_files,
         mirage,
         monitor,
+        network_targets,
+        odoo_accounting,
+        odoo_contacts,
+        odoo_crm,
+        odoo_inventory,
+        odoo_projects,
+        odoo_sales,
+        outlook_calendar,
+        outlook_mail,
         phone_calls,
         planning,
-        projects,
         proof_scenario,
         require_verification,
         run_limits,
         sandbox,
         secret_request,
         skills,
+        slack,
         sol_loop,
         subagents,
         system_reminders,
+        teams,
         text_to_speech,
         thinking,
         tool_output_limits,
@@ -923,8 +958,66 @@ def load_builtins() -> None:
         visuals,
         web_fetch,
         web_research,
+        word,
         workflows,
     )
 
-    _builtins_loaded = True
     logger.debug("Capability registry loaded with %d entries", len(REGISTRY))
+
+
+def _load_extra_capability_packages() -> None:
+    """Import the operator's `EXTRA_CAPABILITY_PACKAGES`, once each.
+
+    The discovery hook for a fork or downstream module (#217): its package
+    registers through the same `@register` decorator, from outside
+    `capabilities/`, without an edit to the built-in list above that every
+    upstream sync would conflict on. Settings-driven rather than entry
+    points, so the operator names what may register - the set of things an
+    agent can do stays reviewable in the deployment's own configuration,
+    and a package that merely happens to be installed registers nothing.
+
+    Runs on every `load_builtins()` and skips what it already imported, so
+    the common case - an empty list - costs one iteration, and a package
+    named after the built-ins loaded is still picked up.
+
+    Raises:
+        RuntimeError: A named package does not import, or imports without
+            registering a capability. Both are refused loudly: a typo that
+            quietly dropped a capability from the Builder is the silent
+            failure this registry exists to prevent. A package something
+            else already imported is the one exception - its registration
+            already ran, and which ids were its cannot be told apart after
+            the fact, so list a package and let this import it rather than
+            importing it first elsewhere.
+    """
+    # Imported here, not at module top: `app.core.config` builds the
+    # deployment settings on import, and the registry is imported by code
+    # that must not pay for - or cycle through - that.
+    from app.core.config import settings
+
+    for name in settings.EXTRA_CAPABILITY_PACKAGES:
+        if name in _extra_packages_loaded:
+            continue
+        already_imported = name in sys.modules
+        before = set(REGISTRY)
+        try:
+            importlib.import_module(name)
+        except RuntimeError:
+            # The registry's own refusal - a duplicate id, most likely. It
+            # already says what is wrong; wrapping it as an import failure
+            # would point the operator at the wrong fix.
+            raise
+        except Exception as exc:
+            raise RuntimeError(
+                f"EXTRA_CAPABILITY_PACKAGES names {name!r}, which does not import: {exc}"
+            ) from exc
+        discovered = set(REGISTRY) - before
+        if not discovered and not already_imported:
+            raise RuntimeError(
+                f"EXTRA_CAPABILITY_PACKAGES names {name!r}, which imported without "
+                "registering a capability. Registration is an import side effect: "
+                "the package's __init__ must carry the @register decorator."
+            )
+        DISCOVERED_CAPABILITY_IDS.update(discovered)
+        _extra_packages_loaded.add(name)
+        logger.debug("Discovered capability package %s: %s", name, sorted(discovered))

@@ -203,31 +203,13 @@ function fixture(): AggregateRow[] {
 }
 
 describe("INTERNAL_PANELS", () => {
-  it("lists the fourteen source panels", () => {
-    expect(INTERNAL_PANELS).toHaveLength(14);
-  });
-
-  it("gates the row-level panels on #100, as the M16 panels are", () => {
-    const gated = INTERNAL_PANELS.filter((panel) => panel.status === "gated");
-    expect(gated.map((panel) => panel.id)).toEqual([
+  it("reads a table for every panel but the answers and the three held record lists", () => {
+    expect(INTERNAL_PANELS.filter((id) => !isInternalTableId(id))).toEqual([
+      "answers.questions",
       "cards.rows",
       "evidence.links",
       "requirements.skills",
     ]);
-    expect(gated.every((panel) => panel.reason === "gated")).toBe(true);
-  });
-
-  it("keeps the other held panels as gaps with a stated reason", () => {
-    const held = INTERNAL_PANELS.filter((panel) => panel.status === "gap").map((panel) => panel.id);
-    expect(held).toEqual(["pending.notOnPage"]);
-  });
-
-  it("marks the agent questions partial, since the skill name behind the third is not in the aggregate", () => {
-    expect(INTERNAL_PANELS.find((panel) => panel.id === "answers.questions")).toEqual({
-      id: "answers.questions",
-      status: "partial",
-      reason: "substitution",
-    });
   });
 });
 
@@ -310,8 +292,8 @@ describe("buildInternalData", () => {
       {
         label: "atp_hc_fact",
         cells: [
-          { kind: "value", text: "2026-11-01" },
-          { kind: "value", text: "2026-11-02T09:00:00Z" },
+          { kind: "date", iso: "2026-11-01" },
+          { kind: "date", iso: "2026-11-02T09:00:00Z" },
           { kind: "withheld" },
         ],
       },
@@ -372,38 +354,34 @@ describe("buildInternalData", () => {
 });
 
 describe("buildInternalAgentQuestions", () => {
-  it("answers from the top insight, with the source's own fallback for the missing skill name", () => {
+  it("returns stable question ids with answers from the top insight", () => {
     expect(buildInternalAgentQuestions([insight()])).toEqual([
       {
-        question: "What is the strongest workforce planning signal right now?",
+        id: "strongestSignal",
         answer: "Hiring is outpacing training",
-        source: "Approved insight stream",
       },
       {
-        question: "What action should leadership discuss first?",
+        id: "firstAction",
         answer: "Fund the training pipeline",
-        source: "Recommendation stream",
       },
       {
-        question: "Which emerging capability needs action?",
-        answer: "Emerging requirements are being tracked.",
-        source: "World Tomorrow requirements",
+        id: "emergingCapability",
+        answer: null,
       },
       {
-        question: "Can this answer be traced?",
+        id: "traceability",
         answer: "why/atp_hc_fact",
-        source: "Why path",
       },
     ]);
   });
 
-  it("falls back to the source's no-signal answers when the stream is empty", () => {
+  it("returns stable question ids and no imported answers when the stream is empty", () => {
     const questions = buildInternalAgentQuestions([]);
-    expect(questions.map((item) => item.answer)).toEqual([
-      "No approved signal is available.",
-      "Use the highest impact workforce signal.",
-      "Emerging requirements are being tracked.",
-      "No provenance path is available.",
+    expect(questions).toEqual([
+      { id: "strongestSignal", answer: null },
+      { id: "firstAction", answer: null },
+      { id: "emergingCapability", answer: null },
+      { id: "traceability", answer: null },
     ]);
   });
 });
@@ -454,7 +432,7 @@ describe("fetchBettyInternal", () => {
     );
     const data = await fetchBettyInternal();
     expect(data).not.toBeNull();
-    expect(data?.questions[0]?.answer).toBe("No approved signal is available.");
+    expect(data?.questions[0]).toEqual({ id: "strongestSignal", answer: null });
   });
 
   it("keeps a stream read failure as an error", async () => {

@@ -139,6 +139,12 @@ def _forget_mcp_answers() -> Generator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _no_picture_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A picture's retries wait seconds between attempts; no test waits on them."""
+    monkeypatch.setattr("app.services.rag.documents.DESCRIBE_BACKOFF_SECONDS", (0.0, 0.0))
+
+
+@pytest.fixture(autouse=True)
 def _fresh_rate_floor(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give every test its own per-process rate floor.
 
@@ -150,6 +156,54 @@ def _fresh_rate_floor(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services import rate_limit
 
     monkeypatch.setattr(rate_limit, "_floor", rate_limit.LocalWindows())
+    # Worker polling also configures this process global. Its Redis pool belongs
+    # to that test's loop and must not leak into a later API test's loop.
+    monkeypatch.setattr(rate_limit, "_redis", None)
+
+
+@pytest.fixture(autouse=True)
+def _built_in_platform_name(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Name the platform without a query in the unit tests, which run on a mocked session.
+
+    A run reads the deployment's name for `{{platform_name}}`; hundreds of runner
+    tests mock the session and seed no settings row. The integration tests keep the
+    real lookup, and `test_prompt_variables.py` covers it against a stored name.
+    """
+    if "integration" in request.node.path.parts:
+        return
+    from app.core.config import PRODUCT_NAME
+    from app.services import agent_runner
+
+    async def built_in(_db: object) -> str:
+        return PRODUCT_NAME
+
+    monkeypatch.setattr(agent_runner, "platform_name", built_in)
+
+
+@pytest.fixture(autouse=True)
+def _no_agent_pause_lookup(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer the pause check from memory in the unit tests, which have no database.
+
+    The factory attaches the pause guard to every agent, and its real check reads
+    the per-process test database - which only the integration session fixture
+    creates. A unit test that builds an agent and runs a tool therefore passed
+    or failed on whether an integration test had already run on its worker:
+    before one had, the guard failed closed and refused the call before the
+    approval gate the test was about (`test_routine_guard.py`, CI shard 1).
+    The integration tests keep the real lookup, and `test_agent_pause.py`
+    covers the guard itself with an injected check.
+    """
+    if "integration" in request.node.path.parts:
+        return
+    from app.agents import factory
+    from app.agents.capabilities._agent_pause import AgentPauseGuard
+
+    async def not_paused(_organization_id: object, _agent_id: object) -> None:
+        return None
+
+    monkeypatch.setattr(factory, "AgentPauseGuard", lambda: AgentPauseGuard(check=not_paused))
 
 
 @pytest.fixture

@@ -9,6 +9,9 @@ The existing management routes retain their `mcp:manage` role gate. The service
 also checks the connection's scope and grants: a private server shared for use
 is not shared for administration. Workflow selection and agent binding validate
 `mcp:use` separately, without opening this management projection.
+The route gate requires MCP management. The service applies its scope to
+individual connections. Shared templates have no individual owner and
+require a scope that reaches organization-visible resources.
 
 The credential is write-only, like a provider key: it goes in, it is sealed for
 this organization, and nothing here ever returns it.
@@ -28,6 +31,8 @@ from app.schemas.mcp_connection import (
     GithubOAuthStart,
     McpConnectionRead,
     McpConnectionTestResult,
+    McpFieldTemplate,
+    McpFieldTemplateRead,
     McpOAuthStartResult,
     McpToolCallList,
     McpToolRead,
@@ -40,6 +45,42 @@ from app.schemas.mcp_connection import (
 )
 
 router = APIRouter()
+
+
+@router.put(
+    "/templates/{slug}",
+    response_model=McpFieldTemplateRead,
+    dependencies=[Depends(require(Perm.MCP_MANAGE))],
+)
+async def publish_personal_server(
+    slug: str,
+    data: McpFieldTemplate,
+    service: McpConnectionSvc,
+    ctx: Auth,
+    revision: str | None = None,
+) -> Any:
+    """Publish a personal server in this organization's gallery.
+
+    Requires at least SHARED scope on MCP management. For edits, supply the
+    current field revision.
+    """
+    return await service.publish_template(ctx, slug, data, revision)
+
+
+@router.delete(
+    "/templates/{slug}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+    dependencies=[Depends(require(Perm.MCP_MANAGE))],
+)
+async def withdraw_personal_server(
+    slug: str, revision: str, service: McpConnectionSvc, ctx: Auth
+) -> Any:
+    """Withdraw the definition and revoke the corresponding personal field grants.
+
+    Requires at least SHARED scope on MCP management.
+    """
+    await service.publish_template(ctx, slug, None, revision)
 
 
 @router.get(
@@ -155,7 +196,8 @@ async def connect_github_app_portal(
     prerequisite, and an installation GitHub will not mint a token for is a 503
     naming what to check rather than a grant that matches no delivery.
     """
-    return await service.connect_github_app(ctx, installation_id=data.installation_id)
+    connection = await service.connect_github_app(ctx, installation_id=data.installation_id)
+    return McpConnectionRead.from_model(connection)
 
 
 @router.post(
@@ -217,7 +259,15 @@ async def update_org_mcp_connection(
     service: McpConnectionSvc,
     ctx: Auth,
 ) -> Any:
-    """Patch a connection. `auth_token: ""` clears the stored credential."""
+    """Patch a connection.
+
+    An empty auth token clears the credential. Enabling member assertions requires
+    an HTTPS Streamable HTTP or SSE endpoint, and `send_identity_endpoint` must
+    name the endpoint the administrator reviewed: if the connection now points
+    elsewhere, the change is refused with a conflict and consent is asked again.
+    Changing the URL resets consent unless the patch explicitly enables
+    assertions for the new endpoint.
+    """
     connection = await service.update_for_org(ctx, connection_id=connection_id, data=data)
     return McpConnectionRead.from_model(connection)
 

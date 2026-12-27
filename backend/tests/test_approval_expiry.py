@@ -19,7 +19,7 @@ from app.agents.spec import AgentSpec, CapabilityBindingSpec
 from app.core.config import settings
 from app.core.exceptions import BadRequestError
 from app.core.permissions import AuthContext, OrgRoleName
-from app.db.models.agent_run import CHANNEL_SURFACES, ApprovalStatus, RunStatus
+from app.db.models.agent_run import CHANNEL_SURFACES, ApprovalStatus, RunStatus, RunSurface
 from app.db.models.secret_request import SecretRequestStatus
 from app.services.approvals import ApprovalService, run_redacts_question_secrets
 from app.services.channels.handback import EXPIRED_NOTICE, STRANDED_NOTICE
@@ -69,6 +69,9 @@ def _parked_run(
 ) -> MagicMock:
     """A run row as it looks while it waits on a decision."""
     return MagicMock(
+        was_in_room=False,
+        source_room_ids=None,
+        conversation_id=None,
         id=uuid.uuid4(),
         status=status,
         paused_state=(
@@ -116,6 +119,22 @@ def _chat_run(**overrides: object) -> MagicMock:
     return run
 
 
+def _web_chat_run(*, continued: bool = True) -> MagicMock:
+    """A parked run from the console's chat, in a conversation.
+
+    `continued`: a decision on this park queued its continuation job.
+    """
+    approval_id = str(uuid.uuid4())
+    state: dict[str, object] = {"messages": [], "tool_call_ids": {approval_id: "c1"}}
+    if continued:
+        state["chat_continuation_approval_id"] = approval_id
+    run = _parked_run(paused_state=state)
+    run.surface = RunSurface.WEB.value
+    run.conversation_id = uuid.uuid4()
+    run.chat_notice_sent_at = None
+    return run
+
+
 class _Sweep:
     """One `expire_stale` run with the repository stubbed around it.
 
@@ -142,7 +161,7 @@ class _Sweep:
     async def __aenter__(self) -> _Sweep:
         self._patches = {
             "list_stale_approvals": AsyncMock(return_value=self.stale),
-            "claim_parked_run": AsyncMock(),
+            "claim_parked_run": AsyncMock(return_value=self.run),
             "get_approval": AsyncMock(
                 side_effect=lambda _db, approval_id, **kwargs: next(
                     (a for a in self.stale if a.id == approval_id), None
@@ -838,9 +857,129 @@ class TestStrandedRuns:
             new=AsyncMock(return_value=[]),
         ) as listed:
             assert await ApprovalService(_db()).end_stranded() == 0
-        assert set(listed.await_args.kwargs["surfaces"]) == {
-            surface.value for surface in CHANNEL_SURFACES
+        channels, web, keyed = (call.kwargs for call in listed.await_args_list)
+        assert set(channels["surfaces"]) == {surface.value for surface in CHANNEL_SURFACES}
+        assert web["surfaces"] == keyed["surfaces"] == [RunSurface.WEB.value]
+        # Filtered in the query, so parks the sweep leaves cannot fill its page.
+        assert web["continued_by"] == "continue-web-chat"
+        assert "continued_by" not in channels
+        # A park a key decided last on a run a person started is listed apart (F-981).
+        assert keyed["decided_by_key"] is True and "continued_by" not in keyed
+        assert keyed["decided_before"] == web["decided_before"]
+        # A web chat is ended sooner: its continuation is a job, and someone is watching.
+        assert web["decided_before"] > channels["decided_before"]
+
+    async def _end_one(
+        self, run: MagicMock, *, decided_ago: timedelta, continuation: bool | None = False
+    ) -> tuple[int, dict]:
+        decided = datetime.now(UTC) - decided_ago
+        approval = _approval(status=ApprovalStatus.APPROVED.value)
+        approval.decided_at = decided
+        with (
+            patch(
+                "app.services.approvals.agent_run_repo.list_stranded_runs",
+                new=AsyncMock(side_effect=[[], [(run, decided)], []]),
+            ),
+            patch(
+                "app.services.approvals.agent_run_repo.claim_parked_run",
+                new=AsyncMock(return_value=run),
+            ),
+            patch(
+                "app.services.approvals.agent_run_repo.list_approvals_for_run",
+                new=AsyncMock(return_value=[approval]),
+            ),
+            patch("app.services.approvals.channel_prompt_repo.settle_open") as settle,
+            patch("app.services.approvals.agent_run_repo.finish_run") as finish,
+            patch("app.services.approvals.TranscriptService") as transcript,
+            patch("app.services.approvals.record_audit"),
+            patch("app.services.approvals.queue_notices", new=AsyncMock()) as post,
+            patch(
+                "app.services.approvals.job_repo.payload_job_active",
+                new=AsyncMock(return_value=continuation),
+            ) as job_active,
+        ):
+            transcript.return_value.record = AsyncMock()
+            ended = await ApprovalService(_db()).end_stranded()
+        return ended, {
+            "settle": settle,
+            "finish": finish,
+            "record": transcript.return_value.record,
+            "post": post,
+            "job_active": job_active,
         }
+
+    async def test_a_web_chat_run_decided_and_never_continued_ends_and_tells_the_chat(self):
+        run = _web_chat_run()
+        ended, mocks = await self._end_one(run, decided_ago=timedelta(minutes=20))
+        assert ended == 1
+        assert mocks["finish"].call_args.kwargs["status"] == RunStatus.CANCELLED.value
+        assert "15min" in mocks["finish"].call_args.kwargs["error"]
+        # The conversation says why the run stopped; there is no channel to post to.
+        assert mocks["record"].call_args.kwargs["answer"] == STRANDED_NOTICE
+        mocks["settle"].assert_not_called()
+        assert mocks["post"].call_args.args[1] == []
+
+    async def test_a_web_chat_run_decided_moments_ago_is_left_to_its_continuation(self):
+        ended, mocks = await self._end_one(_web_chat_run(), decided_ago=timedelta(minutes=5))
+        assert ended == 0
+        mocks["finish"].assert_not_called()
+
+    async def test_a_web_chat_run_whose_continuation_is_still_queued_is_left_to_it(self):
+        run = _web_chat_run()
+        ended, mocks = await self._end_one(
+            run, decided_ago=timedelta(minutes=40), continuation=True
+        )
+        assert ended == 0
+        mocks["finish"].assert_not_called()
+        assert mocks["job_active"].call_args.kwargs == {
+            "kind": "continue-web-chat",
+            "organization_id": run.organization_id,
+            "payload_key": "approval_id",
+            "payload_value": uuid.UUID(run.paused_state["chat_continuation_approval_id"]),
+        }
+
+    async def test_a_park_no_continuation_was_queued_for_is_left_whatever_jobs_ran_before(
+        self,
+    ):
+        """A job that continued an earlier park of the run says nothing about this one."""
+        ended, mocks = await self._end_one(
+            _web_chat_run(continued=False), decided_ago=timedelta(minutes=40), continuation=False
+        )
+        assert ended == 0
+        mocks["finish"].assert_not_called()
+        mocks["job_active"].assert_not_called()
+
+    @pytest.mark.security
+    async def test_a_web_chat_run_a_key_decided_last_ends_and_tells_the_chat(self):
+        """The key cannot resume a run a person started, and nothing was queued (F-981)."""
+        run = _web_chat_run(continued=False)
+        state = run.paused_state
+        state["key_decided_approval_id"] = next(iter(state["tool_call_ids"]))
+        ended, mocks = await self._end_one(run, decided_ago=timedelta(minutes=20))
+        assert ended == 1
+        assert mocks["record"].call_args.kwargs["answer"] == STRANDED_NOTICE
+        mocks["job_active"].assert_not_called()
+
+    async def test_a_key_decision_on_an_earlier_park_says_nothing_about_this_one(self):
+        run = _web_chat_run(continued=False)
+        run.paused_state["key_decided_approval_id"] = str(uuid.uuid4())
+        ended, mocks = await self._end_one(run, decided_ago=timedelta(minutes=40))
+        assert ended == 0
+        mocks["finish"].assert_not_called()
+
+    async def test_a_web_run_no_continuation_was_queued_for_is_left_to_its_caller(self):
+        ended, mocks = await self._end_one(
+            _web_chat_run(), decided_ago=timedelta(minutes=40), continuation=None
+        )
+        assert ended == 0
+        mocks["finish"].assert_not_called()
+
+    async def test_a_web_run_outside_a_conversation_ends_without_an_answer(self):
+        run = _web_chat_run()
+        run.conversation_id = None
+        ended, mocks = await self._end_one(run, decided_ago=timedelta(minutes=20))
+        assert ended == 1
+        assert mocks["record"].call_args.kwargs["answer"] == ""
 
 
 class TestALiveCallsApproval:
@@ -905,6 +1044,10 @@ class TestALiveCallsApproval:
     async def test_an_approval_nobody_decided_in_the_call_expires_with_nobody_named(self):
         approval = _approval()
         with (
+            patch(
+                "app.services.approvals.agent_run_repo.get_run",
+                new=AsyncMock(return_value=_parked_run()),
+            ),
             patch(
                 "app.services.approvals.agent_run_repo.get_approval",
                 new=AsyncMock(return_value=approval),
@@ -1027,6 +1170,10 @@ class TestARejectionsNote:
     async def _decided_note(
         self, run: MagicMock | None, *, approved: bool = False
     ) -> tuple[str, str]:
+        if run is not None:
+            run.conversation_id = None
+            run.was_in_room = False
+            run.source_room_ids = None
         approval = _approval()
         ctx = AuthContext(
             user_id=uuid.uuid4(), organization_id=approval.organization_id, role=OrgRoleName.OWNER
@@ -1042,6 +1189,7 @@ class TestARejectionsNote:
             ) as decided,
             patch.object(ApprovalService, "_record_decision", new=AsyncMock()) as audited,
             patch.object(ApprovalService, "_settle_outcomes", new=AsyncMock()),
+            patch.object(ApprovalService, "_tell_the_room", new=AsyncMock()),
         ):
             await ApprovalService(_db()).decide(
                 ctx, approval.id, approved=approved, note=f"no, use {_KEY}", via_call=True

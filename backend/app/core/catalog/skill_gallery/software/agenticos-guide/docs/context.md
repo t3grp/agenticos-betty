@@ -26,7 +26,7 @@ cause of an agent that either ignores what it was told or reads nothing at all.
 |---|---|---|
 | **Context file** | Standing facts, small and stable — a glossary, a tone guide, an org chart | Always, or on demand — you choose |
 | **[Skill](skills.md)** | A procedure for one kind of task — how to handle a refund request | When the model decides that task is what is happening |
-| **[Knowledge collection](https://vstorm-co.github.io/agenticos/file-processing/)** | A corpus too large to read — every policy document, every ticket | Only the chunks a search returns |
+| **[Knowledge collection](https://os.t3.group/help/file-processing/)** | A corpus too large to read — every policy document, every ticket | Only the chunks a search returns |
 
 The rule of thumb: **if it is short and always relevant, it is a context file.
 If it is long, it is knowledge. If it is a procedure, it is a skill.**
@@ -39,10 +39,14 @@ body.
 
 Each attached context file has a mode in the agent’s **Context** capability settings. The same shared file can be injected for one agent, linked for another, or switched off for a third.
 
+In rooms, the agent and its delegates can use bound context files only on demand. Even files set to `inject` stay out of the initial prompt. Listing names and descriptions and reading a file each require separate approval from a room member with approval rights. If the agent’s read tool is off, these files are unavailable in rooms.
+
 === "`inject` — always there"
 
-    The body is spliced into the agent's instructions verbatim. The model
-    always knows it, without deciding to look and without a tool call.
+    The body goes to the model on every turn, without a tool call. It goes at
+    `user` authority, below the agent's own instructions: the agent follows it
+    where it does not conflict with them
+    ([instruction authority](https://os.t3.group/help/security/#instruction-authority)).
 
     Use it for things the agent must never get wrong: what your products are
     called, who to escalate to, how to refer to the company.
@@ -122,12 +126,16 @@ applying a change tells the owners of those agents.
 
 A context file has an owner and a visibility, like any other resource here, and
 `context:view` gates reading the catalog. A file somebody has not been granted
-is a file they cannot bind, and the [same three layers](https://vstorm-co.github.io/agenticos/permissions/) decide
+is a file they cannot bind, and the [same three layers](https://os.t3.group/help/permissions/) decide
 that as everywhere else.
 
 Anything genuinely secret does not go in one — a context file is text an agent
 reads out loud when asked the right question. Credentials belong in
-[the vault](https://vstorm-co.github.io/agenticos/secrets/).
+[the vault](https://os.t3.group/help/secrets/).
+
+A file's editors see the text in it that matches a known attack pattern, in the
+file's editor and on a waiting change to it. The warning blocks nothing. See
+[pattern warnings](https://os.t3.group/help/security/#pattern-warnings).
 
 ## Recap
 
@@ -137,5 +145,5 @@ reads out loud when asked the right question. Credentials belong in
 - A linked file is chosen by its **description**, so write that for the model.
 - Editing a file updates **every bound agent on its next run**, with nothing
   republished.
-- Short and always relevant → context. Long → [knowledge](https://vstorm-co.github.io/agenticos/file-processing/).
+- Short and always relevant → context. Long → [knowledge](https://os.t3.group/help/file-processing/).
   A procedure → [a skill](skills.md).

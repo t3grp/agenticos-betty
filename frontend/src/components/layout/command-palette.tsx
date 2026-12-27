@@ -39,10 +39,13 @@ import { useAuth } from "@/hooks";
 import { useProjects } from "@/hooks/use-projects";
 import { useDebounced } from "@/components/ui";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useShell } from "@/hooks/use-shell";
+import { isDesktopShell } from "@/lib/desktop/shell";
 import { usePublicConfig } from "@/components/public-config/public-config-provider";
 import { apiClient } from "@/lib/api-client";
 import { DIALOG_COMMAND } from "@/lib/dialog-sizes";
 import { ROUTES } from "@/lib/constants";
+import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { useSidebarStore } from "@/stores/sidebar-store";
 import { qk } from "@/lib/query-keys";
 import { cn, isAppAdmin } from "@/lib/utils";
@@ -80,7 +83,8 @@ interface ConversationItem {
 }
 
 export function CommandPalette() {
-  const { navigation } = useConsolePresentation();
+  const { navigation, settingsInSearch = true } = useConsolePresentation();
+  const desktop = isDesktopShell(useShell());
   const router = useRouter();
   const t = useTranslations("nav");
   const common = useTranslations("common");
@@ -185,6 +189,7 @@ export function CommandPalette() {
     ...(showChat ? [conversations] : []),
   ].filter((query) => query.isError);
 
+  const pageGroup = useCommandPaletteStore((state) => state.pageGroup);
   const go = (href: string) => {
     useSidebarStore.getState().close();
     changeOpen(false, false);
@@ -284,6 +289,19 @@ export function CommandPalette() {
           )}
         </Group>
 
+        {pageGroup && (
+          <Group heading={pageGroup.heading}>
+            {pageGroup.items.map((item) => (
+              <PaletteItem
+                key={item.href}
+                icon={ArrowRight}
+                label={item.label}
+                onSelect={() => go(item.href)}
+              />
+            ))}
+          </Group>
+        )}
+
         {/* Where the reader was, before every page they could go: the chat
             they left is the likeliest jump. */}
         {conversationItems.length > 0 && (
@@ -363,7 +381,11 @@ export function CommandPalette() {
           </Group>
         )}
 
-        <Group heading={t("settingsSection")}>{sectionItems(SETTINGS_TABS)}</Group>
+        {settingsInSearch && (
+          <Group heading={t("settingsSection")}>
+            {sectionItems(SETTINGS_TABS.filter((tab) => !tab.shellOnly || desktop))}
+          </Group>
+        )}
         {admin && <Group heading={t("admin")}>{sectionItems(ADMIN_TABS)}</Group>}
 
         <Group heading={t("account")}>

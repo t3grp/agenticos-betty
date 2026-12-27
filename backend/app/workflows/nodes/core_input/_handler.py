@@ -2,7 +2,9 @@
 
 It has no input of its own. The invoking surface - an API call, the Run
 dialog, a WebSocket - supplied a payload when it admitted the run, and this node
-hands it to the graph as `payload`, with `triggered_by` naming the surface.
+hands it to the graph as `payload`, with `triggered_by` naming the surface and
+`source` the page that started the run, when a page did - read from the run's own
+columns, never from the payload.
 
 With neither `fields` nor `input_schema` configured the payload is any JSON object: nodes downstream
 bind to fields of it by path (`payload.question`), and a path the payload does
@@ -36,13 +38,13 @@ from pydantic import (
 
 from app.services.workflow_execution import context
 from app.workflows.contracts.definition import Port
-from app.workflows.contracts.fields import InputField
+from app.workflows.contracts.fields import MAX_FIELD_FILES, InputField
 from app.workflows.contracts.input_schema import (
     InputSchema,
     check_input_schema,
     schema_input_problems,
 )
-from app.workflows.contracts.io import WorkflowInputPayload
+from app.workflows.contracts.io import FileRef, RunSource, WorkflowInputPayload
 from app.workflows.contracts.results import Completed, NodeResult
 
 MAX_FIELDS = 50
@@ -114,6 +116,14 @@ def _value_type(field: InputField) -> Any:
         return Annotated[str, AfterValidator(_offered)]
     if field.type == "date":
         return Annotated[str, AfterValidator(_iso_date)]
+    # Not strict: a file reference arrives as JSON, its id a string.
+    if field.type == "file":
+        return Annotated[FileRef, Field(strict=False)]
+    if field.type == "files":
+        return Annotated[
+            list[Annotated[FileRef, Field(strict=False)]],
+            Field(min_length=1, max_length=MAX_FIELD_FILES),
+        ]
     return {
         "text": str,
         "string_list": list[str],
@@ -152,6 +162,7 @@ def ports_for(config: BaseModel | None) -> tuple[Port, ...]:
         __config__=ConfigDict(frozen=True, extra="forbid"),
         payload=(payload_model(config.fields), ...),
         triggered_by=(str, ...),
+        source=(RunSource | None, None),
     )
     return (Port(id="out", label="Out", kind="output", schema=typed),)
 
@@ -179,11 +190,19 @@ def effective_input_schema(config: TriggerInputConfig) -> dict[str, JsonValue]:
         "boolean": "boolean",
         "date": "string",
         "choice": "string",
+        "file": "object",
+        "files": "array",
     }
     for field in config.fields:
         value: InputSchema = {"type": types[field.type]}
         if field.type == "string_list":
             value["items"] = {"type": "string"}
+        elif field.type == "file":
+            value = _file_schema()
+        elif field.type == "files":
+            value["items"] = _file_schema()
+            value["minItems"] = 1
+            value["maxItems"] = MAX_FIELD_FILES
         elif field.type == "integer":
             value["x-agenticos-strict-integer"] = True
         elif field.type == "choice":
@@ -204,6 +223,21 @@ def effective_input_schema(config: TriggerInputConfig) -> dict[str, JsonValue]:
         "type": "object",
         "properties": properties,
         "required": required,
+        "additionalProperties": False,
+    }
+
+
+def _file_schema() -> InputSchema:
+    """A file reference, as an App task puts one in a run's input."""
+    return {
+        "type": "object",
+        "properties": {
+            "kind": {"const": "file"},
+            "file_id": {"type": "string", "format": "uuid"},
+            "content_type": {"type": "string", "maxLength": 255},
+            "byte_size": {"type": "integer", "minimum": 0},
+        },
+        "required": ["kind", "file_id", "content_type", "byte_size"],
         "additionalProperties": False,
     }
 
@@ -236,8 +270,10 @@ def input_problems(config: TriggerInputConfig, run_input: dict[str, Any]) -> lis
 
 
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
-    """Hand the graph the run's frozen input."""
+    """Hand the graph the run's frozen input, and the page that started it, if one did."""
     current = context.current()
     return Completed[WorkflowInputPayload](
-        output=WorkflowInputPayload(payload=current.run_input, triggered_by=current.triggered_by)
+        output=WorkflowInputPayload(
+            payload=current.run_input, triggered_by=current.triggered_by, source=current.source
+        )
     )

@@ -7,6 +7,15 @@ from both histories remain accepted after they join. Its downgrade preserves
 that union too: PostgreSQL rejects upstream-only constraints while rows still
 use fork values.
 
+The `content_reported`, `workflow_input_requested`, `table_cells_review`
+and `memory_deadline_change` event types joined after this revision
+(0427, 0428, 0436, 0441) and are carried in the union below, in the
+models' order: none of those revisions is an ancestor of this merge, so
+this rewrite can run after them in upgrade order and must not narrow the
+CHECKs below what they established (the same carry
+`0418_merge_t3_v11130` makes; that merge rewrites the CHECKs again after
+this one).
+
 Revision ID: 0414_merge_t3_v11100
 Revises: 0413_merge_chat_embedding, 0411_merge_t3_v11080
 Create Date: 2026-12-06
@@ -33,7 +42,10 @@ _EVENT_TYPES = (
     "'artifact_owner_changed', 'artifact_share_requested', "
     "'capability_requested', 'suggestion', 'finding', 'improvement_finished', "
     "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
-    "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned'"
+    "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned', "
+    "'channel_binding_requested', 'channel_binding_decided', "
+    "'content_reported', 'workflow_input_requested', 'table_cells_review', "
+    "'memory_deadline_change'"
 )
 
 _EVENT_CHECKS = (
@@ -44,7 +56,7 @@ _EVENT_CHECKS = (
 _SURFACE_CHECK = "agent_exposures_ck_exposure_surface_check"
 _SURFACES = (
     "'slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', "
-    "'whatsapp_personal', 'google_chat'"
+    "'whatsapp_personal', 'google_chat', 'whatsapp', 'feishu'"
 )
 
 

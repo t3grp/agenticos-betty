@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import KBDetailPage from "./page";
 import { apiClient } from "@/lib/api-client";
+import { NO_EDITIONS } from "@/test-utils/editions";
 import { DEFAULT_INGESTION_CONFIG } from "@/lib/ingestion-config";
 import type { KBDocument, KBIngestion, KnowledgeBase } from "@/types";
 import { Perm } from "@/types/permissions";
@@ -41,6 +42,7 @@ const COLLECTION: KnowledgeBase = {
   collection_name: "org handbook",
   scope: "org",
   is_default: false,
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-small",
   embedding_provider: "openrouter",
@@ -98,6 +100,7 @@ function serve(...answers: (KBIngestion | null)[]) {
       if (answer === null) throw new Error("unavailable");
       return answer;
     }
+    if (path.includes("/editions")) return NO_EDITIONS;
     if (path.includes("/documents")) return { items: [SETTLED], total: 1 };
     if (path.endsWith("/connectors")) return { items: [] };
     if (path.includes("/sync-sources")) return { items: [], total: 0 };
@@ -138,28 +141,16 @@ describe("a KB's indexing state on its page", () => {
     vi.useRealTimers();
   });
 
-  it("says it is indexing while documents are still in progress", async () => {
-    serve(ingestion({ indexing_status: "indexing", processing_count: 220, indexed_count: 11 }));
+  it.each([
+    ingestion({ indexing_status: "indexing", processing_count: 220, indexed_count: 11 }),
+    ingestion({ indexed_count: 231 }),
+    ingestion({ indexed_count: 229, failed_count: 2 }),
+  ])("keeps aggregate ingestion out of the header while polling ($index)", async (state) => {
+    serve(state);
     await mount();
-
-    expect(await screen.findByText("Indexing: 220 documents in progress")).toBeVisible();
-    expect(screen.queryByText("Indexing complete")).toBeNull();
-  });
-
-  it("says indexing is complete once nothing is in progress", async () => {
-    serve(ingestion({ indexed_count: 231 }));
-    await mount();
-
-    expect(await screen.findByText("Indexing complete")).toBeVisible();
-    expect(screen.queryByText(/in progress/)).toBeNull();
-  });
-
-  it("shows failed documents beside the state, which they do not hold open", async () => {
-    serve(ingestion({ indexed_count: 229, failed_count: 2 }));
-    await mount();
-
-    expect(await screen.findByText("2 documents failed")).toBeVisible();
-    expect(screen.getByText("Indexing complete")).toBeVisible();
+    await waitFor(() => expect(ingestionReads()).toBe(1));
+    expect(screen.getByText("handbook.pdf")).toBeVisible();
+    expect(screen.queryByText(/Indexing:|Indexing complete|documents failed/)).toBeNull();
   });
 
   it("does not announce an empty collection as indexed", async () => {
@@ -188,7 +179,7 @@ describe("a KB's indexing state on its page", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     serve(ingestion({ indexing_status: "indexing", processing_count: 5 }), null);
     await mount();
-    expect(await screen.findByText("Indexing: 5 documents in progress")).toBeVisible();
+    await waitFor(() => expect(ingestionReads()).toBe(1));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2500);
@@ -225,12 +216,12 @@ describe("a KB's indexing state on its page", () => {
       ingestion({ indexed_count: 6 }),
     );
     await mount();
-    expect(await screen.findByText("Indexing: 5 documents in progress")).toBeVisible();
+    await waitFor(() => expect(ingestionReads()).toBe(1));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
 
-    expect(await screen.findByText("Indexing complete")).toBeVisible();
+    await waitFor(() => expect(ingestionReads()).toBeGreaterThanOrEqual(3));
   });
 });

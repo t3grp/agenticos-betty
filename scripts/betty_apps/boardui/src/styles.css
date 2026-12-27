@@ -1,0 +1,39 @@
+@import "tailwindcss";
+@import "./theme.css";
+@import "./typography.css";
+@import "./betty-accent.css";
+
+@source "./";
+@source "../template.html";
+
+:root {
+  --font-inter: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono-source: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  body { margin: 0; min-width: 320px; }
+  button, select, a { font: inherit; }
+  a:focus-visible, button:focus-visible, select:focus-visible { outline: 2px solid var(--color-accent-600); outline-offset: 3px; }
+}
+
+.bui-surface {
+  min-width: 0;
+  border: 1px solid var(--color-border-button-default);
+  border-radius: 1rem;
+  background: var(--color-background-primary-default);
+  color: var(--color-text-primary);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text-primary) 3%, transparent);
+}
+.bui-surface[data-boardui-surface="subtle"], .bui-surface[data-boardui-surface="inset"] { box-shadow: none; }
+.bui-surface[data-boardui-surface="elevated"] { box-shadow: 0 8px 32px color-mix(in srgb, var(--color-text-primary) 8%, transparent); }
+.bui-surface[data-boardui-surface="decision"][data-tone="brand"] { background: var(--color-accent-950); color: var(--color-text-white); }
+.button-press-motion { transition: transform 120ms ease, box-shadow 120ms ease; }
+.button-press-motion:active { transform: translateY(1px); }
+.dashboard-nav-link[aria-current="page"] { color: var(--color-accent-700); background: var(--color-accent-50); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .button-press-motion { transition: none; } }
+
+@layer base {
+  html { background: var(--color-background-secondary-default); }
+  body { color: var(--color-text-primary); background: var(--color-background-secondary-default); }
+}

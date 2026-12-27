@@ -35,17 +35,17 @@ async def claim_first_account(db: AsyncSession) -> bool:
     return not await has_accounts(db)
 
 
-async def get_by_id(db: AsyncSession, user_id: UUID) -> User | None:
-    """Get user by ID."""
+async def get_by_id(db: AsyncSession, user_id: UUID, *, refresh: bool = False) -> User | None:
+    """Reload the account on a live authorization check even if it is in the identity map."""
+    if refresh:
+        return await db.get(User, user_id, populate_existing=True)
     return await db.get(User, user_id)
 
 
 async def get_by_id_fresh(db: AsyncSession, user_id: UUID) -> User | None:
     """Get user by ID, replacing any stale identity-map value with the database row."""
     result = await db.execute(
-        select(User)
-        .where(User.id == user_id)
-        .execution_options(populate_existing=True)
+        select(User).where(User.id == user_id).execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 
@@ -64,6 +64,16 @@ async def consume_totp_recovery_hash(
     if remaining is not None:
         await db.flush()
     return remaining
+
+
+async def calendar_presence_enabled(db: AsyncSession, user_id: UUID) -> bool:
+    """Read live consent even if the worker has already loaded this user."""
+    return (
+        await db.scalar(
+            select(User.calendar_presence).where(User.id == user_id, User.is_active.is_(True))
+        )
+        is True
+    )
 
 
 async def get_by_ids(db: AsyncSession, user_ids: Sequence[UUID]) -> list[User]:

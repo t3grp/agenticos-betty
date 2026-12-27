@@ -10,35 +10,30 @@ import {
   type AggregateCell,
   type AggregateRow,
   type AggregateTable,
-  type PanelReason,
-  type PanelStatus,
 } from "./native-aggregate";
 import { fetchInsightCards } from "./tables-source";
 import type { BettyInsight } from "./types";
 
-export type InternalPanel = { id: string; status: PanelStatus; reason: PanelReason | null };
-
 /**
- * Every panel of betty-next's Source Controls page (`/internal`, fed by `fetchInternalContext`
- * at a62994725), in the order the Batch 2 contract lists them. Row-level panels are `gated`
- * on #100, as the M16 panels are, and their counts appear as aggregates beside them.
+ * The Source Controls panels, in page order. The held ones list single records, which this view
+ * does not read: their counts appear in the panels beside them.
  */
-export const INTERNAL_PANELS: readonly InternalPanel[] = [
-  { id: "answers.questions", status: "partial", reason: "substitution" },
-  { id: "cards.summary", status: "partial", reason: "rowText" },
-  { id: "cards.rows", status: "gated", reason: "gated" },
-  { id: "evidence.links", status: "gated", reason: "gated" },
-  { id: "evidence.coverage", status: "ported", reason: null },
-  { id: "evidence.validation", status: "ported", reason: null },
-  { id: "evidence.type", status: "ported", reason: null },
-  { id: "evidence.source", status: "ported", reason: null },
-  { id: "requirements.skills", status: "gated", reason: "gated" },
-  { id: "requirements.priority", status: "ported", reason: null },
-  { id: "requirements.horizon", status: "ported", reason: null },
-  { id: "quality.byFamily", status: "partial", reason: "suppression" },
-  { id: "freshness.byFamily", status: "ported", reason: null },
-  { id: "pending.notOnPage", status: "gap", reason: "producer" },
-];
+export const INTERNAL_PANELS = [
+  "answers.questions",
+  "cards.summary",
+  "cards.rows",
+  "evidence.links",
+  "evidence.coverage",
+  "evidence.validation",
+  "evidence.type",
+  "evidence.source",
+  "requirements.skills",
+  "requirements.priority",
+  "requirements.horizon",
+  "quality.byFamily",
+  "freshness.byFamily",
+] as const;
+export type InternalPanelId = (typeof INTERNAL_PANELS)[number];
 
 export const INTERNAL_TABLE_IDS = [
   "cards.summary",
@@ -60,8 +55,11 @@ export function isInternalTableId(id: string): id is InternalTableId {
   return (INTERNAL_TABLE_IDS as readonly string[]).includes(id);
 }
 
-/** One of the source's four agent questions (`dashboard-builders.ts` `buildAgentQuestions`). */
-export type InternalAgentQuestion = { question: string; answer: string; source: string };
+/** Stable IDs for the source's four agent questions (`dashboard-builders.ts` `buildAgentQuestions`). */
+export type InternalAgentQuestionId =
+  "strongestSignal" | "firstAction" | "emergingCapability" | "traceability";
+
+export type InternalAgentQuestion = { id: InternalAgentQuestionId; answer: string | null };
 
 /**
  * The provenance summary behind the freshness table: how many source families
@@ -139,38 +137,30 @@ function freshnessTable(rows: readonly AggregateRow[]): AggregateTable {
 }
 
 /**
- * The source's four agent questions, from the top insight card of the stream.
- * The third question names an emerging skill in the source; the aggregate's
- * requirements slice carries priority and horizon counts only, no skill names,
- * so it always carries the source's own fallback.
+ * Stable question IDs and imported answers from the top insight card of the stream.
+ * The third question has no imported answer: the aggregate has priority and
+ * horizon counts but no skill names, so the client renders its catalog fallback.
  */
-// i18n-exempt: the source's own question, answer and source labels from dashboard-builders.ts buildAgentQuestions.
 export function buildInternalAgentQuestions(
   insights: readonly BettyInsight[],
 ): InternalAgentQuestion[] {
   const lead = insights[0];
-  // i18n-exempt: the source's own question, answer and source labels from dashboard-builders.ts buildAgentQuestions.
   return [
     {
-      question: "What is the strongest workforce planning signal right now?",
-      answer: lead?.headline ?? "No approved signal is available.",
-      source: "Approved insight stream",
+      id: "strongestSignal",
+      answer: lead?.headline ?? null,
     },
     {
-      question: "What action should leadership discuss first?",
-      answer: lead?.recommendation ?? "Use the highest impact workforce signal.",
-      source: "Recommendation stream",
+      id: "firstAction",
+      answer: lead?.recommendation ?? null,
     },
     {
-      question: "Which emerging capability needs action?",
-      // gated-text-exempt: the source's own generic fallback answer, no client data
-      answer: "Emerging requirements are being tracked.",
-      source: "World Tomorrow requirements",
+      id: "emergingCapability",
+      answer: null,
     },
     {
-      question: "Can this answer be traced?",
-      answer: lead?.provenance ?? "No provenance path is available.",
-      source: "Why path",
+      id: "traceability",
+      answer: lead?.provenance ?? null,
     },
   ];
 }

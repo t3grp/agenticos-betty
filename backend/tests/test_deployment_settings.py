@@ -683,6 +683,23 @@ class TestTheNameTheBackendUsesItself:
 
         assert await DeploymentSettingsService(mock_db_session).effective_app_name() == "Acme AI"
 
+    async def test_a_place_with_its_own_built_in_keeps_it_until_a_name_is_set(
+        self, mock_db_session, repo
+    ):
+        """The starter agent and the MCP server say "AgenticOS", not the lowercase default."""
+        repo.get.return_value = a_row(app_name=None)
+
+        assert (
+            await DeploymentSettingsService(mock_db_session).app_name_or("AgenticOS") == "AgenticOS"
+        )
+
+    async def test_a_place_with_its_own_built_in_takes_the_set_name(self, mock_db_session, repo):
+        repo.get.return_value = a_row(app_name="Acme AI")
+
+        assert (
+            await DeploymentSettingsService(mock_db_session).app_name_or("AgenticOS") == "Acme AI"
+        )
+
 
 class TestTheTwoBuiltInsAgree:
     def test_the_frontends_app_name_is_this_backends_project_name(self):
@@ -872,6 +889,77 @@ class TestWhereANewAccountStarts:
             await DeploymentSettingsService(mock_db_session).update(
                 actor_user_id=uuid4(),
                 data=DeploymentSettingsUpdate(default_organization_id=uuid4()),
+            )
+        repo.upsert.assert_not_awaited()
+
+    async def test_resaving_the_same_organization_preserves_its_custom_role(
+        self, mock_db_session, repo, monkeypatch
+    ):
+        org, role = uuid4(), uuid4()
+        repo.get.return_value = a_row(
+            default_organization_id=org,
+            default_organization_role="custom",
+            default_organization_custom_role_id=role,
+        )
+        monkeypatch.setattr(
+            module.organization_repo,
+            "get_by_id",
+            AsyncMock(return_value=MagicMock(is_personal=False)),
+        )
+        lookup = AsyncMock(return_value=MagicMock(id=role))
+        monkeypatch.setattr(module.custom_role_repo, "get", lookup)
+        await DeploymentSettingsService(mock_db_session).update(
+            actor_user_id=uuid4(), data=DeploymentSettingsUpdate(default_organization_id=org)
+        )
+        update = repo.upsert.await_args.kwargs["update_data"]
+        assert update["default_organization_role"] == "custom"
+        assert update["default_organization_custom_role_id"] == role
+        lookup.assert_awaited_once_with(mock_db_session, role, organization_id=org)
+        repo.get.assert_any_await(mock_db_session, for_update=True)
+
+    async def test_moving_the_default_resets_only_the_previous_organizations_custom_role(
+        self, mock_db_session, repo, monkeypatch
+    ):
+        org, other, role = uuid4(), uuid4(), uuid4()
+        repo.get.return_value = a_row(
+            default_organization_id=org,
+            default_organization_role="custom",
+            default_organization_custom_role_id=role,
+        )
+        monkeypatch.setattr(
+            module.organization_repo,
+            "get_by_id",
+            AsyncMock(return_value=MagicMock(is_personal=False)),
+        )
+        service = DeploymentSettingsService(mock_db_session)
+        await service.update(
+            actor_user_id=uuid4(), data=DeploymentSettingsUpdate(default_organization_id=other)
+        )
+        assert repo.upsert.await_args.kwargs["update_data"] == {
+            "default_organization_id": other,
+            "default_organization_role": "member",
+            "default_organization_custom_role_id": None,
+        }
+        await service.update(
+            actor_user_id=uuid4(), data=DeploymentSettingsUpdate(default_organization_role="viewer")
+        )
+        assert repo.upsert.await_args.kwargs["update_data"] == {
+            "default_organization_role": "viewer",
+            "default_organization_custom_role_id": None,
+        }
+
+    @pytest.mark.parametrize("role_id", [None, uuid4()])
+    async def test_a_missing_or_foreign_custom_default_is_rejected(
+        self, mock_db_session, repo, monkeypatch, role_id
+    ):
+        repo.get.return_value = a_row(default_organization_id=uuid4())
+        monkeypatch.setattr(module.custom_role_repo, "get", AsyncMock(return_value=None))
+        with pytest.raises(BadRequestError):
+            await DeploymentSettingsService(mock_db_session).update(
+                actor_user_id=uuid4(),
+                data=DeploymentSettingsUpdate(
+                    default_organization_role="custom", default_organization_custom_role_id=role_id
+                ),
             )
         repo.upsert.assert_not_awaited()
 

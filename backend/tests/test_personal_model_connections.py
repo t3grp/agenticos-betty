@@ -368,7 +368,9 @@ async def test_fallbacks_cannot_spend_another_person_or_a_background_jobs_person
             else await service.resolve(ctx, profile_id=primary.id)
         )
     assert len(resolved.fallbacks) == (0 if background else 1)
-    assert all(key.personal_owner_user_id == ctx.user_id for key, _ in resolved.fallbacks)
+    assert all(
+        entry.credential.personal_owner_user_id == ctx.user_id for entry in resolved.fallbacks
+    )
     assert not choosable_for_others(
         primary, {p.id: p for p in [primary, own_profile, other_profile]}
     )
@@ -591,7 +593,8 @@ async def test_background_embedding_parsing_and_connectors_never_open_personal_k
         )
         with pytest.raises(BadRequestError, match="cannot spend"):
             await IngestionConfigService(_db())._llamaparse_key(ctx.organization_id, config)
-        assert await _connector_credential(_db(), row.id, ctx.organization_id) is None
+        credential, _generation = await _connector_credential(_db(), row.id, ctx.organization_id)
+        assert credential is None
     embedding_unseal.assert_not_called()
     parser_unseal.assert_not_called()
     connector_unseal.assert_not_called()

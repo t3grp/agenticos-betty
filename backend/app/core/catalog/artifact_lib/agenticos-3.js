@@ -16,7 +16,11 @@
  * version 2), AO.onData (the data bridge's agenticos.onData), AO.records
  * (a bound view's records drawn as a finished table), AO.run and AO.onRun (the
  * platform's agenticos.run / onRun: ask the console to start a workflow the page
- * declares, as the person viewing it, who is asked first).
+ * declares, as the person viewing it, who is asked first), AO.submit (the
+ * platform's agenticos.submit: on a public link or an embed, send values to the
+ * form the page declares), and the App task the page works in: AO.onTask,
+ * AO.saveTask, AO.chooseFiles, AO.removeFile and AO.openFile (the platform's
+ * functions of the same names).
  *
  * Versioned like the stylesheet: a change that would alter an existing page is
  * agenticos-4.js.
@@ -475,16 +479,68 @@
     return bridge.onRun(listener);
   }
 
+  /*
+   * The platform's agenticos.submit, looked up when called: on a public link or an
+   * embed of a page that declares a form, it sends `values` - the form's fields - to
+   * that form and answers with a Promise of { status: "sent" }. It rejects with an
+   * Error whose message is a code: `invalid_input` (with `problems`, [{field, kind}],
+   * when the form named them), `rate_limited`, `busy`, `unavailable` (no form, the
+   * form paused, the link off, or a page in the console, which runs actions instead)
+   * or `failed`.
+   */
+  var submit = bridged("submit");
+
+  /*
+   * The App task the page works in, through the platform's functions, looked up when
+   * called. AO.onTask(fn) calls fn with the task - { id, title, status, destination,
+   * state, state_version, can_continue, inputs: [{id, field, name, ...}], results:
+   * [{id, name, run_id, ...}] } - or null, now and on each change. AO.saveTask(state,
+   * {confirmed}) keeps the page's answers with the task; AO.chooseFiles(field,
+   * {multiple}) asks the person for files and answers with them, whose ids a run's
+   * file field takes; AO.removeFile(id) takes an input out; AO.openFile(id,
+   * {download}) opens or downloads a file in the console. Each rejects with an Error
+   * whose message is a code: `no_task`, `read_only`, `cancelled`, `conflict`, ...
+   */
+  function bridged(name) {
+    return function () {
+      var bridge = window.agenticos;
+      if (!bridge || typeof bridge[name] !== "function") {
+        return Promise.reject(new Error("unavailable"));
+      }
+      return bridge[name].apply(bridge, arguments);
+    };
+  }
+
+  var saveTask = bridged("saveTask");
+  var chooseFiles = bridged("chooseFiles");
+  var removeFile = bridged("removeFile");
+  var openFile = bridged("openFile");
+
+  function onTask(listener) {
+    var bridge = window.agenticos;
+    if (!bridge || typeof bridge.onTask !== "function") {
+      listener(null);
+      return function () {};
+    }
+    return bridge.onTask(listener);
+  }
+
   window.AO = {
     chart: chart,
+    chooseFiles: chooseFiles,
     color: color,
     format: format,
     icons: icons,
     onData: onData,
     onRun: onRun,
+    onTask: onTask,
+    openFile: openFile,
     records: records,
+    removeFile: removeFile,
     run: run,
+    saveTask: saveTask,
     series: series,
+    submit: submit,
     tabs: tabs,
   };
 })();

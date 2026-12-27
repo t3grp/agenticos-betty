@@ -2,9 +2,10 @@
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
-from pydantic_ai import Agent, AgentRunResult, RunContext
+from pydantic_ai import Agent, AgentRunResult, RunContext, ToolDefinition
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -220,6 +221,7 @@ class _Script:
         )
         self.tools.add_function(self.read, name="read", takes_ctx=False)
         self.stamped: list[object] = []
+        self.script_calls: dict[str, list[str]] = {}
         self.tools.add_function(
             self.stamp, name="stamp", takes_ctx=False, metadata={NEEDS_APPROVAL: True}
         )
@@ -315,6 +317,10 @@ class _Script:
         self.saved = {
             key: CodeCheckpoint.model_validate_json(value.model_dump_json())
             for key, value in deps.code_continuations.checkpoints.items()
+        }
+        self.script_calls = {
+            key: [made.call.tool_call_id for made in calls]
+            for key, calls in deps.code_continuations.script_calls.items()
         }
         return result
 
@@ -586,6 +592,73 @@ def test_checkpoint_values_survive_json_without_confusing_user_data_with_tags() 
         _unpack(["unknown", "tag"])
 
 
+def test_checkpoint_tool_content_keeps_each_capability_it_came_from() -> None:
+    from pydantic_ai._tool_execution import NestedCallContent, NestedCallSegment
+    from pydantic_ai.messages import BinaryContent, TextContent
+
+    from app.agents.durable_code import _dump_user_content, _load_user_content
+
+    def seg(capability_id, content):
+        return NestedCallSegment(capability_id=capability_id, content=content)
+
+    edited = NestedCallContent([seg("inner", [TextContent("before")]), seg("peer", ["note"])])
+    edited[:] = [TextContent("after")]
+    original = {
+        "plain": seg(
+            "charts",
+            [
+                TextContent("chart"),
+                BinaryContent(data=b"raw", media_type="application/octet-stream"),
+            ],
+        ),
+        "text": seg(None, "summary"),
+        "empty": seg(None, []),
+        "pending": None,
+        "nested": seg(
+            "bridge",
+            NestedCallContent([seg("inner", [TextContent("hi")]), seg(None, "plain")]),
+        ),
+        "edited": seg("bridge", edited),
+        "deep": seg(
+            "bridge",
+            NestedCallContent([seg("outer", NestedCallContent([seg("inner", ["deep"])]))]),
+        ),
+    }
+    restored = _load_user_content(json.loads(json.dumps(_dump_user_content(original))))
+    assert restored["plain"] == original["plain"]
+    assert restored["text"] == original["text"]
+    assert restored["empty"] == original["empty"]
+    assert restored["pending"] is None
+    for call_id in ("nested", "edited", "deep"):
+        segment = restored[call_id]
+        assert segment is not None
+        assert segment.capability_id == "bridge"
+        assert isinstance(segment.content, NestedCallContent)
+        original_segment = original[call_id]
+        assert original_segment is not None
+        assert isinstance(original_segment.content, NestedCallContent)
+        assert list(segment.content.owned_segments()) == list(
+            original_segment.content.owned_segments()
+        )
+    assert _load_user_content({"call": ["bridge", {"nested": [[[], "text"]]}]}) == {
+        "call": seg("bridge", NestedCallContent([seg(None, "text")]))
+    }
+    for damaged in (
+        {"call": "text"},
+        {"call": ["capability"]},
+        {"call": [3, "text"]},
+        {"call": ["capability", 3]},
+        {"call": ["capability", {"other": []}]},
+        {"call": ["capability", {"nested": "not-segments"}]},
+        {"call": ["capability", {"nested": ["not-a-segment"]}]},
+        {"call": ["capability", {"nested": [[["capability"]]]}]},
+        {"call": ["capability", {"nested": [["capability", "text"]]}]},
+        {"call": ["capability", {"nested": [[[3], "text"]]}]},
+    ):
+        with pytest.raises((TypeError, ValueError), match="Invalid persisted"):
+            _load_user_content(damaged)
+
+
 @pytest.mark.parametrize("limit", ["_MAX_SNAPSHOT", "_MAX_CHECKPOINT_BYTES"])
 async def test_checkpoint_size_limits_fail_without_executing_the_pending_write(
     monkeypatch: pytest.MonkeyPatch, limit: str
@@ -819,7 +892,7 @@ async def test_a_concurrent_quota_stop_outweighs_an_approval_pause(
 
 
 async def test_a_pending_async_call_is_drained_before_a_sequential_barrier() -> None:
-    script = _Script("pending = write(i=1)\nread(i=0)\nawait pending")
+    script = _Script("pending = write(i=1)\nawait read(i=0)\nawait pending")
     script.tools.tools["read"].sequential = True
     assert isinstance((await script.step()).output, DeferredToolRequests)
     assert not script.reads
@@ -937,8 +1010,6 @@ async def test_a_script_without_an_approval_channel_refuses_the_gated_handler(
 
 
 async def test_routine_authorization_refusals_remain_script_errors() -> None:
-    from pydantic_ai.tools import ToolDefinition
-
     from app.agents.routine_actions import RoutineToolDecision
     from app.core.exceptions import AuthorizationError
 
@@ -1132,3 +1203,120 @@ async def test_a_continuation_approved_with_a_typed_argument_receives_it_typed()
     assert (await script.step()).output == "done"
 
     assert script.stamped == [approved]
+
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+_PARKED_ON_0_81 = _FIXTURES / "code_checkpoint_harness_0_81.json"
+_PARKED_ON_0_80 = _FIXTURES / "code_checkpoint_harness_0_80.json"
+_PARKED_ON_0_76 = _FIXTURES / "code_checkpoint_harness_0_76.json"
+# v1.99.0 (Harness 0.75, Monty 1.6.0): `_parked_state` without `script_calls`, on that tag.
+_PARKED_ON_0_75 = _FIXTURES / "code_checkpoint_harness_0_75.json"
+_OLDER_RUNTIMES = [
+    pytest.param(_PARKED_ON_0_81, "harness/0.81.0;monty/1.7.0", id="harness-0.81"),
+    pytest.param(_PARKED_ON_0_80, "harness/0.80.0;monty/1.7.0", id="harness-0.80"),
+    pytest.param(_PARKED_ON_0_76, "harness/0.76.0;monty/1.7.0", id="harness-0.76"),
+    pytest.param(_PARKED_ON_0_75, "harness/0.75.0;monty/1.6.0", id="harness-0.75-monty-1.6"),
+]
+_PARKED_SCRIPT = "data = await read(i=0)\nawait write(i=1)\nlen(data)"
+
+
+async def _parked_state() -> dict[str, object]:
+    """Park `_PARKED_SCRIPT` at its gated write and return the state a run stores.
+
+    The binary `read` settles before the park, so the history holds a bytes
+    result. `_PARKED_ON_0_81`, `_PARKED_ON_0_80` and `_PARKED_ON_0_76` are this,
+    written by Harness 0.81.0, 0.80.0 and 0.76.0 with Monty 1.7.0; regenerate one
+    from a checkout on its lock with:
+
+        uv run python -c "import anyio, json; from tests.test_code_continuation
+        import _parked_state; print(json.dumps(anyio.run(_parked_state), indent=1))"
+    """
+    script = _Script(_PARKED_SCRIPT)
+    assert isinstance((await script.step()).output, DeferredToolRequests)
+    assert script.reads == [0]
+    assert script.script_calls == {"script": ["script__1"]}
+    return {
+        "history": json.loads(ModelMessagesTypeAdapter.dump_json(script.history)),
+        "checkpoints": {
+            key: json.loads(saved.model_dump_json()) for key, saved in script.saved.items()
+        },
+    }
+
+
+def _resume(state: dict[str, object]) -> _Script:
+    script = _Script(_PARKED_SCRIPT)
+    script.history = ModelMessagesTypeAdapter.validate_python(state["history"])
+    checkpoints = state["checkpoints"]
+    assert isinstance(checkpoints, dict)
+    script.saved = {key: CodeCheckpoint.model_validate(saved) for key, saved in checkpoints.items()}
+    return script
+
+
+async def test_the_parked_script_resumes_once_on_the_current_harness() -> None:
+    """The control for the older checkpoints: the same state, parked by this runtime."""
+    script = _resume(await _parked_state())
+    script.decisions["script__2"] = ApprovalGranted({"i": 1})
+
+    assert (await script.step()).output == "done"
+
+    assert script.effects == [1]
+    assert script.reads == []
+    assert script.script_calls == {"script": ["script__2"]}
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(("parked", "runtime"), _OLDER_RUNTIMES)
+@pytest.mark.parametrize(
+    "change", ["approved", "rejected", "changed_definition", "revoked", "guardrail", "quota"]
+)
+async def test_a_checkpoint_parked_on_an_older_runtime_is_refused_without_running_anything(
+    change: str, parked: Path, runtime: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Harness or Monty upgrade invalidates a parked script rather than resuming it.
+
+    The runtime check comes before every other one: whatever changed while the
+    run waited, nothing the script asked for runs, the read it settled before
+    the park is not repeated or reported again, and the model is told so.
+    """
+    state = json.loads(parked.read_text())
+    assert {saved["runtime"] for saved in state["checkpoints"].values()} == {runtime}
+    script = _resume(state)
+    script.decisions["script__2"] = (
+        ApprovalRejected("no") if change == "rejected" else ApprovalGranted({"i": 1})
+    )
+    if change == "changed_definition":
+
+        async def write(i: int, note: str = "") -> int:
+            script.effects.append(i)
+            return i
+
+        script.tools.tools.pop("write")
+        script.tools.add_function(
+            write, name="write", takes_ctx=False, metadata={NEEDS_APPROVAL: True}
+        )
+    elif change == "revoked":
+        script.allowed = False
+    elif change == "guardrail":
+        from pydantic_ai_harness import _code_tools
+
+        async def blocked(_ctx: RunContext[AgentDeps]) -> bool:
+            return False
+
+        monkeypatch.setattr(_code_tools, "input_guardrails_allow", blocked)
+
+    result = await script.step(quota=2 if change == "quota" else 100)
+
+    assert result.output == "done"
+    assert script.effects == []
+    assert script.reads == []
+    assert script.script_calls == {}
+    (returned,) = [
+        part
+        for message in result.new_messages()
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    ]
+    assert returned.outcome == "failed"
+    # The runtime check's own refusal, not the later identity check's.
+    assert "saved code execution is incompatible" in str(returned.content)
+    assert "No pending tool ran" in str(returned.content)

@@ -10,7 +10,8 @@ organization, so that was a tenant boundary with nothing behind it.
 import hashlib
 import logging
 import secrets
-from typing import Any
+from dataclasses import replace
+from typing import Any, cast
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -21,14 +22,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.spec import AgentSpec
 from app.core.audit import record_audit
 from app.core.background import spawn_after_commit
-from app.core.exceptions import AuthorizationError, BadRequestError, ConflictError, NotFoundError
+from app.core.exceptions import (
+    AuthorizationError,
+    BadRequestError,
+    ConflictError,
+    ExternalServiceError,
+    NotFoundError,
+)
 from app.core.field_errors import refused_field
-from app.core.permissions import AuthContext, Perm, assignable_roles
+from app.core.permissions import AuthContext, Perm
 from app.core.secret_kinds import endpoint_origin
 from app.core.vault import SealedSecret, VaultScope, seal, unseal
 from app.db.models.agent import AgentStatus
 from app.db.models.agent_exposure import AgentExposure
 from app.db.models.channel_bot import ChannelBot
+from app.db.models.channel_identity import ChannelIdentity
 from app.db.models.teams_conversation import TeamsConversation
 from app.db.updates import cleared, writable
 from app.repositories import (
@@ -36,10 +44,14 @@ from app.repositories import (
     agent_exposure_repo,
     agent_repo,
     channel_bot_repo,
+    channel_identity_repo,
     channel_session_repo,
     discord_role_mapping_repo,
+    mcp_connection_repo,
+    member_repo,
     organization_assistant_repo,
     teams_conversation_repo,
+    whatsapp_customer_repo,
 )
 from app.schemas.channel_bot import (
     SELF_HOSTED,
@@ -51,7 +63,12 @@ from app.schemas.channel_bot import (
     ChannelDiagnosticCheck,
     ChannelDiagnosticsRead,
     InheritedSpeechToTextRead,
+    PublicLineRead,
+    WhatsAppCustomerList,
+    WhatsAppCustomerRead,
+    WhatsAppLateTemplateChoice,
 )
+from app.services.authz import PrincipalService
 from app.services.channels import (
     INBOUND_PATHS,
     SECRET_MINTED_BY_US,
@@ -59,20 +76,53 @@ from app.services.channels import (
     connection_state,
     get_adapter,
     inbound_webhook_url,
+    prepare_adapter,
 )
 from app.services.channels.base import IncomingMessage
 from app.services.channels.email import is_address
 from app.services.channels.exceptions import ChannelNotConfigured
+from app.services.channels.feishu_auth import (
+    FeishuCredentials,
+    FeishuRegion,
+    FeishuSecrets,
+    room_scope,
+)
+from app.services.channels.feishu_auth import user_key as feishu_user_key
 from app.services.channels.google_chat_auth import GoogleChatCredentials
 from app.services.channels.identity_scope import canonical_matrix_server
 from app.services.channels.imessage import TAPBACK_REACTIONS
 from app.services.channels.imessage_transport import BridgeCredentials
+from app.services.channels.public_line import (
+    PLATFORMS_THAT_ANSWER_STRANGERS,
+    answers_unlinked_on,
+    bot_answers_unlinked_direct,
+    bot_served_spec,
+    reach_of,
+    refuse_without_ceiling,
+)
 from app.services.channels.slack_manifest import slack_manifest
 from app.services.channels.sms import split_credentials
 from app.services.channels.supervisor import close_inbound_stream, open_inbound_stream
 from app.services.channels.teams import ConversationRef
 from app.services.channels.teams_auth import TeamsCredentials
 from app.services.channels.teams_package import teams_app_package
+from app.services.channels.webhooks import SEND_HEALTH_PLATFORMS
+from app.services.channels.whatsapp_erasure import (
+    CustomerErasure,
+    NamedBy,
+    Via,
+    WhatsAppErasureService,
+)
+from app.services.channels.whatsapp_graph import (
+    TOKEN_REFUSED,
+    WhatsAppCredentials,
+    WhatsAppGraph,
+    WhatsAppGraphError,
+    WhatsAppMessagingHealth,
+    WhatsAppTokenRefused,
+)
+from app.services.channels.whatsapp_templates import LateTemplate, to_stored, usable_templates
+from app.services.custom_role import choice_of, ctx_role_perms, may_assign
 from app.services.speech_to_text import is_offered as stt_is_offered
 from app.services.speech_to_text_settings import SpeechToTextSettingsService
 from app.services.transcription import TranscriptionService
@@ -95,7 +145,8 @@ def unseal_bot_token(bot: ChannelBot) -> str:
 
     A Teams bot's token is its client secret, and signing in needs the app and
     tenant beside it; the three travel as one string, so every adapter call
-    still takes one token (#1985).
+    still takes one token (#1985). A WhatsApp bot's is its access token with the
+    number it sends from, composed the same way (#2076).
     """
     token = unseal(
         bot.token_encrypted,
@@ -112,6 +163,19 @@ def unseal_bot_token(bot: ChannelBot) -> str:
         return GoogleChatCredentials.decode(token).encode(
             cache_scope=f"{bot.organization_id}:{bot.id}:{bot.authorization_generation}"
         )
+    if bot.platform == "feishu":
+        return FeishuCredentials(
+            region=cast(FeishuRegion, bot.feishu_region or ""),
+            app_id=bot.feishu_app_id or "",
+            app_secret=FeishuSecrets.decode(token).app_secret,
+            room_scope=room_scope(
+                bot.organization_id,
+                bot.feishu_region or "",
+                bot.feishu_app_id or "",
+                bot.feishu_tenant_key or "",
+            ),
+            cache_scope=f"{bot.organization_id}:{bot.id}:{bot.authorization_generation}",
+        ).encode()
     if bot.platform == "imessage":
         secret = unseal_webhook_secret(bot)
         return BridgeCredentials(
@@ -119,6 +183,12 @@ def unseal_bot_token(bot: ChannelBot) -> str:
             server=bot.api_base_url or "",
             password=SecretStr(token),
             webhook_secret=SecretStr(secret) if secret is not None else None,
+        ).encode()
+    if bot.platform == "whatsapp":
+        return WhatsAppCredentials(
+            bot_id=str(bot.id),
+            access_token=token,
+            phone_number_id=bot.whatsapp_phone_number_id or "",
         ).encode()
     return token
 
@@ -137,6 +207,32 @@ def unseal_webhook_secret(bot: ChannelBot) -> str | None:
         return None
     return unseal(
         bot.webhook_secret_encrypted,
+        scope=VaultScope.organization(bot.organization_id),
+        key_version=bot.secret_key_version,
+    )
+
+
+def unseal_feishu_secrets(bot: ChannelBot) -> FeishuSecrets:
+    """A Feishu bot's App Secret and Verification Token, for an inbound check or a call.
+
+    Raises:
+        ValueError: If the sealed envelope is not one this build reads.
+    """
+    return FeishuSecrets.decode(
+        unseal(
+            bot.token_encrypted,
+            scope=VaultScope.organization(bot.organization_id),
+            key_version=bot.secret_key_version,
+        )
+    )
+
+
+def unseal_whatsapp_verify_token(bot: ChannelBot) -> str | None:
+    """The token Meta's subscription handshake is checked against, or None if unset."""
+    if bot.whatsapp_verify_token_encrypted is None:
+        return None
+    return unseal(
+        bot.whatsapp_verify_token_encrypted,
         scope=VaultScope.organization(bot.organization_id),
         key_version=bot.secret_key_version,
     )
@@ -351,7 +447,13 @@ class ChannelBotService:
                 return
             raise
 
-    async def create(self, data: ChannelBotCreate, ctx: AuthContext | None = None) -> ChannelBot:
+    async def create(
+        self,
+        data: ChannelBotCreate,
+        *,
+        actor_user_id: UUID | None = None,
+        ctx: AuthContext | None = None,
+    ) -> ChannelBot:
         """Create a new channel bot with its credentials sealed, and open its stream.
 
         A polling bot is reached over a connection this process holds, and only
@@ -363,10 +465,20 @@ class ChannelBotService:
                 not a Slack bot - accepting them would store secrets nothing
                 will ever read - or a transcription pair arrives with
                 transcription off, refused as an update refuses it rather than
-                stored as a pair that can never run.
+                stored as a pair that can never run. Also a policy that opens
+                the line to strangers on a bot that cannot take it, or with no
+                spending limit to bound it.
         """
         self._check_slack_fields(data.platform, data.slack_signing_secret, data.slack_app_token)
         self._check_discord_policy(data.platform, data.access_policy)
+        self._check_public_line(data.platform, data.access_policy)
+        opens_the_line = answers_unlinked_on(data.platform, data.access_policy.model_dump())
+        if opens_the_line:
+            # No binding yet - a bot is bound after it exists - so only the
+            # organization's cap can bound it.
+            await refuse_without_ceiling(
+                self.db, organization_id=self._org_id, spec=None, channel_bot_id=None
+            )
         if data.speech_to_text_provider is not None:
             # The schema has already made the pair whole, and refused a key
             # without one, so the provider stands for all three.
@@ -379,7 +491,11 @@ class ChannelBotService:
         self._check_sms(data)
         self._check_email(data)
         self._check_imessage_reaction(data.platform, data.ack_reaction)
-        token = self._checked_token(data.platform, data.token)
+        token = (
+            self._feishu_secrets(data)
+            if data.platform == "feishu"
+            else self._checked_token(data.platform, data.token)
+        )
         sealed = seal_bot_token(token, organization_id=self._org_id)
         webhook_secret = self._initial_webhook_secret(data)
         bot = await channel_bot_repo.create(
@@ -406,6 +522,14 @@ class ChannelBotService:
             transcribe_voice_notes=data.transcribe_voice_notes,
             teams_app_id=data.teams_app_id,
             teams_tenant_id=data.teams_tenant_id,
+            whatsapp_phone_number_id=data.whatsapp_phone_number_id,
+            whatsapp_account_id=data.whatsapp_account_id,
+            feishu_region=data.feishu_region,
+            feishu_app_id=data.feishu_app_id,
+            feishu_tenant_key=data.feishu_tenant_key,
+            whatsapp_verify_token_encrypted=self._seal_at(
+                data.whatsapp_verify_token, key_version=sealed.key_version
+            ),
             speech_to_text_provider=data.speech_to_text_provider,
             speech_to_text_model=data.speech_to_text_model,
             speech_to_text_secret_id=data.speech_to_text_secret_id,
@@ -415,6 +539,8 @@ class ChannelBotService:
             rate_answers=data.rate_answers,
         )
         await self._audit("channel_bot.created", bot, ctx)
+        if opens_the_line:
+            await self._audit_public_line(bot, answers=True, actor_user_id=actor_user_id)
         self._reopen_stream(bot)
         return bot
 
@@ -610,6 +736,63 @@ class ChannelBotService:
             )
 
     @staticmethod
+    def _feishu_secrets(data: ChannelBotCreate) -> str:
+        """Seal the App Secret and, for webhooks only, the Verification Token."""
+        secret = ChannelBotService._checked_token("feishu", data.token)
+        verification = data.feishu_verification_token
+        return FeishuSecrets(
+            app_secret=SecretStr(secret),
+            verification_token=SecretStr(verification.get_secret_value().strip())
+            if verification
+            else None,
+        ).encode()
+
+    @staticmethod
+    def _feishu_update(bot: ChannelBot, update_data: dict[str, object]) -> None:
+        """A mode switch invalidates the old subscription and never reuses stale webhook keys."""
+        if update_data.get("webhook_url") is not None:
+            raise refused_field("webhook_url", "Use the endpoint displayed in the bot settings")
+        if update_data.get("api_base_url") is not None:
+            raise refused_field("api_base_url", "A Feishu bot's address follows from its region")
+        webhook = update_data.get("webhook_mode", bot.webhook_mode)
+        if webhook is None:
+            update_data.pop("webhook_mode")
+            webhook = bot.webhook_mode
+        switching = webhook != bot.webhook_mode
+        verification = update_data.pop("feishu_verification_token", None)
+        rotated = (
+            verification.get_secret_value().strip() if isinstance(verification, SecretStr) else None
+        )
+        key = update_data.get("webhook_secret")
+        if not webhook:
+            if verification is not None or key is not None:
+                raise refused_field(
+                    "webhook_mode", "A Feishu WebSocket bot takes no webhook credentials"
+                )
+            if switching:
+                update_data["webhook_secret"] = None
+        else:
+            if (switching or "webhook_secret" in update_data) and not key:
+                raise refused_field("webhook_secret", "Feishu webhooks require an Encrypt Key")
+            if (switching and rotated is None) or (rotated is not None and len(rotated) < 8):
+                raise refused_field(
+                    "feishu_verification_token",
+                    "A Verification Token must contain at least eight characters",
+                )
+        app_secret = update_data.get("token")
+        if not switching and rotated is None and app_secret is None:
+            return
+        credentials = unseal_feishu_secrets(bot).with_changes(
+            app_secret=ChannelBotService._checked_token("feishu", app_secret)
+            if isinstance(app_secret, str)
+            else None,
+            verification_token=rotated,
+        )
+        if not webhook:
+            credentials = FeishuSecrets(credentials.app_secret, None)
+        update_data["token"] = credentials.encode()
+
+    @staticmethod
     def _checked_token(platform: str, token: str) -> str:
         """The token to seal: a Google Chat key reduced to what signing needs, others as given.
 
@@ -676,6 +859,43 @@ class ChannelBotService:
             )
 
     @staticmethod
+    def _check_whatsapp_update(bot: ChannelBot, data: ChannelBotUpdate) -> None:
+        """What a WhatsApp bot may not lose, and what only it may carry.
+
+        A null, or webhooks switched off, would leave a bot that is saved and
+        cannot send, cannot be believed or cannot be subscribed - refused with the
+        field named rather than dropped as `writable` drops a null on a NOT NULL
+        column, because these columns are nullable and a null would be kept.
+        """
+        if bot.platform != "whatsapp":
+            for field in (
+                "whatsapp_phone_number_id",
+                "whatsapp_account_id",
+                "whatsapp_verify_token",
+            ):
+                if field in data.model_fields_set:
+                    raise refused_field(
+                        field, "Only a WhatsApp bot has a phone number, account or verify token"
+                    )
+            if "whatsapp_late_template" in data.model_fields_set:
+                raise refused_field(
+                    "whatsapp_late_template", "Only a WhatsApp bot has a late-answer template"
+                )
+            return
+        for field in (
+            "whatsapp_phone_number_id",
+            "whatsapp_account_id",
+            "whatsapp_verify_token",
+            "webhook_secret",
+        ):
+            if cleared(data, field):
+                raise refused_field(
+                    field, "A WhatsApp bot needs it - send a new value to replace it"
+                )
+        if data.webhook_mode is False:
+            raise refused_field("webhook_mode", "A WhatsApp bot is reached by webhook only")
+
+    @staticmethod
     def _check_slack_fields(
         platform: str, signing_secret: str | None, app_token: str | None
     ) -> None:
@@ -693,6 +913,45 @@ class ChannelBotService:
                 "access_policy.discord_guild_ids", "Only Discord bots use Discord server approvals"
             )
 
+    @staticmethod
+    def _check_public_line(platform: str, policy: AccessPolicy) -> None:
+        """What only a WhatsApp bot may carry, and what the open line may not combine with.
+
+        The keys that open a line to people with no account are WhatsApp's: they
+        are refused elsewhere rather than stored as a setting that does nothing,
+        since a stored `true` reads as a promise. A line that answers strangers
+        also admits no room restriction - `group_only` would name rooms a customer's
+        private chat is not in.
+        """
+        for key in ("answer_unlinked_direct", "accept_customer_files"):
+            if platform not in PLATFORMS_THAT_ANSWER_STRANGERS and getattr(policy, key):
+                raise refused_field(
+                    f"access_policy.{key}", "Only a WhatsApp bot can answer people with no account"
+                )
+        if policy.answer_unlinked_direct and policy.mode == "group_only":
+            raise refused_field(
+                "access_policy.mode",
+                "A line that answers people with no account is not limited to groups",
+            )
+
+    async def _audit_public_line(
+        self, bot: ChannelBot, *, answers: bool, actor_user_id: UUID | None
+    ) -> None:
+        """Record that the bot started or stopped answering people with no account.
+
+        The state alone, and none of the rest of the policy: a whitelist is a list
+        of numbers.
+        """
+        await record_audit(
+            self.db,
+            actor_user_id=actor_user_id,
+            organization_id=bot.organization_id,
+            action="channel.bot.public_line_changed",
+            target_type="channel_bot",
+            target_id=str(bot.id),
+            details={"answers_unlinked": answers},
+        )
+
     async def get(self, bot_id: UUID, *, for_update: bool = False) -> ChannelBot:
         """Get one of this organization's bots; raises NotFoundError if not found.
 
@@ -708,6 +967,10 @@ class ChannelBotService:
                 details={"bot_id": str(bot_id)},
             )
         return bot
+
+    async def public_line(self, bot_id: UUID) -> PublicLineRead:
+        """What this bot would answer people with no account with, and what bounds it."""
+        return await reach_of(self.db, await self.get(bot_id))
 
     async def _diagnostic_spec(self, binding: AgentExposure) -> AgentSpec | None:
         """Inspect this organization's binding without borrowing the manager's run rights."""
@@ -734,10 +997,28 @@ class ChannelBotService:
             return None
         return AgentSpec.model_validate(version.spec)
 
+    @staticmethod
+    def _matches_identity(bot: ChannelBot, identity: ChannelIdentity) -> bool:
+        if identity.platform != bot.platform:
+            return False
+        if bot.platform != "feishu":
+            return True
+        # Rebuild the inbound key from this app's scope, not the stored account's prefix.
+        return (
+            identity.is_active
+            and identity.server_url == ""
+            and identity.platform_user_id
+            == feishu_user_key(
+                organization_id=bot.organization_id,
+                region=bot.feishu_region or "",
+                app_id=bot.feishu_app_id or "",
+                tenant_key=bot.feishu_tenant_key or "",
+                open_id=identity.platform_user_id.rpartition(":")[2],
+            )
+        )
+
     async def diagnostics(self, bot_id: UUID, ctx: AuthContext) -> ChannelDiagnosticsRead:
         """Inspect configuration without invoking a model or refreshing credentials."""
-        from app.repositories import channel_identity_repo, mcp_connection_repo
-
         bot = await self.get(bot_id)
         checks = [
             ChannelDiagnosticCheck(code="active", status="ok" if bot.is_active else "blocked")
@@ -751,7 +1032,7 @@ class ChannelBotService:
                 and not bot.slack_signing_secret_encrypted
             )
             or (
-                bot.platform in {"mattermost", "telegram"}
+                bot.platform in {"mattermost", "telegram", "feishu"}
                 and bot.webhook_mode
                 and not bot.webhook_secret_encrypted
             )
@@ -779,7 +1060,7 @@ class ChannelBotService:
             if ctx.user_id is not None
             else []
         )
-        linked = any(identity.platform == bot.platform for identity in identities)
+        linked = any(self._matches_identity(bot, identity) for identity in identities)
         checks.append(ChannelDiagnosticCheck(code="identity", status="ok" if linked else "warning"))
         if binding is not None and binding.is_active:
             spec = await self._diagnostic_spec(binding)
@@ -806,7 +1087,46 @@ class ChannelBotService:
                             detail=reference.catalog_key,
                         )
                     )
+                checks.extend(await self._native_personal_checks(spec, ctx, linked=linked))
         return ChannelDiagnosticsRead(checks=checks)
+
+    async def _native_personal_checks(
+        self, spec: AgentSpec, ctx: AuthContext, *, linked: bool
+    ) -> list[ChannelDiagnosticCheck]:
+        """Use the same tenant/account selection as tools, without spending credentials."""
+        from app.services.integrations import PRODUCTS, AccountSelection, IntegrationService
+        from app.services.integrations.service import can_read_feed
+
+        checks: list[ChannelDiagnosticCheck] = []
+        for capability in spec.capabilities:
+            product = PRODUCTS.get(capability.id)
+            if product is None or not capability.enabled:
+                continue
+            selection = AccountSelection.model_validate(capability.config)
+            if selection.account != "personal":
+                continue
+            connected = False
+            if linked and ctx.user_id is not None:
+                try:
+                    accounts = await IntegrationService(self.db).available_accounts(
+                        product, selection, organization_id=self._org_id, person_id=ctx.user_id
+                    )
+                except AuthorizationError, BadRequestError, NotFoundError:
+                    accounts = []
+                connected = any(
+                    account.account_authorized
+                    and not account.authorization_expired
+                    and can_read_feed(account, product.id)
+                    for account in accounts
+                )
+            checks.append(
+                ChannelDiagnosticCheck(
+                    code="personal_service",
+                    status="ok" if connected else "warning",
+                    detail=product.name,
+                )
+            )
+        return checks
 
     async def read(self, bot_id: UUID) -> ChannelBotRead:
         """One bot as its form reads it, with what "inherit" would transcribe on.
@@ -840,6 +1160,114 @@ class ChannelBotService:
             update={"inherited_speech_to_text": inherited}
         )
 
+    async def _whatsapp_bot(self, bot_id: UUID) -> ChannelBot:
+        bot = await self.get(bot_id)
+        if bot.platform != "whatsapp":
+            raise refused_field("bot_id", "Only a WhatsApp bot has customers", bot_id=str(bot_id))
+        return bot
+
+    async def _customers(
+        self, rows: list[whatsapp_customer_repo.CustomerRow], total: int
+    ) -> WhatsAppCustomerList:
+        """Rows as the manager's view reads them; a linked member's number is never shown."""
+        user_ids = [r.identity.user_id for r in rows if r.identity and r.identity.user_id]
+        active = await member_repo.get_active_ids(
+            self.db, organization_id=self._org_id, user_ids=user_ids
+        )
+        items = []
+        for row in rows:
+            identity = row.identity
+            linked = identity is not None and identity.user_id in active
+            items.append(
+                WhatsAppCustomerRead(
+                    id=row.customer.id,
+                    bsuid=row.customer.bsuid,
+                    phone=None if linked else row.customer.phone,
+                    profile_name=identity.platform_display_name if identity else None,
+                    username=identity.platform_username if identity else None,
+                    last_message_at=row.customer.last_inbound_at,
+                    linked=linked,
+                )
+            )
+        return WhatsAppCustomerList(items=items, total=total)
+
+    async def whatsapp_customers(
+        self, bot_id: UUID, *, skip: int, limit: int
+    ) -> WhatsAppCustomerList:
+        """A WhatsApp bot's customers, newest message first, with their full numbers.
+
+        Only a caller holding `channels:manage` reaches this; the route gates it.
+
+        Raises:
+            NotFoundError: If the bot is not this organization's.
+            BadRequestError: If it is not a WhatsApp bot.
+        """
+        bot = await self._whatsapp_bot(bot_id)
+        rows, total = await whatsapp_customer_repo.list_for_bot(
+            self.db, organization_id=self._org_id, bot_id=bot.id, skip=skip, limit=limit
+        )
+        return await self._customers(rows, total)
+
+    async def find_whatsapp_customers(self, bot_id: UUID, phone: str) -> WhatsAppCustomerList:
+        """The bot's customers with this number, however it was typed.
+
+        Raises:
+            NotFoundError: If the bot is not this organization's.
+            BadRequestError: If it is not a WhatsApp bot.
+        """
+        bot = await self._whatsapp_bot(bot_id)
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        if not 1 <= len(digits) <= 15:
+            return WhatsAppCustomerList(items=[], total=0)
+        rows = await whatsapp_customer_repo.find_by_phone(
+            self.db, organization_id=self._org_id, bot_id=bot.id, phone=digits
+        )
+        return await self._customers(rows, len(rows))
+
+    async def forget_whatsapp_customer(
+        self, bot_id: UUID, customer_id: UUID, *, actor_user_id: UUID | None
+    ) -> CustomerErasure:
+        """Erase one customer of a WhatsApp bot from every store of the organization.
+
+        The customer is found by id inside this bot, so an id from another bot or
+        another organization is not found.
+
+        Raises:
+            NotFoundError: If the bot or the customer in it is not this organization's.
+            BadRequestError: If it is not a WhatsApp bot.
+            ConflictError: If the customer is linked to a member account.
+        """
+        bot = await self._whatsapp_bot(bot_id)
+        customer = await whatsapp_customer_repo.get_in_bot(
+            self.db, organization_id=self._org_id, bot_id=bot.id, customer_id=customer_id
+        )
+        if customer is None:
+            raise NotFoundError(
+                message="Customer not found", details={"customer_id": str(customer_id)}
+            )
+        return await self.forget_whatsapp_bsuid(
+            bot_id,
+            bsuid=customer.bsuid,
+            named_by="bsuid",
+            actor_user_id=actor_user_id,
+            via="console",
+        )
+
+    async def forget_whatsapp_bsuid(
+        self, bot_id: UUID, *, bsuid: str, named_by: NamedBy, actor_user_id: UUID | None, via: Via
+    ) -> CustomerErasure:
+        """Erase the customer with this business-scoped id from the organization's WhatsApp bots.
+
+        Raises:
+            NotFoundError: If the bot is not this organization's.
+            BadRequestError: If it is not a WhatsApp bot.
+            ConflictError: If the customer is linked to a member account.
+        """
+        bot = await self._whatsapp_bot(bot_id)
+        return await WhatsAppErasureService(self.db).forget(
+            bot, bsuid=bsuid, named_by=named_by, actor_user_id=actor_user_id, via=via
+        )
+
     async def teams_app_package(self, bot_id: UUID) -> bytes:
         """The Teams app package for one bot, to upload to the tenant's app catalog.
 
@@ -867,14 +1295,21 @@ class ChannelBotService:
             name=ref.name,
         )
 
-    async def teams_conversations(self) -> list[TeamsConversation]:
-        """Where a trigger may post: the team channels this organization's Teams bots
-        are in. A group chat is private to its participants and a personal chat is
-        somebody's own, so neither is offered."""
-        return await teams_conversation_repo.list_shared(
-            self.db,
-            organization_id=self._org_id,
-            types=teams_conversation_repo.POSTABLE_TYPES,
+    async def teams_conversations(
+        self, *, user_id: UUID | None, agent_id: UUID | None
+    ) -> list[TeamsConversation]:
+        """Where a routine this person sets up may post (#3854).
+
+        The team channels this organization's Teams bots are in, and the group
+        chats Teams says the person is in. With `agent_id`, only the
+        conversations of that agent's own bot. A personal chat is somebody's own,
+        so it is never offered.
+        """
+        # Imported here: the membership check imports this module.
+        from app.services.channels.teams_post import postable_for
+
+        return await postable_for(
+            self.db, organization_id=self._org_id, user_id=user_id, agent_id=agent_id
         )
 
     async def slack_manifest(self, bot_id: UUID) -> dict[str, Any]:
@@ -891,6 +1326,80 @@ class ChannelBotService:
                 details={"bot_id": str(bot_id), "platform": bot.platform},
             )
         return slack_manifest(bot)
+
+    async def _chosen_template(
+        self, bot: ChannelBot, choice: WhatsAppLateTemplateChoice, changes: ChannelBotUpdate
+    ) -> dict[str, str]:
+        """The stored form of the template a WhatsApp bot was told to use, as Meta lists it now.
+
+        Listed with the access token and account the same save sets, if it sets
+        them. The stored body is Meta's, never the caller's, because the send path
+        sizes its parameter against it.
+        """
+        for template in await self._list_templates(bot, changes):
+            if (template.name, template.language) == (choice.name, choice.language):
+                return to_stored(template)
+        raise refused_field(
+            "whatsapp_late_template",
+            "Meta lists no approved utility template with that name and language, "
+            "one variable in its body and at most one quick-reply button",
+        )
+
+    async def whatsapp_messaging_health(self, bot_id: UUID) -> WhatsAppMessagingHealth:
+        """Read Meta's current ability to send from an organization-owned bot."""
+        bot = await self._whatsapp_bot(bot_id)
+        creds = WhatsAppCredentials.decode(unseal_bot_token(bot))
+        graph = WhatsAppGraph()
+        try:
+            return await graph.messaging_health(creds)
+        except WhatsAppTokenRefused as exc:
+            raise ExternalServiceError(
+                message="Meta refused the health check. Check the token and its management permission",
+                details=exc.details,
+            ) from None
+        except WhatsAppGraphError as exc:
+            raise ExternalServiceError(
+                message="Could not read messaging health from Meta", details=exc.details
+            ) from None
+        finally:
+            await graph.aclose()
+
+    async def whatsapp_templates(self, bot_id: UUID) -> list[LateTemplate]:
+        """The templates on this WhatsApp bot's account that can carry a late answer (#2076).
+
+        Raises:
+            NotFoundError: If the bot is not this organization's.
+            BadRequestError: If it is not a WhatsApp bot with an account id.
+            ExternalServiceError: If Meta refuses the token or the listing. Only
+                Graph's numeric code is carried, never what it said.
+        """
+        return await self._list_templates(await self.get(bot_id), None)
+
+    async def _list_templates(
+        self, bot: ChannelBot, changes: ChannelBotUpdate | None
+    ) -> list[LateTemplate]:
+        account_id = (changes.whatsapp_account_id if changes else None) or bot.whatsapp_account_id
+        if bot.platform != "whatsapp" or not account_id:
+            raise refused_field("bot_id", "Only a WhatsApp bot has message templates")
+        creds = WhatsAppCredentials.decode(unseal_bot_token(bot))
+        if changes:
+            creds = replace(
+                creds,
+                access_token=changes.token or creds.access_token,
+                phone_number_id=changes.whatsapp_phone_number_id or creds.phone_number_id,
+            )
+        graph = WhatsAppGraph()
+        try:
+            listing = await graph.message_templates(creds, account_id=account_id)
+        except WhatsAppTokenRefused as exc:
+            raise ExternalServiceError(message=TOKEN_REFUSED, details=exc.details) from None
+        except WhatsAppGraphError as exc:
+            raise ExternalServiceError(
+                message="Meta did not list this bot's message templates", details=exc.details
+            ) from None
+        finally:
+            await graph.aclose()
+        return usable_templates(listing)
 
     async def find_active(self, bot_id: UUID) -> ChannelBot | None:
         """Return an active bot by ID, or None (inbound webhook / poller path)."""
@@ -918,9 +1427,11 @@ class ChannelBotService:
         # holding the socket is usually in another process, so this cannot be
         # asked of the adapter here. A webhook bot is not asked at all: it holds
         # no connection, and a `down` beside one would be a fault reported about
-        # a design (#1351).
+        # a design (#1351) - except where `down` means a refused send.
         connections = {
-            bot.id: await connection_state.read(bot.id) for bot in bots if not bot.webhook_mode
+            bot.id: await connection_state.read(bot.id)
+            for bot in bots
+            if not bot.webhook_mode or bot.platform in SEND_HEALTH_PLATFORMS
         }
         return [
             ChannelBotRead.model_validate(bot).model_copy(
@@ -951,6 +1462,7 @@ class ChannelBotService:
         return await channel_bot_repo.list_for_org(self.db, organization_id=self._org_id)
 
     async def update(self, bot_id: UUID, data: ChannelBotUpdate, ctx: AuthContext) -> ChannelBot:
+        actor_user_id = ctx.subject_id
         """Update a channel bot. Only the fields the caller sent are applied;
         an explicit null clears a Slack credential, an omission leaves it.
 
@@ -979,11 +1491,34 @@ class ChannelBotService:
         # recorded key version, and a rotation committing between an unlocked
         # read and this write would tag the new envelopes with a version they
         # were not sealed under.
+        #
+        # A template is checked with Meta first, on an unlocked read: a call that
+        # can take a minute must not hold the bot's row, which every new customer,
+        # chat and prompt of the bot takes a key-share lock on.
+        chosen: dict[str, str] | None = None
+        if data.whatsapp_late_template is not None:
+            unlocked = await self.get(bot_id)
+            self._check_whatsapp_update(unlocked, data)
+            chosen = await self._chosen_template(unlocked, data.whatsapp_late_template, data)
         bot = await self.get(bot_id, for_update=True)
         if bot.platform == "whatsapp_personal":
             raise BadRequestError(message="Personal WhatsApp uses its owner-bound setup")
+        answered_before = bot_answers_unlinked_direct(bot)
+        answers_now = answered_before
         if data.access_policy is not None:
             self._check_discord_policy(bot.platform, data.access_policy)
+            self._check_public_line(bot.platform, data.access_policy)
+            answers_now = answers_unlinked_on(bot.platform, data.access_policy.model_dump())
+        # Turning the bot back on is the same way in as `activate`, and an update can
+        # send `is_active` as well.
+        comes_back = data.is_active is True and not bot.is_active
+        if answers_now and (not answered_before or comes_back):
+            await refuse_without_ceiling(
+                self.db,
+                organization_id=self._org_id,
+                spec=await bot_served_spec(self.db, bot.id),
+                channel_bot_id=bot.id,
+            )
         # Before `writable`, which would drop it as a NOT NULL column's sentinel:
         # a null here is somebody asking for a third state that no longer
         # exists - it used to be the pair that went null for "off" - and they are
@@ -993,6 +1528,7 @@ class ChannelBotService:
                 "transcribe_voice_notes",
                 "Say true or false - a null pair is what inherits now",
             )
+        self._check_whatsapp_update(bot, data)
         update_data = writable(data, over=ChannelBot)
         if "ack_reaction" in update_data:
             self._check_imessage_reaction(bot.platform, update_data["ack_reaction"])
@@ -1007,13 +1543,34 @@ class ChannelBotService:
                 )
             if update_data.get("webhook_url") is not None:
                 raise refused_field("webhook_url", "Use the endpoint displayed in the bot settings")
+        if bot.platform == "feishu":
+            self._feishu_update(bot, update_data)
+        elif "feishu_verification_token" in update_data:
+            raise refused_field(
+                "feishu_verification_token", "A Verification Token is for a Feishu bot"
+            )
         if bot.platform == "imessage" and "webhook_secret" in update_data:
             raise refused_field(
                 "webhook_secret", "The iMessage callback credential is generated by AgenticOS"
             )
-        if update_data.get("token") is not None or any(
-            field in update_data and update_data[field] != getattr(bot, field)
-            for field in ("api_base_url", "teams_app_id", "teams_tenant_id")
+        connection_fields = (
+            "api_base_url",
+            "teams_app_id",
+            "teams_tenant_id",
+            "whatsapp_account_id",
+            "whatsapp_phone_number_id",
+        )
+        if (
+            update_data.get("token") is not None
+            or (bot.platform == "whatsapp" and data.webhook_secret is not None)
+            or (
+                bot.platform == "feishu"
+                and (data.webhook_secret is not None or data.feishu_verification_token is not None)
+            )
+            or any(
+                field in update_data and update_data[field] != getattr(bot, field)
+                for field in connection_fields
+            )
         ):
             update_data["authorization_generation"] = uuid4()
             if bot.platform == "imessage":
@@ -1034,6 +1591,8 @@ class ChannelBotService:
             self._check_server_url(bot.platform, update_data["api_base_url"])
             self._refuse_token_left_behind(bot, update_data["api_base_url"], data.token)
         await self._check_transcription(bot, update_data)
+        if "whatsapp_late_template" in update_data:
+            update_data["whatsapp_late_template"] = chosen
         if "slack_signing_secret" in update_data or "slack_app_token" in update_data:
             self._check_slack_fields(
                 bot.platform,
@@ -1049,12 +1608,18 @@ class ChannelBotService:
             update_data["command_token_encrypted"] = self._seal_at(
                 update_data.pop("command_token"), key_version=bot.secret_key_version
             )
+        if "whatsapp_verify_token" in update_data:
+            update_data["whatsapp_verify_token_encrypted"] = self._seal_at(
+                update_data.pop("whatsapp_verify_token"), key_version=bot.secret_key_version
+            )
         if "slack_app_token" in update_data:
             update_data["slack_app_token_encrypted"] = self._seal_at(
                 update_data.pop("slack_app_token"), key_version=bot.secret_key_version
             )
         if update_data.get("token") is not None:
-            update_data["token"] = self._checked_token(bot.platform, update_data["token"])
+            # Feishu has already checked the App Secret before combining it with the Verification Token.
+            if bot.platform != "feishu":
+                update_data["token"] = self._checked_token(bot.platform, update_data["token"])
             self._check_sms_token(bot.platform, update_data["token"])
             self._check_email_token(bot.platform, update_data["token"])
 
@@ -1110,6 +1675,13 @@ class ChannelBotService:
             ctx,
             {"fields": sorted(update_data)},
         )
+        if answers_now != answered_before:
+            await self._audit_public_line(updated, answers=answers_now, actor_user_id=actor_user_id)
+        if answered_before and not answers_now:
+            # Imported here: that module reaches the agent registry, which reaches this one.
+            from app.services.channel_binding_requests import void_for_closed_line
+
+            await void_for_closed_line(self.db, organization_id=self._org_id, channel_bot_id=bot.id)
         self._reopen_stream(updated)
         return updated
 
@@ -1161,11 +1733,16 @@ class ChannelBotService:
         `roles:manage` and a role the caller's own strictly outranks - what
         `DiscordRoleMappingService.delete` asks of each mapping (#2569).
         """
+        if bot.platform != "discord":
+            return
         for mapping in await discord_role_mapping_repo.list_for_bot(self.db, channel_bot_id=bot.id):
-            if not ctx.has(Perm.MEMBERS_MANAGE) or (
+            if not PrincipalService.holds(ctx, Perm.MEMBERS_MANAGE) or (
                 mapping.role is not None
                 and (
-                    not ctx.has(Perm.ROLES_MANAGE) or mapping.role not in assignable_roles(ctx.role)
+                    not PrincipalService.holds(ctx, Perm.ROLES_MANAGE)
+                    or not may_assign(
+                        ctx_role_perms(ctx), choice_of(mapping.role, mapping.custom_role)
+                    )
                 )
             ):
                 raise AuthorizationError(
@@ -1177,8 +1754,20 @@ class ChannelBotService:
                 )
 
     async def activate(self, bot_id: UUID, ctx: AuthContext | None = None) -> ChannelBot:
-        """Set is_active = True, and open the stream it is reached over."""
+        """Set is_active = True, and open the stream it is reached over.
+
+        A line that answers people with no account needs its spending ceiling again
+        on the way back: the agent's budget or the organization's cap may have gone
+        while it was off.
+        """
         bot = await self.get(bot_id)
+        if bot_answers_unlinked_direct(bot):
+            await refuse_without_ceiling(
+                self.db,
+                organization_id=self._org_id,
+                spec=await bot_served_spec(self.db, bot.id),
+                channel_bot_id=bot.id,
+            )
         activated = await channel_bot_repo.update(
             self.db, db_bot=bot, update_data={"is_active": True}
         )
@@ -1228,9 +1817,10 @@ class ChannelBotService:
     async def list_sessions(
         self, bot_id: UUID, *, skip: int = 0, limit: int = 50
     ) -> tuple[list, int]:
-        """List channel sessions for this bot."""
-        items = await channel_session_repo.list_by_bot(self.db, bot_id, skip=skip, limit=limit)
-        total = await channel_session_repo.count_by_bot(self.db, bot_id)
+        """List this organization's bot's sessions; another organization's bot reads as missing."""
+        bot = await self.get(bot_id)
+        items = await channel_session_repo.list_by_bot(self.db, bot.id, skip=skip, limit=limit)
+        total = await channel_session_repo.count_by_bot(self.db, bot.id)
         return items, total
 
     async def register_webhook(
@@ -1247,6 +1837,7 @@ class ChannelBotService:
                 message=f"A {bot.platform} bot has no webhook to register",
                 details={"platform": bot.platform},
             )
+        await prepare_adapter(bot.platform)
         adapter = get_adapter(bot.platform)
         token = self.get_decrypted_token(bot)
         webhook_url = inbound_webhook_url(bot.platform, bot_id)
@@ -1259,6 +1850,7 @@ class ChannelBotService:
     async def delete_webhook(self, bot_id: UUID, ctx: AuthContext | None = None) -> dict[str, Any]:
         """Remove the webhook from the bot's platform (switches to polling mode)."""
         bot = await self.get(bot_id)
+        await prepare_adapter(bot.platform)
         adapter = get_adapter(bot.platform)
         token = self.get_decrypted_token(bot)
         success = await adapter.delete_webhook(token)

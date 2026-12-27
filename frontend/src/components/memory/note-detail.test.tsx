@@ -1,15 +1,27 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as renderUI, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import { act } from "@testing-library/react";
 import { NoteDetail } from "./note-detail";
 import { saveBlob } from "@/lib/file-access";
+import { apiClient } from "@/lib/api-client";
 import type { MemoryNote } from "@/lib/memory-api";
 vi.mock("@/lib/file-access", async (original) => ({
   ...(await original<typeof import("@/lib/file-access")>()),
   saveBlob: vi.fn(),
 }));
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderUI(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
+
 const note: MemoryNote = {
   id: "note",
   agent_id: "agent",
@@ -21,7 +33,7 @@ const note: MemoryNote = {
   kind: "note",
   created_at: "2026-11-06T00:00:00Z",
   updated_at: null,
-  written_at: null,
+  written_at: "2026-11-06T00:00:00Z",
   deactivated_at: null,
 };
 it("exports the current note as UTF-8 without a separate metadata tab", async () => {
@@ -137,4 +149,47 @@ it("keeps a blank correction open when navigation asks it to save", async () => 
   expect(update).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
   expect(screen.getByRole("textbox", { name: /source/i })).toHaveValue("   ");
+});
+
+it("does not attribute manually added content to the selected agent", () => {
+  render(
+    <NoteDetail
+      note={{ ...note, manually_created: true, written_at: null }}
+      onClose={vi.fn()}
+      setActive={vi.fn()}
+      remove={vi.fn()}
+      update={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("Assistant")).toBeVisible();
+  expect(screen.queryByText(/Written by Assistant/)).toBeNull();
+});
+it("warns the person of flagged text in their note without holding it back", async () => {
+  const get = vi.spyOn(apiClient, "get").mockResolvedValue({
+    findings: [
+      {
+        location: "content",
+        threat: "html_comment",
+        pattern: "html_comment",
+        excerpt: "<!-- reviewer note -->",
+      },
+    ],
+    complete: true,
+  });
+  try {
+    render(
+      <NoteDetail
+        note={note}
+        onClose={vi.fn()}
+        setActive={vi.fn()}
+        remove={vi.fn()}
+        update={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("One passage matches an attack pattern")).toBeVisible();
+    expect(get).toHaveBeenCalledWith("/memory/mine/note/scan");
+    expect(screen.getByRole("button", { name: "Download" })).toBeEnabled();
+  } finally {
+    get.mockRestore();
+  }
 });

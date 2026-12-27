@@ -83,13 +83,26 @@ def _historical_conversation(db: DatabaseSession, **values: object) -> SimpleNam
     """A conversation row holding only `values` and the model's Python defaults.
 
     The ORM writes NULL into every nullable column the model has at head, and a
-    column added after the revision under test does not exist yet; a Core insert
-    names only what it is given.
+    column added after the revision under test does not exist yet. Inserting
+    through the model's table names those too when they carry a Python default -
+    `kind` does since `0502_rooms` - so the insert goes through a table of the
+    columns the revision has, with the defaults of those alone.
     """
+    from sqlalchemy import column, table
+
     from app.db.models.conversation import Conversation
 
+    present = {found["name"] for found in inspect(db.connection()).get_columns("conversations")}
+    model = [mapped for mapped in Conversation.__table__.columns if mapped.name in present]
+    row: dict[str, object] = {
+        mapped.name: mapped.default.arg
+        for mapped in model
+        if mapped.default is not None and mapped.default.is_scalar
+    }
     conversation_id = uuid4()
-    db.execute(insert(Conversation.__table__).values(id=conversation_id, **values))
+    row.update(values, id=conversation_id)
+    historical = table("conversations", *(column(mapped.name, mapped.type) for mapped in model))
+    db.execute(insert(historical).values(row))
     return SimpleNamespace(id=conversation_id)
 
 
@@ -551,6 +564,38 @@ def _legacy_conversation(
     return conversation_id
 
 
+def _legacy_agent(
+    db: DatabaseSession,
+    *,
+    organization_id: UUID,
+    name: str,
+    slug: str,
+    owner_user_id: UUID | None = None,
+    draft_spec: dict[str, object] | None = None,
+) -> SimpleNamespace:
+    """Insert an agent with only the columns every old revision has.
+
+    The ORM model is at head, so `Agent(...)` names columns, such as
+    `paused_at` (0434_agent_pause), that an older schema does not have yet;
+    a Core insert names only what it is given and the model's Python
+    defaults, which are all older columns.
+    """
+    from app.db.models.agent import Agent
+
+    agent_id = uuid4()
+    values: dict[str, object] = {
+        "id": agent_id,
+        "organization_id": organization_id,
+        "owner_user_id": owner_user_id,
+        "name": name,
+        "slug": slug,
+    }
+    if draft_spec is not None:
+        values["draft_spec"] = draft_spec
+    db.execute(insert(Agent.__table__).values(**values))
+    return SimpleNamespace(id=agent_id)
+
+
 def test_coding_task_revert_columns_round_trip_without_changing_existing_diffs() -> None:
     """0322_coding_task_revert.py and 0323_coding_revert_admission.py preserve legacy diffs."""
 
@@ -669,9 +714,9 @@ def test_delete_crosslink_migration_preserves_rows_and_defers_only_checks() -> N
                 ),
                 {"id": org_id, "slug": f"crosslinks-{org_id}", "creator": creator_id},
             )
-            agent = Agent(organization_id=org_id, name="Reporter", slug=f"reporter-{uuid4()}")
-            db.add(agent)
-            db.flush()
+            agent = _legacy_agent(
+                db, organization_id=org_id, name="Reporter", slug=f"reporter-{uuid4()}"
+            )
             chat_id = _legacy_conversation(db, org_id, owner_id, "Private")
             version = AgentVersion(organization_id=org_id, agent_id=agent.id, version=1, spec={})
             db.add(version)
@@ -878,7 +923,6 @@ def test_delete_crosslink_migration_preserves_rows_and_defers_only_checks() -> N
 
 def test_run_conversation_check_waits_for_every_account_delete_cascade() -> None:
     """Deleting an account succeeds in either trigger order once its runs were written."""
-    from app.db.models.agent import Agent
     from app.db.models.agent_run import AgentRun
 
     constraint = "agent_runs_conversation_id_fkey"
@@ -902,9 +946,9 @@ def test_run_conversation_check_waits_for_every_account_delete_cascade() -> None
                 ),
                 {"id": org_id, "slug": f"erasure-{org_id}", "creator": creator_id},
             )
-            agent = Agent(organization_id=org_id, name="Helper", slug=f"helper-{uuid4()}")
-            db.add(agent)
-            db.flush()
+            agent = _legacy_agent(
+                db, organization_id=org_id, name="Helper", slug=f"helper-{uuid4()}"
+            )
             chat_id = _legacy_conversation(db, org_id, owner_id, "Private")
             # Core inserts still apply current Python defaults to later columns;
             # historical SQL must stay independent of the model at head.
@@ -1066,6 +1110,8 @@ class TestMigrations:
         "0345_merge_mcp_and_personal",
         "0349_personal_work_context",
         "0350_member_onboarding_progress",
+        "0375_native_integration_triggers",
+        "0330_linear_trigger",
         "0400_embedding_endpoint_price",
         "0401_google_chat_channel",
     ],
@@ -1500,6 +1546,12 @@ def test_workflow_migrations_preserve_main_notification_types(table: str) -> Non
             "artifact_owner_changed",
             "artifact_share_requested",
             "workflow_log_alert",
+            "channel_binding_requested",
+            "channel_binding_decided",
+            "content_reported",
+            "workflow_input_requested",
+            "table_cells_review",
+            "memory_deadline_change",
         ):
             assert f"'{event}'" in definition
     finally:
@@ -1834,6 +1886,163 @@ class TestChatNoticeColumn:
                         "WHERE table_name='agent_runs' AND column_name='chat_notice_sent_at'"
                     )
                 ).first()
+        finally:
+            engine.dispose()
+
+
+class TestRunsAsAgentColumn:
+    def test_existing_runs_are_member_runs_and_the_models_match_head(self):
+        top = _alembic("upgrade", "head")
+        assert top.returncode == 0, top.stderr
+        before = _alembic("downgrade", "0378_whatsapp_followups")
+        assert before.returncode == 0, before.stderr
+        engine = create_engine(_url(MIGRATION_DATABASE))
+        run_id = uuid4()
+        try:
+            with engine.begin() as connection:
+                connection.execute(text("SET LOCAL session_replication_role = replica"))
+                connection.execute(
+                    text(
+                        "INSERT INTO agent_runs (id, organization_id, agent_id, status, surface, "
+                        "modality, started_at, input_tokens, output_tokens, cache_read_tokens, "
+                        "cache_write_tokens, cost_usd, cost_is_partial, tool_args_repaired) "
+                        "VALUES (:id, :org, :agent, 'completed', 'whatsapp', 'text', now(), "
+                        "0, 0, 0, 0, 0, false, 0)"
+                    ),
+                    {"id": run_id, "org": uuid4(), "agent": uuid4()},
+                )
+            up = _alembic("upgrade", "head")
+            assert up.returncode == 0, up.stderr
+            with engine.connect() as connection:
+                assert (
+                    connection.scalar(
+                        text("SELECT runs_as_agent FROM agent_runs WHERE id=:id"), {"id": run_id}
+                    )
+                    is False
+                )
+            check = _alembic("check")
+            assert check.returncode == 0, check.stderr
+            down = _alembic("downgrade", "0378_whatsapp_followups")
+            assert down.returncode == 0, down.stderr
+            with engine.connect() as connection:
+                assert (
+                    connection.scalar(
+                        text("SELECT status FROM agent_runs WHERE id=:id"), {"id": run_id}
+                    )
+                    == "completed"
+                )
+                assert not connection.execute(
+                    text(
+                        "SELECT 1 FROM information_schema.columns "
+                        "WHERE table_name='agent_runs' AND column_name='runs_as_agent'"
+                    )
+                ).first()
+        finally:
+            engine.dispose()
+
+
+class TestChannelBindingRequestsTable:
+    def test_the_table_and_the_notification_types_come_and_go_with_the_revision(self):
+        top = _alembic("upgrade", "head")
+        assert top.returncode == 0, top.stderr
+        before = _alembic("downgrade", "0378_whatsapp_followups")
+        assert before.returncode == 0, before.stderr
+        engine = create_engine(_url(MIGRATION_DATABASE))
+        user_id = uuid4()
+        try:
+            with engine.connect() as connection:
+                assert (
+                    connection.scalar(text("SELECT to_regclass('channel_binding_requests')"))
+                    is None
+                )
+            up = _alembic("upgrade", "head")
+            assert up.returncode == 0, up.stderr
+            with engine.begin() as connection:
+                connection.execute(text("SET LOCAL session_replication_role = replica"))
+                for event in ("channel_binding_requested", "channel_binding_decided"):
+                    connection.execute(
+                        text(
+                            "INSERT INTO notifications (id, organization_id, recipient_user_id, "
+                            "event_type, occurrence_id, summary, in_app_visible) "
+                            "VALUES (:id, :org, :user, :event, 'x', 'Somebody asked.', true)"
+                        ),
+                        {"id": uuid4(), "org": uuid4(), "user": user_id, "event": event},
+                    )
+                    connection.execute(
+                        text(
+                            "INSERT INTO notification_preferences (id, user_id, event_type, "
+                            "channel, enabled) VALUES (:id, :user, :event, 'in_app', false)"
+                        ),
+                        {"id": uuid4(), "user": user_id, "event": event},
+                    )
+                bot, requester = uuid4(), uuid4()
+                insert = text(
+                    "INSERT INTO channel_binding_requests (id, organization_id, channel_bot_id, "
+                    "agent_id, exposure_id, kind, requester_user_id, status) "
+                    "VALUES (:id, :org, :bot, :agent, :exposure, :kind, :requester, :status)"
+                )
+                connection.execute(
+                    insert,
+                    {
+                        "id": uuid4(),
+                        "org": uuid4(),
+                        "bot": bot,
+                        "agent": uuid4(),
+                        "exposure": None,
+                        "kind": "bind",
+                        "requester": requester,
+                        "status": "pending",
+                    },
+                )
+            for refused in (
+                {"kind": "unbind", "status": "pending", "bot": uuid4(), "requester": uuid4()},
+                {"kind": "bind", "status": "waiting", "bot": uuid4(), "requester": uuid4()},
+                {"kind": "bind", "status": "pending", "bot": bot, "requester": requester},
+                {
+                    "kind": "resume",
+                    "status": "pending",
+                    "bot": uuid4(),
+                    "requester": uuid4(),
+                    "exposure": None,
+                },
+                {
+                    "kind": "bind",
+                    "status": "pending",
+                    "bot": uuid4(),
+                    "requester": uuid4(),
+                    "exposure": uuid4(),
+                },
+            ):
+                with (
+                    pytest.raises(Exception, match="channel_binding_request"),
+                    engine.begin() as connection,
+                ):
+                    connection.execute(text("SET LOCAL session_replication_role = replica"))
+                    connection.execute(
+                        insert,
+                        {
+                            "id": uuid4(),
+                            "org": uuid4(),
+                            "agent": uuid4(),
+                            "exposure": None,
+                            **refused,
+                        },
+                    )
+            check = _alembic("check")
+            assert check.returncode == 0, check.stderr
+            down = _alembic("downgrade", "0378_whatsapp_followups")
+            assert down.returncode == 0, down.stderr
+            with engine.connect() as connection:
+                assert (
+                    connection.scalar(text("SELECT to_regclass('channel_binding_requests')"))
+                    is None
+                )
+                for left in (
+                    "SELECT count(*) FROM notifications WHERE event_type LIKE 'channel_binding_%'",
+                    "SELECT count(*) FROM notification_preferences "
+                    "WHERE event_type LIKE 'channel_binding_%'",
+                ):
+                    assert connection.scalar(text(left)) == 0
         finally:
             engine.dispose()
 
@@ -2406,9 +2615,9 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
     engine = create_engine(_url(MIGRATION_DATABASE))
     try:
         with engine.begin() as connection:
-            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                previous
-            ]
+            assert sorted(
+                connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+            ) == [previous]
             connection.execute(
                 text(
                     "INSERT INTO users (id, email, full_name, locale, is_active, is_app_admin, "
@@ -2422,7 +2631,7 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0415_merge_t3_v11110"
+                "0519_merge_betty_v11340"
             ]
             row = connection.execute(
                 text(
@@ -2535,7 +2744,7 @@ class TestRoomThreadMigration:
             "0365_merge_t3_v1930",
             "0358_room_thread_context",
         )
-        assert script.get_heads() == ["0415_merge_t3_v11110"]
+        assert script.get_heads() == ["0519_merge_betty_v11340"]
 
     def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
         reset = _alembic("downgrade", "base")
@@ -2563,7 +2772,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0415_merge_t3_v11110"]
+                ).all() == ["0519_merge_betty_v11340"]
                 rows = connection.execute(
                     text(
                         "SELECT id,reply_to_message_id,thread_root_message_id FROM messages "
@@ -2634,9 +2843,9 @@ class TestRoomThreadMigration:
                 # `0348_approval_expired_notice` validates in an autocommit block, which
                 # commits the room revisions already unwound above it, so the refused
                 # step leaves the database there rather than at head.
-                assert connection.scalars(
-                    text("SELECT version_num FROM alembic_version")
-                ).all() == ["0348_approval_expired_notice"]
+                assert sorted(
+                    connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+                ) == ["0326_bee_stage_batches", "0348_approval_expired_notice"]
                 assert (
                     connection.scalar(
                         text("SELECT thread_root_message_id FROM messages WHERE id=:id"),
@@ -2652,7 +2861,11 @@ class TestRoomThreadMigration:
                 # the v1.85.0 branch joined by `0346_merge_t3_v1850` keeps its own head.
                 assert sorted(
                     connection.scalars(text("SELECT version_num FROM alembic_version")).all()
-                ) == ["0332_merge_t3_pools_v1761", "0342_criterion_verdicts"]
+                ) == [
+                    "0326_bee_stage_batches",
+                    "0332_merge_t3_pools_v1761",
+                    "0342_criterion_verdicts",
+                ]
                 assert (
                     connection.scalar(
                         text("SELECT reply_to_message_id FROM messages WHERE id=:id"),
@@ -2665,7 +2878,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0415_merge_t3_v11110"]
+                ).all() == ["0519_merge_betty_v11340"]
             check = _alembic("check")
             assert check.returncode == 0, check.stderr
         finally:
@@ -2868,7 +3081,7 @@ class TestRoomThreadMigration:
         assert resumed.returncode == 0, resumed.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0415_merge_t3_v11110"
+                "0519_merge_betty_v11340"
             ]
             assert connection.execute(
                 text("SELECT content, thread_root_message_id FROM messages WHERE id = :id"),
@@ -3132,6 +3345,31 @@ class TestDraftPresentationMigration:
                     ).all()
                 )
                 assert rows == {real_id: "draft", spoof_id: None}
+
+            check = _alembic("check")
+            assert check.returncode == 0, check.stderr
+        finally:
+            engine.dispose()
+
+
+class TestWhatsAppCustomerPhoneColumn:
+    def test_the_column_comes_and_goes_and_the_models_match_head(self):
+        top = _alembic("upgrade", "head")
+        assert top.returncode == 0, top.stderr
+        before = _alembic("downgrade", "0379_whatsapp_public_line")
+        assert before.returncode == 0, before.stderr
+        engine = create_engine(_url(MIGRATION_DATABASE))
+        query = text(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name='whatsapp_customers' AND column_name='phone'"
+        )
+        try:
+            with engine.connect() as connection:
+                assert not connection.execute(query).first()
+            up = _alembic("upgrade", "head")
+            assert up.returncode == 0, up.stderr
+            with engine.connect() as connection:
+                assert connection.execute(query).first()
             check = _alembic("check")
             assert check.returncode == 0, check.stderr
         finally:
@@ -3446,7 +3684,6 @@ def test_routine_overlap_history_round_trip_preserves_runs_and_other_attempts() 
 def test_routine_activation_index_round_trip_preserves_legacy_policy() -> None:
     """0332_routine_activation_lookup.py adds only a reversible lookup index."""
 
-    from app.db.models.agent import Agent
     from app.db.models.agent_run import AgentRun
 
     result = _alembic("downgrade", "base")
@@ -3476,19 +3713,22 @@ def test_routine_activation_index_round_trip_preserves_legacy_policy() -> None:
                     "owner": owner_id,
                 },
             )
-            agent = Agent(
-                name="Legacy", slug=f"legacy-{uuid4()}", organization_id=org_id, draft_spec={}
+            agent = _legacy_agent(
+                db, name="Legacy", slug=f"legacy-{uuid4()}", organization_id=org_id, draft_spec={}
             )
-            db.add(agent)
-            db.flush()
             db.execute(
                 text(
                     "INSERT INTO agent_runs (id, organization_id, agent_id, surface, status, "
                     "input_tokens, output_tokens, cost_usd, cost_is_partial, routine_policy) "
-                    "VALUES (:id, :org, :agent, 'schedule', 'completed', 0, 0, 0, false, "
-                    "'{\"acts_as_creator\": true}'::jsonb)"
+                    "VALUES (:id, :org, :agent, 'schedule', 'completed', "
+                    "0, 0, 0, false, CAST(:policy AS jsonb))"
                 ),
-                {"id": run_id, "org": org_id, "agent": agent.id},
+                {
+                    "id": run_id,
+                    "org": org_id,
+                    "agent": agent.id,
+                    "policy": json.dumps({"acts_as_creator": True}),
+                },
             )
             db.commit()
         result = _alembic("upgrade", "head")
@@ -3640,7 +3880,6 @@ def test_batch_receipts_keep_their_keys_when_legacy_results_are_erased() -> None
 
 def test_github_filter_diagnostic_preserves_existing_routine_policy() -> None:
     """0337_github_filter_diagnostic.py adds a nullable snapshot without widening authors."""
-    from app.db.models.agent import Agent
 
     result = _alembic("upgrade", "head")
     assert result.returncode == 0, result.stderr
@@ -3665,11 +3904,9 @@ def test_github_filter_diagnostic_preserves_existing_routine_policy() -> None:
                     "owner": owner_id,
                 },
             )
-            agent = Agent(
-                organization_id=org_id, name="Triage", slug=f"triage-{uuid4()}", draft_spec={}
+            agent = _legacy_agent(
+                db, organization_id=org_id, name="Triage", slug=f"triage-{uuid4()}", draft_spec={}
             )
-            db.add(agent)
-            db.flush()
             db.execute(
                 text(
                     "INSERT INTO agent_triggers "
@@ -3822,7 +4059,7 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
         assert "personal_context_cache" in inspector.get_table_names()
         with engine.begin() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0415_merge_t3_v11110"
+                "0519_merge_betty_v11340"
             ]
             assert (
                 connection.scalar(
@@ -3853,7 +4090,6 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
 
 
 def test_matrix_surface_migration_preserves_existing_exposures() -> None:
-    from app.db.models.agent import Agent
     from app.db.models.agent_exposure import AgentExposure
     from app.db.models.channel_bot import ChannelBot
     from app.db.models.channel_identity import ChannelIdentity
@@ -3882,17 +4118,20 @@ def test_matrix_surface_migration_preserves_existing_exposures() -> None:
                     "owner": user_id,
                 },
             )
-            agent = Agent(organization_id=org_id, slug="matrix-migration", name="Matrix migration")
-            bot = ChannelBot(
-                organization_id=org_id,
-                platform="slack",
-                name="Existing bot",
-                token_encrypted="sealed",
+            agent = _legacy_agent(
+                db, organization_id=org_id, slug="matrix-migration", name="Matrix migration"
             )
-            db.add_all([agent, bot])
-            db.flush()
+            bot_id = uuid4()
+            db.execute(
+                text(
+                    "INSERT INTO channel_bots (id, organization_id, platform, name, "
+                    "token_encrypted, secret_key_version, is_active, webhook_mode, access_policy) "
+                    "VALUES (:id, :org, 'slack', 'Existing bot', 'sealed', 1, true, false, '{}')"
+                ),
+                {"id": bot_id, "org": org_id},
+            )
             exposure = AgentExposure(
-                organization_id=org_id, agent_id=agent.id, channel_bot_id=bot.id, surface="slack"
+                organization_id=org_id, agent_id=agent.id, channel_bot_id=bot_id, surface="slack"
             )
             db.add(exposure)
             db.flush()
@@ -4303,7 +4542,10 @@ def test_room_migrations_are_lock_safe_on_populated_tables_and_retry() -> None:
                 )
             )
             connection.execute(
-                text("UPDATE alembic_version SET version_num = '0349_room_participants'")
+                text(
+                    "UPDATE alembic_version SET version_num = '0349_room_participants' "
+                    "WHERE version_num = '0350_room_mention_requests'"
+                )
             )
         retried = _alembic("upgrade", "0350_room_mention_requests")
         assert retried.returncode == 0, retried.stderr
@@ -4325,6 +4567,233 @@ def test_room_migrations_are_lock_safe_on_populated_tables_and_retry() -> None:
         assert restored.returncode == 0, restored.stderr
         drift = _alembic("check")
         assert drift.returncode == 0, drift.stderr
+    finally:
+        engine.dispose()
+
+
+def test_native_integration_upgrade_preserves_matrix_and_reusable_webhooks() -> None:
+    released = "0374_case_from_conversation"
+    for action, revision in (("upgrade", "head"), ("downgrade", released)):
+        result = _alembic(action, revision)
+        assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    matrix_id, whatsapp_id, trigger_id, source_id, bot_id = (uuid4() for _ in range(5))
+    long_room = "matrix:" + "r" * 600
+    params = {
+        "matrix": matrix_id,
+        "whatsapp": whatsapp_id,
+        "trigger": trigger_id,
+        "source": source_id,
+        "bot": bot_id,
+        "org": uuid4(),
+        "agent": uuid4(),
+        "identity": uuid4(),
+        "room": long_room,
+    }
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "INSERT INTO agent_exposures (id, organization_id, agent_id, channel_bot_id, "
+                    "surface, is_active) VALUES (:matrix, :org, :agent, :bot, 'matrix', true)"
+                ),
+                params,
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO channel_sessions (id, bot_id, identity_id, platform_chat_id, "
+                    "chat_type, is_active) VALUES (:matrix, :bot, :identity, :room, 'private', true)"
+                ),
+                params,
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO agent_triggers (id, organization_id, agent_id, is_active, prompt, "
+                    "schedule_kind, trigger_type, event_config, event_source, source_id) VALUES "
+                    "(:trigger, :org, :agent, true, 'Test', 'interval', 'event', "
+                    "'{}'::jsonb, 'webhook', :source)"
+                ),
+                params,
+            )
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "INSERT INTO agent_exposures (id, organization_id, agent_id, channel_bot_id, "
+                    "surface, is_active) VALUES (:whatsapp, :org, :agent, :identity, 'whatsapp', true)"
+                ),
+                params,
+            )
+        result = _alembic("check")
+        assert result.returncode == 0, result.stderr + result.stdout
+        result = _alembic("downgrade", released)
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as connection:
+            assert (
+                connection.scalar(
+                    text("SELECT platform_chat_id FROM channel_sessions WHERE id = :matrix"), params
+                )
+                == long_room
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT source_id FROM agent_triggers WHERE id = :trigger"), params
+                )
+                == source_id
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT surface FROM agent_exposures WHERE id = :matrix"), params
+                )
+                == "matrix"
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT surface FROM agent_exposures WHERE id = :whatsapp"), params
+                )
+                is None
+            )
+            connection.execute(text("DELETE FROM channel_sessions WHERE id = :matrix"), params)
+            connection.execute(text("DELETE FROM agent_triggers WHERE id = :trigger"), params)
+            connection.execute(text("DELETE FROM agent_exposures WHERE id = :matrix"), params)
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("starting_revision", "surface", "event_type", "other_surface", "other_event"),
+    [
+        (
+            "0413_merge_chat_embedding",
+            "google_chat",
+            "mentioned",
+            "whatsapp",
+            "channel_binding_requested",
+        ),
+        (
+            "0409_merge_skills_integrations",
+            "whatsapp",
+            "channel_binding_requested",
+            "google_chat",
+            "mentioned",
+        ),
+    ],
+)
+def test_native_channel_merge_preserves_rows_from_both_histories(
+    starting_revision: str, surface: str, event_type: str, other_surface: str, other_event: str
+) -> None:
+    for action, target in (("downgrade", "base"), ("upgrade", starting_revision)):
+        result = _alembic(action, target)
+        assert result.returncode == 0, result.stderr
+
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    user_id, org_id, agent_id = uuid4(), uuid4(), uuid4()
+
+    def add_rows(channel: str, kind: str) -> None:
+        bot_id, exposure_id = uuid4(), uuid4()
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO channel_bots (id, organization_id, platform, name, "
+                    "token_encrypted, secret_key_version, is_active, webhook_mode, access_policy) "
+                    "VALUES (:id, :org, :channel, :channel, 'sealed', 1, true, true, '{}')"
+                ),
+                {"id": bot_id, "org": org_id, "channel": channel},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO agent_exposures (id, organization_id, agent_id, channel_bot_id, "
+                    "surface, is_active) VALUES (:id, :org, :agent, :bot, :channel, true)"
+                ),
+                {
+                    "id": exposure_id,
+                    "org": org_id,
+                    "agent": agent_id,
+                    "bot": bot_id,
+                    "channel": channel,
+                },
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO notifications (id, organization_id, recipient_user_id, event_type, "
+                    "occurrence_id, summary, in_app_visible) "
+                    "VALUES (:id, :org, :user, :kind, :kind, 'Migration test', true)"
+                ),
+                {"id": uuid4(), "org": org_id, "user": user_id, "kind": kind},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO notification_preferences (id, user_id, event_type, channel, enabled) "
+                    "VALUES (:id, :user, :kind, 'in_app', true)"
+                ),
+                {"id": uuid4(), "user": user_id, "kind": kind},
+            )
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                _HISTORICAL_USER_INSERT, {"id": user_id, "email": f"{user_id}@example.test"}
+            )
+            conn.execute(
+                _HISTORICAL_ORGANIZATION_INSERT,
+                {
+                    "id": org_id,
+                    "name": "Parallel branches",
+                    "slug": f"parallel-{org_id}",
+                    "owner": user_id,
+                },
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO agents (id, organization_id, visibility, slug, name, status) "
+                    "VALUES (:id, :org, 'org', 'parallel', 'Parallel', 'published')"
+                ),
+                {"id": agent_id, "org": org_id},
+            )
+
+        add_rows(surface, event_type)
+        upgraded = _alembic("upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        add_rows(other_surface, other_event)
+
+        with engine.connect() as conn:
+            channels = set(conn.scalars(text("SELECT surface FROM agent_exposures")))
+            kinds = set(conn.scalars(text("SELECT event_type FROM notifications")))
+            preferences = set(conn.scalars(text("SELECT event_type FROM notification_preferences")))
+        assert {surface, other_surface} <= channels
+        assert {event_type, other_event} <= kinds & preferences
+
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr + check.stdout
+        # The 0401 downgrade guard refuses while Google Chat rows exist, and
+        # the migration tests share one database per worker: remove the rows
+        # this test seeded before downgrading through it.
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM agent_exposures WHERE organization_id = :org"),
+                {"org": org_id},
+            )
+            conn.execute(
+                text("DELETE FROM channel_bots WHERE organization_id = :org"),
+                {"org": org_id},
+            )
+            conn.execute(
+                text("DELETE FROM notifications WHERE organization_id = :org"),
+                {"org": org_id},
+            )
+            conn.execute(
+                text("DELETE FROM notification_preferences WHERE user_id = :user"),
+                {"user": user_id},
+            )
+        downgraded = _alembic("downgrade", "base")
+        assert downgraded.returncode == 0, downgraded.stderr
+        restored = _alembic("upgrade", "head")
+        assert restored.returncode == 0, restored.stderr
     finally:
         engine.dispose()
 
@@ -4423,7 +4892,6 @@ def test_custom_pricing_upgrade_preserves_existing_profiles_and_downgrades_clean
 
 
 def test_routine_chat_mode_migration_maps_destinations_without_changing_authority() -> None:
-    from app.db.models.agent import Agent
 
     assert _alembic("upgrade", "head").returncode == 0
     assert _alembic("downgrade", "0350_run_reporting_credential").returncode == 0
@@ -4441,7 +4909,8 @@ def test_routine_chat_mode_migration_maps_destinations_without_changing_authorit
                     "owner": user_id,
                 },
             )
-            agent = Agent(
+            agent = _legacy_agent(
+                db,
                 organization_id=org_id,
                 owner_user_id=user_id,
                 name="Reporter",
@@ -4449,8 +4918,6 @@ def test_routine_chat_mode_migration_maps_destinations_without_changing_authorit
             )
             target = _historical_conversation(db, organization_id=org_id, user_id=user_id)
             history = _historical_conversation(db, organization_id=org_id, user_id=None)
-            db.add(agent)
-            db.flush()
             policy = {"id": "retained-source-consent", "scope_hash": "unchanged"}
             for label, answer_to, result_mode in (
                 ("primary", "primary", "report"),
@@ -4504,7 +4971,9 @@ def test_routine_chat_mode_migration_maps_destinations_without_changing_authorit
                 assert all(
                     not row.is_active
                     and row.prompt == "Unchanged prompt"
-                    and row.approved_sources == policy
+                    # 0416_routine_access_review.py converts the review itself; the
+                    # consent it records is retained.
+                    and {key: row.approved_sources[key] for key in policy} == policy
                     for row in rows
                 )
                 assert (
@@ -4900,6 +5369,268 @@ def test_event_source_downgrade_retires_only_obsolete_queue_work() -> None:
         assert result.returncode == 0, result.stderr
 
 
+def test_routine_access_review_converts_each_routine_and_its_parked_run_and_back() -> None:
+    """0416_routine_access_review.py: legacy consents never grant unverifiable authority."""
+    from app.schemas.routine_sources import RoutineSourcePolicy
+
+    previous = "0415_app_tasks"
+    assert _alembic("upgrade", "head").returncode == 0
+    result = _alembic("downgrade", previous)
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    version = str(uuid4())
+
+    def legacy(mode: str) -> dict[str, object]:
+        policy: dict[str, object] = {
+            "mode": mode,
+            "id": str(uuid4()),
+            "consented_by": str(uuid4()),
+            "reviewed_at": datetime.now(UTC).isoformat(),
+            "version_id": version,
+            "scope_hash": "a" * 64,
+            "spec_hash": "b" * 64,
+            "behavior": {"capability:sandbox": "c" * 64} if mode == "follow_agent" else None,
+        }
+        if mode == "follow_agent":
+            policy["approved_ceiling"] = dict(policy)
+        return policy
+
+    def consent(tool: str, bound: str) -> dict[str, object]:
+        return {
+            "capability_id": "sandbox",
+            "tool_id": tool,
+            "id": str(uuid4()),
+            "consented_by": str(uuid4()),
+            "version_id": bound,
+            "intent_hash": "e" * 64,
+        }
+
+    OFF = {"capability_id": "sandbox", "tool_id": "execute", "setting": "off"}
+    rows = {
+        "agent": (legacy("restricted"), "agent", [], []),
+        "follow": (
+            legacy("follow_agent"),
+            None,
+            [],
+            [{"capability_id": "sandbox", "tool_id": "execute", "setting": "off"}],
+        ),
+        "per_tool": (
+            legacy("restricted"),
+            "per_tool",
+            [consent("execute", version), consent("write_file", str(uuid4()))],
+            [],
+        ),
+        "manual": (legacy("restricted"), "manual", [consent("execute", version)], []),
+        "pending": (
+            {"pending_review": True, "mode": "follow_agent", "unavailable_sources": ["Notion"]},
+            None,
+            [],
+            [OFF],
+        ),
+        # A departed creator's routine: no review, but its narrowing.
+        "removed": (None, None, [], [OFF]),
+        # The previous version refused to read these settings.
+        "unreadable": (legacy("restricted"), "agent", [], [OFF, "execute"]),
+    }
+    try:
+        with DatabaseSession(engine, expire_on_commit=False) as db:
+            user_id, org_id = uuid4(), uuid4()
+            db.execute(_HISTORICAL_USER_INSERT, {"id": user_id, "email": f"{user_id}@example.com"})
+            db.execute(
+                _HISTORICAL_ORGANIZATION_INSERT,
+                {"id": org_id, "name": "Access", "slug": f"access-{org_id}", "owner": user_id},
+            )
+            agent = _legacy_agent(
+                db,
+                organization_id=org_id,
+                owner_user_id=user_id,
+                name="Worker",
+                slug=f"worker-{uuid4()}",
+            )
+            agent_id = agent.id
+            for label, (policy, action_mode, consents, settings) in rows.items():
+                db.execute(
+                    text(
+                        "INSERT INTO agent_triggers (id, organization_id, agent_id, created_by_user_id, name, prompt, interval_seconds, next_fire_at, is_active, trigger_type, schedule_kind, event_config, approved_sources, action_mode, action_consents, tool_settings) "
+                        "VALUES (:id, :org, :agent, :person, :name, 'Unchanged prompt', 86400, :next_fire, true, 'schedule', 'interval', '{}', CAST(:policy AS jsonb), :action_mode, CAST(:consents AS jsonb), CAST(:settings AS jsonb))"
+                    ),
+                    {
+                        "id": uuid4(),
+                        "org": org_id,
+                        "agent": agent_id,
+                        "person": user_id,
+                        "name": label,
+                        "next_fire": datetime.now(UTC),
+                        "policy": json.dumps(policy),
+                        "action_mode": action_mode,
+                        "consents": json.dumps(consents),
+                        "settings": json.dumps(settings),
+                    },
+                )
+            parked, answering = uuid4(), uuid4()
+            for run_id, status, policy in (
+                (
+                    parked,
+                    "awaiting_approval",
+                    {
+                        "acts_as_creator": True,
+                        "approved_sources": legacy("restricted"),
+                        "action_mode": "per_tool",
+                        "action_consents": [consent("execute", version)],
+                        "tool_settings": [],
+                    },
+                ),
+                (
+                    answering,
+                    "awaiting_answer",
+                    {
+                        "acts_as_creator": True,
+                        "approved_sources": legacy("follow_agent"),
+                        "action_mode": None,
+                        "action_consents": [],
+                        "tool_settings": [OFF],
+                    },
+                ),
+            ):
+                db.execute(
+                    text(
+                        "INSERT INTO agent_runs (id, organization_id, agent_id, surface, status, "
+                        "input_tokens, output_tokens, cost_usd, cost_is_partial, routine_kind, routine_policy) "
+                        "VALUES (:id, :org, :agent, 'schedule', :status, 0, 0, 0, false, "
+                        "'trigger', CAST(:policy AS jsonb))"
+                    ),
+                    {
+                        "id": run_id,
+                        "org": org_id,
+                        "agent": agent_id,
+                        "status": status,
+                        "policy": json.dumps(policy),
+                    },
+                )
+            db.commit()
+
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as db:
+            stored, active = {}, {}
+            for row in db.execute(
+                text(
+                    "SELECT name, approved_sources, is_active FROM agent_triggers "
+                    "WHERE organization_id = :org"
+                ),
+                {"org": org_id},
+            ):
+                stored[row.name], active[row.name] = row.approved_sources, row.is_active
+            snapshot, answering_snapshot = (
+                db.execute(
+                    text("SELECT routine_policy FROM agent_runs WHERE id = :id"), {"id": run_id}
+                ).scalar_one()
+                for run_id in (parked, answering)
+            )
+            trust = db.execute(
+                text("SELECT routines_may_trust_agent FROM organizations WHERE id = :id"),
+                {"id": org_id},
+            ).scalar_one()
+        assert trust is False
+        # Waiting for review keeps the Off a later review must show, and does not fire.
+        assert stored["pending"] == {
+            "pending_review": True,
+            "unavailable_sources": ["Notion"],
+            "tools": [OFF],
+        }
+        assert stored["removed"] == {
+            "pending_review": True,
+            "unavailable_sources": [],
+            "tools": [OFF],
+        }
+        assert stored["unreadable"] == stored["removed"]
+        waiting = ("pending", "removed", "unreadable")
+        assert {name: active[name] for name in waiting} == dict.fromkeys(waiting, False)
+        assert active["agent"] is True
+        reviews = {
+            name: RoutineSourcePolicy.model_validate(value)
+            for name, value in stored.items()
+            if name not in waiting
+        }
+        assert {name: review.mode for name, review in reviews.items()} == dict.fromkeys(
+            reviews, "reviewed"
+        )
+        assert {name: review.grandfathered for name, review in reviews.items()} == {
+            "agent": True,
+            "follow": True,
+            "per_tool": False,
+            "manual": False,
+        }
+        assert {name: review.delegates for name, review in reviews.items()} == {
+            "agent": "allow",
+            "follow": "allow",
+            "per_tool": "ask",
+            "manual": "ask",
+        }
+        assert {
+            name: sorted((tool.tool_id, tool.setting) for tool in review.tools)
+            for name, review in reviews.items()
+        } == {
+            "agent": [],
+            "follow": [("execute", "off")],
+            "per_tool": [("execute", "ask")],
+            "manual": [],
+        }
+        assert reviews["follow"].approved_ceiling is not None
+        assert "action_mode" not in snapshot and "action_consents" not in snapshot
+        parked_review = RoutineSourcePolicy.model_validate(snapshot["approved_sources"])
+        assert [(tool.tool_id, tool.setting) for tool in parked_review.tools] == [
+            ("execute", "ask")
+        ]
+        answering_review = RoutineSourcePolicy.model_validate(
+            answering_snapshot["approved_sources"]
+        )
+        assert answering_review.grandfathered is True
+        assert [(tool.tool_id, tool.setting) for tool in answering_review.tools] == [
+            ("execute", "off")
+        ]
+
+        result = _alembic("downgrade", previous)
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as db:
+            restored = {
+                row.name: (row.approved_sources["mode"], row.action_mode, row.action_consents)
+                for row in db.execute(
+                    text(
+                        "SELECT name, approved_sources, action_mode, action_consents FROM agent_triggers WHERE organization_id = :org"
+                    ),
+                    {"org": org_id},
+                )
+            }
+        with engine.connect() as db:
+            restored_settings = {
+                row.name: row.tool_settings
+                for row in db.execute(
+                    text(
+                        "SELECT name, tool_settings FROM agent_triggers "
+                        "WHERE organization_id = :org AND name IN ('follow', 'pending')"
+                    ),
+                    {"org": org_id},
+                )
+            }
+        assert restored_settings == {"follow": [OFF], "pending": [OFF]}
+        # Grandfathered reviews run as the agent allows again; every other allow is lost.
+        assert restored == {
+            "agent": ("restricted", "agent", []),
+            "follow": ("follow_agent", "agent", []),
+            "per_tool": ("restricted", "per_tool", []),
+            "manual": ("restricted", "per_tool", []),
+            # Once approved on the previous version, it asks before what changes something.
+            "pending": ("restricted", "per_tool", []),
+            "removed": ("restricted", "per_tool", []),
+            "unreadable": ("restricted", "per_tool", []),
+        }
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
 class TestServiceConnectionsRename:
     @staticmethod
     def _kb_endpoint(engine, kb_id):
@@ -4950,6 +5681,7 @@ class TestServiceConnectionsRename:
                 "service_connections_ck_service_connections_kind_check",
                 "service_connections_ck_service_connections_deployment_k_44ad",
                 "service_connections_price_embedding_check",
+                "service_connections_vision_model_check",
             }
             fk = next(
                 f
@@ -5191,7 +5923,7 @@ def test_code_mode_calls_upgrade_from_the_released_history_and_downgrade_without
             ).all()
             assert any(isinstance(value, str) and "external" in value for value in constraints)
             assert (
-                connection.scalar(text("SELECT version_num FROM alembic_version"))
+                connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
                 == ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
             )
         for target in (
@@ -5209,15 +5941,12 @@ def test_code_mode_calls_upgrade_from_the_released_history_and_downgrade_without
             assert "holdout_share" in {
                 col["name"] for col in inspect(connection).get_columns("improvement_runs")
             }
-            # The fork's t3-only 0376_invitation_received branch is not a
-            # descendant of the released revision, so it survives the
-            # downgrade, and other migration tests leave their own branch
-            # heads applied: the released revision is one of the applied
-            # versions, not the only one.
-            assert (
-                released
-                in connection.scalars(text("SELECT version_num FROM alembic_version")).all()
-            )
+            # A targeted downgrade preserves independent provider branches, which
+            # can leave several rows in alembic_version. The fork's t3-only
+            # 0376_invitation_received branch is not a descendant of the released
+            # revision, so it survives the downgrade too.
+            applied = set(connection.scalars(text("SELECT version_num FROM alembic_version")))
+            assert released in applied
         upgraded_again = _alembic("upgrade", "head")
         assert upgraded_again.returncode == 0, upgraded_again.stderr
     finally:
@@ -5275,8 +6004,7 @@ def test_desktop_install_snooze_round_trip_preserves_accounts_and_matches_models
 
 
 def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_models() -> None:
-    from app.db.models.event_source import EventDelivery, EventSource, EventSourceCredential
-    from app.db.models.organization import Organization
+    from app.db.models.event_source import EventDelivery
 
     previous = "0389_eval_arm_answer_prices"
     result = _alembic("upgrade", previous)
@@ -5286,45 +6014,61 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
     try:
         with DatabaseSession(engine) as db:
             db.execute(_HISTORICAL_USER_INSERT, {"id": actor, "email": f"{actor}@example.test"})
-            db.add(
-                Organization(
-                    id=organization,
-                    name="History",
-                    slug=f"history-{organization}",
-                    created_by_user_id=actor,
-                )
+            # The ORM model is at head: `Organization(...)` names columns,
+            # such as `attachment_reader` (0429_document_parser_readers),
+            # that this revision does not have yet.
+            db.execute(
+                _HISTORICAL_ORGANIZATION_INSERT,
+                {
+                    "id": organization,
+                    "name": "History",
+                    "slug": f"history-{organization}",
+                    "owner": actor,
+                },
             )
-            db.flush()
-            db.add(
-                EventSourceCredential(
-                    id=secret,
-                    organization_id=organization,
-                    sealed_secret="opaque-test-envelope",
-                    secret_key_version=1,
-                )
+            # Same reason for the event rows: the head `EventSource` mapping
+            # names `stopped_at` (0399_account_sessions), which the schema at
+            # `previous` does not have yet, so seed only the columns that
+            # revision knows. Whether this passed used to depend on whether
+            # an earlier test had left the shared migration database past
+            # 0399, because `upgrade previous` is then a no-op.
+            db.execute(
+                text(
+                    "INSERT INTO event_source_credentials"
+                    " (id, organization_id, sealed_secret, secret_key_version)"
+                    " VALUES (:id, :organization, 'sealed', 1)"
+                ),
+                {"id": secret, "organization": organization},
             )
-            db.flush()
-            db.add(
-                EventSource(
-                    id=source,
-                    organization_id=organization,
-                    owner_user_id=actor,
-                    name="History",
-                    provider="github",
-                    auth={},
-                    secret_id=secret,
-                )
+            db.execute(
+                text(
+                    "INSERT INTO event_sources"
+                    " (id, organization_id, owner_user_id, name, provider, auth,"
+                    " visibility, is_active, secret_id)"
+                    " VALUES (:id, :organization, :owner, 'History', 'github',"
+                    " CAST('{}' AS JSONB), 'private', true, :secret)"
+                ),
+                {
+                    "id": source,
+                    "organization": organization,
+                    "owner": actor,
+                    "secret": secret,
+                },
             )
-            db.flush()
-            db.add(
-                EventDelivery(
-                    id=receipt,
-                    organization_id=organization,
-                    source_id=source,
-                    external_id="original",
-                    body={"retained": True},
-                    headers={"x-github-event": "issues"},
-                )
+            db.execute(
+                text(
+                    "INSERT INTO event_deliveries"
+                    " (id, organization_id, source_id, external_id, body, headers)"
+                    " VALUES (:id, :organization, :source, 'original',"
+                    " CAST(:body AS JSONB), CAST(:headers AS JSONB))"
+                ),
+                {
+                    "id": receipt,
+                    "organization": organization,
+                    "source": source,
+                    "body": json.dumps({"retained": True}),
+                    "headers": json.dumps({"x-github-event": "issues"}),
+                },
             )
             db.commit()
         expected_columns = ["organization_id", "source_id", "created_at", "id"]
@@ -5350,11 +6094,81 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
         heads = ScriptDirectory.from_config(config).get_heads()
-        assert heads == ["0415_merge_t3_v11110"]
+        assert heads == ["0519_merge_betty_v11340"]
         with engine.connect() as db:
-            assert (
-                db.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == heads
+            assert sorted(
+                db.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+            ) == sorted(heads)
+    finally:
+        engine.dispose()
+
+
+def test_routine_payload_fields_keep_legacy_prompts_and_guard_downgrade() -> None:
+    previous = "0418_retention_fk_indexes"
+    head = "0419_routine_payload_fields"
+    upgraded = _alembic("upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+    downgraded = _alembic("downgrade", previous)
+    assert downgraded.returncode == 0, downgraded.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    owner, org, routine = uuid4(), uuid4(), uuid4()
+    prompt = "Review {{event.action}}"
+    try:
+        with DatabaseSession(engine) as db:
+            db.execute(_HISTORICAL_USER_INSERT, {"id": owner, "email": f"{owner}@example.com"})
+            db.execute(
+                _HISTORICAL_ORGANIZATION_INSERT,
+                {"id": org, "name": "Payload fields", "slug": f"payload-{org}", "owner": owner},
             )
+            agent = _legacy_agent(db, organization_id=org, name="Worker", slug=f"worker-{uuid4()}")
+            db.execute(
+                text(
+                    "INSERT INTO agent_triggers"
+                    " (id, organization_id, agent_id, created_by_user_id, prompt, trigger_type, is_active, schedule_kind,"
+                    " event_source, event_config, event_secret_encrypted, secret_key_version)"
+                    " VALUES (:id, :org, :agent, :owner, :prompt, 'event', true, 'interval',"
+                    " 'webhook', '{}'::jsonb, 'legacy-envelope', 1)"
+                ),
+                {"id": routine, "org": org, "agent": agent.id, "owner": owner, "prompt": prompt},
+            )
+            db.commit()
+        upgraded = _alembic("upgrade", head)
+        assert upgraded.returncode == 0, upgraded.stderr
+        # Raw SQL, not the ORM model: at 0419 the head model names columns
+        # added later (the routine check gate, 0469) that do not exist yet.
+        with engine.begin() as db:
+            row = db.execute(
+                text("SELECT prompt, event_prompt_template FROM agent_triggers WHERE id = :id"),
+                {"id": routine},
+            ).one()
+            assert row.prompt == prompt and not row.event_prompt_template
+            db.execute(
+                text("UPDATE agent_triggers SET event_prompt_template = true WHERE id = :id"),
+                {"id": routine},
+            )
+        blocked = _alembic("downgrade", previous)
+        assert blocked.returncode != 0
+        assert "Disable every routine's event prompt template" in blocked.stderr
+        with engine.begin() as db:
+            assert db.scalar(
+                text("SELECT event_prompt_template FROM agent_triggers WHERE id = :id"),
+                {"id": routine},
+            )
+            db.execute(
+                text("UPDATE agent_triggers SET event_prompt_template = false WHERE id = :id"),
+                {"id": routine},
+            )
+        downgraded = _alembic("downgrade", previous)
+        assert downgraded.returncode == 0, downgraded.stderr
+        with engine.connect() as db:
+            stored = db.scalar(
+                text("SELECT prompt FROM agent_triggers WHERE id = :id"), {"id": routine}
+            )
+            assert stored == prompt
+        restored = _alembic("upgrade", "head")
+        assert restored.returncode == 0, restored.stderr
+        drift = _alembic("check")
+        assert drift.returncode == 0, drift.stderr
     finally:
         engine.dispose()
 
@@ -5625,3 +6439,246 @@ def test_oidc_vouch_marks_only_identities_unlinked_before_it_as_declined() -> No
         engine.dispose()
     result = _alembic("upgrade", "head")
     assert result.returncode == 0, result.stderr
+
+
+def test_picture_warnings_and_cache_round_trip_keeps_documents_and_matches_models() -> None:
+    reset = _alembic("downgrade", "base")
+    assert reset.returncode == 0, reset.stderr
+    previous = "0413_merge_chat_embedding"
+    result = _alembic("upgrade", previous)
+    assert result.returncode == 0, result.stderr
+    document = uuid4()
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO rag_documents (id, collection_name, filename, filesize, "
+                    "filetype, status, chunk_count) "
+                    "VALUES (:id, 'docs', 'a.pdf', 1, 'pdf', 'done', 1)"
+                ),
+                {"id": document},
+            )
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as connection:
+            columns = {
+                column["name"]: column
+                for column in inspect(connection).get_columns("rag_documents")
+            }
+            assert columns["ingestion_warnings"]["nullable"]
+            assert (
+                connection.scalar(
+                    text("SELECT ingestion_warnings FROM rag_documents WHERE id=:id"),
+                    {"id": document},
+                )
+                is None
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO rag_image_descriptions (id, rag_document_id, image_sha256, "
+                    "model, settings_hash, description) "
+                    "VALUES (:id, :document, :sha, 'm', :hash, 'd')"
+                ),
+                {"id": uuid4(), "document": document, "sha": "1" * 64, "hash": "2" * 64},
+            )
+            connection.execute(text("DELETE FROM rag_documents WHERE id=:id"), {"id": document})
+            assert connection.scalar(text("SELECT count(*) FROM rag_image_descriptions")) == 0
+        result = _alembic("check")
+        assert result.returncode == 0, result.stderr
+        result = _alembic("downgrade", previous)
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            assert "rag_image_descriptions" not in inspector.get_table_names()
+            assert "ingestion_warnings" not in {
+                column["name"] for column in inspector.get_columns("rag_documents")
+            }
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
+class TestCalendarPresenceStartsOffForExistingCalendars:
+    """Consent to connect a calendar never enables sharing busy times."""
+
+    def test_calendar_presence_requires_opt_in_even_for_accounts_connected_later(self) -> None:
+        # From head and back: upgrading to an older revision does nothing to a
+        # database already past it, so the migration under test would never run.
+        top = _alembic("upgrade", "head")
+        assert top.returncode == 0, top.stderr
+        before = _alembic("downgrade", "0500_user_statuses")
+        assert before.returncode == 0, before.stderr
+        people = {
+            name: uuid4()
+            for name in ("google", "microsoft", "switched_off", "pending", "slack", "none")
+        }
+        accounts = {
+            # Each: provider, OAuth payload, static token, switched on.
+            "google": ("google", "sealed", None, True),
+            "microsoft": ("microsoft", None, "sealed", True),
+            "switched_off": ("google", "sealed", None, False),
+            "pending": ("google", None, None, True),
+            "slack": ("slack", "sealed", None, True),
+        }
+        engine = create_engine(_url(MIGRATION_DATABASE))
+        try:
+            with engine.begin() as connection:
+                for person in people.values():
+                    connection.execute(
+                        text(
+                            "INSERT INTO users (id, email, is_active, is_app_admin) VALUES (:id, :email, true, false)"
+                        ),
+                        {"id": person, "email": f"{person}@example.com"},
+                    )
+                for name, (provider, payload, token, enabled) in accounts.items():
+                    connection.execute(
+                        text(
+                            "INSERT INTO mcp_connections (id, user_id, scope, purpose, name, url, "
+                            "secret_key_version, account_email, is_enabled, auth_type, catalog_key, "
+                            "oauth_payload, auth_token) VALUES (:id, :user, 'user', 'account', :name, "
+                            "'https://example.com', 1, :email, :enabled, 'oauth', :provider, :payload, :token)"
+                        ),
+                        {
+                            "id": uuid4(),
+                            "user": people[name],
+                            "name": f"account-{name}",
+                            "email": f"{name}@example.com",
+                            "enabled": enabled,
+                            "provider": provider,
+                            "payload": payload,
+                            "token": token,
+                        },
+                    )
+            up = _alembic("upgrade", "0501_user_calendar_presence")
+            assert up.returncode == 0, up.stderr
+            later = uuid4()
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO users (id, email, is_active, is_app_admin) VALUES (:id, :email, true, false)"
+                    ),
+                    {"id": later, "email": f"{later}@example.com"},
+                )
+                shown = dict(
+                    connection.execute(
+                        text("SELECT id, calendar_presence FROM users WHERE id = ANY(:ids)"),
+                        {"ids": [*people.values(), later]},
+                    ).all()
+                )
+            assert set(shown) == {*people.values(), later}
+            assert all(value is False for value in shown.values())
+            again = _alembic("downgrade", "0500_user_statuses")
+            assert again.returncode == 0, again.stderr
+        finally:
+            engine.dispose()
+            top = _alembic("upgrade", "head")
+            assert top.returncode == 0, top.stderr
+
+
+def test_feishu_migration_ties_region_and_app_to_the_platform_and_guards_downgrade() -> None:
+    """The preview accepts a Feishu bot and surface, refuses a half-described one, and will not
+    downgrade over a customer's Feishu channel."""
+    result = _alembic("downgrade", "base")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("upgrade", "0513_feishu_channel")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    org_id, bot_id, plain_id, exposure_id = (uuid4() for _ in range(4))
+    bot = (
+        "INSERT INTO channel_bots (id, organization_id, platform, name, token_encrypted, "
+        "secret_key_version, is_active, webhook_mode, access_policy, feishu_region, "
+        "feishu_app_id, feishu_tenant_key) VALUES (:id, :org, :platform, 'bot', 'sealed', 1, true, true, '{}', "
+        ":region, :app, CASE WHEN :platform = 'feishu' THEN 't_cn' END)"
+    )
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(bot),
+                {
+                    "id": plain_id,
+                    "org": org_id,
+                    "platform": "telegram",
+                    "region": None,
+                    "app": None,
+                },
+            )
+            connection.execute(
+                text(bot),
+                {
+                    "id": bot_id,
+                    "org": org_id,
+                    "platform": "feishu",
+                    "region": "intl",
+                    "app": "cli_a1b2c3d4e5",
+                },
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO agent_exposures (id, organization_id, agent_id, surface, "
+                    "channel_bot_id, is_active) VALUES (:id, :org, :agent, 'feishu', :bot, true)"
+                ),
+                {"id": exposure_id, "org": org_id, "agent": uuid4(), "bot": bot_id},
+            )
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as connection:
+            assert inspect(connection).has_table("artifact_files")
+            assert (
+                connection.scalar(
+                    text("SELECT channel_bot_id FROM agent_exposures WHERE id = :id"),
+                    {"id": exposure_id},
+                )
+                == bot_id
+            )
+        for platform, region, app in (
+            ("feishu", None, "cli_a1b2c3d4e5"),
+            ("feishu", "eu", "cli_a1b2c3d4e5"),
+            ("feishu", "cn", None),
+            ("telegram", "cn", "cli_a1b2c3d4e5"),
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as connection:
+                connection.execute(text("SET LOCAL session_replication_role = replica"))
+                connection.execute(
+                    text(bot),
+                    {
+                        "id": uuid4(),
+                        "org": org_id,
+                        "platform": platform,
+                        "region": region,
+                        "app": app,
+                    },
+                )
+        refused = _alembic("downgrade", "0512_chat_source_rooms")
+        assert refused.returncode != 0
+        assert "delete the Feishu bots" in refused.stderr
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM agent_exposures WHERE id = :id"), {"id": exposure_id}
+            )
+            connection.execute(text("DELETE FROM channel_bots WHERE id = :id"), {"id": bot_id})
+        result = _alembic("downgrade", "0512_chat_source_rooms")
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as connection:
+            columns = set(
+                connection.scalars(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'channel_bots'"
+                    )
+                )
+            )
+            assert not columns & {"feishu_region", "feishu_app_id", "feishu_tenant_key"}
+            for table in ("feishu_card_receipts", "feishu_card_events"):
+                assert (
+                    connection.scalar(text("SELECT to_regclass(:table)"), {"table": table}) is None
+                )
+            assert connection.scalar(
+                text("SELECT 1 FROM channel_bots WHERE id = :id"), {"id": plain_id}
+            )
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()

@@ -5,12 +5,13 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { getErrorMessage } from "@/lib/api-error";
+import { ApiError, getErrorMessage } from "@/lib/api-error";
 import { useTenantGuard, useTenantId } from "@/hooks/use-organizations";
 import { apiClient } from "@/lib/api-client";
 import { invalidateSoon } from "@/lib/coalesced-invalidation";
 import { readConversation, readThrough } from "@/lib/offline/device-cache";
 import { qk } from "@/lib/query-keys";
+import type { MobilePushPreferences } from "@/lib/mobile/notifications";
 import { setUrlParam } from "@/lib/utils";
 import {
   useAgentSelectionStore,
@@ -163,6 +164,50 @@ function listParams(query: ConversationQuery): string {
   if (query.hideApi) params.set("hide_api", "true");
   if (query.workStatus) params.set("work_status", query.workStatus);
   return params.toString();
+}
+
+/** What a transcript read answers when the conversation is gone, not the caller's, or no id at all. */
+const UNREADABLE: ReadonlySet<number> = new Set([403, 404, 422]);
+
+/** A sidebar page can contain nothing but archived threads, API runs or older favourites. */
+export function useWidgetConversations(
+  userId: string | undefined,
+  prefs: MobilePushPreferences | undefined,
+) {
+  const org = useOrgStore((s) => s.activeOrgId);
+  const generation = useAuthStore((s) => s.sessionGeneration);
+  const enabled = !!userId && prefs?.hide_previews === false;
+  const muted = prefs?.muted_conversations ?? [];
+  const { data, isError } = useQuery<ConversationListResponse>({
+    queryKey: qk.conversations.widget(org, userId, generation, muted),
+    enabled,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const params = listParams({
+        ...DEFAULT_QUERY,
+        view: "active",
+        hideApi: true,
+        favouritesFirst: false,
+      });
+      const hidden = new Set(muted);
+      const items: Conversation[] = [];
+      // Only a page full of muted rows warrants another read. Bound the total
+      // work by the preference list, even if the server repeats a page.
+      let skip = 0;
+      do {
+        const page = await apiClient.get<ConversationListResponse>(
+          `/conversations?${params}&skip=${skip}`,
+          { signal, organizationId: org },
+        );
+        items.push(...page.items.filter((row) => !hidden.has(row.id)));
+        skip += page.items.length;
+        if (page.items.length < PAGE_SIZE || skip >= page.total) break;
+      } while (items.length < 2 && skip < hidden.size + 2);
+      return { items, total: items.length };
+    },
+  });
+  return enabled && !isError ? data?.items : undefined;
 }
 
 export function useConversations(query: Partial<ConversationQuery> = {}, enabled = true) {
@@ -410,11 +455,18 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
               },
               msgs.moved_thread_stubs ?? [],
             );
-          } catch {
+          } catch (error) {
             // The failure belongs to whoever asked. A refusal answering after
             // somebody else has signed in says nothing about the conversation they
             // are looking at, and clearing the id would close it under them.
             if (!stillCurrent() || !stillAddressed() || !stillSelected()) return;
+            // Only a refusal says the conversation is gone or not theirs. A request
+            // that failed or timed out says nothing about it: dropping the address
+            // then lost the link somebody followed and left them on an empty chat.
+            if (!(error instanceof ApiError && UNREADABLE.has(error.status))) {
+              setError(getErrorMessage(error, tErrors, t("failedFetchMessages")));
+              return;
+            }
             // The rejected address must not keep the page in its opening state.
             const address = new URL(window.location.href);
             address.searchParams.delete("id");
@@ -439,6 +491,9 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       scoped,
       tenant,
       stillSameTenant,
+      setError,
+      t,
+      tErrors,
     ],
   );
 
@@ -611,9 +666,8 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
           apiClient.get<ConversationMessagesResponse>(transcriptPath(id)),
         );
       } catch {
-        // The turn is saved whatever this read did; the transcript keeps what it
-        // shows, and the next saved turn reads it again.
-        return;
+        // Keep the transcript. A manual check reports the failure and offers another try.
+        return false;
       }
       if (
         ticket !== rereadRef.current ||
@@ -640,6 +694,19 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       const first = previousMessages[0];
       const keepsEarlier =
         first !== undefined && !page.items.some((message) => message.id === first.id);
+      // More came than one page holds: beside the old rows it would hide a gap that
+      // no paging back fills, so the newest page stands alone and pages back itself.
+      const known = new Set(previous.currentMessages.map((message) => message.id));
+      if (keepsEarlier && page.hasEarlier && !page.items.some((message) => known.has(message.id))) {
+        setCurrentMessages(
+          page.items,
+          response.cost,
+          true,
+          { conversationId: id, selectionVersion, accountId: startedAs ?? null, tenantId: tenant },
+          response.moved_thread_stubs ?? [],
+        );
+        return true;
+      }
       const merged = [
         ...new Map(
           [...previousMessages, ...page.items].map((message) => [message.id, message]),
@@ -652,6 +719,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         { conversationId: id, selectionVersion, accountId: startedAs ?? null, tenantId: tenant },
         response.moved_thread_stubs ?? [],
       );
+      return true;
     },
     [setCurrentMessages, conversationApi, tenant, stillSameTenant],
   );
@@ -748,7 +816,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
     async (conversationId: string, messageId: string): Promise<Conversation | null> => {
       const startedAs = useAuthStore.getState().user?.id;
       const startedIn = useOrgStore.getState().activeOrgId;
-      const startedAt = useConversationStore.getState().currentConversationId;
+      const startedAt = conversationApi.getState().currentConversationId;
       const sameReader = () =>
         stillSameAccount(startedAs) && useOrgStore.getState().activeOrgId === startedIn;
       try {
@@ -758,7 +826,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         if (!sameReader()) return null;
         await invalidateLists();
         if (!sameReader()) return null;
-        if (useConversationStore.getState().currentConversationId === startedAt) {
+        if (conversationApi.getState().currentConversationId === startedAt) {
           await selectConversation(fork.id);
         }
         if (!sameReader()) return null;
@@ -769,7 +837,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         return null;
       }
     },
-    [invalidateLists, selectConversation, t, tErrors],
+    [conversationApi, invalidateLists, selectConversation, t, tErrors],
   );
 
   const unarchiveConversation = useCallback(
@@ -834,9 +902,10 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
     [queryClient],
   );
 
-  /** Mark the open thread read without letting an older list or failed write revive its badge. */
+  /** Mark the open thread read without letting an older list or failed write revive its badge.
+   * `through` are the last messages shown, so one that lands meanwhile stays unread. */
   const markRead = useCallback(
-    async (id: string) => {
+    async (id: string, through?: string[]) => {
       const ticket = (readTickets.current.get(id) ?? 0) + 1;
       readTickets.current.set(id, ticket);
       const account = useAuthStore.getState().user?.id;
@@ -852,7 +921,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       });
       patchUnread(id, false);
       try {
-        await apiClient.post(`/conversations/${id}/read`, {});
+        await apiClient.post(`/conversations/${id}/read`, through?.length ? { through } : {});
         // A refresh can start while the write is pending and still see the old
         // read marker. Discard it once the committed marker is acknowledged.
         if (
@@ -862,6 +931,10 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         )
           return;
         invalidateSoon(queryClient, qk.projects.all());
+        // A room's unread count lives on the rooms list, not this one (#3902).
+        const org = useOrgStore.getState().activeOrgId;
+        invalidateSoon(queryClient, qk.rooms.list(org));
+        invalidateSoon(queryClient, qk.conversations.unreadCount(org));
         await queryClient.cancelQueries({
           predicate: (query) =>
             isConversationList(query.queryKey) && query.state.data !== undefined,
@@ -990,7 +1063,11 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         }
         toast.success(t("conversationDeleted"));
       } catch (err) {
-        const message = getErrorMessage(err, tErrors, t("failedDeleteConversation"));
+        const fallback = t("failedDeleteConversation");
+        const message =
+          err instanceof ApiError && err.status === 404
+            ? fallback
+            : getErrorMessage(err, tErrors, fallback);
         setError(message);
         toast.error(message);
       }
@@ -1066,6 +1143,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
     currentConversationId,
     currentMessages,
     isLoading,
+    isListLoading: listLoading,
     error,
     fetchConversations,
     /**

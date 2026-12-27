@@ -1,13 +1,17 @@
 import { BackgroundIcon } from "@/components/icons/product-icons";
 import {
+  Compass,
   FlaskConical,
   Activity,
   Bug,
   ChartNoAxesColumn,
   Building2,
+  CalendarClock,
+  Layers,
   LayoutDashboard,
   MessagesSquare,
   Plug,
+  Settings,
   ShieldCheck,
   UsersRound,
   type LucideIcon,
@@ -62,8 +66,9 @@ export type NavItem = {
    * A count beside the label: how much waits there. The inbox counts its open
    * items; Connections counts the connections needing attention - expired or
    * needing re-auth - so a broken one is visible before a run fails on it.
+   * Chats and rooms count what is unread in each.
    */
-  count?: "inbox" | "connectionHealth";
+  count?: "inbox" | "connectionHealth" | "chat" | "rooms";
 };
 
 /** The section hue a group carries - see "Section hues" in `globals.css`. */
@@ -87,14 +92,17 @@ export type NavGroup = {
 };
 
 export const NAV_GROUPS: NavGroup[] = [
-  // The fixed group: always shown, never pinned or unpinned. Everything below
-  // it is reached through a person's pins or the More panel.
+  // The first group has no heading in the sidebar or More panel.
   {
     labelKey: null,
     domain: "use",
     items: [
+      { labelKey: "overview", href: ROUTES.OVERVIEW, icon: Layers },
       { labelKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
-      { labelKey: "chat", href: ROUTES.CHAT, icon: MessageSquare },
+      { labelKey: "today", href: ROUTES.TODAY, icon: CalendarClock },
+      { labelKey: "chat", href: ROUTES.CHAT, icon: MessageSquare, count: "chat" },
+      { labelKey: "rooms", href: ROUTES.ROOM, icon: MessagesSquare, count: "rooms" },
+      { labelKey: "explore", href: ROUTES.EXPLORE, icon: Compass },
       {
         labelKey: "inbox",
         href: ROUTES.INBOX,
@@ -112,8 +120,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    // The pages an agent published. This entry is the route table's record of
-    // `/apps`; "All pages" is its one row.
+    // The pages an agent published, and the built-in Betty dashboard app
+    // (`/apps/betty`), which keeps its tables:view gate.
     labelKey: "apps",
     domain: "use",
     items: [
@@ -122,6 +130,18 @@ export const NAV_GROUPS: NavGroup[] = [
         href: ROUTES.ARTIFACTS,
         icon: PanelsTopLeft,
         permission: Perm.artifactsView,
+      },
+      {
+        labelKey: "marketplace",
+        href: ROUTES.MARKETPLACE,
+        icon: PanelsTopLeft,
+        permission: Perm.artifactsView,
+      },
+      {
+        labelKey: "betty",
+        href: ROUTES.BETTY_APP,
+        icon: ChartNoAxesColumn,
+        permission: Perm.tablesView,
       },
     ],
   },
@@ -171,12 +191,6 @@ export const NAV_GROUPS: NavGroup[] = [
         permission: Perm.runsView,
       },
       { labelKey: "backgroundWork", href: ROUTES.WORK, icon: BackgroundIcon },
-      {
-        labelKey: "betty",
-        href: ROUTES.BETTY,
-        icon: ChartNoAxesColumn,
-        permission: Perm.tablesView,
-      },
     ],
   },
   {
@@ -223,7 +237,10 @@ export const NAV_GROUPS: NavGroup[] = [
   // What the organization is connected to, in one place: the apps agents use,
   // with the lower-level channels, remote agents, vault and sandboxes behind an
   // Advanced tab (#connectors). Set up once, revisited rarely, so it lives in More
-  // until pinned.
+  // until pinned. Upstream 1.112 lists channels, remote agents, vault and
+  // sandboxes as entries of their own; the fork keeps the one entry, so a
+  // sub-page such as /connectors/vault stays a sub-page of Connectors and the
+  // backend navigation vocabulary stays aligned with this table.
   {
     labelKey: "connections",
     domain: "workspace",
@@ -255,6 +272,18 @@ export const NAV_GROUPS: NavGroup[] = [
     domain: "admin",
     adminOnly: true,
     items: [{ labelKey: "adminOverview", href: ROUTES.ADMIN, icon: ShieldCheck, tabbed: true }],
+  },
+];
+
+export const SETTINGS_NAVIGATION_ENTRY = "settings";
+
+/** Search Settings belongs to the role and deployment editors, outside the sidebar. */
+export const CONFIGURABLE_NAVIGATION_GROUPS: NavGroup[] = [
+  ...NAV_GROUPS.filter((group) => !group.adminOnly && !group.switcherOnly),
+  {
+    labelKey: "search",
+    domain: "use",
+    items: [{ labelKey: SETTINGS_NAVIGATION_ENTRY, href: ROUTES.SETTINGS_PROFILE, icon: Settings }],
   },
 ];
 

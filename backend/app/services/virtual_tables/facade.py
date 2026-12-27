@@ -1,15 +1,37 @@
 """The public face of Virtual Tables: one class, whatever surface calls it."""
 
+from app.services.virtual_tables.body import BodyOperations
+from app.services.virtual_tables.comments import CommentOperations
+from app.services.virtual_tables.drafts import DraftOperations
+from app.services.virtual_tables.fills import FillOperations
+from app.services.virtual_tables.imports import ImportOperations
+from app.services.virtual_tables.linked import LinkedFromOperations
 from app.services.virtual_tables.media import MediaOperations
+from app.services.virtual_tables.record_files import RecordFileOperations
 from app.services.virtual_tables.record_grants import RecordAccessOperations
 from app.services.virtual_tables.records import RecordOperations
 from app.services.virtual_tables.relations import RelationOperations
-from app.services.virtual_tables.table_views import TableViewOperations
+from app.services.virtual_tables.revisions import RevisionOperations
+from app.services.virtual_tables.sprint import SprintOperations
 from app.services.virtual_tables.tables import TableOperations
+from app.services.virtual_tables.viewers import ViewerOperations
 
 
 class VirtualTableService(
-    TableOperations, RecordOperations, MediaOperations, RecordAccessOperations, RelationOperations
+    TableOperations,
+    RevisionOperations,
+    DraftOperations,
+    FillOperations,
+    ImportOperations,
+    RecordOperations,
+    BodyOperations,
+    CommentOperations,
+    LinkedFromOperations,
+    MediaOperations,
+    RecordFileOperations,
+    RecordAccessOperations,
+    RelationOperations,
+    ViewerOperations,
 ):
     """Tables, schemas and records for the caller's organization.
 
@@ -41,8 +63,11 @@ class VirtualTableService(
     """
 
 
-class TableViewService(TableViewOperations):
-    """Saved table/kanban/list views over one table's records.
+class TableViewService(SprintOperations):
+    """Saved table, kanban, list, calendar and timeline views over one table's records,
+    the range reads a calendar and a timeline draw from (`read_calendar`,
+    `read_timeline`), and a sprint board's summary and completion (`read_sprint`,
+    `complete_sprint`).
 
     A sibling of `VirtualTableService` rather than a mixin folded into it: a view is
     not a table operation, it is a saved query layered over the record query the table

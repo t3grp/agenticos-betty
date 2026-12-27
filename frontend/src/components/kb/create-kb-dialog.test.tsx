@@ -25,7 +25,7 @@ const create = () => screen.getByRole("button", { name: "Create" });
 
 /** Unfold the settings the parser cards leave folded: chunking, OCR and images. */
 async function openIngestion() {
-  await userEvent.click(screen.getByRole("button", { name: "Chunking, OCR and images" }));
+  await userEvent.click(screen.getByRole("button", { name: "Chunking and parsing details" }));
 }
 
 /** The body of the one `POST /kb` the dialog made. */
@@ -36,7 +36,7 @@ function posted(): Record<string, unknown> {
 }
 
 describe("CreateKBDialog", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     // Every list this dialog reads is empty, except the one that is not a list:
     // `/rag/embedding-models` answers `{providers}`,
@@ -63,6 +63,10 @@ describe("CreateKBDialog", () => {
     });
     vi.mocked(apiClient.post).mockResolvedValue({ id: "kb-1", name: "Handbook" });
     render(<CreateKBDialog open onOpenChange={vi.fn()} />, { wrapper });
+    // A new base starts with pictures and scans read by a model, which waits for
+    // a model to be chosen; these tests are about the rest, so both go off.
+    await userEvent.click(screen.getByRole("switch", { name: "Describe images" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Read scanned pages (OCR)" }));
   });
 
   it("freezes the draft while creation is pending and restores editing after refusal", async () => {
@@ -121,11 +125,11 @@ describe("CreateKBDialog", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: /Docling/ }));
 
-    expect(screen.getByRole("button", { name: "Chunking, OCR and images" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Chunking and parsing details" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
-    expect(screen.getByLabelText("Docling connection")).toBeVisible();
+    expect(screen.getByLabelText("Parser server")).toBeVisible();
     // No connection is chosen yet, and the server refuses without one.
     expect(create()).toBeDisabled();
   });
@@ -160,7 +164,7 @@ describe("CreateKBDialog", () => {
     await userEvent.click(screen.getByRole("radio", { name: /Docling/ }));
     expect(create()).toBeDisabled();
 
-    await userEvent.click(screen.getByLabelText("Docling connection"));
+    await userEvent.click(screen.getByLabelText("Parser server"));
     await userEvent.click(await screen.findByRole("option", { name: /Docling box/ }));
 
     expect(create()).toBeEnabled();
@@ -182,7 +186,7 @@ describe("CreateKBDialog", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: /LlamaParse/ }));
 
-    expect(screen.getByRole("button", { name: "Chunking, OCR and images" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Chunking and parsing details" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
@@ -192,7 +196,7 @@ describe("CreateKBDialog", () => {
     "lets the details be folded away again under %s",
     async (parser) => {
       await userEvent.click(screen.getByRole("radio", { name: parser }));
-      const fold = screen.getByRole("button", { name: "Chunking, OCR and images" });
+      const fold = screen.getByRole("button", { name: "Chunking and parsing details" });
       expect(fold).toHaveAttribute("aria-expanded", "true");
 
       await userEvent.click(fold);
@@ -361,6 +365,8 @@ describe("a deployment-wide collection", () => {
     const choice = await screen.findByRole("switch", { name: /Every organization/ });
     await userEvent.click(choice);
     await userEvent.type(screen.getByLabelText("Name"), "App docs");
+    await userEvent.click(screen.getByRole("switch", { name: "Describe images" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Read scanned pages (OCR)" }));
 
     await userEvent.click(create());
 

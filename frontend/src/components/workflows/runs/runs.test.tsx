@@ -138,7 +138,15 @@ describe("StartRunDialog", () => {
         { id: "two", name: "Two", fields: [], sample: {} },
       ],
       liveFields: [
-        { name: "name", label: null, description: null, type: "text", required: true, options: [] },
+        {
+          name: "name",
+          label: null,
+          description: null,
+          type: "text",
+          required: true,
+          options: [],
+          from_link: "never",
+        },
       ],
     });
     await userEvent.click(screen.getByRole("combobox", { name: "Start from" }));
@@ -293,6 +301,7 @@ describe("StartRunDialog with declared fields", () => {
           required: true,
           description: null,
           options: [],
+          from_link: "never",
         },
       ],
     });
@@ -318,9 +327,26 @@ describe("StartRunDialog with declared fields", () => {
       required: true,
       description: "Who to write to",
       options: [],
+      from_link: "never",
     },
-    { name: "seats", label: null, type: "integer", required: true, description: null, options: [] },
-    { name: "price", label: null, type: "number", required: false, description: null, options: [] },
+    {
+      name: "seats",
+      label: null,
+      type: "integer",
+      required: true,
+      description: null,
+      options: [],
+      from_link: "never",
+    },
+    {
+      name: "price",
+      label: null,
+      type: "number",
+      required: false,
+      description: null,
+      options: [],
+      from_link: "never",
+    },
     {
       name: "urgent",
       label: null,
@@ -328,8 +354,17 @@ describe("StartRunDialog with declared fields", () => {
       required: true,
       description: "Page on-call",
       options: [],
+      from_link: "never",
     },
-    { name: "due", label: "Due", type: "date", required: false, description: null, options: [] },
+    {
+      name: "due",
+      label: "Due",
+      type: "date",
+      required: false,
+      description: null,
+      options: [],
+      from_link: "never",
+    },
     {
       name: "plan",
       label: "Plan",
@@ -337,6 +372,7 @@ describe("StartRunDialog with declared fields", () => {
       required: true,
       description: null,
       options: ["basic", "pro"],
+      from_link: "never",
     },
   ];
 
@@ -371,6 +407,75 @@ describe("StartRunDialog with declared fields", () => {
         plan: "pro",
       },
     });
+  });
+
+  const FILE_FIELDS: InputField[] = [
+    {
+      name: "contract",
+      label: "Contract",
+      type: "file",
+      required: true,
+      description: null,
+      options: [],
+      from_link: "never",
+    },
+    {
+      name: "annexes",
+      label: "Annexes",
+      type: "files",
+      required: false,
+      description: "Anything signed with it",
+      options: [],
+      from_link: "never",
+    },
+  ];
+
+  it("clears the native file selection when switching run mode", async () => {
+    mount({ testFields: FILE_FIELDS, liveFields: FILE_FIELDS, uploads: true });
+    const contract = screen.getByLabelText<HTMLInputElement>("Contract");
+    await userEvent.upload(contract, new File(["%PDF"], "c.pdf", { type: "application/pdf" }));
+    expect(contract.files).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Run" }));
+    await userEvent.click(screen.getByRole("option", { name: "Published version" }));
+
+    expect(screen.getByLabelText<HTMLInputElement>("Contract").files).toHaveLength(0);
+  });
+
+  it("takes the files a run starts with, a required one asked for", async () => {
+    const onStart = mount({ testFields: FILE_FIELDS, uploads: true });
+    const contract = screen.getByLabelText("Contract");
+    expect(contract).toHaveAttribute("type", "file");
+    expect(contract).not.toHaveAttribute("multiple");
+    expect(contract).toHaveAccessibleDescription(
+      "Documents, spreadsheets, text and images. The run keeps its own copy.",
+    );
+    const annexes = screen.getByLabelText(/Annexes/);
+    expect(annexes).toHaveAttribute("multiple");
+    expect(annexes).toHaveAccessibleDescription("Anything signed with it");
+
+    await userEvent.click(screen.getByRole("button", { name: "Start a run" }));
+    expect(onStart).not.toHaveBeenCalled();
+    expect(screen.getByText("Choose a file.")).toBeTruthy();
+
+    const pdf = new File(["%PDF"], "c.pdf", { type: "application/pdf" });
+    const notes = [new File(["a"], "a.txt"), new File(["b"], "b.txt")];
+    await userEvent.upload(contract, pdf);
+    await userEvent.upload(annexes, notes);
+    await userEvent.click(screen.getByRole("button", { name: "Start a run" }));
+    expect(onStart).toHaveBeenCalledWith({
+      mode: "test",
+      input: {},
+      files: { contract: [pdf], annexes: notes },
+    });
+  });
+
+  it("asks for no file where the dialog uploads none", async () => {
+    const onStart = mount({ testFields: FILE_FIELDS });
+    expect(screen.queryByLabelText("Contract")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Start a run" }));
+    expect(onStart).not.toHaveBeenCalled();
+    expect(screen.getByText("Add a file in the App's task first.")).toBeTruthy();
   });
 
   it("asks a real run for the published version's fields, not the draft's", async () => {

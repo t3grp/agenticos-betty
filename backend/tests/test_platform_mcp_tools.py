@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from collections.abc import AsyncIterator
 from typing import Any, ClassVar
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -14,7 +15,11 @@ from fastmcp.server.auth import AccessToken
 from pydantic import JsonValue
 
 from app.schemas.agent import PlatformToolGroup
-from app.services.platform_mcp import _unreachable, platform_tool_catalog
+from app.services.platform_mcp import (
+    _unreachable,
+    agent_platform_tool_catalog,
+    platform_tool_catalog,
+)
 from app.services.platform_mcp._api import PlatformApi
 from app.services.platform_mcp._oauth import PlatformOAuthProvider
 from app.services.platform_mcp._tools import platform_tools
@@ -362,6 +367,37 @@ CALLS: list[tuple[str, dict[str, Any], tuple[Any, ...]]] = [
     ),
     ("list_runs", {}, ("GET", "/runs", {"params": {"limit": 10, "skip": 0}})),
     ("get_run", {"run_id": str(RUN)}, ("GET", f"/runs/{RUN}", {})),
+    (
+        "report_run_outcome",
+        {"run_id": str(RUN), "label": "deal_won", "verdict": "good", "value": "1200.50"},
+        (
+            "POST",
+            f"/runs/{RUN}/outcomes",
+            {"json": {"label": "deal_won", "verdict": "good", "note": None, "value": "1200.50"}},
+        ),
+    ),
+    (
+        "report_run_outcome",
+        {
+            "run_id": str(RUN),
+            "label": "reply_bounced",
+            "verdict": "bad",
+            "note": "The address no longer exists",
+            "observed_at": "2026-12-09T10:00:00+00:00",
+        },
+        (
+            "POST",
+            f"/runs/{RUN}/outcomes",
+            {
+                "json": {
+                    "label": "reply_bounced",
+                    "verdict": "bad",
+                    "note": "The address no longer exists",
+                    "observed_at": "2026-12-09T10:00:00+00:00",
+                }
+            },
+        ),
+    ),
     ("get_spend", {}, ("GET", "/spend", {"params": {"days": 30}})),
     ("list_knowledge_bases", {}, ("GET", "/kb", {})),
     ("list_embedding_models", {}, ("GET", "/rag/embedding-models", {})),
@@ -705,6 +741,7 @@ CALLS.extend(
                         "mode": "real",
                         "input": {},
                         "entry_node_id": None,
+                        "notify_when_done": True,
                     }
                 },
             ),
@@ -862,6 +899,8 @@ async def test_each_tool_is_one_public_api_call(
         api.request.return_value = {"id": str(KB), "content": "body"}
     if tool == "list_embedding_models":
         api.request.return_value = {"providers": []}
+    if tool == "report_run_outcome":
+        api.request.return_value = {"id": str(KB), "run_id": str(RUN), "label": "deal_won"}
     await server.call_tool(tool, arguments)
 
     method, path, kwargs = call
@@ -1460,7 +1499,9 @@ class TestWhatNeverWaitsForApproval:
             and declared.name.split("_")[0] in {"delete", "discard", "publish", "end"}
         }
         assert {"delete_routine", "discard_agent_draft", "publish_inbox_finding"} <= irreversible
-        for name in ALWAYS_ASKS | CONDITIONAL_EXECUTION | irreversible:
+        # Tools scoped to a live agent workspace are absent from the external server.
+        public = {tool.name for tool in platform_tool_catalog()}
+        for name in (ALWAYS_ASKS | CONDITIONAL_EXECUTION | irreversible) & public:
             assert listed[name].destructive_hint is True, name
         for declared in platform_tool_catalog():
             if not declared.writes:
@@ -1478,7 +1519,7 @@ class TestWhatNeverWaitsForApproval:
         from app.services.platform_mcp._tools import ALWAYS_ASKS
 
         assert PLATFORM_ALWAYS_ASK_TOOLS == ALWAYS_ASKS
-        catalog = {tool.name: tool for tool in platform_tool_catalog()}
+        catalog = {tool.name: tool for tool in agent_platform_tool_catalog()}
         assert all(catalog[name].writes and catalog[name].always_asks for name in ALWAYS_ASKS)
         assert not catalog["add_virtual_table_record"].always_asks
 
@@ -1545,6 +1586,27 @@ class TestTheInProcessCall:
         )
         assert "it is not an empty result, so never report it as none" in error["hint"]
         assert "matching listing tool" in error["hint"]
+
+    @pytest.mark.parametrize(
+        ("method", "path"),
+        [
+            ("POST", "/workflows/prepare"),
+            ("PATCH", "/workflows/w/draft"),
+            ("GET", "/workflows/w/check"),
+        ],
+    )
+    async def test_graph_errors_give_authoring_guidance_instead_of_a_resource_lookup(
+        self, method: str, path: str
+    ) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(422, json={"error": {"code": "GRAPH_INVALID"}})
+
+        with pytest.raises(ToolError) as refused:
+            await _api(handler).request(method, path)
+        hint = json.loads(str(refused.value))["error"]["hint"]
+        assert "get_workflow_node" in hint and "schema_ref" in hint
+        assert "filters/0/value" in hint
+        assert "listing tool" not in hint
 
     async def test_an_unexpected_error_body_still_says_something(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -1638,13 +1700,19 @@ class TestTheCatalogTheBuilderLists:
         listed = await list_platform_mcp_tools()
         by_name = {item.name: item for item in listed.items}
 
-        assert listed.total == len(platform_tool_catalog()) == len(by_name)
+        assert listed.total == len(agent_platform_tool_catalog()) == len(by_name)
+        assert by_name["select_project_context"].writes is False
+        assert by_name["write_current_project_file"].always_asks is True
+        assert by_name["transfer_project_file"].waivable is True
         assert by_name["run_agent"].writes is True
         assert by_name["get_run"].writes is False
         assert by_name["create_task"].default_approval_free is True
         assert by_name["create_task"].conditional_approval is True
         assert by_name["create_task"].ungated is False
         assert by_name["update_virtual_table_schema"].always_asks is True
+        assert by_name["update_virtual_table_schema"].waivable is False
+        assert by_name["create_routine"].always_asks is True
+        assert by_name["create_routine"].waivable is True
         assert by_name["create_agent_draft"].conditional_approval is False
 
     async def test_the_api_behind_the_catalog_answers_nothing(self) -> None:
@@ -1683,6 +1751,7 @@ class TestConfiguredDrafts:
         assert spec["capabilities"] == [
             {"id": "ask_user"},
             {"id": "drafts"},
+            {"id": "knowledge", "approval": "required"},
             {
                 "id": "sandbox",
                 "config": {
@@ -2643,6 +2712,54 @@ async def test_routine_chat_mode_reaches_the_public_api(tool: str, server: FastM
         arguments["routine_id"] = str(RUN)
     await server.call_tool(tool, arguments)
     assert api.request.await_args.kwargs["json"]["chat_mode"] == "shared"
+
+
+class TestTheServerIsNamedForTheDeployment:
+    """What a connected client (Claude, Cursor) lists this server as."""
+
+    def test_it_is_the_product_until_told_otherwise(self) -> None:
+        from app.services.platform_mcp import build_platform_mcp
+
+        assert build_platform_mcp(MagicMock())[0].name == "AgenticOS"
+        assert build_platform_mcp(MagicMock(), name="Acme AI")[0].name == "Acme AI"
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("app_name", "served_as"), [(None, "AgenticOS"), ("Acme AI", "Acme AI")]
+    )
+    async def test_serving_reads_the_name_the_deployment_was_given(
+        self, app_name: str | None, served_as: str
+    ) -> None:
+        from contextlib import asynccontextmanager
+
+        from app.services import platform_mcp
+
+        @asynccontextmanager
+        async def no_database() -> AsyncIterator[MagicMock]:
+            yield MagicMock()
+
+        @asynccontextmanager
+        async def lifespan(_app: object) -> AsyncIterator[None]:
+            yield
+
+        starlette = MagicMock()
+        starlette.router.lifespan_context = lifespan
+        row = MagicMock(app_name=app_name) if app_name is not None else None
+        state = MagicMock()
+        with (
+            patch.object(platform_mcp, "get_db_context", no_database),
+            patch(
+                "app.services.deployment_settings.deployment_settings_repo.get",
+                new=AsyncMock(return_value=row),
+            ),
+            patch.object(
+                platform_mcp, "build_platform_mcp", return_value=(MagicMock(), starlette)
+            ) as build,
+        ):
+            async with platform_mcp.serve_platform_mcp(MagicMock(), state):
+                assert state.platform_mcp is starlette
+
+        assert build.call_args.kwargs == {"name": served_as}
 
 
 @pytest.mark.security

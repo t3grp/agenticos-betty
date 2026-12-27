@@ -10,9 +10,6 @@ const payloadSchema = z.record(z.string(), z.unknown());
 /** Betty withholds every count under this value, including zero. */
 export const SMALL_CELL = 5;
 
-/** The parity gap that gates row-level and owner-scoped views (M12, M16, M18). */
-export const GATED_ISSUE_URL = "https://github.com/t3grp/agenticos-betty/issues/100";
-
 export type AggregateRow = {
   country: string;
   slice: string;
@@ -22,12 +19,14 @@ export type AggregateRow = {
 };
 
 /**
- * One table cell. `text` is source data. `key` names a catalog entry the view translates.
+ * One table cell. `text` is source data. `key` names a catalog entry the view translates, and
+ * `iso` is a source date or timestamp the view formats.
  * `withheld` and `notRecorded` are the two states a count or a date can hold instead of a value.
  */
 export type AggregateCell =
   | { kind: "value"; text: string }
   | { kind: "key"; key: string }
+  | { kind: "date"; iso: string }
   | { kind: "withheld" }
   | { kind: "notRecorded" };
 
@@ -69,11 +68,6 @@ export function textValue(row: AggregateRow | undefined, field: string): string 
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-/** Panel states a parity module shows. `gated` links to #100, and `gap` says why the panel is not ported. */
-export type PanelStatus = "ported" | "partial" | "gap" | "gated";
-export type PanelReason =
-  "producer" | "narrative" | "score" | "substitution" | "gated" | "suppression" | "rowText";
-
 /** Rows grouped by their family (the `label` field), keyed by each row's `metric` field. */
 export function familyGroups(
   rows: readonly AggregateRow[],
@@ -95,7 +89,7 @@ export function countCell(row: AggregateRow | undefined): AggregateCell {
 
 /** A date from the source. A null date means the source recorded none, which is not a withheld value. */
 export function dateCell(text: string | null): AggregateCell {
-  return text === null ? { kind: "notRecorded" } : { kind: "value", text };
+  return text === null ? { kind: "notRecorded" } : { kind: "date", iso: text };
 }
 
 export function countTable(

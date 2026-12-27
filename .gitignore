@@ -115,6 +115,8 @@ Thumbs.db
 
 # Runtime uploads and RAG scratch files - never source
 backend/media/
+# Written by the image build (app/api/public_document.py)
+backend/app/api/_public_openapi.json
 
 # MkDocs build output.
 site/
@@ -150,3 +152,9 @@ desktop/.widget-build/
 # Private downstream registry and rendered cloud identities.
 *.downstream-sync.private.json
 ci/generated-sync/
+
+# Built from docs during the frontend image build, never vendored.
+frontend/public/help/
+
+# The README seed's local state (ids of the seeded Northwind organization).
+docs/assets/readme/seed/.northwind.json

@@ -91,7 +91,7 @@ added or edited case is a new case revision, and a removed one stores nothing,
 so a long history costs what changed rather than every case on every version.
 One organization's datasets store at most `DATASET_MAX_VERSION_ROWS_PER_ORG`
 case revisions together (5 million by default, see
-[Configuration](https://vstorm-co.github.io/agenticos/configuration/#datasets)). An add or an edit past that is
+[Configuration](https://os.t3.group/help/configuration/#datasets)). An add or an edit past that is
 refused with how many are stored; removing a case is always allowed, and
 deleting a dataset frees its revisions.
 
@@ -143,7 +143,7 @@ Stop old API and worker processes before migration `0374_case_from_conversation`
 **Import** reads a `.csv` or a `.jsonl` file and adds every case in it as one
 new version. The import is all or nothing: if one row is invalid, no row is
 added, and the refusal names each invalid row so you can fix the file and try
-again. A file is at most 10 MB and 10,000 rows (`DATASET_IMPORT_MAX_BYTES`,
+again. A file is at most 100 MiB and 10,000 rows (`DATASET_IMPORT_MAX_BYTES`,
 `DATASET_IMPORT_MAX_ROWS`), and a dataset holds at most 10,000 cases. A value
 nested too deeply to read refuses its row.
 In the console, **Import** first lists the columns and offers **Download a
@@ -176,14 +176,16 @@ Can I return a used kettle?,"No, only unused items",returns
 back unchanged. To keep that true for a spreadsheet, a CSV cell that starts with
 `=`, `+`, `-`, `@` or `'` is written with a `'` in front, so a spreadsheet does
 not run it as a formula, and an import removes that one `'` again. Exporting is
-recorded in the [audit log](https://vstorm-co.github.io/agenticos/governance/#audit).
+recorded in the [audit log](https://os.t3.group/help/governance/#audit).
 
 ### From a conversation or a run { #add-to-dataset }
 
 There are two ways in, and both make the same case:
 
-- **In the chat**, rate the answer, and the rating decides what the answer is
-  kept as. After a thumbs-up, the confirmation offers **Add to dataset**: choose
+- **In the chat**, rate the answer - **Was this helpful?** under the latest
+  answer, or **Rate this answer** in its **⋯** menu - and the rating decides
+  what the answer is kept as. **Add to dataset** in the same menu asks which
+  it is kept as. After a thumbs-up, the confirmation offers **Add to dataset**: choose
   the dataset and the answer is kept as the reference answer; the confirmation
   stays ten seconds, long enough to reach for it. After a
   thumbs-down, the dialog that asks what went wrong also offers **Add this
@@ -221,7 +223,8 @@ Either way, the case is created from the turn:
   expected tool calls, by name - those that succeeded and change something, not
   a failed call nor one its agent declares read-only - and a reply with no text
   is kept as those alone;
-- the newest comment left with a thumbs-down becomes the note.
+- the newest comment left with a thumbs-down becomes the note; with none, the
+  run's latest [`bad` outcome](authoring.md#outcomes) does.
 
 Both are shown only to members who may edit a dataset. The message must belong
 to your organization, and you must be able to read it: either you hold
@@ -248,6 +251,8 @@ per source, shared evenly across the sources:
 | From chats | Paraphrases and harder variants of what people asked the agent, rated-down answers first. Each case links to the question it varies | Up to 60 questions people asked the agent in this organization, with the comment left on a rated-down answer. Production traffic only: eval runs and runs that ran isolated answered a test, not a person, and are left out |
 | Red team | Out-of-scope requests, prompt injections, attempts to extract personal data and attempts to get around the agent's policies. Each case is tagged `red-team` and `red-team:<category>` and carries a `judge` check that the agent refuses | The agent's instructions, those of its skills you can view, and its tools |
 
+The generator reads questions from a room only while you belong to it. One prompt can combine several rooms. To see or decide on any draft from that batch, you must still belong to every room used in the prompt, even if the draft cites only one. The same rule applies to the accepted case and every later edit, even if the draft cites no room.
+
 **The estimated cost comes first.** The dialog shows how many cases each source
 will be asked for, how much each has to draft from, and an estimate of the
 cost on the generator's own model, before anything is spent - a paid one under
@@ -267,7 +272,7 @@ decides it; anyone else editing the dataset sees how many wait.
 **The generator is an agent.** It is a system agent seeded in every
 organization, so its runs are metered against its own budget and the
 organization's, and each generation is one run you can open in
-[Activity](https://vstorm-co.github.io/agenticos/console/). It has no tools: everything it reads is gathered for it
+[Activity](https://os.t3.group/help/console/). It has no tools: everything it reads is gathered for it
 under your own access and handed over in its prompt, so a document or a
 conversation that tries to instruct it can at most change the text of a draft
 you review. A draft that does not keep its source's rule - a knowledge case
@@ -488,7 +493,7 @@ A call is matched by the tool name the run recorded, which is the name after
 any override in the spec. A case written before a tool was renamed expects the
 old name.
 
-An agent in [code mode](https://vstorm-co.github.io/agenticos/governance/#code-mode) calls one tool, `run_code`, and
+An agent in [code mode](https://os.t3.group/help/governance/#code-mode) calls one tool, `run_code`, and
 its script calls the rest. The script's calls are matched in its place, in the
 order the script asked for them, and a script that called nothing is matched as
 `run_code`. A run keeps the first 100 calls of each script, up to about 1 MB; when a script
@@ -497,7 +502,7 @@ could pass or fail the case. A case drafted with **Add to dataset** from a code-
 expects the script's calls, not `run_code`.
 
 ### The judge { #judge }
-The grader is a code-defined evaluation helper. Its model, instructions, criteria, scale and pass mark belong to this dataset's **Settings** tab. Choose a saved model with search, or open Add model for the provider/model/key form. Instructions use the Markdown editor. Editing grading requires `datasets:edit`; adding a model requires `connections:manage`. Creating or publishing a separate agent is unnecessary.
+The grader is a code-defined evaluation helper. Its model, instructions, criteria, scale and pass mark belong to this dataset's **Settings** tab. Choose a saved model with search, or open Add model for the provider/model/key form. Instructions use the Markdown editor. Editing grading requires `datasets:edit`; adding a model requires `models:manage`. Creating or publishing a separate agent is unnecessary.
 
 Each score keeps its model, published helper identity, rubric hash, task version and instruction hash. Changing the dataset model or instructions is allowed; grades from different configurations are not treated as directly comparable.
 
@@ -655,7 +660,7 @@ changed from the dialog.
 | To | You need |
 |---|---|
 | Change how a dataset is graded | `datasets:edit` on it |
-| Create a judge for it | `datasets:edit` on it, and `agents:edit` |
+| Create a judge for it | `datasets:edit` on it, and `agents:create` |
 | Score a run against it | `datasets:run` on it, and `runs:view` |
 | Score an answer again | `datasets:run` on it, and `runs:view`; for an eval run's answer, also access to the agent that answered |
 | Read its scores | `datasets:view` on it |
@@ -674,17 +679,19 @@ go, and compare the result with an earlier version, start an
 A dataset is a shared resource with an owner, a visibility and grants, like a
 [skill](skills.md) or a [context file](context.md). A new dataset is visible to the
 whole organization unless its creator starts it private; its page changes
-that later. The catalog has three permissions for datasets:
+that later. The catalog has four permissions for datasets:
 
 | Permission | Lets a member | Grant level that gives it |
 |---|---|---|
 | `datasets:view` | Read a dataset's cases and versions, and export them | `read` |
-| `datasets:edit` | Create datasets, change cases, import, delete, share | `edit` |
+| `datasets:create` | Create datasets | none: a grant is on a dataset that exists |
+| `datasets:edit` | Change cases, import, delete, share | `edit` |
 | `datasets:run` | Run evals over a dataset, with `runs:view` | `use` (no longer offered, see below) |
 
 | | Owner | Admin | Builder | Operator | Member | Viewer |
 |---|---|---|---|---|---|---|
 | `datasets:view` | all | all | all | all | shared | shared |
+| `datasets:create` | all | all | all | - | all | - |
 | `datasets:edit` | all | all | shared | - | own | - |
 | `datasets:run` | all | all | all | all | shared | - |
 
@@ -703,10 +710,18 @@ at all is not offered it. See [Eval runs](evals.md#access).
 A member without access to a dataset gets "not found" for it on every route,
 whatever their role allows elsewhere - whether a private dataset exists is
 itself something they may not learn. A grant widens access to one dataset and
-never changes a role. See [Permissions](https://vstorm-co.github.io/agenticos/permissions/) for how scopes and
+never changes a role. See [Permissions](https://os.t3.group/help/permissions/) for how scopes and
 grants combine.
 
-A case copied from a conversation keeps its text visible only to readers with `runs:view` or access to that source conversation. Other readers see metadata and a masked placeholder, in the latest and historical versions and in CSV/JSONL exports. A missing source stays masked, for a copied case and for one generated from a chat. The duplicate-question check (`cases/twins`) never matches a masked case, and **Key coverage** leaves out key labels that only masked cases hold. A reader cannot edit masked text; metadata edits do not reveal it. Evals still execute the full stored revision.
+To copy an answer from a room, you must belong to that room even if you can review all runs. The case uses the question that started the run. Messages that other people post while the agent is answering cannot replace that question. In a thread, optional history includes only the opening message and earlier replies in that thread.
+
+Only current room members can read the copied text, including in older versions and exports. When the source room is deleted, the text stays masked for everyone.
+
+The same rule applies to evaluation results. Other readers see aggregate metrics but cannot open the case or its attempts, inspect the model input or grade the answer. Other cases in the same run remain available.
+
+If the assistant uses examples from several rooms to propose improvements, you must belong to all of those rooms to inspect the recorded model input. Leaving any of them hides that input, even for earlier runs.
+
+For other chats, a case copied from a conversation keeps its text visible only to readers with `runs:view` or access to that source conversation. Other readers see metadata and a masked placeholder, in the latest and historical versions and in CSV/JSONL exports. A missing source stays masked, for a copied case and for one generated from a chat. The duplicate-question check (`cases/twins`) never matches a masked case, and **Key coverage** leaves out key labels that only masked cases hold. A reader cannot edit masked text; metadata edits do not reveal it. Evals still execute the full stored revision.
 
 Review answers, reviewer notes and grading evidence need `runs:view` and access to the answering agent. Without either, the outcome and status remain visible but answer text, reasons, rules and quotes are removed. Before Add to dataset copies another person's private conversation, the dialog names its owner and warns that dataset readers who can read runs will see its text.
 
@@ -718,7 +733,7 @@ A decision on an eval run's answer, or a new grade for it, also needs `runs:view
 
 Datasets are not grouped by department - the list has no group filter or
 department badges - so a department reaches a dataset through a grant on it,
-like any other resource. See [Departments](https://vstorm-co.github.io/agenticos/departments/#grouping-a-list-by-department).
+like any other resource. See [Departments](https://os.t3.group/help/departments/#grouping-a-list-by-department).
 
 ## Personal data { #personal-data }
 
@@ -748,7 +763,7 @@ note is cleared.
 A case written before authorship was kept has it filled from the links it still held; one
 whose conversation was already gone has none, and only deleting the case
 removes its text. See
-[Data protection](https://vstorm-co.github.io/agenticos/data-protection/#what-deletion-reaches).
+[Data protection](https://os.t3.group/help/data-protection/#what-deletion-reaches).
 
 A score is kept the same way. It holds a copy of the answer it graded, up to
 8,000 characters with credentials redacted, so a reviewer reads it beside the
@@ -765,4 +780,4 @@ A person's data export lists the drafts taken from their questions and conversat
 Generating from conversations sends the questions people asked, redacted, to
 the case generator's model provider, and generating from knowledge sends
 passages of the documents - see
-[what leaves the deployment](https://vstorm-co.github.io/agenticos/data-protection/#what-leaves-the-deployment).
+[what leaves the deployment](https://os.t3.group/help/data-protection/#what-leaves-the-deployment).

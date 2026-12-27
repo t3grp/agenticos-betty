@@ -20,6 +20,7 @@ interface BridgeConfig {
   names: string[];
   initial?: unknown;
   actions?: boolean;
+  form?: boolean;
 }
 
 type Bindings = Record<string, unknown>;
@@ -30,6 +31,12 @@ interface Agenticos {
   run: (action: unknown, input?: unknown) => Promise<unknown>;
   onRun: (fn: (event: unknown) => void) => () => void;
   setAssistantContext: (details: unknown) => void;
+  submit: (values: unknown) => Promise<unknown>;
+  onTask: (fn: (task: unknown) => void) => () => void;
+  saveTask: (state: unknown, options?: { confirmed?: boolean }) => Promise<unknown>;
+  chooseFiles: (field: unknown, options?: { multiple?: boolean }) => Promise<unknown>;
+  removeFile: (id: unknown) => Promise<unknown>;
+  openFile: (id: unknown, options?: { download?: boolean }) => Promise<unknown>;
 }
 
 interface Parent {
@@ -91,7 +98,7 @@ function start(
   // A page whose platform script runs while it is still parsing, unless told otherwise -
   // or one that runs actions, which a page may start only once it has loaded.
   const page = {
-    readyState: options.readyState ?? (config.actions ? "complete" : "loading"),
+    readyState: options.readyState ?? (config.actions || config.form ? "complete" : "loading"),
   } as Document;
   bridge(stub, page, { n: "nonce-1", live: true, names: ["deals", "owners"], ...config });
   const load = () => {
@@ -390,6 +397,90 @@ describe("the artifact data bridge answered at load", () => {
   });
 });
 
+describe("the artifact form bridge", () => {
+  const sentAt = (parent: Parent, at = 0) =>
+    parent.postMessage.mock.calls.at(at)?.[0] as { type: string; n: string; id: string };
+
+  it("rejects at once and posts nothing where the page has no form", async () => {
+    for (const config of [{ form: false }, { actions: true }] as Partial<BridgeConfig>[]) {
+      const { agenticos, parent } = start({ live: false, ...config });
+      await expect(agenticos.submit({ name: "Ada" })).rejects.toThrow(/^unavailable$/);
+      expect(parent.postMessage).not.toHaveBeenCalled();
+    }
+    const orphan = start({ live: false, form: true }, { orphan: true });
+    await expect(orphan.agenticos.submit({ name: "Ada" })).rejects.toThrow(/^unavailable$/);
+  });
+
+  it("refuses values that are not an object, and a page still loading", async () => {
+    const { agenticos, parent } = start({ live: false, form: true });
+    await expect(agenticos.submit(["Ada"])).rejects.toThrow(/^invalid_input$/);
+    await expect(agenticos.submit(null)).rejects.toThrow(/^invalid_input$/);
+    const early = start({ live: false, form: true }, { readyState: "interactive" });
+    await expect(early.agenticos.submit({ name: "Ada" })).rejects.toThrow(/^not_ready$/);
+    expect(parent.postMessage).not.toHaveBeenCalled();
+    expect(early.parent.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("posts the values under the nonce and resolves once the parent says sent", async () => {
+    const { agenticos, parent, dispatch } = start({ live: false, form: true });
+    const pending = agenticos.submit({ name: "Ada" });
+    expect(parent.postMessage).toHaveBeenCalledWith(
+      { type: "agenticos:submit", n: "nonce-1", id: "s1", values: { name: "Ada" } },
+      "*",
+    );
+
+    dispatch({ type: "agenticos:submit-result", n: "nonce-1", id: "s1", status: "sent" });
+
+    await expect(pending).resolves.toEqual({ status: "sent" });
+  });
+
+  it("rejects with the parent's code and the fields the form named", async () => {
+    const { agenticos, parent, dispatch } = start({ live: false, form: true });
+    const pending = agenticos.submit({ seats: "3" });
+    const { id } = sentAt(parent);
+
+    dispatch({
+      type: "agenticos:submit-result",
+      n: "nonce-1",
+      id,
+      status: "invalid_input",
+      problems: [{ field: "seats", kind: "int_type" }],
+    });
+
+    const failure = await pending.catch((error: Error & { problems?: unknown }) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe("invalid_input");
+    expect((failure as { problems?: unknown }).problems).toEqual([
+      { field: "seats", kind: "int_type" },
+    ]);
+  });
+
+  it("hears only its parent, under its own nonce, about a request it made", async () => {
+    const { agenticos, parent, dispatch } = start({ live: false, form: true });
+    const pending = agenticos.submit({ name: "Ada" });
+    const { id } = sentAt(parent);
+    const settled = vi.fn();
+    void pending.then(settled, settled);
+
+    dispatch({ type: "agenticos:submit-result", n: "nonce-1", id, status: "sent" }, {});
+    dispatch({ type: "agenticos:submit-result", n: "other", id, status: "sent" });
+    dispatch({ type: "agenticos:submit-result", n: "nonce-1", id: "s9", status: "sent" });
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+
+    dispatch({ type: "agenticos:submit-result", n: "nonce-1", id, status: "rate_limited" });
+    await expect(pending).rejects.toThrow(/^rate_limited$/);
+  });
+
+  it("rejects when the values cannot be cloned to the parent", async () => {
+    const { agenticos, parent } = start({ live: false, form: true });
+    parent.postMessage.mockImplementation(() => {
+      throw new Error("DataCloneError");
+    });
+    await expect(agenticos.submit({ f: () => 1 })).rejects.toThrow(/^invalid_input$/);
+  });
+});
+
 describe("the artifact actions bridge", () => {
   const request = (parent: Parent, at = 0) =>
     parent.postMessage.mock.calls.at(at)?.[0] as {
@@ -477,6 +568,12 @@ describe("the artifact actions bridge", () => {
       error_message: null,
       paused: false,
       run_path: null,
+      task_id: null,
+      files: [],
+      delivering: false,
+      delivery_error: null,
+      questions: [],
+      results: [],
     });
     expect(seen).toHaveLength(2);
     expect(seen[0]).toMatchObject({
@@ -488,6 +585,47 @@ describe("the artifact actions bridge", () => {
     // Settled: a later event for it is ignored.
     dispatch(event(id, { event: "progress", status: "running" }));
     expect(seen).toHaveLength(2);
+  });
+
+  it("reads an agent's questions and presented files as plain values (#3898)", () => {
+    const { agenticos, dispatch, id } = started();
+    const seen: Record<string, unknown>[] = [];
+    agenticos.onRun((progress) => seen.push(progress as Record<string, unknown>));
+    dispatch(
+      event(id, {
+        event: "progress",
+        status: "awaiting_answer",
+        paused: true,
+        questions: [
+          {
+            question: "Which quarter?",
+            header: 3,
+            options: [{ label: "Q1", description: "Jan" }, null],
+            multi_select: true,
+          },
+          null,
+        ],
+        results: [{ id: 0, name: "summary.pdf", size: 12 }, "x"],
+      }),
+    );
+    expect(seen[0]).toMatchObject({
+      questions: [
+        {
+          question: "Which quarter?",
+          header: null,
+          options: [
+            { label: "Q1", description: "Jan" },
+            { label: "undefined", description: null },
+          ],
+          multi_select: true,
+        },
+        { question: "undefined", header: null, options: [], multi_select: false },
+      ],
+      results: [
+        { id: "0", name: "summary.pdf", size: 12 },
+        { id: "undefined", name: "undefined", size: 0 },
+      ],
+    });
   });
 
   it("settles a run the console stopped following, with its last projection", async () => {
@@ -689,5 +827,144 @@ describe("the explicit assistant context bridge", () => {
       run.agenticos.setAssistantContext({ summary: "Local only" });
       expect(run.parent.postMessage).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("the App task bridge", () => {
+  const sent = (parent: Parent) =>
+    parent.postMessage.mock.calls.map((call) => call[0] as Record<string, unknown>);
+  const reply = (id: string, rest: Record<string, unknown>) => ({
+    type: "agenticos:task-reply",
+    n: "nonce-1",
+    id,
+    ...rest,
+  });
+  const TASK = { id: "t-1", title: "ACME", inputs: [], results: [] };
+
+  it("hears of no task on a page that runs no actions, and asks nothing", async () => {
+    const { agenticos, parent } = start({ live: false, actions: false });
+    const seen: unknown[] = [];
+    agenticos.onTask((task) => seen.push(task));
+    expect(seen).toEqual([null]);
+    await expect(agenticos.saveTask({ a: 1 })).rejects.toThrow(/^unavailable$/);
+    await expect(agenticos.chooseFiles("source")).rejects.toThrow(/^unavailable$/);
+    expect(parent.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("says hello once, again after the page loads, and tells every listener the task", () => {
+    const { agenticos, parent, dispatch, load } = start(
+      { live: false, actions: true },
+      { readyState: "interactive" },
+    );
+    const first: unknown[] = [];
+    const second: unknown[] = [];
+    agenticos.onTask((task) => first.push(task));
+    agenticos.onTask((task) => second.push(task));
+    expect(sent(parent)).toEqual([{ type: "agenticos:task-hello", n: "nonce-1" }]);
+    load();
+    expect(sent(parent)).toHaveLength(2);
+    dispatch({ type: "agenticos:task", n: "nonce-1", task: TASK });
+    dispatch({ type: "agenticos:task", n: "other", task: { id: "x" } });
+    dispatch({ type: "agenticos:task", n: "nonce-1", task: TASK }, {});
+    expect(first).toEqual([TASK]);
+    // A late listener hears the last task at once; null clears it.
+    const late: unknown[] = [];
+    agenticos.onTask((task) => late.push(task));
+    dispatch({ type: "agenticos:task", n: "nonce-1", task: "not a task" });
+    expect(late).toEqual([TASK, null]);
+    expect(second).toEqual([TASK, null]);
+  });
+
+  it("asks for each operation under the nonce and settles on the console's reply", async () => {
+    const { agenticos, parent, dispatch } = start({ live: false, actions: true });
+    const saved = agenticos.saveTask({ margin: 12 }, { confirmed: true });
+    const chosen = agenticos.chooseFiles("source", { multiple: true });
+    const removed = agenticos.removeFile("f-1");
+    const opened = agenticos.openFile("f-2", { download: true });
+    expect(sent(parent)).toEqual([
+      {
+        type: "agenticos:task-request",
+        n: "nonce-1",
+        id: "t1",
+        op: "save",
+        state: { margin: 12 },
+        confirmed: true,
+      },
+      {
+        type: "agenticos:task-request",
+        n: "nonce-1",
+        id: "t2",
+        op: "choose",
+        field: "source",
+        multiple: true,
+      },
+      { type: "agenticos:task-request", n: "nonce-1", id: "t3", op: "remove", file: "f-1" },
+      {
+        type: "agenticos:task-request",
+        n: "nonce-1",
+        id: "t4",
+        op: "open",
+        file: "f-2",
+        download: true,
+      },
+    ]);
+    dispatch(reply("t1", { ok: true, value: { state_version: 2 } }));
+    dispatch(
+      reply("t2", {
+        ok: true,
+        value: [{ id: "f-9", name: "spec.pdf", content_type: "application/pdf", size: 8, x: 1 }],
+      }),
+    );
+    dispatch(reply("t3", { ok: false, reason: "read_only" }));
+    dispatch(reply("t4", { ok: false }));
+    await expect(saved).resolves.toEqual({ state_version: 2 });
+    await expect(chosen).resolves.toEqual([
+      { id: "f-9", name: "spec.pdf", content_type: "application/pdf", size: 8 },
+    ]);
+    await expect(removed).rejects.toThrow(/^read_only$/);
+    await expect(opened).rejects.toThrow(/^failed$/);
+  });
+
+  it("refuses what is not a request before posting, and ignores replies it did not ask for", async () => {
+    const { agenticos, parent, dispatch } = start({ live: false, actions: true });
+    await expect(agenticos.saveTask([1])).rejects.toThrow(/^invalid$/);
+    await expect(agenticos.chooseFiles("")).rejects.toThrow(/^invalid$/);
+    await expect(agenticos.removeFile(3)).rejects.toThrow(/^unknown_file$/);
+    await expect(agenticos.openFile(null)).rejects.toThrow(/^unknown_file$/);
+    expect(parent.postMessage).not.toHaveBeenCalled();
+    const early = start({ live: false, actions: true }, { readyState: "interactive" });
+    await expect(early.agenticos.saveTask({})).rejects.toThrow(/^not_ready$/);
+    parent.postMessage.mockImplementation(() => {
+      throw new Error("DataCloneError");
+    });
+    await expect(agenticos.saveTask({ f: 1 })).rejects.toThrow(/^invalid$/);
+    dispatch(reply("t9", { ok: true }));
+  });
+
+  it("resolves a task's run once its files are saved, with what it delivered", async () => {
+    const { agenticos, parent, dispatch } = start({ live: false, actions: true });
+    const pending = agenticos.run("Quote", { source: "f-1" });
+    const id = (sent(parent)[0] as { id: string }).id;
+    const event = (rest: Record<string, unknown>) => ({
+      type: "agenticos:run-event",
+      n: "nonce-1",
+      id,
+      event: "progress",
+      ...rest,
+    });
+    dispatch(event({ status: "succeeded", finished: true, delivering: true, task_id: "t-1" }));
+    dispatch(
+      event({
+        status: "succeeded",
+        finished: true,
+        task_id: "t-1",
+        files: [{ id: "d-1", name: "quote.xlsx", content_type: "application/zip", size: 9 }],
+      }),
+    );
+    await expect(pending).resolves.toMatchObject({
+      task_id: "t-1",
+      delivering: false,
+      files: [{ id: "d-1", name: "quote.xlsx", content_type: "application/zip", size: 9 }],
+    });
   });
 });

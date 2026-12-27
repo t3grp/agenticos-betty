@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Betty Dashboard</title>
+<!-- BOARDUI_CSS -->
+</head>
+<body class="bg-background-secondary-default font-sans text-text-primary">
+<div class="grid min-h-screen grid-cols-[250px_minmax(0,1fr)] max-[819px]:grid-cols-1">
+  <aside class="flex min-h-screen flex-col border-r border-border-button-default bg-background-primary-default px-4 py-5 max-[819px]:min-h-0 max-[819px]:border-r-0 max-[819px]:border-b max-[819px]:py-3">
+    <div class="flex items-center gap-3">
+      <span aria-hidden="true" class="flex size-9 items-center justify-center rounded-xl bg-accent-600 text-headline-bold text-text-white">B</span>
+      <div><h1 class="m-0 text-headline-bold text-text-primary">Betty</h1><p class="m-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">Workforce intelligence</p></div>
+    </div>
+    <details id="dashboard-menu" class="mt-8 max-[819px]:mt-3">
+      <summary class="hidden cursor-pointer rounded-lg bg-background-secondary-default px-3 py-2 text-body-medium max-[819px]:block">Workspace</summary>
+      <nav class="mt-3 grid gap-2 max-[819px]:mt-2" aria-label="Betty dashboard views">
+        <h2 class="mb-1 mt-2 px-2 text-caption-1-bold uppercase tracking-[0.12em] text-text-secondary max-[819px]:mt-0">Workspace</h2>
+        <a class="dashboard-nav-link rounded-lg px-3 py-2 text-body-medium text-text-primary hover:bg-background-secondary-default" href="#m1" data-dashboard-view="m1"><span aria-hidden="true" class="mr-2 text-accent-700">◆</span>Overview</a>
+        <a class="dashboard-nav-link rounded-lg px-3 py-2 text-body-medium text-text-primary hover:bg-background-secondary-default" href="#landscape" data-dashboard-view="landscape"><span aria-hidden="true" class="mr-2 text-accent-700">▤</span>Talent Landscape</a>
+        <a class="dashboard-nav-link rounded-lg px-3 py-2 text-body-medium text-text-primary hover:bg-background-secondary-default" href="#data-sources" data-dashboard-view="data-sources"><span aria-hidden="true" class="mr-2 text-accent-700">◌</span>Data Sources</a>
+      </nav>
+    </details>
+  </aside>
+  <main class="min-w-0 px-6 py-6 max-[819px]:px-3 max-[819px]:py-4">
+    <header class="mb-5 flex items-center justify-between gap-4">
+      <p class="m-0 text-caption-1-regular text-text-secondary">Workspace / <span id="dashboard-active-view" class="font-semibold text-text-primary">Overview</span></p>
+    </header>
+    <fieldset id="dashboard-scope" class="mb-5 flex flex-wrap items-end gap-3 rounded-xl border border-border-button-default bg-background-primary-default p-3 max-[819px]:grid max-[819px]:grid-cols-1" aria-label="Dashboard scope">
+      <legend class="sr-only">Scope</legend>
+      <label id="dashboard-country-label" for="dashboard-country" class="grid min-w-[180px] gap-1 text-caption-1-semibold text-text-secondary max-[819px]:min-w-0">Country
+        <select id="dashboard-country" aria-label="Country" class="min-h-10 rounded-lg border border-border-button-default bg-background-primary-default px-3 text-body-medium text-text-primary">
+          <option value="SG">Singapore</option><option value="TH">Thailand</option><option value="MY">Malaysia</option><option value="ID">Indonesia</option>
+        </select>
+      </label>
+      <label id="dashboard-sector-label" for="dashboard-sector" class="min-w-[180px] gap-1 text-caption-1-semibold text-text-secondary max-[819px]:min-w-0">Sector
+        <select id="dashboard-sector" aria-label="Sector" class="min-h-10 rounded-lg border border-border-button-default bg-background-primary-default px-3 text-body-medium text-text-primary">
+          <option value="all">All clusters</option><option value="hps">H&amp;PS</option><option value="mnc">MNC Clients</option><option value="big">Banking-Insurance-GLC</option>
+        </select>
+      </label>
+    </fieldset>
+    <p id="dashboard-message" class="mb-4 rounded-lg border-l-4 border-accent-600 bg-background-primary-default px-3 py-2 text-body-regular text-text-secondary" role="status" hidden></p>
+    <div id="dashboard-view-host" aria-label="Selected view"></div>
+    <p class="mt-8 border-t border-border-table pt-3 text-caption-1-regular text-text-secondary">Aggregate summary. Full Betty dashboard: <a class="font-semibold text-accent-700 underline" href="/betty">/betty</a></p>
+  </main>
+</div>
+
+<!-- BOARDUI_JS -->
+<script data-view-factory="m1">
+window.__bettyDashboardViewFactories = window.__bettyDashboardViewFactories || {};
+window.__bettyDashboardViewFactories["m1"] = function(document, window, agenticos, host) {
+var COUNTRIES = { SG: "Singapore", TH: "Thailand", MY: "Malaysia", ID: "Indonesia" };
+var number = new Intl.NumberFormat("en");
+
+function bindingError(data, name) {
+  var binding = data && data[name];
+  if (!binding) return name + " binding is missing";
+  if (binding.status !== "ok") return name + " binding is " + (binding.status || "missing a status");
+  if (binding.truncated === true || binding.count > 1000) return name + " binding is truncated at its 1,000-record limit";
+  if (!Array.isArray(binding.records)) return name + " binding has no records";
+  return "";
+}
+
+function countLabel(value, label) {
+  if (value === null) return "Withheld (<5)";
+  var count = Number(value);
+  if (!Number.isFinite(count) || count < 0) throw new Error(label + " is not a non-negative number");
+  if (count >= 1 && count < 5) return "Withheld (<5)";
+  return number.format(count);
+}
+
+function refreshLabel(value) {
+  if (!value) return "Not recorded";
+  var date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString("en-SG", { timeZone: "Asia/Singapore", dateStyle: "medium", timeStyle: "short" }) + " SGT";
+}
+
+function computeView(data, scope) {
+  var countryCode = scope && scope.country;
+  if (!COUNTRIES[countryCode]) return { error: "Choose a supported country." };
+  var error = bindingError(data, "scope_rollup");
+  if (error) return { error: error + "." };
+  var rows = data.scope_rollup.records.filter(function (row) {
+    return row && String(row.country_code).toUpperCase() === countryCode;
+  });
+  if (rows.length !== 1) return { error: "Expected one " + countryCode + " row in the scope table, found " + rows.length + "." };
+  var row = rows[0];
+  var countLabels = ["Source headcount", "In-scope headcount", "Excluded headcount"];
+  var counts = [row.source_headcount, row.scoped_headcount, row.excluded_headcount].map(function (value, index) {
+    if (value === null) return null;
+    var count = Number(value);
+    if (!Number.isFinite(count) || count < 0) throw new Error(countLabels[index] + " is not a non-negative number");
+    return count;
+  });
+  if (counts.some(function (value) {
+    if (value === null) return true;
+    var count = Number(value);
+    return Number.isFinite(count) && count >= 1 && count < 5;
+  })) counts = [null, null, null];
+  return {
+    country: String(row.country || COUNTRIES[countryCode]),
+    source: counts[0],
+    scoped: counts[1],
+    excluded: counts[2],
+    refreshedAt: row.refreshed_at
+  };
+}
+(function () {
+  function fail(message) {
+    window.BettyBoardUI.render(host, "m1", { state: "error", message: message });
+  }
+
+  function render(data, scope) {
+    try {
+      var view = computeView(data, scope);
+      if (view.error) return fail("Executive data unavailable: " + view.error);
+      window.BettyBoardUI.render(host, "m1", {
+        state: "ready",
+        country: view.country,
+        counts: {
+          source: countLabel(view.source, "Source headcount"),
+          scoped: countLabel(view.scoped, "In-scope headcount"),
+          excluded: countLabel(view.excluded, "Excluded headcount")
+        },
+        footer: "Source: AgenticOS Tables. Scope table refreshed " + refreshLabel(view.refreshedAt) + "."
+      });
+    } catch (error) {
+      fail("Executive data unavailable: " + (error && error.message ? error.message : "invalid aggregate data") + ".");
+    }
+  }
+
+  if (!agenticos || typeof agenticos.onReady !== "function") {
+    fail("This page needs the BettyOS App data bridge.");
+  } else {
+    agenticos.onReady(render);
+  }
+})();
+};
+</script>
+<script data-view-factory="landscape">
+window.__bettyDashboardViewFactories = window.__bettyDashboardViewFactories || {};
+window.__bettyDashboardViewFactories["landscape"] = function(document, window, agenticos, host) {
+
+var BINDINGS = {
+  metrics: ["country_code", "sector", "table_name", "count"],
+  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"],
+  composition: ["country_code", "sector", "country_rows", "service_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"]
+};
+var COUNTRIES = { SG: "Singapore", TH: "Thailand", MY: "Malaysia", ID: "Indonesia" };
+var SECTORS = { all: "All clusters", hps: "H&PS", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
+var METRIC_NAMES = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
+var COMPOSITION_SECTIONS = [
+  { key: "country_rows", title: "Country snapshot", note: "Source snapshot; its stored headcount is independent of the metric rollup.", columns: [{ key: "country_code", label: "Country code" }, { key: "country", label: "Country" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Share (%)", format: "share" }, { key: "status", label: "Status" }] },
+  { key: "service_rows", title: "Service lines (top five)", note: "Source shares use the full denominator before the top-five limit and may sum below 100%.", columns: [{ key: "service_line", label: "Service line" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
+  { key: "worker_type_rows", title: "Worker types", columns: [{ key: "worker_type", label: "Worker type" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "rent_signal_count", label: "Rent signal count", format: "count" }] },
+  { key: "role_family_rows", title: "Role families", note: "Country-name values are excluded by the source query.", columns: [{ key: "role_family", label: "Role family" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
+  { key: "job_family_group_rows", title: "Job family groups", note: "Separate source breakdown from the job-family link view above.", columns: [{ key: "label", label: "Job family group" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] }
+];
+
+function numeric(value, label) {
+  if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) || Number(value) < 0) {
+    throw new Error(label + " is not a non-negative number");
+  }
+  return Number(value);
+}
+
+function optionalCount(value, label) {
+  return value === null ? null : numeric(value, label);
+}
+
+function countIsWithheld(value) {
+  return value === null || (value >= 1 && value < 5);
+}
+
+function sumLinks(rows, predicate) {
+  var sum = 0;
+  var unknown = false;
+  rows.forEach(function (link) {
+    if (!predicate || predicate(link)) {
+      if (link.count === null) unknown = true;
+      else sum += link.count;
+    }
+  });
+  return unknown ? null : sum;
+}
+
+function withholdSuppressedOtherLinks(rows, sourceOther, targetOther) {
+  return rows.map(function (link) {
+    var hiddenSource = link.source.startsWith("Other") && countIsWithheld(sourceOther);
+    var hiddenTarget = link.target.startsWith("Other") && countIsWithheld(targetOther);
+    return hiddenSource || hiddenTarget ? { source: link.source, target: link.target, count: null } : link;
+  });
+}
+
+function withholdSmallLinkCounts(rows) {
+  return rows.map(function (link) {
+    return countIsWithheld(link.count) ? { source: link.source, target: link.target, count: null } : link;
+  });
+}
+
+function withholdLinkCounts(rows) {
+  return rows.map(function (link) {
+    return { source: link.source, target: link.target, count: null };
+  });
+}
+
+function links(value, label) {
+  var parsed = value;
+  if (typeof parsed === "string") {
+    try { parsed = JSON.parse(parsed); } catch (_) { throw new Error(label + " is not valid JSON"); }
+  }
+  if (!Array.isArray(parsed)) throw new Error(label + " is not an array");
+  return parsed.map(function (item, index) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(label + " row " + index + " is invalid");
+    if (typeof item.source !== "string" || typeof item.target !== "string" || !item.source.trim() || !item.target.trim()) {
+      throw new Error(label + " row " + index + " has no source or target");
+    }
+    return { source: item.source, target: item.target, count: optionalCount(item.count, label + " row " + index + " count") };
+  });
+}
+
+function sourceRows(value, label, columns) {
+  var parsed = value;
+  if (typeof parsed === "string") {
+    try { parsed = JSON.parse(parsed); } catch (_) { throw new Error(label + " is not valid JSON"); }
+  }
+  if (!Array.isArray(parsed)) throw new Error(label + " is not an array");
+  return parsed.map(function (row, index) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error(label + " row " + index + " is invalid");
+    columns.forEach(function (column) {
+      if (!Object.hasOwn(row, column.key)) throw new Error(label + " row " + index + " is missing " + column.key);
+      var isCount = column.format === "count" || column.format === "share";
+      if (isCount && row[column.key] !== null) numeric(row[column.key], label + " row " + index + " " + column.key);
+      if (column.format === "boolean" && typeof row[column.key] !== "boolean") {
+        throw new Error(label + " row " + index + " requires_human_review is not boolean");
+      }
+      if (!isCount && column.format !== "boolean" && row[column.key] !== null && typeof row[column.key] !== "string") {
+        throw new Error(label + " row " + index + " " + column.key + " is not text");
+      }
+    });
+    return row;
+  });
+}
+
+function compositionRowHasWithheldValue(row, columns) {
+  return columns.some(function (column) {
+    var value = row[column.key];
+    if (column.format === "count") return countIsWithheld(value);
+    return column.format === "share" && value === null;
+  });
+}
+
+function serviceRowsHideSmallRemainder(slice, countryMetrics) {
+  var serviceSection = COMPOSITION_SECTIONS.find(function (section) { return section.key === "service_rows"; });
+  var rows = sourceRows(slice.service_rows, "Composition service_rows", serviceSection.columns);
+  if (rows.length !== 5) return false;
+  var peopleRows = countryMetrics.filter(function (row) {
+    return row && row.sector === slice.sector && row.table_name === "people";
+  });
+  if (peopleRows.length !== 1) return true;
+  var sliceHeadcount = optionalCount(peopleRows[0].count, "People count");
+  if (countIsWithheld(sliceHeadcount)) return true;
+  var visibleHeadcount = rows.reduce(function (sum, row) { return sum + row.headcount; }, 0);
+  var hiddenRemainder = sliceHeadcount - visibleHeadcount;
+  return hiddenRemainder >= 1 && hiddenRemainder < 5;
+}
+
+function withholdCompositionValues(rows, columns) {
+  return rows.map(function (row) {
+    var withheld = Object.assign({}, row);
+    columns.forEach(function (column) {
+      if (column.format === "count" || column.format === "share") withheld[column.key] = null;
+    });
+    return withheld;
+  });
+}
+
+function bindingError(data, name) {
+  var binding = data && data[name];
+  if (!binding) return name + " binding is missing";
+  if (binding.status !== "ok") return name + " binding is " + (binding.status || "missing a status");
+  if (binding.truncated === true || binding.count > 1000) return name + " binding is truncated at its 1,000-record limit";
+  if (!Array.isArray(binding.records)) return name + " binding has no records";
+  return "";
+}
+
+function computeView(data, country, sector) {
+  if (!COUNTRIES[country]) return { error: "Choose a supported country." };
+  if (!SECTORS[sector]) return { error: "Choose a supported sector." };
+  var metricError = bindingError(data, "metrics");
+  var familyError = bindingError(data, "job_family");
+  var compositionError = bindingError(data, "composition");
+  if (metricError || familyError || compositionError) return { error: [metricError, familyError, compositionError].filter(Boolean).join("; ") + "." };
+
+  var countryMetrics = data.metrics.records.filter(function (row) {
+    return row && row.country_code === country;
+  });
+  var metrics = countryMetrics.filter(function (row) { return row.sector === sector; });
+  if (!metrics.length) return { error: "No metrics are available for " + country + " · " + sector + "." };
+  var withheldMetricNames = Object.create(null);
+  countryMetrics.forEach(function (row) {
+    if (!METRIC_NAMES.includes(row.table_name)) return;
+    var count = optionalCount(row.count, row.table_name + " count");
+    if (countIsWithheld(count)) withheldMetricNames[row.table_name] = true;
+  });
+  var metricMap = Object.create(null);
+  metrics.forEach(function (row) {
+    if (!METRIC_NAMES.includes(row.table_name) || Object.hasOwn(metricMap, row.table_name)) throw new Error("Metrics contain an unknown or duplicate source name");
+    var count = optionalCount(row.count, row.table_name + " count");
+    metricMap[row.table_name] = withheldMetricNames[row.table_name] ? null : count;
+  });
+  if (METRIC_NAMES.some(function (name) { return !Object.hasOwn(metricMap, name); })) {
+    return { error: "The metrics slice is incomplete for " + country + " · " + sector + "." };
+  }
+
+  var familyRows = data.job_family.records.filter(function (row) {
+    return row && row.country_code === country && row.sector === sector;
+  });
+  if (familyRows.length !== 1) return { error: "Expected one job-family slice for " + country + " · " + sector + ", found " + familyRows.length + "." };
+  var compositionRows = data.composition.records.filter(function (row) {
+    return row && row.country_code === country && row.sector === sector;
+  });
+  if (compositionRows.length !== 1) return { error: "Expected one composition slice for " + country + " · " + sector + ", found " + compositionRows.length + "." };
+  var composition = compositionRows[0];
+  var compositionSections = COMPOSITION_SECTIONS.map(function (section) {
+    if (!Object.hasOwn(composition, section.key)) throw new Error("Composition " + section.key + " is missing");
+    return { key: section.key, title: section.title, note: section.note || "", columns: section.columns, rows: sourceRows(composition[section.key], "Composition " + section.key, section.columns) };
+  });
+  var privacyCompositionKeys = ["country_rows", "service_rows", "worker_type_rows", "role_family_rows", "job_family_group_rows"];
+  var countryCompositionRows = data.composition.records.filter(function (row) {
+    return row && row.country_code === country;
+  });
+  var compositionWithheld = countryCompositionRows.some(function (countryComposition) {
+    var rowHasWithheldValue = COMPOSITION_SECTIONS.some(function (section) {
+      if (!privacyCompositionKeys.includes(section.key)) return false;
+      if (!Object.hasOwn(countryComposition, section.key)) throw new Error("Composition " + section.key + " is missing");
+      return sourceRows(countryComposition[section.key], "Composition " + section.key, section.columns).some(function (row) {
+        return compositionRowHasWithheldValue(row, section.columns);
+      });
+    });
+    return rowHasWithheldValue || serviceRowsHideSmallRemainder(countryComposition, countryMetrics);
+  });
+  if (compositionWithheld) {
+    // Mask every sector slice and related table so no withheld value can be recovered by subtraction.
+    compositionSections = compositionSections.map(function (section) {
+      return privacyCompositionKeys.includes(section.key)
+        ? { key: section.key, title: section.title, note: section.note, columns: section.columns, rows: withholdCompositionValues(section.rows, section.columns) }
+        : section;
+    });
+  }
+  var row = familyRows[0];
+  if (typeof row.partial !== "boolean") throw new Error("job-family partial is not a boolean");
+  var total = optionalCount(row.total, "job-family total");
+  var groupLinks = links(row.group_to_family, "group-to-family links");
+  var profileLinks = links(row.family_to_profile, "family-to-profile links");
+  var otherGroup = optionalCount(row.other_group_count, "Other group count");
+  var otherFamily = optionalCount(row.other_family_count, "Other family count");
+  var otherProfile = optionalCount(row.other_profile_count, "Other profile count");
+  var groupSum = sumLinks(groupLinks);
+  var profileSum = sumLinks(profileLinks);
+  if (total !== null && ((groupSum !== null && groupSum !== total) || (profileSum !== null && profileSum !== total))) {
+    return { error: "Job-family link totals do not match the slice total." };
+  }
+  if (total !== null && [otherGroup, otherFamily, otherProfile].some(function (count) { return count !== null && count > total; })) {
+    return { error: "An Other count exceeds the slice total." };
+  }
+  var linkedOtherGroup = sumLinks(groupLinks, function (link) { return link.source.startsWith("Other"); });
+  var linkedOtherFamily = sumLinks(groupLinks, function (link) { return link.target.startsWith("Other"); });
+  var linkedOtherFamilyProfiles = sumLinks(profileLinks, function (link) { return link.source.startsWith("Other"); });
+  var linkedOtherProfile = sumLinks(profileLinks, function (link) { return link.target.startsWith("Other"); });
+  if ((otherGroup !== null && linkedOtherGroup !== null && linkedOtherGroup !== otherGroup) ||
+      (otherFamily !== null && linkedOtherFamily !== null && linkedOtherFamily !== otherFamily) ||
+      (otherFamily !== null && linkedOtherFamilyProfiles !== null && linkedOtherFamilyProfiles !== otherFamily) ||
+      (otherProfile !== null && linkedOtherProfile !== null && linkedOtherProfile !== otherProfile)) {
+    return { error: "Job-family Other counters do not match their link buckets." };
+  }
+  var familyDetailsWithheld = groupLinks.concat(profileLinks).some(function (link) { return countIsWithheld(link.count); }) ||
+    [otherGroup, otherFamily, otherProfile].some(countIsWithheld);
+  groupLinks = withholdSuppressedOtherLinks(groupLinks, otherGroup, otherFamily);
+  profileLinks = withholdSuppressedOtherLinks(profileLinks, otherFamily, otherProfile);
+  groupLinks = withholdSmallLinkCounts(groupLinks);
+  profileLinks = withholdSmallLinkCounts(profileLinks);
+  if (familyDetailsWithheld) {
+    total = null;
+    otherGroup = null;
+    otherFamily = null;
+    otherProfile = null;
+    groupLinks = withholdLinkCounts(groupLinks);
+    profileLinks = withholdLinkCounts(profileLinks);
+  }
+
+  return {
+    country: country,
+    countryName: COUNTRIES[country],
+    sector: sector,
+    sectorName: SECTORS[sector],
+    metrics: METRIC_NAMES.map(function (name) { return { name: name, count: metricMap[name] }; }),
+    total: total,
+    groupLinks: groupLinks,
+    profileLinks: profileLinks,
+    otherGroup: otherGroup,
+    otherFamily: otherFamily,
+    otherProfile: otherProfile,
+    partial: row.partial,
+    compositionSections: compositionSections
+  };
+}
+
+(function () {
+  var country = "SG";
+  var sector = "all";
+  var data;
+  var number = new Intl.NumberFormat("en");
+  var metricLabels = { people: "People", skills: "Skills", person_skills: "Person skills", learning_enrolments: "Learning enrolments", job_postings: "Job postings", market_trends: "Market trends" };
+
+  function fail(message) {
+    window.BettyBoardUI.render(host, "landscape", { state: "error", message: message });
+  }
+
+  function formatCount(value) {
+    var count = Number(value);
+    if (value === null || (count >= 1 && count < 5)) return "Withheld (<5)";
+    return number.format(count);
+  }
+
+  function formatAggregate(value) {
+    return formatCount(value);
+  }
+
+  function formatShare(value, row) {
+    var share = Number(value);
+    var rowCountHidden = row && ["headcount", "count"].some(function (key) {
+      return Object.hasOwn(row, key) && (row[key] === null || (Number(row[key]) >= 1 && Number(row[key]) < 5));
+    });
+    if (value === null || rowCountHidden) return "Withheld (<5)";
+    return number.format(share);
+  }
+
+  function formattedLinks(rows) {
+    return rows.map(function (link) {
+      return { source: link.source, target: link.target, count: formatCount(link.count) };
+    });
+  }
+
+  function displayValue(value) {
+    return value === null || value === undefined ? "Not available" : String(value);
+  }
+
+  function formattedComposition(sections) {
+    return sections.map(function (section) {
+      return {
+        key: section.key,
+        title: section.title,
+        note: section.note,
+        columns: section.columns,
+        rows: section.rows.map(function (row) {
+          return section.columns.map(function (column) {
+            if (column.format === "count") return formatCount(row[column.key]);
+            if (column.format === "share") return formatShare(row[column.key], row);
+            return displayValue(row[column.key]);
+          });
+        })
+      };
+    });
+  }
+
+  function render() {
+    if (!data) return;
+    try {
+      var view = computeView(data, country, sector);
+      if (view.error) return fail("Landscape data unavailable: " + view.error);
+      window.BettyBoardUI.render(host, "landscape", {
+        state: "ready",
+        countryName: view.countryName,
+        sectorName: view.sectorName,
+        metrics: view.metrics.map(function (metric) {
+          return { label: metricLabels[metric.name], count: formatCount(metric.count) };
+        }),
+        total: formatAggregate(view.total),
+        groupLinks: formattedLinks(view.groupLinks),
+        profileLinks: formattedLinks(view.profileLinks),
+        otherGroup: formatAggregate(view.otherGroup),
+        otherFamily: formatAggregate(view.otherFamily),
+        otherProfile: formatAggregate(view.otherProfile),
+        partial: view.partial,
+        composition: formattedComposition(view.compositionSections)
+      });
+    } catch (error) {
+      fail("Landscape data unavailable: " + (error && error.message ? error.message : "invalid aggregate data") + ".");
+    }
+  }
+
+  if (typeof agenticos === "undefined" || !agenticos || typeof agenticos.onReady !== "function") {
+    fail("This page needs the Betty App data bridge. It is added when the page is served as an App.");
+  } else {
+    agenticos.onReady(function (freshData, scope) {
+      data = freshData;
+      country = scope.country;
+      sector = scope.sector;
+      render();
+    });
+  }
+})();
+
+};
+</script>
+
+
+
+<script data-view-factory="data-sources">
+window.__bettyDashboardViewFactories = window.__bettyDashboardViewFactories || {};
+window.__bettyDashboardViewFactories["data-sources"] = function(document, window, agenticos, host) {
+var QUALITY_COLUMNS = [
+  { key: "source_family", label: "Source family" },
+  { key: "quality_status", label: "Status" },
+  { key: "raw_row_count", label: "Records", format: "count" },
+  { key: "finding_count", label: "Quality signals", format: "count" }
+];
+var FRESHNESS_COLUMNS = [
+  { key: "source_family", label: "Source family" },
+  { key: "source_file_count", label: "Files", format: "count" },
+  { key: "raw_row_count", label: "Records", format: "count" },
+  { key: "files_without_snapshot_date", label: "Files without snapshot date", format: "count" },
+  { key: "latest_snapshot_date", label: "Latest snapshot date", format: "date" },
+  { key: "latest_ingested_at", label: "Latest ingested", format: "date" }
+];
+var number = new Intl.NumberFormat("en");
+
+function recordsFor(data, name, columns) {
+  var binding = data && data[name];
+  if (!binding) throw new Error(name + " binding is missing");
+  if (binding.status !== "ok") throw new Error(name + " binding is " + (binding.status || "missing a status"));
+  if (binding.truncated === true || binding.count > 1000) throw new Error(name + " binding is truncated at its 1,000-record limit");
+  if (!Array.isArray(binding.records)) throw new Error(name + " binding has no records");
+  binding.records.forEach(function (row, index) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error(name + " row " + index + " is invalid");
+    columns.forEach(function (column) {
+      if (!Object.hasOwn(row, column.key)) throw new Error(name + " row " + index + " is missing " + column.key);
+      var value = row[column.key];
+      if (column.format === "count" && value !== null && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
+        throw new Error(name + " row " + index + " " + column.key + " is not a non-negative number");
+      }
+      if (column.format === "date" && value !== null && typeof value !== "string") {
+        throw new Error(name + " row " + index + " " + column.key + " is not text");
+      }
+      if (!column.format && value !== null && typeof value !== "string") {
+        throw new Error(name + " row " + index + " " + column.key + " is not text");
+      }
+    });
+  });
+  return binding.records;
+}
+
+function valueFor(column, row) {
+  var value = row[column.key];
+  if (column.format === "count") return value === null || (value >= 1 && value < 5) ? "Withheld (<5)" : number.format(value);
+  if (column.format === "date") {
+    if (value === null || value === "") return "Not recorded";
+    return value.replace("T", " ").replace("Z", " UTC");
+  }
+  return value === null || value === "" ? "Not recorded" : String(value);
+}
+(function () {
+  function fail(message) {
+    window.BettyBoardUI.render(host, "data-sources", { state: "error", message: message });
+  }
+
+  function render(data) {
+    try {
+      var quality = recordsFor(data, "data_quality_by_source", QUALITY_COLUMNS);
+      var freshness = recordsFor(data, "source_freshness", FRESHNESS_COLUMNS);
+      function tableData(columns, rows) {
+        return {
+          columns: columns.map(function (column) {
+            return { key: column.key, label: column.label, numeric: column.format === "count", badge: column.key === "quality_status" };
+          }),
+          rows: rows.map(function (row, index) {
+            return { key: String(row.source_family || index), cells: columns.map(function (column) { return valueFor(column, row); }) };
+          })
+        };
+      }
+      window.BettyBoardUI.render(host, "data-sources", {
+        state: "ready",
+        quality: tableData(QUALITY_COLUMNS, quality),
+        freshness: tableData(FRESHNESS_COLUMNS, freshness)
+      });
+    } catch (error) {
+      fail("Aggregate source summaries unavailable: " + (error && error.message ? error.message : "invalid aggregate data") + ".");
+    }
+  }
+
+  if (!agenticos || typeof agenticos.onReady !== "function") {
+    fail("This page needs the BettyOS App data bridge.");
+  } else {
+    agenticos.onReady(render);
+  }
+})();
+};
+</script>
+<script id="dashboard-logic">
+
+var DASHBOARD_SECTIONS = [{"heading": "", "entries": ["m1", "landscape", "data-sources"]}];
+var DASHBOARD_VIEWS = {
+  "m1": {"title": "Executive Summary", "kind": "view", "bindings": ["scope_rollup"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all"], "template": "m1"},
+  "landscape": {"title": "Talent Landscape", "kind": "view", "bindings": ["metrics", "job_family", "composition"], "countries": ["SG", "TH", "MY", "ID"], "sectors": ["all", "hps", "mnc", "big"], "template": "landscape"},
+  "data-sources": {"title": "Data Sources & Freshness", "kind": "view", "bindings": ["data_quality_by_source", "source_freshness"], "countries": ["all"], "sectors": ["all"], "template": "data-sources"}
+};
+
+function viewIdFromHash(hash) {
+  var id = String(hash || "").replace(/^#/, "");
+  return Object.prototype.hasOwnProperty.call(DASHBOARD_VIEWS, id) ? id : "m1";
+}
+
+function projectBindings(data, viewId) {
+  var result = {};
+  var bindings = DASHBOARD_VIEWS[viewId] && DASHBOARD_VIEWS[viewId].bindings || [];
+  bindings.forEach(function (name) {
+    if (data && Object.prototype.hasOwnProperty.call(data, name)) result[name] = data[name];
+  });
+  return result;
+}
+
+function scopeForView(viewId, scope) {
+  var view = DASHBOARD_VIEWS[viewId];
+  var country = scope && scope.country || "SG";
+  var sector = scope && scope.sector || "all";
+  if (!view) return { supported: false, country: country, sector: sector, message: "This view is unavailable." };
+  if (viewId === "data-sources") return { supported: true, country: "all", sector: "all" };
+  if (view.countries.indexOf(country) < 0) {
+    return { supported: false, country: country, sector: sector, message: view.title + " has no source data for " + country + ". The shared scope is unchanged." };
+  }
+  if (viewId === "m1") return { supported: true, country: country, sector: "all" };
+  if (view.sectors.indexOf(sector) < 0) {
+    return { supported: false, country: country, sector: sector, message: view.title + " has no source data for that sector. Choose All clusters; the shared scope is unchanged." };
+  }
+  return { supported: true, country: country, sector: sector };
+}
+
+function createDashboardController(options) {
+  var state = { activeId: "", scope: { country: "SG", sector: "all" }, data: null, instance: null };
+
+  function renderActive() {
+    var view = DASHBOARD_VIEWS[state.activeId];
+    if (!view) return;
+    var scoped = scopeForView(state.activeId, state.scope);
+    if (!scoped.supported) {
+      state.instance = null;
+      options.showError(state.activeId, scoped.message, false);
+      return;
+    }
+    try {
+      if (!state.instance || state.instance.viewId !== state.activeId) {
+        var mounted = options.mount(state.activeId, scoped);
+        state.instance = { viewId: state.activeId, update: mounted.update };
+      }
+      state.instance.update(projectBindings(state.data, state.activeId), scoped);
+    } catch (error) {
+      state.instance = null;
+      options.showError(state.activeId, error && error.message ? error.message : "The view could not render.", true);
+    }
+  }
+
+  return {
+    open: function (viewId) {
+      var nextId = Object.prototype.hasOwnProperty.call(DASHBOARD_VIEWS, viewId) ? viewId : "m1";
+      if (nextId !== state.activeId) state.instance = null;
+      state.activeId = nextId;
+      renderActive();
+    },
+    setScope: function (scope) {
+      state.scope = { country: scope.country, sector: scope.sector };
+      if (state.activeId) renderActive();
+    },
+    setData: function (data) {
+      state.data = data;
+      if (state.activeId && DASHBOARD_VIEWS[state.activeId].kind === "view") renderActive();
+    },
+    getState: function () {
+      return { activeId: state.activeId, scope: { country: state.scope.country, sector: state.scope.sector }, data: state.data };
+    },
+  };
+}
+
+</script>
+<script id="dashboard-runtime">
+
+(function () {
+  var countryControl = document.getElementById("dashboard-country");
+  var sectorControl = document.getElementById("dashboard-sector");
+  var dashboardScope = document.getElementById("dashboard-scope");
+  var countryLabel = document.getElementById("dashboard-country-label");
+  var sectorLabel = document.getElementById("dashboard-sector-label");
+  var menuDetails = document.getElementById("dashboard-menu");
+  var viewHost = document.getElementById("dashboard-view-host");
+  var activeLabel = document.getElementById("dashboard-active-view");
+  var messageHost = document.getElementById("dashboard-message");
+  var navLinks = Array.from(document.querySelectorAll("[data-dashboard-view]"));
+  var controller;
+
+  function setActiveLink(viewId) {
+    navLinks.forEach(function (link) {
+      if (link.getAttribute("data-dashboard-view") === viewId) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    activeLabel.textContent = viewId === "m1" ? "Overview" : DASHBOARD_VIEWS[viewId].title;
+    dashboardScope.hidden = viewId === "data-sources";
+    countryLabel.hidden = viewId === "data-sources";
+    sectorLabel.hidden = viewId !== "landscape";
+  }
+
+  function clearHost() {
+    Array.from(viewHost.children).forEach(function (host) { window.BettyBoardUI.unmount(host); });
+    viewHost.textContent = "";
+  }
+
+  function showMessage(message, isError) {
+    messageHost.textContent = message;
+    messageHost.hidden = !message;
+    messageHost.setAttribute("role", isError ? "alert" : "status");
+  }
+
+  function showError(viewId, message, isError) {
+    clearHost();
+    showMessage(message, isError);
+    setActiveLink(viewId);
+  }
+
+  function mount(viewId) {
+    clearHost();
+    showMessage("", false);
+    var view = DASHBOARD_VIEWS[viewId];
+    var host = document.createElement("div");
+    host.className = "dashboard-mounted-view";
+    host.setAttribute("data-view", viewId);
+    viewHost.appendChild(host);
+    if (!window.BettyBoardUI || typeof window.BettyBoardUI.render !== "function") {
+      throw new Error("The inline BoardUI runtime did not load.");
+    }
+    window.BettyBoardUI.render(host, viewId, { state: "loading" });
+    var renderData = null;
+    var bridge = { onReady: function (callback) { renderData = callback; } };
+    var factories = window.__bettyDashboardViewFactories || {};
+    var factory = factories[view.template];
+    if (typeof factory !== "function") throw new Error("This view's renderer did not load.");
+    factory(document, window, bridge, host);
+    return {
+      update: function (data, scope) {
+        if (renderData) renderData(data, scope);
+      },
+    };
+  }
+
+  function openCurrent() {
+    var id = viewIdFromHash(location.hash);
+    if (!Object.prototype.hasOwnProperty.call(DASHBOARD_VIEWS, location.hash.replace(/^#/, ""))) {
+      history.replaceState(null, "", "#m1");
+      id = "m1";
+    }
+    setActiveLink(id);
+    controller.open(id);
+  }
+
+  controller = createDashboardController({ mount: mount, showError: showError });
+  navLinks.forEach(function (link) {
+    link.addEventListener("click", function () {
+      if (!window.matchMedia("(min-width: 820px)").matches) {
+        menuDetails.open = false;
+        menuDetails.querySelector("summary").focus();
+      }
+    });
+  });
+  function syncMenu() {
+    if (window.matchMedia("(min-width: 820px)").matches) menuDetails.open = true;
+    else menuDetails.open = false;
+  }
+  window.addEventListener("resize", syncMenu);
+  syncMenu();
+  countryControl.addEventListener("change", function () {
+    controller.setScope({ country: countryControl.value, sector: sectorControl.value });
+  });
+  sectorControl.addEventListener("change", function () {
+    controller.setScope({ country: countryControl.value, sector: sectorControl.value });
+  });
+  window.addEventListener("hashchange", openCurrent);
+  openCurrent();
+
+  if (typeof agenticos !== "undefined" && agenticos && typeof agenticos.onData === "function") {
+    agenticos.onData(function (data) { controller.setData(data); });
+  } else {
+    showError("m1", "This page needs the BettyOS App data bridge.", true);
+  }
+})();
+
+</script>
+</body>
+</html>

@@ -39,7 +39,7 @@ interface ChatWelcomeProps {
   showSuggestions?: boolean;
   /** Reserve the heading slot while hiding optional home greeting copy. */
   showGreeting?: boolean;
-  /** Main chat shows two opening prompts on phones, four from the small breakpoint. */
+  /** Limit inline starters on narrow screens. The dock has a scrollable strip. */
   limitMobileSuggestions?: boolean;
   /** Generic discovery copy can be hidden without moving the composer. */
   showLead?: boolean;
@@ -79,13 +79,14 @@ export function ChatWelcome({
     <>
       <div
         data-chat-welcome-hints
+        data-no-edge-swipe={docked || undefined}
         data-suggestions-hidden={!showSuggestions || undefined}
         inert={!showSuggestions}
         aria-hidden={!showSuggestions || undefined}
         aria-busy={loading}
         className={cn(
           "chat-welcome-suggestions grid",
-          limitMobileSuggestions && "max-sm:[&>*:nth-child(n+3)]:hidden",
+          limitMobileSuggestions && !docked && "max-sm:[&>*:nth-child(n+3)]:hidden",
           // A narrow window lists its starts in one column, a title per row.
           quiet && compact
             ? "mt-3 gap-0.5"
@@ -197,7 +198,7 @@ export function ChatWelcome({
   );
   return (
     <div className={cn("@container mx-auto w-full", compact ? "px-3 py-2" : "py-6 md:py-8")}>
-      <div className={compact ? "text-center" : "text-left"}>
+      <div data-chat-welcome-heading className={compact ? "text-center" : "text-left"}>
         <div
           data-chat-welcome-mark
           className={cn(

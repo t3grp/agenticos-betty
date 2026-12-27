@@ -33,9 +33,8 @@ class BeeIntakeInput(BaseModel):
     payload_ref: str = Field(
         min_length=1, max_length=64, description="The staged payload's opaque ref"
     )
-    checked_at: str = Field(
-        min_length=1,
-        description="ISO time with a timezone: the clock for the export and permission age checks",
+    checked_at: datetime | str = Field(
+        description="ISO time with a timezone: the clock for the export and permission age checks"
     )
 
 
@@ -120,7 +119,9 @@ def plan_candidate(
         return exc
 
 
-def _clock(value: str) -> datetime | None:
+def _clock(value: datetime | str) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else None
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:
@@ -149,15 +150,22 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
     # evidence time for the export and permission-age checks.
     server_now = datetime.now(UTC)
     run = context.current()
-    try:
-        ref = uuid.UUID(node_input.payload_ref)
-    except ValueError:
-        return _refused("STAGE_NOT_FOUND")
     async with get_worker_db_context() as db:
         try:
-            raw = await bee_stage.read_payload(
-                db, organization_id=run.auth.organization_id, stage_ref=ref, now=server_now
-            )
+            if node_input.payload_ref == "latest":
+                # A scheduled tick names no ref: claim the newest staged payload,
+                # or fail closed when the producer staged nothing fresh.
+                raw = await bee_stage.read_latest_payload(
+                    db, organization_id=run.auth.organization_id, now=server_now
+                )
+            else:
+                try:
+                    ref = uuid.UUID(node_input.payload_ref)
+                except ValueError:
+                    return _refused("STAGE_NOT_FOUND")
+                raw = await bee_stage.read_payload(
+                    db, organization_id=run.auth.organization_id, stage_ref=ref, now=server_now
+                )
         except bee_stage.StageRefError as exc:
             return _refused(exc.code)
         try:

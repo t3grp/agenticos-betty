@@ -44,6 +44,14 @@ __all__ = [
                 "Search the organization's documents for passages relevant to a question."
             ),
         ),
+        CapabilityToolInfo(
+            id="view_picture",
+            description="Open a picture from a document, to look at it and show it to the user.",
+        ),
+        CapabilityToolInfo(
+            id="read_document",
+            description="Read on in one document, from a place in it.",
+        ),
     ),
     config_schema=KnowledgeConfig,
     tunable=True,
@@ -65,5 +73,6 @@ def _build(ctx: CapabilityBuildContext) -> Knowledge | None:
         query_analysis_mode=config.query_analysis_mode,
         query_analysis_max_variants=config.query_analysis_max_variants,
         parent_context=ParentContextMode(config.parent_context),
+        read_documents=config.read_documents,
         search_log=ctx.resources.get(KNOWLEDGE_SEARCH_LOG_RESOURCE),
     )

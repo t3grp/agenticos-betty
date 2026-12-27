@@ -41,7 +41,7 @@ permissions:
   contents: read
 
 jobs:
-  # Resolves the ref and proves it is already on `main`. Deliberately *before*
+  # Resolves the ref and proves it is already on `betty`. Deliberately *before*
   # the environment gate and holding no secrets: a `workflow_dispatch` takes a
   # ref, a ref can be a branch or a tag, and both move - so approving "deploy
   # this tag" and then moving the tag would put unreviewed code on the server
@@ -50,9 +50,7 @@ jobs:
   resolve:
     name: Resolve the commit
     if: github.event_name != 'release' || (!github.event.release.prerelease && !github.event.release.draft)
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
@@ -70,26 +68,28 @@ jobs:
         run: |
           set -euo pipefail
           sha=$(git rev-parse --verify "$REF^{commit}")
-          # `main` rather than the default branch by name from the API: this
-          # workflow only ever deploys what merged, and a repository that renamed
-          # its branch would rather fail here than deploy something else.
-          if ! git merge-base --is-ancestor "$sha" origin/main; then
-            echo "::error::$REF ($sha) is not an ancestor of main - only merged commits are deployable" >&2
+          # `betty` by name, not the default branch from the API: this workflow
+          # only ever deploys what merged into `betty`, and a repository that
+          # renamed its branch would rather fail here than deploy something else.
+          if ! git merge-base --is-ancestor "$sha" origin/betty; then
+            echo "::error::$REF ($sha) is not an ancestor of betty - only merged commits are deployable" >&2
             exit 1
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Deploying $(git --no-pager log --oneline -1 "$sha")"
 
-  # A production deploy needs a green full suite on the commit it deploys. The suite
-  # runs on each push to `betty` (ci.yml, docs/ci.md). This asks GitHub for the newest
-  # completed push run of ci.yml on that commit and stops unless it passed. Reading a
-  # run's conclusion takes `actions: read` and nothing else, so no secret is involved.
+  # A production deploy needs a green full suite on the commit it deploys. The full
+  # suite runs on manual dispatch (ci.yml, docs/ci.md); pull requests auto-run only
+  # the quick check, which is not a full suite and never satisfies this gate. This
+  # asks GitHub for the newest completed full-suite run of ci.yml on that commit -
+  # a push run, or a workflow_dispatch run titled `CI` (partial dispatch runs are
+  # titled `CI (only: <job>)` by ci.yml's run-name and are excluded) - and stops
+  # unless it passed. Reading a run's conclusion takes `actions: read` and nothing
+  # else, so no secret is involved.
   full-suite:
     name: Require a green full suite
     needs: resolve
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
@@ -101,8 +101,8 @@ jobs:
       - name: Check the full suite on this commit
         run: |
           set -euo pipefail
-          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&status=completed&per_page=20" \
-            --jq '.workflow_runs | sort_by(.created_at) | reverse | (.[0].conclusion // "none")')
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&status=completed&per_page=50" \
+            --jq '[.workflow_runs[] | select(.event == "push" or (.event == "workflow_dispatch" and .name == "CI"))] | sort_by(.created_at) | reverse | (.[0].conclusion // "none")')
           if [ "$conclusion" != "success" ]; then
             echo "::error::The newest full suite on $SHA concluded '$conclusion'. A deploy needs it green." >&2
             exit 1
@@ -112,9 +112,9 @@ jobs:
   deploy:
     name: Deploy to production
     needs: [resolve, full-suite]
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    # Runner and route unchanged from the Betty .2 deploy; restoring another
+    # runner is a separate, separately approved change.
+    runs-on: boat
     # What makes the approval possible. `url` is what GitHub links to from the
     # run and from the repository's environment list, so the deployment history
     # says where it went as well as when.

@@ -19,6 +19,18 @@ const english = translator("en", en);
 const say = (params: Record<string, string>, t: Translate = english) => wordedSummary(params, t);
 
 describe("wordedSummary", () => {
+  it("shows the source and the before and after dates for a memory cancellation", () => {
+    const event = {
+      wording: "memory_deadline_change",
+      object_name: "XYZ",
+      change: "cancelled",
+      source: "gmail",
+      before: "2026-12-03",
+      after: "",
+    };
+    expect(say(event)).toBe("XYZ · Deadline cancelled · 2026-12-03 → — · Gmail");
+  });
+
   it("words a run and a routine, with and without what they said", () => {
     expect(say({ wording: "run_completed", agent_name: "Clerk" })).toBe("Clerk finished a run.");
     expect(say({ wording: "routine_finished", routine_name: "Digest" })).toBe("Digest finished.");
@@ -35,6 +47,12 @@ describe("wordedSummary", () => {
     expect(say({ wording: "run_failed", agent_name: "Clerk", error: "Out of budget" })).toBe(
       "Clerk's run failed: Out of budget",
     );
+    expect(say({ wording: "workflow_finished", workflow_name: "Invoices" })).toBe(
+      "Invoices finished.",
+    );
+    expect(
+      say({ wording: "workflow_failed", workflow_name: "Invoices", status: "budget_exceeded" }),
+    ).toBe("Invoices did not finish: its budget ran out.");
   });
 
   it("words a routine held on its budget, named or not", () => {
@@ -74,6 +92,12 @@ describe("wordedSummary", () => {
     expect(say({ wording: "routine_blocked", routine_detail: "brand_new" })).toBeNull();
   });
 
+  it("words a routine whose trusted agent now reaches more", () => {
+    expect(
+      say({ wording: "routine_access_expanded", routine_name: "Digest", sources: "Drive, Jira" }),
+    ).toBe("Digest trusts its agent and now also reaches: Drive, Jira");
+  });
+
   it("words a partial routine run with the reason it was partial", () => {
     expect(
       say({
@@ -104,6 +128,15 @@ describe("wordedSummary", () => {
       "AgenticOS has a new suggestion for you.",
     );
     expect(say({ wording: "briefing", count: "2" })).toBe("Your watches found 2 new things.");
+    expect(
+      say({ wording: "morning", findings: "0", waiting: "2", problems: "0", learned: "3" }),
+    ).toBe("Morning briefing: waiting for you: 2, new in your memory: 3.");
+    expect(say({ wording: "morning", finished: "4" })).toBe(
+      "Morning briefing: finished overnight: 4.",
+    );
+    expect(say({ wording: "briefing_needs_model" })).toBe(
+      "Suggestions are on but no model is chosen yet. Choose one in AI & services.",
+    );
     expect(say({ wording: "resource_shared", resource_name: "Q3", group_name: "Sales" })).toBe(
       "“Q3” was shared with Sales.",
     );
@@ -127,6 +160,12 @@ describe("wordedSummary", () => {
     expect(say({ wording: "mentioned", mentioned_by: "Ann", conversation_title: "Q3" })).toBe(
       "Ann mentioned you in “Q3”.",
     );
+    expect(say({ wording: "comment_mentioned", mentioned_by: "Ann", record_title: "Acme" })).toBe(
+      "Ann mentioned you in a comment on “Acme”.",
+    );
+    expect(
+      say({ wording: "table_cells_review", column_label: "City", table_name: "Leads", count: "3" }),
+    ).toBe("Cells of “City” in “Leads” need your review: 3.");
   });
 
   it("words a room mention and a thread reply", () => {
@@ -275,6 +314,9 @@ describe("wordedSummary", () => {
     expect(say({ wording: "security_event", action: "secret.rotated" })).toBe(
       "A vault secret was rotated.",
     );
+    expect(say({ wording: "security_event", action: "secret.dropbox_revocation_failed" })).toBe(
+      "Dropbox did not revoke an authorization T3OS stopped using. Disconnect the app under Connected apps in that Dropbox account.",
+    );
     expect(say({ wording: "security_event", action: "admin.unknown" })).toBe(
       "A privileged action was recorded: admin.unknown",
     );
@@ -325,6 +367,13 @@ describe("wordedSummary", () => {
     );
   });
 
+  it("names the agent and the workflow a question waits in", () => {
+    const asked = { wording: "workflow_question", agent_name: "Scorer", workflow_name: "Leads" };
+    expect(say(asked)).toBe("Scorer asks you a question in Leads");
+    // t3: upstream also asserts the Polish wording here, but the fork ships
+    // English catalogs only, so there is no Polish translator to say it with.
+  });
+
   it("keeps the English summary for a wording it does not know", () => {
     expect(say({ wording: "something_new" })).toBeNull();
   });
@@ -334,8 +383,10 @@ describe("every sentence", () => {
   const rows: Record<string, string>[] = [
     { wording: "routine_blocked", routine_detail: "trigger_auto_stopped", failures: "2" },
     { wording: "routine_budget_paused", routine_kind: "watch", limit: "5", spent: "5" },
+    { wording: "routine_access_expanded", sources: "Drive" },
     { wording: "suggestions_ready", count: "3" },
     { wording: "briefing", count: "1" },
+    { wording: "morning", findings: "1", finished: "3", waiting: "2", problems: "1", learned: "4" },
     { wording: "sync_failed", collection_name: "", error: "x" },
     { wording: "conversation_shared", shared_by: "Ann", conversation_title: "Q3" },
     {
@@ -347,6 +398,7 @@ describe("every sentence", () => {
     { wording: "room_mention", sender: "Alex", title: "Design" },
     { wording: "room_thread_reply", sender: "Alex", title: "Design" },
     { wording: "mentioned", mentioned_by: "Ann", conversation_title: "Q3" },
+    { wording: "workflow_question", agent_name: "Scorer", workflow_name: "Leads" },
     { wording: "shared_change_applied", kind: "context", name: "FAQ", agent_name: "Clerk" },
     { wording: "background_task_paused", kind: "k", organization_name: "Acme", reason: "r" },
     {

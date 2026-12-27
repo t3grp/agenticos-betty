@@ -1,5 +1,5 @@
 ---
-source_sha: "21cccb918213"
+source_sha: "0759c1debf16"
 ---
 
 # Aplikacja desktopowa { #the-desktop-app }
@@ -41,30 +41,30 @@ Powrót z ustawień systemowych odświeża gotowość również wtedy, gdy webvi
 
 Lokalne zadania ACP kończą się po 16 384 zdarzeniach wejściowych lub 8 MiB łącznych zserializowanych aktualizacji, wliczając odtworzenie sesji. Błąd jest jawny, a adapter zostaje zamknięty.
 
-Zapisany pin certyfikatu wydawcy wymaga właściwego materiału podpisu: brak MACOS_SELF_SIGNED_P12 zatrzymuje wydanie. Podpis ad-hoc jest dostępny wyłącznie w dystrybucji bez pinu.
+Zapisany pin certyfikatu wydawcy wymaga właściwego materiału podpisu: przy włączonym podpisie Developer ID wydanie zatrzymuje brak danych Apple, a w trybie samopodpisanym brak MACOS_SELF_SIGNED_P12. Podpis ad-hoc jest dostępny wyłącznie w dystrybucji bez pinu.
 
 ## Instalacja aplikacji { #installing-the-app }
 
 Pobierz paczkę dla swojego komputera z [wydania na GitHubie](https://github.com/vstorm-co/agenticos/releases/latest). Instalacja wydania nie wymaga Rusta ani narzędzi programistycznych.
 
 - **macOS:** wybierz Apple silicon lub Intel, otwórz `.dmg` i przeciągnij AgenticOS do **Applications** zgodnie ze strzałką. Uruchom aplikację z Applications i wysuń obraz dysku.
-- **macOS bez ostrzeżenia:** `curl -fsSL https://raw.githubusercontent.com/vstorm-co/agenticos/main/scripts/install_macos.sh | bash` pobiera wydanie, sprawdza jego SHA-256 z opublikowaną sumą, kopiuje aplikację do Applications i zdejmuje z tej jednej aplikacji flagę pobrania. `brew install --cask vstorm-co/agenticos/agenticos` robi to samo przez [tap projektu](https://github.com/vstorm-co/homebrew-agenticos). Wydania nie są notaryzowane przez Apple, więc `.dmg` pobrany w przeglądarce nadal wymaga **Otwórz mimo to**. Gdy projekt przypnie certyfikat, którym podpisuje wydania (`scripts/macos_signing_identity.txt`), skrypt odmawia też instalacji aplikacji podpisanej czymkolwiek innym.
+- **macOS z wiersza poleceń:** `curl -fsSL https://raw.githubusercontent.com/vstorm-co/agenticos/main/scripts/install_macos.sh | bash` pobiera wydanie, sprawdza jego SHA-256 z opublikowaną sumą, kopiuje aplikację do Applications i zdejmuje z tej jednej aplikacji flagę pobrania. `brew install --cask vstorm-co/agenticos/agenticos` robi to samo przez [tap projektu](https://github.com/vstorm-co/homebrew-agenticos). Skrypt odmawia też instalacji aplikacji niepodpisanej certyfikatem, który projekt przypina w `scripts/macos_signing_identity.txt`.
 - **Windows:** otwórz instalator `setup.exe`. Wybierze język systemu i zainstaluje aplikację dla Twojego użytkownika bez uprawnień administratora. Uruchom AgenticOS z menu Start. Pakiet `.msi` jest również dostępny dla zarządzanych wdrożeń.
 - **Linux:** otwórz `.deb` lub `.rpm` w instalatorze oprogramowania swojej dystrybucji. W wersji przenośnej nadaj plikowi `.AppImage` prawo wykonywania we właściwościach i otwórz go.
 
 Pierwsze uruchomienie prowadzi przez połączenie z serwerem lub stworzenie lokalnej instancji. Docker jest potrzebny tylko lokalnej instancji; kreator wykrywa go i proponuje pobranie, jeśli go brakuje. Instalacja nie przyznaje dostępu do ekranu ani mikrofonu.
 
-[Dlaczego macOS pokazuje ostrzeżenie](howto/macos-warning.md).
+[Jeśli macOS nadal pokazuje ostrzeżenie](howto/macos-warning.md).
 
 ### Widgety na pulpicie macOS { #desktop-widgets-on-macos }
 
 Na macOS 14 lub nowszym uruchom zainstalowaną aplikację raz, kliknij pulpit prawym przyciskiem, wybierz **Edytuj widżety** i wyszukaj **AgenticOS**. Mały widget otwiera Quick Ask, a średni również Chat, Inbox i Activity. Widgety korzystają z wyglądu systemowego i zawierają tylko skróty, bez danych konta. Kliknięcie widgetu nigdy nie rozpoczyna nagrywania ani połączenia.
 
-CI wydania buduje natywne paczki dla Maca (Apple silicon i Intel), Windowsa i Linuksa. Paczki macOS używają stałego, samopodpisanego certyfikatu. Podpis ad-hoc jest możliwy tylko w dystrybucji bez pinu wydawcy; paczki nie mają notaryzacji Apple. Po skopiowaniu aplikacji do Applications spróbuj ją uruchomić. Jeśli macOS blokuje ją z powodu niezweryfikowanego dewelopera, wybierz **Ustawienia systemowe → Prywatność i ochrona → Otwórz mimo to** i potwierdź. Zarządzane komputery mogą zabraniać tego wyjątku. Zobacz [instrukcję Apple](https://support.apple.com/pl-pl/102445). Pobierane aktualizacje nadal wymagają poprawnego podpisu kluczem aktualizacji wydania.
+CI wydania buduje natywne paczki dla Maca (Apple silicon i Intel), Windowsa i Linuksa. Paczki macOS są podpisane certyfikatem Developer ID Application firmy VSTORM SP Z O O i notaryzowane przez Apple, więc DMG pobrany w przeglądarce otwiera się bez okna **Apple nie może zweryfikować**. Pobierane aktualizacje nadal wymagają poprawnego podpisu kluczem aktualizacji wydania.
 
 Po aktualizacji z podpisem ad-hoc macOS może ponownie poprosić o dostęp do mikrofonu, nagrywania ekranu, dostępności lub Pęku kluczy. Jeśli urządzenie utraci sparowanie, połącz je ponownie. Podpis aktualizacji weryfikuje paczkę, ale nie zapewnia stałej tożsamości podpisu Apple.
 
-Gdy workflow wydania ma stały, samopodpisany certyfikat (tworzy go `scripts/create_macos_signing_cert.sh`), macOS zachowuje zgody na nagrywanie ekranu i mikrofon po aktualizacjach, bo są związane z tożsamością podpisu. Utwórz go raz i nigdy nie wymieniaj: nowy certyfikat ponownie pyta wszystkich użytkowników. Samopodpisanie nie usuwa ostrzeżenia Gatekeepera; robi to tylko podpis Developer ID z notaryzacją.
+macOS zachowuje zgody na nagrywanie ekranu i mikrofon po aktualizacjach, bo są związane z tożsamością podpisu. Pierwsza aktualizacja z wydania samopodpisanego (1.117.0 i wcześniejsze) do notaryzowanego zmienia tę tożsamość, więc macOS poprosi o te uprawnienia jeszcze raz. Kolejne aktualizacje je zachowują.
 
 ## Natywny pakiet Arch Linux { #native-arch-linux-package }
 
@@ -86,7 +86,7 @@ App readiness lub przy użyciu, a nie wymagany krok przed wyborem połączenia.
 
 Przy łączeniu aplikacji desktopowej możesz wkleić oryginalny link zaproszenia zamiast samego adresu serwera. Aplikacja połączy się z serwerem z tego linku i otworzy zaproszenie, zachowując cel podczas logowania. Nie zaakceptuje go automatycznie ani nie zapisze tokenu w ustawieniach natywnych. Opcjonalny przegląd połączenia poczeka na zakończenie zaproszenia.
 
-Natywny start obsługuje angielski, polski, niemiecki, turecki, niderlandzki, portugalski w odmianie brazylijskiej ukraiński i wietnamski. Konsola obsługuje też
+Natywny start obsługuje angielski, polski, niemiecki, turecki, niderlandzki, portugalski w odmianie brazylijskiej ukraiński, wietnamski, chiński uproszczony i chiński tradycyjny. Konsola obsługuje też
 francuski. Wybór
 z instalatora trafia do konsoli; zapisany język istniejącego konta nadal ma
 pierwszeństwo. Konfiguracja lokalna pyta o jedną nazwę przestrzeni; oddzielna
@@ -293,6 +293,7 @@ zasobniku robi to samo na Windows i Linuksie.
 
 Natywne powiadomienia mają Approve i
 Reject dla czekającej akceptacji, a Dock lub pasek zadań pokazuje, ile czeka.
+Na macOS obie akcje wymagają odblokowania komputera, jeśli jest zablokowany.
 **Ustawienia → Aplikacja desktopowa** uruchamia aplikację przy logowaniu, trzyma
 ją przy zamkniętym oknie i włącza lub wyłącza licznik.
 
@@ -305,7 +306,9 @@ Czat wypełnia obszar treści od samej góry, bez osobnego paska przeciągania i
 marginesu strony. Okno można przeciągać za nagłówek listy czatów; jego przyciski
 pozostają klikalne.
 
-**Wygląd** w menu konta pozwala wybrać tryb jasny/ciemny oraz Standard, Glass,
+W menu konta wybierz **Wygląd → Odcienie**. W trybie jasnym i ciemnym
+domyślne są **Łagodne**. Opcja **Klasyczne** przywraca pierwotne kolory.
+Aplikacja pamięta wybór na tym urządzeniu. Dostępne style to Standard, Glass,
 Graphite, Midnight i Paper z podglądami. Wiersz menu pokazuje aktualny styl. To te
 same ustawienia co **Ustawienia → Profil → Wygląd**; zmiana stylu zachowuje tryb
 kolorów, a wybór pozostaje po ponownym uruchomieniu aplikacji.
@@ -443,7 +446,7 @@ Serwer sprawdza sesję przed przekazaniem każdej lokalnej operacji. Odwołana l
 
 W Builderze **Sandbox → Komputer** zapisuje `backend: local`, bez ścieżki i
 natywnej zgody. Każda osoba zatwierdza własne miejsce pracy w czacie desktopowym.
-Taki agent nie ma przestrzeni w chmurze, więc **Work on** nie oferuje dla niego
+Taki agent nie ma przestrzeni w chmurze, więc **Pracuj na** (Work on) nie oferuje dla niego
 chmury.
 
 Możesz do niego
@@ -511,7 +514,7 @@ lub unieważniony token nadal wymaga logowania. Gdy lokalnie nie ma konta, niedo
 serwera pokazuje możliwość ponowienia zamiast przekierowania do logowania.
 
 Jedyna nawigacja, której okno konsoli odmawia. Wszystko inne ładuje się w oknie;
-kliknięcie **Continue with Google** otwiera się zamiast tego w twojej własnej
+kliknięcie **Kontynuuj z Google** (Continue with Google) otwiera się zamiast tego w twojej własnej
 przeglądarce, a wynik wraca do aplikacji (#1532).
 
 Co się dzieje, po kolei:
@@ -520,7 +523,8 @@ Co się dzieje, po kolei:
    przeczytać ciasteczko httpOnly z przygotowanym zaproszeniem i je dołączyć.
 2. Okno widzi wtedy nawigację do `/api/v1/oauth/<provider>/login` _wdrożenia_,
    przekazuje ją systemowej przeglądarce z dopisanymi `client=desktop` i świeżo
-   wybitym `desktop_nonce` i nie idzie za nią.
+   wybitym `desktop_nonce` i nie idzie za nią. Gdy API i konsola działają pod
+   różnymi adresami, aplikacja desktopowa pobiera z konsoli adres publicznego API wdrożenia.
 3. Logujesz się tam, w prawdziwej przeglądarce z własnymi hasłami, własnymi
    rozszerzeniami i jakimkolwiek drugim składnikiem.
 4. Callback wdrożenia widzi, że ta próba była desktopowa - zapisane w sesji na
@@ -568,19 +572,19 @@ ktoś to zmienił - i co do własnego publicznego adresu.
 ## Coding agents na tym komputerze { #coding-agents-on-this-computer }
 
 **Settings → Desktop app → Coding agents on this computer** pokazuje wersje i
-stan logowania. **Set up** przygotowuje prywatny Node.js 24.19.0 oraz przypięte
+stan logowania. **Przygotuj** (Set up) przygotowuje prywatny Node.js 24.19.0 oraz przypięte
 adaptery z lockfile, sprawdzając integralność pobieranych plików. Nie musisz osobno
-instalować narzędzi deweloperskich. **Sign in** uruchamia logowanie OAuth agenta
-w przeglądarce; AgenticOS nie odczytuje ani nie kopiuje poświadczeń. **Refresh
-status** jawnie sprawdza logowanie. Powrót do aplikacji nie odpytuje ciągle
+instalować narzędzi deweloperskich. **Zaloguj** (Sign in) uruchamia logowanie OAuth agenta
+w przeglądarce; AgenticOS nie odczytuje ani nie kopiuje poświadczeń.
+**Odśwież status** (Refresh status) jawnie sprawdza logowanie. Powrót do aplikacji nie odpytuje ciągle
 magazynu poświadczeń; udane logowanie i przygotowanie automatycznie odświeżają stan.
 
 W aplikacji desktopowej wybierz **Ustawienia czatu → Narzędzia i pliki → Agent programistyczny**, a następnie **Claude Code** lub **Codex**, również gdy opublikowana capability jest wyłączona lub nieobecna. Aplikacja przygotowuje lokalne narzędzia plikowe i otwiera natywny wybór folderu, chyba że bieżący folder ma już grant pełnego dostępu. Anulowanie pozostawia poprzednie ustawienia. **Użyj ustawienia agenta** przywraca opublikowaną konfigurację.
 
 Wybór dotyczy tego czatu. Reguły trybu tylko do odczytu i zatwierdzania nadal obowiązują, a natywną zgodę na start można zapamiętać dla agenta i folderu. Przejście do chmury usuwa wybór lokalnego coding agenta dla tej rozmowy. Ustawienia czatu rozwijają się nad polem wiadomości. Ma karty **Model**, **Narzędzia i pliki** (Coding agent, Work on, Browser, Computer use i skille) oraz **Preferencje** (zatwierdzanie i powiadomienia).
 
-Ustaw capability **Coding agent** na **On this computer**, wybierz folder w
-**Work on** i przyznaj mu pełny dostęp. Natywna zgoda jest zapamiętywana dla tego
+Ustaw capability **Coding agent** na **Na tym komputerze** (On this computer), wybierz folder w
+**Pracuj na** i przyznaj mu pełny dostęp. Natywna zgoda jest zapamiętywana dla tego
 agenta, folderu, wersji adaptera i połączenia. Usunięcie lub ponowne wybranie
 folderu usuwa zgodę i zatrzymuje działających w nim agentów; zmiana konta lub
 serwera też usuwa zgody. Adapter działa jako Twoje konto systemowe: folder
@@ -704,13 +708,27 @@ podpisywania opisaną poniżej. Aby przesłać sam build iOS, uruchom ręcznie *
 dla opublikowanego stabilnego tagu z włączoną opcją `ios_only`. Zwykłe buildy CI
 działają niezależnie od obu flag.
 
+Przy `AGENTICOS_APP_STORE_SUBMISSION_ENABLED=true` wydanie wysyła też build iOS do
+review w App Store. Job `app-store` czeka, aż Apple przetworzy build, tworzy wersję
+w App Store albo używa tej, która jest jeszcze w przygotowaniu, podpina build, wpisuje
+informacje o wydaniu we wszystkich językach opisu i wysyła wersję do review.
+Zatwierdzona wersja trafia do sklepu bez dodatkowego kliknięcia.
+
+Wysyłane jest tylko
+wydanie, które zmieniło `mobile/` albo `desktop/core/` od wersji dostępnej w App Store.
+Gdy jakaś wersja jest w review albo została odrzucona, wydanie zostaje w TestFlight.
+Aby mimo to ją wysłać, na przykład po odpowiedzi dla App Review, uruchom ręcznie
+**App release** z włączoną opcją `app_store`; `whats_new` zastępuje domyślny tekst
+"Bug fixes and improvements." Klucz App Store Connect musi mieć rolę App Manager
+albo Admin.
+
 Przed wydaniem skonfiguruj środowisko GitHub `apps-release`:
 
-- Stały podpis macOS: sekrety `MACOS_SELF_SIGNED_P12`, `MACOS_SELF_SIGNED_P12_PASSWORD` i zmienna `MACOS_SELF_SIGNED_IDENTITY`. Opublikuj publiczny fingerprint w `scripts/macos_signing_identity.txt`.
+- Zapasowy podpis samopodpisany macOS: sekrety `MACOS_SELF_SIGNED_P12`, `MACOS_SELF_SIGNED_P12_PASSWORD` i zmienna `MACOS_SELF_SIGNED_IDENTITY`, używane tylko przy wyłączonym podpisie Developer ID.
 - Homebrew: sekret `HOMEBREW_TAP_DEPLOY_KEY`, deploy key z zapisem wyłącznie do repozytorium tapu. Alternatywą jest `HOMEBREW_TAP_TOKEN`. Tymczasowe pliki klucza są usuwane także przy błędzie.
 - Zmienna `AGENTICOS_UPDATER_PUBLIC_KEY`; sekrety `TAURI_SIGNING_PRIVATE_KEY`
   i `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (stała para kluczy aktualizatora).
-- Opcjonalny podpis macOS Developer ID: ustaw zmienną repozytorium `AGENTICOS_MACOS_SIGNING_ENABLED=true` i skonfiguruj poniższe dane Apple. Brak danych zatrzymuje build, bez przejścia na podpis ad-hoc. Gdy flaga nie jest ustawiona lub jest fałszywa, paczki używają skonfigurowanego stałego certyfikatu samopodpisanego albo podpisu ad-hoc przy jego braku. Oba warianty są bez notaryzacji; dane Apple są ignorowane.
+- Podpis macOS Developer ID: zmienna repozytorium `AGENTICOS_MACOS_SIGNING_ENABLED=true` i poniższe dane Apple w `apps-release` podpisują i notaryzują paczki Mac. Fingerprint SHA-1 certyfikatu jest przypięty w `scripts/macos_signing_identity.txt`. Brak danych zatrzymuje build, bez przejścia na podpis ad-hoc. Gdy flaga nie jest ustawiona lub jest fałszywa, paczki używają stałego certyfikatu samopodpisanego albo podpisu ad-hoc przy jego braku. Oba warianty są bez notaryzacji, a pin musi wtedy wskazywać certyfikat samopodpisany.
 - macOS: `APPLE_CERTIFICATE` (P12 w base64), `APPLE_CERTIFICATE_PASSWORD`,
   `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (hasło aplikacji)
   i `APPLE_TEAM_ID` do podpisu Developer ID i notaryzacji.
@@ -745,7 +763,7 @@ nie potwierdzi ich niepodpisany lokalny build.
 
 Quick Ask obsługuje do ośmiu niezależnych zakładek w oknie. Każda zachowuje własny szkic, załączniki, wybranego agenta i trwającą odpowiedź. Ostatnie rozmowy otwiera przeszukiwaną listę i przełącza na istniejącą zakładkę, jeśli rozmowa jest już otwarta; zapisane rozmowy wczytują wiadomości i wcześniejszą historię. Nieaktywne zakładki nie przechwytują plików, skrótów dyktowania ani fokusu. Ostatnie rozmowy pokazują avatary agentów w rozwijanej sekcji. Zajmuje ona tylko potrzebne miejsce, bez rezerwowania pustej wysokości okna. Nowy czat jest jedyną akcją otwierającą nową zakładkę.
 
-W przeglądarce ikona desktopu obok dzwonka w sidebarze proponuje pobranie; **Remind me in 14 days** wycisza propozycję na 14 dni dla tego konta w tej przeglądarce.
+W przeglądarce ikona desktopu obok dzwonka w sidebarze proponuje pobranie; **Przypomnij za 14 dni** (Remind me in 14 days) wycisza propozycję na 14 dni dla tego konta w tej przeglądarce.
 
 Quick Ask ma przycisk mikrofonu do włączania dyktowania kliknięciem, obok istniejącego skrótu przytrzymywanego. Połączenia głosowe korzystają z tych samych kontrolek co chat: konfiguracji wybranego agenta, napisów, zatwierdzeń i pytań. Wypowiedziane tury zapisują się w rozmowie. Wysyłanie tekstu i dyktowanie czekają podczas połączenia. Przejście do innej zakładki lub zmiana agenta kończy połączenie i zwalnia mikrofon.
 
@@ -816,15 +834,15 @@ T3 Code, oferują to samo logowanie. Konsola prosi o akceptację tego ryzyka prz
 rejestracją szablonu; decyzja i jej skutki należą do Ciebie. Szablon z kluczem
 Gemini API go nie niesie.
 
-Włącz **External ACP agent** w Builderze z zarejestrowanym ID. Aplikacja desktopowa
+Włącz **Zewnętrzny agent ACP** (External ACP agent) w Builderze z zarejestrowanym ID. Aplikacja desktopowa
 wymaga metody uwierzytelnienia ACP danego szablonu, zanim sesja się zacznie, także
 gdy powiązanie używa ustawień programu. Odrzucone lub nieobsługiwane logowanie
 kończy się błędem bez próby innego konta ani trybu rozliczeń.
 
 Poproś agenta o użycie `inspect_acp_agent`, aby odczytać modele i poziomy
 rozumowania bieżącej sesji. Katalog nie wysyła promptu i nie jest współdzielony
-między kontami. Brak listy wyboru to co innego niż pusta lista. Ustaw **External
-model ID** na dokładny zwrócony identyfikator, aby wybrać model; puste pole
+między kontami. Brak listy wyboru to co innego niż pusta lista. Ustaw
+**ID modelu zewnętrznego** (External model ID) na dokładny zwrócony identyfikator, aby wybrać model; puste pole
 zachowuje ustawienie CLI. Nieobsługiwane ustawienie modelu kończy się jawnym błędem.
 
 To uruchamia delegowane zadania z natywnymi narzędziami Antigravity. Jest to
@@ -1033,7 +1051,7 @@ Logowanie wymaga wylogowanego konta Muse bez nadrzędnego klucza API. Szablon wy
 
 ## Pi z wybranym kluczem API ze skarbca { #pi-vault-key }
 
-Zarejestruj **Pi · Inception**, **Pi · DeepSeek** lub **Pi · OpenRouter**, podając bezwzględną ścieżkę do Pi CLI **1.5.2**. W konfiguracji External ACP agent wybierz tego samego **Dostawcę klucza ze skarbca**, jego klucz API i dokładny **External model ID** z prefiksem dostawcy, np. `deepseek/<model-id>`. To tryby klucza API, odrębne od zapisanych kont Pi i istniejących bezpośrednich dostawców Pydantic AI.
+Zarejestruj **Pi · Inception**, **Pi · DeepSeek** lub **Pi · OpenRouter**, podając bezwzględną ścieżkę do Pi CLI **1.5.2**. W konfiguracji External ACP agent wybierz tego samego **Dostawcę klucza ze skarbca**, jego klucz API i dokładny **ID modelu zewnętrznego** z prefiksem dostawcy, np. `deepseek/<model-id>`. To tryby klucza API, odrębne od zapisanych kont Pi i istniejących bezpośrednich dostawców Pydantic AI.
 
 Klucz może otrzymać tylko prywatny komputer osoby rozpoczynającej zadanie, z zatwierdzonym pełnym dostępem. Samo prawo uruchomienia agenta nie wystarcza: przed uruchomieniem lub inspekcją sprawdzamy aktualne członkostwo i niezależny dostęp do tego klucza w skarbcu. Zadania anonimowe, z pokoju współdzielonego i podszywania się nie mogą go eksportować. Rejestracja natywna musi potwierdzić tego samego dostawcę przed wysłaniem promptu. Rotacja klucza zmienia zakres wznowienia.
 

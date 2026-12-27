@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 
-import { PageNavigation } from "@/components/ui/pagination-bar";
+import { PageNavigation, PaginationFooter } from "@/components/ui/pagination-bar";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
@@ -109,6 +109,7 @@ export function SearchInput({
   placeholder,
   className,
   label,
+  phoneDock = false,
   autoFocus = false,
   maxLength,
 }: {
@@ -123,13 +124,18 @@ export function SearchInput({
    *  collapsed rail. Off everywhere else: a box that grabs the cursor on every
    *  page load takes it from whatever somebody was typing in. */
   autoFocus?: boolean;
+  /** Use when this is the only control in a phone catalog's search bar. */
+  phoneDock?: boolean;
   /** The longest text the search accepts, where the server refuses more. */
   maxLength?: number;
 }) {
   const t = useTranslations("ui");
   const input = useRef<HTMLInputElement>(null);
   return (
-    <div className={cn("relative w-full sm:w-64", className)}>
+    <div
+      data-phone-search={phoneDock || undefined}
+      className={cn("relative w-full sm:w-64", className)}
+    >
       <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2" />
       {/* The height of the filters beside it; still 16px on a phone, where iOS
           zooms into anything smaller. */}
@@ -154,7 +160,7 @@ export function SearchInput({
           }
         }}
         className={cn(
-          "h-9 pl-8 md:text-[13px] [&::-webkit-search-cancel-button]:appearance-none",
+          "h-(--field-height) pl-8 md:text-[13px] [&::-webkit-search-cancel-button]:appearance-none",
           value ? "pr-11" : "pr-3",
         )}
       />
@@ -162,6 +168,8 @@ export function SearchInput({
         <button
           type="button"
           aria-label={t("clearSearch")}
+          // Blurring on press moves the dock before the click reaches Clear.
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
             onChange("");
             input.current?.focus();
@@ -190,7 +198,6 @@ export function Pager({
   onPage,
   counted,
   isLoading,
-  showSinglePage = false,
 }: {
   page: number;
   pageCount: number;
@@ -212,17 +219,17 @@ export function Pager({
    */
   counted: string;
   isLoading?: boolean;
-  showSinglePage?: boolean;
 }) {
   const t = useTranslations("ui");
-  if (!showSinglePage && (matched === 0 || pageCount <= 1)) return null;
+  if (matched === 0 || pageCount <= 1) return null;
 
-  // Clear of the Architect's face in the bottom-right corner, as `PaginationBar`.
   return (
-    <div className="mt-auto flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 md:pr-14">
-      <p className="text-muted-foreground text-[13px] tabular-nums">
-        {matched === total ? t("pagerAll", { counted }) : t("pagerMatched", { matched, counted })}
-      </p>
+    <PaginationFooter
+      className="mt-auto"
+      count={
+        matched === total ? t("pagerAll", { counted }) : t("pagerMatched", { matched, counted })
+      }
+    >
       <PageNavigation
         page={page}
         pageCount={Math.max(1, pageCount)}
@@ -230,7 +237,7 @@ export function Pager({
         isLoading={isLoading}
         onPage={onPage}
       />
-    </div>
+    </PaginationFooter>
   );
 }
 

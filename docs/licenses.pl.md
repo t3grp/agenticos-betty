@@ -1,5 +1,5 @@
 ---
-source_sha: "1c3891c8286e"
+source_sha: "7c5215ced274"
 ---
 
 # Licencje i noty stron trzecich { #licences-and-third-party-notices }
@@ -42,11 +42,11 @@ Narzędzi deweloperskich i dokumentacyjnych (`uv sync --dev`, grupa zależności
 budowania, które działają w etapie buildera i których nie ma w warstwie końcowej,
 takie jak `uv`, są zapisane w `licenses/components.toml` jako niedystrybuowane.
 
-Opcjonalnych extras `kerberos` i `mirage` nie ma w publikowanych obrazach,
-więc notki ich nie obejmują. Publikowany backend zawiera `browser`. Operator, który buduje obraz z `EXTRAS`,
-dystrybuuje również te pakiety, na ich własnych licencjach. Extra `mirage` wnosi
-[Mirage](https://github.com/strukto-ai/mirage) (Apache-2.0) i klienty usług, z
-których korzystają jego backendy.
+Publikowany backend zawiera `browser` i [Mirage](https://github.com/strukto-ai/mirage)
+z extra `email` do IMAP (Apache-2.0). Te zależności produkcyjne są objęte notkami.
+Opcjonalnego extra `kerberos` i dodatkowych klientów usług z pełnego extra
+`mirage` nie ma w publikowanych obrazach. Operator budujący z tymi `EXTRAS`
+dystrybuuje dodatkowe pakiety na ich własnych licencjach.
 
 ## Inwentarz { #the-inventory }
 
@@ -125,7 +125,7 @@ not.
 | AGPL-3.0-only (`pymupdf`) | 1 | Copyleft sieciowy: obraz jest przekazywany na warunkach AGPL-3.0, a zmodyfikowane wdrożenie jest winne swoim użytkownikom zmodyfikowane źródła (art. 13) | Utrzymany świadomie, warunki nazwane: [sekcja poniżej](#the-agpl-component) i plik `COPYING` wheela w obrazie |
 | OFL-1.1 (Inter, Bricolage Grotesque, Geist Mono) | 3 rodziny | Tekst licencji i noty o prawach autorskich przy fontach; zakaz sprzedaży samych fontów; zakaz używania zastrzeżonych nazw dla zmodyfikowanych fontów | `frontend/src/app/fonts/OFL.txt` niesie wszystkie trzy noty; fonty są serwowane bez modyfikacji |
 | MIT, ISC, BSD-2-Clause, 0BSD ([zestaw bibliotek](artifacts.md#the-library-set)) | 7 bibliotek i kod zaadaptowany z Open Intelligent UI | Zachować noty przy kopiach | Chart.js, d3, Lucide, three.js, Mermaid, idiomorph i Leaflet są skopiowane bajt w bajt do `backend/app/core/catalog/artifact_lib/`, którego README niesie tekst każdej licencji; `agenticos-map-1.js` adaptuje timing wbijania pinezek z Open Intelligent UI (MIT) i trzyma jego notę w nagłówku, a skill `visual-design` zapożycza jego wskazówki. `NOTICE` i `licenses/components.toml` wymieniają je wszystkie |
-| CC0-1.0, MIT (glify marki) | 4 źródła | Noty MIT dla @lobehub/icons i theSVG; znaki pozostają znakami towarowymi swoich właścicieli | `NOTICE` wymienia źródła i stanowisko wobec znaków towarowych |
+| CC0-1.0, MIT, Apache-2.0 (glify marki) | 5 źródeł | Noty MIT dla @lobehub/icons i theSVG; IconPark: Apache-2.0; znaki pozostają znakami towarowymi swoich właścicieli | `NOTICE` wymienia źródła i stanowisko wobec znaków towarowych |
 
 **Pakietowi, który nie publikuje pliku licencji**, nie da się jej skopiować. Kilka
 pakietów npm w domknięciu jest właśnie takich, wśród nich

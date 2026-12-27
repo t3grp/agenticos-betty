@@ -8,9 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from app.schemas.personal_model_key import PersonalModelGenerationRead, PersonalModelKeyRead
-from app.schemas.routine_actions import RoutineConsent
 from app.schemas.routine_sources import RoutineSourcePolicy
-from app.schemas.routine_tools import RoutineToolSetting
 from app.schemas.telephony import PhoneContactConfig
 
 
@@ -70,8 +68,6 @@ class RoutineSourceExport(BaseModel):
     id: UUID
     organization_id: UUID
     approved_sources: RoutineSourcePolicy | None
-    action_consents: list[RoutineConsent] = Field(default_factory=list)
-    tool_settings: list[RoutineToolSetting] = Field(default_factory=list)
 
 
 class ProjectTrackingExport(BaseModel):
@@ -269,13 +265,20 @@ class PersonalDataExport(BaseModel):
         description=(
             "What the agents did to answer those turns, with the arguments sent and "
             "what came back - a transcript without them says an agent did something "
-            "and not what."
+            "and not what. A call the agent's author hid is left out, or carries "
+            "`[REDACTED]` for its result, as the chat showed it."
         )
     )
     memberships: list[dict[str, Any]] = Field(
         description="Which organizations they belong to, as what, and since when."
     )
     ratings: list[dict[str, Any]] = Field(description="Answers they marked good or bad.")
+    reactions: list[dict[str, Any]] = Field(
+        default_factory=list, description="The emoji they put on chat messages."
+    )
+    run_outcomes: list[dict[str, Any]] = Field(
+        default_factory=list, description="Outcomes they reported for runs after the runs ended."
+    )
     case_verdicts: list[dict[str, Any]] = Field(
         description="Eval scores they passed or failed by hand, with the note they left."
     )
@@ -299,10 +302,13 @@ class PersonalDataExport(BaseModel):
         )
     )
     channel_identities: list[dict[str, Any]] = Field(
-        description="The Slack, Telegram and Mattermost accounts they linked."
+        description="The Slack, Telegram, Mattermost, Teams, Discord and WhatsApp accounts they linked."
     )
     slash_commands: list[dict[str, Any]] = Field(description="Shortcuts they saved.")
     dashboard_layouts: list[dict[str, Any]] = Field(description="How they arranged their console.")
+    statuses: list[dict[str, Any]] = Field(
+        description="The Focus or Away they set in each organization, with its end and its line of text."
+    )
     notifications: list[dict[str, Any]] = Field(
         description=(
             "Every notification addressed to them, the ones a channel opt-out hid "
@@ -358,6 +364,9 @@ class PersonalDataExport(BaseModel):
             "What they asked the platform to watch in their own connections: what "
             "to look for and leave out, how often, and when it last looked."
         ),
+    )
+    overview_groups: list[dict[str, Any]] = Field(
+        description="The groups their chats were sorted into on their Overview page.",
     )
     oauth_grants: list[dict[str, Any]] = Field(
         description=(
@@ -429,4 +438,9 @@ class PersonalDataPurge(BaseModel):
     )
     case_proposals: int = Field(
         description="Proposed dataset cases drafted from their conversations, deleted undecided.",
+    )
+    table_authorship: int = Field(
+        default=0,
+        description="Table records, record changes and comments that named them as the writer "
+        "or among the people a comment named, now a former member's.",
     )

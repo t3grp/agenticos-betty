@@ -6,8 +6,10 @@
  * with may read them - and the workspace routes authorise per agent workspace.
  */
 
+import type { ArtifactScan } from "@/types/artifact-scan";
 import { apiClient } from "./api-client";
 import type { FileText } from "./file-access";
+import { DIRECT_UPLOAD_BYTES, uploadWorkspaceFile } from "./workspace-upload";
 import { postWithProgress } from "./upload-with-progress";
 import type { WorkspaceFiles } from "./sandbox-workspaces-api";
 import type { Conversation, ProjectChat } from "@/types/conversation";
@@ -107,6 +109,10 @@ export async function uploadProjectFile(
   path: string,
   progress: Parameters<typeof postWithProgress>[2],
 ): Promise<void> {
+  if (file.size > DIRECT_UPLOAD_BYTES) {
+    await uploadWorkspaceFile(`${ROOT}/${id}/files/parts`, file, path, progress);
+    return;
+  }
   const form = new FormData();
   form.append("file", file);
   form.append("path", path);
@@ -125,6 +131,7 @@ export async function removeProjectPath(id: string, path: string): Promise<void>
 export interface EditableProjectFile {
   content: string;
   revision: string;
+  scan?: ArtifactScan | null;
 }
 
 export function moveProjectPath(

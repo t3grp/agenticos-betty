@@ -3,6 +3,7 @@
 Contains database operations for SyncSource entities.
 """
 
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -35,6 +36,22 @@ async def lock(db: AsyncSession, source_id: UUID) -> SyncSource | None:
         .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
+
+
+async def hold_key_share(db: AsyncSession, source_ids: Collection[UUID]) -> set[UUID]:
+    """Which of these sources exist, each held `FOR KEY SHARE` until the transaction ends.
+
+    What a claim naming the source takes for its foreign key, taken before it: a
+    deletion in flight is waited for, and the source is then missing here instead
+    of failing the claim.
+    """
+    rows = await db.scalars(
+        select(SyncSource.id)
+        .where(SyncSource.id.in_(source_ids))
+        .order_by(SyncSource.id)
+        .with_for_update(read=True, key_share=True)
+    )
+    return set(rows.all())
 
 
 async def get_all(
@@ -143,6 +160,7 @@ async def create(
     organizational_unit: str | None = None,
     sync_mode: str = "new_only",
     schedule_minutes: int | None = None,
+    created_by_user_id: UUID | None = None,
 ) -> SyncSource:
     """Create a new sync source configuration."""
     source = SyncSource(
@@ -158,6 +176,7 @@ async def create(
         organizational_unit=organizational_unit,
         sync_mode=sync_mode,
         schedule_minutes=schedule_minutes,
+        created_by_user_id=created_by_user_id,
     )
     db.add(source)
     await db.flush()
@@ -210,11 +229,14 @@ async def update_sync_status(
     last_sync_status: str,
     last_error: str | None = None,
     sync_state: dict[str, str] | None = None,
+    credential_refused: bool | None = None,
 ) -> SyncSource | None:
     """Update status only while the source still records this attempt's target.
 
     `sync_state` is written when given and kept when not: only a clean run
     records one, and a failed run must leave the last clean one in place.
+    `credential_refused` True keeps the first time it was refused, False clears
+    it and None leaves it alone.
     """
     values: dict[str, object] = {
         "last_sync_at": last_sync_at,
@@ -223,6 +245,12 @@ async def update_sync_status(
     }
     if sync_state is not None:
         values["sync_state"] = sync_state
+    if credential_refused is True:
+        values["credential_refused_at"] = func.coalesce(
+            SyncSource.credential_refused_at, func.now()
+        )
+    elif credential_refused is False:
+        values["credential_refused_at"] = None
     result = await db.execute(
         sql_update(SyncSource)
         .where(

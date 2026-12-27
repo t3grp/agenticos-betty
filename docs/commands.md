@@ -23,6 +23,7 @@ Run these from the project root directory.
 | `make routes` | Show all registered API routes |
 | `make test` | Backend suite plus the 100% gate on the platform layer. Runs across worker processes (`-n auto --maxprocesses 4`); `pytest-cov` combines their data, so the gate is unchanged |
 | `make test-cov` | Run tests with coverage report (HTML + terminal). Runs across worker processes like `make test` |
+| `make test-agent-frameworks` | The contracts with Pydantic AI, its graph, Harness and Skills alone: Code Mode and its checkpoints, guardrails and reviewers, Skills, nested delegation. No database, under a minute. `.github/workflows/agent-frameworks.yml` runs it against the locked tuple and the newest one the lock allows; see [Dependency updates](branching.md#dependency-updates) |
 | `make format` | Auto-format code — ruff on the backend, prettier on the frontend |
 | `make lint` | Every static check: ruff, ruff format, ty, vulture, deptry, eslint, prettier, tsc, the guard scripts (backtick, i18n, routes, banner comments), knip's dependency check, and codespell over the whole tree |
 | `make lint-backend` / `make lint-frontend` | One half of the above. CI runs them in two different jobs, so either can be run on its own |
@@ -157,7 +158,7 @@ The worker runs as one container in the dev stack and starts with `make dev`:
 Job kinds are declared in `app/worker/jobs.py`, their handlers live in
 `app/worker/tasks/` and are bound in `app/worker/handlers.py`, and the
 schedules are in `app/worker/schedules.py`. Watch, retry, cancel and resume on
-the console's **Admin → Background jobs** page, as the deployment's owner.
+the console's **Admin → System → Background jobs** page, as the deployment's owner.
 
 ### Docker (development)
 
@@ -523,6 +524,21 @@ uv run agenticos cmd channel-add-bot \
     --api-base-url https://mattermost.acme.internal \
     --webhook-secret <token-from-mattermost>
 
+# WhatsApp: --token is the permanent access token and --webhook-secret is the
+# Meta app secret. You choose the verify token; paste it, with the callback URL
+# the bot shows, into the Meta app.
+uv run agenticos cmd channel-add-bot \
+    --platform whatsapp --name "Support" --token <access-token> \
+    --whatsapp-phone-number-id <id> --whatsapp-account-id <id> \
+    --whatsapp-verify-token <verify-token> --webhook-secret <app-secret>
+
+# Feishu (cn) or Lark (intl). WebSocket prompts for the App Secret.
+# --feishu-transport webhook also asks for the Encrypt Key and Verification Token.
+uv run agenticos cmd channel-add-bot \
+    --platform feishu --name "Support" --feishu-region cn --feishu-transport websocket \
+    --feishu-app-id cli_example --feishu-tenant-key TENANT_KEY
+uv run agenticos cmd channel-feishu-check --bot-id UUID
+
 uv run agenticos cmd channel-list-bots
 uv run agenticos cmd channel-list-bots --platform telegram
 
@@ -530,12 +546,28 @@ uv run agenticos cmd channel-list-bots --platform telegram
 # address are right. --chat-id is a Telegram chat id or a Mattermost channel id.
 uv run agenticos cmd channel-test-message --bot-id <uuid> --chat-id <chat> --text "ping"
 
+# Check whether Meta allows a WhatsApp bot to send, without sending.
+uv run agenticos cmd channel-whatsapp-health --bot-id <uuid>
+
 # Webhook delivery, or delete the webhook to fall back to polling. Telegram is
 # the only platform with an API for this; for Slack and Mattermost the command
 # prints the URL to paste into their own settings.
 uv run agenticos cmd channel-webhook-register --bot-id <uuid>
 uv run agenticos cmd channel-webhook-delete --bot-id <uuid>
 ```
+
+For a Feishu / Lark webhook bot, `channel-webhook-register` prints the HTTPS URL
+for both subscriptions. Set or remove them in the developer console and publish
+the change. `channel-webhook-delete` cannot remove them. Neither command changes
+the connection mode. For a WebSocket bot, use `channel-feishu-check` instead.
+
+For WhatsApp, a successful test submission means Meta accepted the request.
+Check the recipient's device for delivery. If a signed status webhook reports
+`failed`, look up the numeric codes in the `whatsapp_status_failed` log event.
+Use `channel-whatsapp-health` to check the phone number, WhatsApp Business
+Account, business portfolio and app with the bot's token. Reading this report
+requires Meta's `whatsapp_business_management` permission. A healthy report
+still leaves recipient-specific restrictions to check.
 
 Registering a bot from the CLI is the only way on a deployment with no browser
 pointed at it, which is what a Mattermost server behind a VPN usually is.

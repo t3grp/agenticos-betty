@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsolePresentationContext } from "@/components/settings/console-experience-provider";
 import { scrollWithin } from "@/lib/scroll-within";
 import { Perm } from "@/types/permissions";
-import { NAV_GROUPS, SidebarNav, isActive } from "./app-sidebar";
+import { NAV_GROUPS, SidebarNav, isActive, navigationCollapsed } from "./app-sidebar";
 
 vi.mock("@/lib/scroll-within", () => ({ scrollWithin: vi.fn() }));
 
@@ -30,6 +30,12 @@ vi.mock("@/hooks/use-permissions", () => ({
     isLoaded: navigation.isLoaded,
   }),
 }));
+const recentProjects = vi.fn<() => { id: string; name: string; has_unread_chats?: boolean }[]>(
+  () => [],
+);
+vi.mock("@/hooks/use-projects", () => ({
+  useProjects: () => ({ projects: recentProjects() }),
+}));
 vi.mock("@/hooks/use-nav-pins", () => ({
   useNavPins: () => ({ pinnedIds: pins.ids, ready: pins.ready, toggle: pins.toggle }),
 }));
@@ -47,10 +53,17 @@ const questions = vi.fn<() => number>(() => 0);
 vi.mock("@/hooks/use-waiting-chat-questions", () => ({
   useWaitingChatQuestions: () => ({ count: questions() }),
 }));
+vi.mock("@/components/inbox/unread-count", () => ({
+  UnreadChatsCount: () => null,
+  UnreadRoomsCount: () => null,
+}));
+const workflowQuestions = vi.fn<() => number>(() => 0);
+vi.mock("@/hooks/use-waiting-workflow-questions", () => ({
+  useWaitingWorkflowQuestions: () => ({ count: workflowQuestions() }),
+}));
 const sidebar = {
-  openGroups: [] as string[],
-  closedGroups: [] as string[],
-  toggleGroup: vi.fn<(key: string) => void>(),
+  isCollapsed: false,
+  chatNavigationExpanded: false,
 };
 vi.mock("@/stores", () => ({
   useAuthStore: () => ({ user: currentUser() }),
@@ -70,7 +83,7 @@ beforeEach(() => {
   pins.ids = [];
   pins.ready = true;
   questions.mockReturnValue(0);
-  sidebar.closedGroups = [];
+  workflowQuestions.mockReturnValue(0);
 });
 
 function renderNav() {
@@ -136,10 +149,42 @@ describe("isActive", () => {
 });
 
 describe("SidebarNav", () => {
-  it("starts with only the four fixed entries and More", () => {
+  it("limits the phone chat menu to conversations, rooms and inbox until Developer is selected", () => {
+    can.mockReturnValue(true);
+    const { rerender } = render(<SidebarNav chatOnly />);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/chat",
+      "/room",
+      "/inbox",
+    ]);
+    rerender(<SidebarNav chatOnly embeddedChats />);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/room",
+      "/inbox",
+    ]);
+    rerender(<SidebarNav chatOnly={false} />);
+    // Developer mode is the fork's pinned column again: the current page in
+    // the column, everything else behind More.
+    expect(screen.getByRole("button", { name: "more" })).toBeVisible();
+    openMore();
+    expect(within(panel()).getByRole("link", { name: "agents" })).toBeVisible();
+  });
+
+  it("links directly between the room and chat pages", () => {
+    // English-only: no locale prefix is carried into either link.
+    currentPath.mockReturnValue("/room");
+    render(<SidebarNav chatOnly />);
+    const rooms = screen.getByRole("link", { name: "rooms" });
+    expect(rooms).toHaveAttribute("aria-current", "page");
+    expect(rooms).toHaveAttribute("href", "/room");
+    expect(screen.getByRole("link", { name: "chat" })).toHaveAttribute("href", "/chat");
+    currentPath.mockReturnValue("/dashboard");
+  });
+
+  it("shows the current page and More when no entries are pinned", () => {
     render(<SidebarNav />);
 
-    expect(navLabels()).toEqual(["dashboard", "chat", "inbox", "agentMessages"]);
+    expect(navLabels()).toEqual(["dashboard"]);
     expect(screen.getByRole("button", { name: "more" })).toBeInTheDocument();
   });
 
@@ -147,14 +192,7 @@ describe("SidebarNav", () => {
     pins.ids = ["workflows", "agents"];
     render(<SidebarNav />);
 
-    expect(navLabels()).toEqual([
-      "dashboard",
-      "chat",
-      "inbox",
-      "agentMessages",
-      "workflows",
-      "agents",
-    ]);
+    expect(navLabels()).toEqual(["dashboard", "workflows", "agents"]);
     expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["build"]);
     expect(
       within(screen.getByRole("heading", { name: "build" }).parentElement!).getAllByRole("link"),
@@ -163,9 +201,7 @@ describe("SidebarNav", () => {
 
   it("hides what the caller's role does not allow", () => {
     // Presentation, not enforcement - but a link that can only refuse them is
-    // an invitation to try something that cannot work. This fork pins the
-    // fixed four in the column and lists the rest behind More, so the gate
-    // is asserted in the panel, not the column.
+    // an invitation to try something that cannot work. Assert the gate in More.
     can.mockImplementation(
       (permission) => permission !== "skills:view" && permission !== "event_sources:view",
     );
@@ -178,16 +214,17 @@ describe("SidebarNav", () => {
     expect(within(panel()).getByRole("link", { name: "agents" })).toBeInTheDocument();
   });
 
-  it("ignores pins for entries the caller may not see, unknown ids and the fixed four", () => {
+  it("ignores inaccessible and unknown pins and deduplicates visible pins", () => {
     can.mockImplementation((permission) => permission !== "workflows:view");
     navigation.hiddenItems = ["skills"];
     pins.ids = ["workflows", "skills", "goneInThisBuild", "chat", "agents", "agents"];
     render(<SidebarNav />);
 
-    expect(navLabels()).toEqual(["dashboard", "chat", "inbox", "agentMessages", "agents"]);
+    expect(navLabels()).toEqual(["chat", "dashboard", "agents"]);
   });
 
-  it("keeps the fixed entries behind the permission they need", () => {
+  it("keeps pinned entries behind the permission they need", () => {
+    pins.ids = ["dashboard", "chat", "inbox", "agentMessages"];
     can.mockReturnValue(false);
     render(<SidebarNav />);
 
@@ -204,6 +241,7 @@ describe("SidebarNav", () => {
 
   it("marks the current page for assistive technology", () => {
     currentPath.mockReturnValue("/en/chat");
+    pins.ids = ["dashboard", "chat"];
     render(<SidebarNav />);
 
     expect(screen.getByRole("link", { name: "chat" })).toHaveAttribute("aria-current", "page");
@@ -251,7 +289,7 @@ describe("SidebarNav", () => {
   });
 
   it.each([
-    ["a fixed page", "/chat", []],
+    ["a pinned former fixed page", "/chat", ["chat"]],
     ["a pinned page", "/agents", ["agents"]],
     ["a page no entry owns", "/settings/profile", []],
   ])("shows no extra entry on %s", (_name, path, saved) => {
@@ -293,6 +331,7 @@ describe("SidebarNav", () => {
 
   it("runs the caller's callback on navigation, so the drawer can close", () => {
     const onNavigate = vi.fn();
+    pins.ids = ["chat"];
     render(<SidebarNav onNavigate={onNavigate} />);
 
     fireEvent.click(screen.getByRole("link", { name: "chat" }));
@@ -311,8 +350,55 @@ describe("the More panel", () => {
     for (const entry of ["activity", "failureLearning", "backgroundWork", "skills", "groups"]) {
       expect(within(panel()).getByRole("link", { name: entry })).toBeInTheDocument();
     }
-    // The fixed four are in the column, not the panel.
-    expect(within(panel()).queryByRole("link", { name: "chat" })).toBeNull();
+    // Formerly fixed entries can also be found and pinned from More.
+    expect(within(panel()).getByRole("link", { name: "chat" })).toBeInTheDocument();
+  });
+
+  it("caps the panel height so its bottom rows stay reachable when the trigger sits low", () => {
+    render(<SidebarNav />);
+    openMore();
+
+    // The Radix available-height is measured from the viewport top, so the
+    // panel must also carry a fixed cap: without it the panel runs past the
+    // viewport bottom and its lowest rows can never scroll into view.
+    expect(panel().className).toContain(
+      "max-h-[min(20rem,var(--radix-popover-content-available-height))]",
+    );
+  });
+
+  it("brings the trigger back into view when the navigation loads while the panel is open", () => {
+    navigation.isLoaded = false;
+    const { rerender } = render(<SidebarNav />);
+    // The open panel hides the trigger from the accessibility tree, so hold
+    // the element before opening.
+    const trigger = screen.getByRole("button", { name: "more" });
+    openMore();
+    vi.mocked(scrollWithin).mockClear();
+
+    // The entries above the trigger arrive after the panel opens; the trigger
+    // slides down the column with them, and the open panel follows it — so
+    // without this the panel ends up below the viewport, stranded.
+    navigation.isLoaded = true;
+    rerender(<SidebarNav />);
+
+    expect(scrollWithin).toHaveBeenCalledWith(trigger, "nearest", "instant");
+  });
+
+  it("brings the trigger back into view when the saved pins load while the panel is open", () => {
+    pins.ready = false;
+    pins.ids = [];
+    const { rerender } = render(<SidebarNav />);
+    const trigger = screen.getByRole("button", { name: "more" });
+    openMore();
+    vi.mocked(scrollWithin).mockClear();
+
+    // The column shows only pinned entries, so the trigger slides down it
+    // when the saved pins arrive, even though the panel's list never changed.
+    pins.ready = true;
+    pins.ids = ["agents", "workflows", "skills"];
+    rerender(<SidebarNav />);
+
+    expect(scrollWithin).toHaveBeenCalledWith(trigger, "nearest", "instant");
   });
 
   it("leaves out what permissions or the role's navigation choices hide", () => {
@@ -443,18 +529,23 @@ describe("the navigation definition", () => {
   });
 
   it("gives every platform destination a permission to hide behind", () => {
-    // Dashboard, Chat and Organizations are open to any member by design, and so
+    // Dashboard, Chat, Rooms and Organizations are open to any member by design, and so
     // is Documents: it lists the files an agent kept *for the person looking*,
     // and the backend narrows it to what they are part of - a permission here
     // would hide somebody's own files behind an operator's authority. Groups too:
     // any member reads them, because a group is what somebody shares with (#2072).
     // The inbox holds only what was brought to the person looking (#2301).
+    // Integrations lets any member connect their own accounts.
     // Everything else must state what it needs, or a Viewer is shown pages that
     // will refuse them.
     const open = new Set([
       "dashboard",
       "chat",
+      "rooms",
+      "explore",
       "inbox",
+      "overview",
+      "today",
       "backgroundWork",
       "organizations",
       "groups",
@@ -472,6 +563,7 @@ describe("the inbox count (#2301)", () => {
   it("says how many wait, as a number in the column and a dot on the rail", () => {
     can.mockReturnValue(true);
     waiting.mockReturnValue([{ id: "s1" }, { id: "s2" }]);
+    pins.ids = ["inbox"];
     const { unmount } = render(<SidebarNav />);
     expect(screen.getByLabelText("inboxCount")).toHaveTextContent("2");
     unmount();
@@ -485,8 +577,10 @@ describe("the inbox count (#2301)", () => {
     waiting.mockReturnValue([{ id: "s1" }]);
     approvals.mockReturnValue(2);
     questions.mockReturnValue(1);
+    workflowQuestions.mockReturnValue(3);
+    pins.ids = ["inbox"];
     const { unmount } = render(<SidebarNav />);
-    expect(screen.getByLabelText("inboxCount")).toHaveTextContent("4");
+    expect(screen.getByLabelText("inboxCount")).toHaveTextContent("7");
     unmount();
 
     waiting.mockReturnValue([]);
@@ -521,6 +615,41 @@ describe("the connection-health badge", () => {
     connectionHealth.mockReturnValue({ total: 0 });
     render(<SidebarNav />);
     expect(screen.queryByLabelText("connectionHealthCount")).toBeNull();
+  });
+});
+
+// Upstream's daily-work order, through the fork's pin model: Explore sits
+// with the daily destinations, ahead of the automation entries.
+describe("daily-work navigation", () => {
+  it("keeps Explore with the daily destinations, ahead of automation", () => {
+    can.mockReturnValue(true);
+    currentPath.mockReturnValue("/chat");
+    pins.ids = [
+      "dashboard",
+      "today",
+      "chat",
+      "rooms",
+      "explore",
+      "inbox",
+      "agents",
+      "workflows",
+      "routines",
+      "eventSources",
+    ];
+    renderNav();
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs.slice(0, 10)).toEqual([
+      "/dashboard",
+      "/today",
+      "/chat",
+      "/room",
+      "/explore",
+      "/inbox",
+      "/agents",
+      "/workflows",
+      "/routines",
+      "/event-sources",
+    ]);
   });
 });
 
@@ -569,6 +698,30 @@ describe("the connection-health badge when Connections is not in the column", ()
       ),
     ).toBeNull();
   });
+});
+
+it("keeps the current page in view as late rows push it down, until the reader scrolls", () => {
+  // Round 3: projects and the setup card arrive after the first render.
+  let grew: ResizeObserverCallback = () => undefined;
+  const Observer = vi.fn(function (this: unknown, callback: ResizeObserverCallback) {
+    grew = callback;
+    return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
+  });
+  vi.stubGlobal("ResizeObserver", Observer);
+  can.mockReturnValue(true);
+  currentPath.mockReturnValue("/agents");
+  render(<SidebarNav />);
+  const active = screen.getByRole("link", { name: "agents" });
+  vi.mocked(scrollWithin).mockClear();
+  grew([], {} as ResizeObserver);
+  expect(scrollWithin).toHaveBeenCalledWith(active, "nearest", "instant");
+
+  vi.mocked(scrollWithin).mockClear();
+  fireEvent.wheel(active);
+  grew([], {} as ResizeObserver);
+  expect(scrollWithin).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+  currentPath.mockReturnValue("/dashboard");
 });
 
 it("reports a failed navigation policy and lets the reader retry", () => {
@@ -622,5 +775,26 @@ describe("the More row", () => {
       "href",
       "/agents",
     );
+  });
+});
+
+describe("navigationCollapsed", () => {
+  const base = { automatic: false, preferRail: false, stored: false, chatExpanded: false };
+
+  it("is always a rail where the window is too narrow for the column", () => {
+    expect(navigationCollapsed({ ...base, automatic: true, chatExpanded: true })).toBe(true);
+  });
+
+  it("follows the stored preference away from the chat", () => {
+    expect(navigationCollapsed(base)).toBe(false);
+    expect(navigationCollapsed({ ...base, stored: true })).toBe(true);
+  });
+
+  it("starts the chat on the rail and keeps a widening made there, whatever elsewhere says", () => {
+    expect(navigationCollapsed({ ...base, preferRail: true })).toBe(true);
+    expect(navigationCollapsed({ ...base, preferRail: true, chatExpanded: true })).toBe(false);
+    expect(
+      navigationCollapsed({ ...base, preferRail: true, stored: true, chatExpanded: true }),
+    ).toBe(false);
   });
 });

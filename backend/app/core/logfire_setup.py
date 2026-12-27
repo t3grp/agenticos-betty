@@ -1,11 +1,18 @@
 """Logfire observability configuration."""
 
-from typing import Any
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Final
+from uuid import UUID
 
 import logfire
 from opentelemetry.context import Context
+from opentelemetry.propagate import set_global_textmap
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor
 from opentelemetry.trace import Span
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+from pydantic import BaseModel
 from starlette.requests import HTTPConnection
 
 from app import __version__
@@ -14,6 +21,22 @@ from app.core.logging import SECRET_PATH_MARKER, SECRET_QUERY_PARAMS, redact_sec
 from app.core.otel_compat import patch_route_details
 
 WORKER_SERVICE_SUFFIX = "-worker"
+_trace_person: ContextVar[UUID | None] = ContextVar("trace_person", default=None)
+
+
+@contextmanager
+def tracing_person(person: UUID | None, *, include_content: bool) -> Generator[None]:
+    """Keep the caller local to this run, including nested tools and delegates."""
+    with _trace_person.set(person if include_content else None):
+        yield
+
+
+class RunPersonProcessor(SpanProcessor):
+    """Identify a member on the span without putting the ID in outgoing headers."""
+
+    def on_start(self, span: Span, parent_context: Context | None = None) -> None:
+        if (person := _trace_person.get()) is not None:
+            span.set_attribute("user.id", str(person))
 
 
 def setup_logfire(*, service_name: str | None = None) -> None:
@@ -35,13 +58,18 @@ def setup_logfire(*, service_name: str | None = None) -> None:
     them anywhere. A developer can enable `LOGFIRE_CONSOLE` to inspect spans
     locally, independently of the application logs emitted by `setup_logging`.
     """
+    # Keep trace context, but do not send Pydantic AI's agent names in HTTP baggage.
+    set_global_textmap(TraceContextTextMapPropagator())
     logfire.configure(
         token=settings.LOGFIRE_TOKEN,
         service_name=service_name or settings.LOGFIRE_SERVICE_NAME,
         environment=settings.LOGFIRE_ENVIRONMENT,
         service_version=__version__,
         send_to_logfire="if-token-present",
-        additional_span_processors=[SecretPathRedactionProcessor()],
+        distributed_tracing=False,
+        # HTTPX header capture includes this signed member assertion.
+        scrubbing=logfire.ScrubbingOptions(extra_patterns=[r"x[-_]agenticos[-_]identity"]),
+        additional_span_processors=[SecretPathRedactionProcessor(), RunPersonProcessor()],
         console=None if settings.LOGFIRE_CONSOLE else False,
     )
 
@@ -143,8 +171,9 @@ def redact_secret_arguments(request: HTTPConnection, attributes: dict[str, Any])
     marker; one it left, such as the `workflow_id` before `/webhook-test/<token>` or
     the `run_id` before a resume token, is kept. A query parameter is replaced when
     its name is one of `SECRET_QUERY_PARAMS`, and every other one - `client`, `q`,
-    `limit` - is kept. MFA request bodies contain credentials in nested fields, so
-    the entire body is removed from the trace. The mapping is copied, as Logfire
+    `limit` - is kept. MFA request bodies are removed from the trace. In other
+    request bodies, fields named in `SECRET_BODY_FIELDS` are replaced at any
+    depth, including validation errors. The mapping is copied, as Logfire
     requires.
     """
     secret = {name for name in request.query_params if name in SECRET_QUERY_PARAMS}
@@ -175,25 +204,70 @@ def redact_secret_arguments(request: HTTPConnection, attributes: dict[str, Any])
     if redacted != path:
         kept = set(redacted.split("/"))
         secret.update(name for name, value in request.path_params.items() if str(value) not in kept)
-    if not secret:
+    values: dict[str, Any] = {}
+    changed = False
+    for name, value in attributes["values"].items():
+        if name in secret:
+            values[name], hit = SECRET_PATH_MARKER, True
+        else:
+            values[name], hit = _scrub_body(value)
+        changed = changed or hit
+    errors = attributes.get("errors")
+    # A credential that failed validation - a `visitor` too long, say, or a number
+    # that is not one - reaches the span as the error's `input` instead of as a value.
+    scrubbed_errors = [
+        {**error, "input": SECRET_PATH_MARKER}
+        if isinstance(error, dict)
+        and error.get("loc")
+        and (
+            error["loc"][-1] in secret
+            or any(part in SECRET_BODY_FIELDS for part in error["loc"])
+            or _scrub_body(error.get("input"))[1]
+            or (mfa_body and error["loc"][0] == "body")
+        )
+        else error
+        for error in errors or []
+    ]
+    if not changed and not secret and scrubbed_errors == (errors or []):
         return attributes
-    values = {
-        name: SECRET_PATH_MARKER if name in secret else value
-        for name, value in attributes["values"].items()
-    }
     redacted_attributes = {**attributes, "values": values}
-    if attributes.get("errors"):
-        # A credential that failed validation - a `visitor` too long, say - reaches
-        # the span as the error's `input` instead of as a value.
-        redacted_attributes["errors"] = [
-            {**error, "input": SECRET_PATH_MARKER}
-            if isinstance(error, dict)
-            and error.get("loc")
-            and (error["loc"][-1] in secret or (mfa_body and error["loc"][0] == "body"))
-            else error
-            for error in attributes["errors"]
-        ]
+    if errors:
+        redacted_attributes["errors"] = scrubbed_errors
     return redacted_attributes
+
+
+SECRET_BODY_FIELDS: Final = frozenset({"phone", "auth_fields", "auth_token"})
+"""Request body fields whose values never reach a trace."""
+
+
+def _scrub_body(value: Any) -> tuple[Any, bool]:
+    """`value` with every `SECRET_BODY_FIELDS` entry replaced, and whether any was.
+
+    Reads mappings, lists and Pydantic models (dumped first) at any depth; what holds
+    none is returned as it came.
+    """
+    if isinstance(value, BaseModel):
+        names = set(type(value).model_fields) | set(value.model_extra or {})
+        carries = bool(SECRET_BODY_FIELDS & names) or any(
+            _scrub_body(getattr(value, name))[1] for name in type(value).model_fields
+        )
+        if not carries:
+            return value, False
+        dumped, hit = _scrub_body(value.model_dump())
+        return (dumped, True) if hit else (value, False)
+    if isinstance(value, Mapping):
+        scrubbed = {
+            key: (SECRET_PATH_MARKER, True) if key in SECRET_BODY_FIELDS else _scrub_body(item)
+            for key, item in value.items()
+        }
+        if any(hit for _, hit in scrubbed.values()):
+            return {key: item for key, (item, _) in scrubbed.items()}, True
+        return value, False
+    if isinstance(value, list | tuple):
+        scrubbed_items = [_scrub_body(item) for item in value]
+        if any(hit for _, hit in scrubbed_items):
+            return [item for item, _ in scrubbed_items], True
+    return value, False
 
 
 def instrument_asyncpg() -> None:

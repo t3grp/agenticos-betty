@@ -26,6 +26,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    true,
     type_coerce,
     union_all,
 )
@@ -41,7 +42,14 @@ from app.agents.ask_user import parked_question_texts
 from app.core.permissions import Scope
 from app.db.locks import LockScope, hold_subject
 from app.db.models.agent import Agent
-from app.db.models.agent_run import AgentRun, PartialReason, RunStatus, RunSurface
+from app.db.models.agent_run import (
+    AgentRun,
+    ApprovalStatus,
+    PartialReason,
+    RunStatus,
+    RunSurface,
+    ToolApproval,
+)
 from app.db.models.agent_trigger import AgentTrigger
 from app.db.models.channel_identity import ChannelIdentity
 from app.db.models.channel_session import ChannelMessageSource, ChannelSession
@@ -50,12 +58,16 @@ from app.db.models.conversation import Conversation, Message, ScriptCalls, ToolC
 from app.db.models.conversation_favourite import ConversationFavourite
 from app.db.models.conversation_last_read import ConversationLastRead
 from app.db.models.conversation_share import ConversationShare
+from app.db.models.message_reaction import MessageReaction
+from app.db.models.notification import Notification
 from app.db.models.resource_grant import Visibility
+from app.db.models.room_activity import RoomMark, RoomPoll
 from app.db.models.room_submission import RoomSubmission
 from app.db.models.room_thread import RoomThread
 from app.db.models.user import User
 from app.repositories import room_thread as room_thread_repo
 from app.repositories._search import contains_ci
+from app.repositories.conversation_member import is_member, sources_visible
 from app.schemas.conversation import HistoryCheckpointFrontier, WorkStatusFilter
 
 # What `MessageFileRead` serializes, plus the key selectin groups rows by. A
@@ -244,6 +256,43 @@ async def count_by_agent(
         .group_by(Message.agent_id)
     )
     return {agent_id: count for agent_id, count in result.all() if agent_id is not None}
+
+
+async def lock_for_agent_admission(
+    db: AsyncSession, *, conversation_id: UUID, organization_id: UUID
+) -> Conversation | None:
+    """Serialize reservations against other prompts and assistant message writes."""
+    return await db.scalar(
+        select(Conversation)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def answering_agents(db: AsyncSession, conversation_id: UUID) -> list[UUID]:
+    """The agents that have answered in a conversation, in the order each first did.
+
+    A conversation is not had with one agent: a person may bring another in with
+    `@`, and one agent may pass the turn to another, so this is who takes part.
+    Unscoped by organization for the reason `get_recent_messages` is: callers pass
+    a conversation they have already resolved inside one.
+    """
+    first = func.min(Message.ordinal).label("first")
+    result = await db.execute(
+        select(Message.agent_id, first)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.role == "assistant",
+            Message.agent_id.is_not(None),
+        )
+        .group_by(Message.agent_id)
+        .order_by(first)
+    )
+    return [agent_id for agent_id, _ in result.all() if agent_id is not None]
 
 
 async def get_conversation_by_id(
@@ -640,7 +689,10 @@ def _reachable_by(
         ways_in.append(Conversation.project_id.in_(project_ids))
     if routine_access is not None:
         ways_in.append(_own_routine_log(user_id, routine_access))
-    return or_(*ways_in)
+    return and_(
+        or_(*ways_in),
+        sources_visible(Conversation.source_room_ids, Conversation.organization_id, user_id),
+    )
 
 
 async def waiting_chat_questions(
@@ -700,6 +752,7 @@ async def waiting_chat_questions(
                 _reachable_by(user_id, participant_ids, usable_project_ids),
                 and_(Conversation.project_id.is_(None), edit_share.exists()),
             ),
+            sources_visible(Conversation.source_room_ids, organization_id, user_id),
         )
     )
     rows = await db.execute(
@@ -784,9 +837,12 @@ LISTED_COLUMNS = (
     Conversation.title,
     Conversation.room_visibility,
     Conversation.is_archived,
+    # Whether the row may be opened at all, asked of rows a listing loaded first.
+    Conversation.source_room_ids,
     Conversation.work_status,
     Conversation.project_id,
     Conversation.origin,
+    Conversation.kind,
     Conversation.created_at,
     Conversation.updated_at,
     Conversation.forked_from_conversation_id,
@@ -1078,20 +1134,43 @@ async def favourite_ids(
     return set(result.scalars().all())
 
 
-async def mark_read(db: AsyncSession, *, user_id: UUID, conversation_id: UUID) -> None:
-    """Record that this reader has the conversation open now.
+async def mark_read(
+    db: AsyncSession, *, user_id: UUID, conversation_id: UUID, through: Collection[UUID] = ()
+) -> datetime:
+    """Record that this reader has the conversation open now, and say how far they have read.
 
     An upsert that only ever moves forward, so a retried or late request cannot
     make an answer the reader has seen look new again; the database's clock, the
     one an answer's `created_at` was stamped by, so the two compare.
+
+    `through` are the last messages they were shown, in no order: the newest of them
+    counts. One written while this was on its way is still unread, and still told to
+    their phone. With none, everything the conversation holds by now is read.
     """
-    stmt = pg_insert(ConversationLastRead).values(user_id=user_id, conversation_id=conversation_id)
-    await db.execute(
-        stmt.on_conflict_do_update(
-            index_elements=["user_id", "conversation_id"],
-            set_={"read_at": func.greatest(ConversationLastRead.read_at, stmt.excluded.read_at)},
+    newest = (
+        select(func.max(Message.ordinal))
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.id.in_(list(through)) if through else true(),
         )
+        .scalar_subquery()
     )
+    stmt = pg_insert(ConversationLastRead).values(
+        user_id=user_id, conversation_id=conversation_id, read_ordinal=newest
+    )
+    return (
+        await db.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["user_id", "conversation_id"],
+                set_={
+                    "read_at": func.greatest(ConversationLastRead.read_at, stmt.excluded.read_at),
+                    "read_ordinal": func.greatest(
+                        ConversationLastRead.read_ordinal, stmt.excluded.read_ordinal
+                    ),
+                },
+            ).returning(ConversationLastRead.read_at)
+        )
+    ).scalar_one()
 
 
 async def unread_ids(
@@ -1126,6 +1205,62 @@ async def unread_ids(
         )
     )
     return set(result.scalars().all())
+
+
+async def count_unread_chats(db: AsyncSession, *, organization_id: UUID, user_id: UUID) -> int:
+    """How many of this person's own chats hold an answer they have not seen.
+
+    The chats they started in the console and did not archive, by the rule of
+    `unread_ids`. Threads of a channel or the API, and rooms, are not among them.
+    """
+    seen = (
+        select(ConversationLastRead.read_at)
+        .where(
+            ConversationLastRead.conversation_id == Conversation.id,
+            ConversationLastRead.user_id == user_id,
+        )
+        .correlate(Conversation)
+        .scalar_subquery()
+    )
+    new_answer = (
+        select(Message.id)
+        .where(
+            Message.conversation_id == Conversation.id,
+            Message.role == "assistant",
+            Message.created_at > func.coalesce(seen, datetime.min.replace(tzinfo=UTC)),
+        )
+        .correlate(Conversation)
+        .exists()
+    )
+    return (
+        await db.scalar(
+            select(func.count())
+            .select_from(Conversation)
+            .where(
+                Conversation.organization_id == organization_id,
+                Conversation.kind == "chat",
+                _reachable_by(user_id, (), ()),
+                *_list_filters(hide_api=True, hide_channels=True),
+                new_answer,
+            )
+        )
+        or 0
+    )
+
+
+async def read_times(
+    db: AsyncSession, *, user_id: UUID, conversation_ids: Collection[UUID]
+) -> dict[UUID, datetime]:
+    """When this reader last opened each of these conversations; unopened ones are absent."""
+    if not conversation_ids:
+        return {}
+    result = await db.execute(
+        select(ConversationLastRead.conversation_id, ConversationLastRead.read_at).where(
+            ConversationLastRead.user_id == user_id,
+            ConversationLastRead.conversation_id.in_(list(conversation_ids)),
+        )
+    )
+    return dict(result.tuples().all())
 
 
 async def set_favourite(
@@ -1401,8 +1536,12 @@ async def lock_fork_history(
 ) -> ForkRowCounts | None:
     """Lock the source and its bounded prefix without loading any transcript payload.
 
-    Parent and message locks also fence new messages and calls through their foreign
-    keys. Existing call rows are locked separately, so a draft edit cannot grow the
+    The parent lock fences new messages because every writer locks the parent
+    before inserting one (`_lock_message_order`, or the turn lock the fork
+    caller holds): the message's own foreign-key check is deferred to commit
+    (0514), so it no longer takes the key-share lock that used to fence a raw
+    insert. Message locks fence new calls through their immediate foreign key.
+    Existing call rows are locked separately, so a draft edit cannot grow the
     payload between measurement and copying. Missing source/answer means it was
     deleted since authorization; oversized prefixes return counts above a limit.
     The caller holds these locks through its transaction, including the copy.
@@ -1849,6 +1988,7 @@ async def fork_conversation(
         forked_from_message_id=through.id,
         fork_copy_bytes=copy_bytes,
         plan_items=deepcopy(source.plan_items),
+        source_room_ids=source.source_room_ids,
     )
     db.add(fork)
     await db.flush()
@@ -1906,6 +2046,7 @@ async def fork_conversation(
                     tool_name=call.tool_name,
                     tool_id=call.tool_id,
                     presentation_kind=call.presentation_kind,
+                    ui_visibility=call.ui_visibility,
                     args=call.args,
                     result=call.result,
                     status=call.status,
@@ -2172,13 +2313,14 @@ async def recent_tool_calls(
 
 
 class ToolCallArgs(NamedTuple):
-    """A recorded call's name and arguments, and the agent and run whose turn made it."""
+    """A recorded call's name, arguments and visibility, and the agent and run that made it."""
 
     tool_call_id: str
     tool_name: str
     args: dict[str, Any]
     agent_id: UUID | None = None
     run_id: UUID | None = None
+    ui_visibility: str | None = None
 
 
 def _tool_named(names: Collection[str]) -> ColumnElement[bool]:
@@ -2272,6 +2414,7 @@ async def tool_call_in_conversation(
             ToolCall.args,
             Message.agent_id,
             Message.run_id,
+            ToolCall.ui_visibility,
         )
         .join(Message, Message.id == ToolCall.message_id)
         .where(
@@ -2286,6 +2429,48 @@ async def tool_call_in_conversation(
     )
     row = result.first()
     return ToolCallArgs(*row) if row is not None else None
+
+
+class RecordedToolCall(NamedTuple):
+    """A recorded call's name, arguments, result and status, as the transcript kept them."""
+
+    tool_name: str
+    args: dict[str, Any]
+    result: str | None
+    status: str
+
+
+async def recorded_tool_call(
+    db: AsyncSession,
+    *,
+    conversation_id: UUID,
+    tool_call_id: str,
+    tool_name: str,
+    agent_id: UUID | None,
+) -> RecordedToolCall | None:
+    """The newest call of this tool with this provider id, whatever its outcome.
+
+    The conversation is the boundary, as in :func:`tool_call_in_conversation`: the
+    id is the model's to name, and a call in another conversation is not one it may
+    reach. A turn a guardrail refused is left out, as it is from the replayed
+    history, and so is a call another agent's author hid: `agent_id` may read back
+    only its own. Newest first, because a provider may reuse an id across turns.
+    """
+    result = await db.execute(
+        select(ToolCall.tool_name, ToolCall.args, ToolCall.result, ToolCall.status)
+        .join(Message, Message.id == ToolCall.message_id)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.guardrail_refused.is_(False),
+            ToolCall.tool_call_id == tool_call_id,
+            ToolCall.tool_name == tool_name,
+            or_(ToolCall.ui_visibility.is_(None), Message.agent_id == agent_id),
+        )
+        .order_by(ToolCall.started_at.desc())
+        .limit(1)
+    )
+    row = result.first()
+    return RecordedToolCall(*row) if row is not None else None
 
 
 class PersonRequest(NamedTuple):
@@ -2724,6 +2909,44 @@ async def get_room_history_messages(
     )
 
 
+def room_line() -> ColumnElement[bool]:
+    """A room's main line: what is outside a thread, and each answer to it.
+
+    An agent answers under the question it was asked, so its answer is a reply. It
+    stays part of what was said in the room; what follows in the thread does not.
+    """
+    return or_(
+        Message.reply_to_message_id.is_(None),
+        exists().where(
+            AgentRun.id == Message.run_id,
+            AgentRun.room_prompt_id == Message.reply_to_message_id,
+        ),
+    )
+
+
+async def last_answer_before(
+    db: AsyncSession,
+    conversation_id: UUID,
+    ordinal: int,
+    *,
+    in_room: bool = False,
+    root_id: UUID | None = None,
+) -> Message | None:
+    """The latest answer on this line. A thread can start at an agent's answer."""
+    query = select(Message).where(
+        Message.conversation_id == conversation_id,
+        Message.role == "assistant",
+        Message.ordinal < ordinal,
+    )
+    if in_room:
+        query = query.where(
+            or_(Message.reply_to_message_id == root_id, Message.id == root_id)
+            if root_id is not None
+            else room_line()
+        )
+    return await db.scalar(query.order_by(Message.ordinal.desc()).limit(1))
+
+
 async def get_messages_by_conversation(
     db: AsyncSession,
     conversation_id: UUID,
@@ -2951,6 +3174,26 @@ class Attributed(NamedTuple):
     cache_write_tokens: int = 0
 
 
+async def thread_of_run(db: AsyncSession, run_id: UUID) -> UUID | None:
+    """The room thread this run's messages were written in, if they were (#3902).
+
+    A run asked in a room's thread writes its first half there; a run that parks
+    and is resumed writes its continuation as another row, which belongs in the
+    same thread. `None` for a run whose rows are in the main line, or who wrote none.
+    """
+    result = await db.execute(
+        select(Message.reply_to_message_id)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.kind == "room",
+            Message.run_id == run_id,
+            Message.reply_to_message_id.is_not(None),
+        )
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
 async def attributed_to_run(db: AsyncSession, run_id: UUID) -> Attributed:
     """What this run's messages already claim of what the run spent.
 
@@ -2985,6 +3228,50 @@ class RunOutcome(NamedTuple):
     duration_ms: int | None
     started_at: datetime | None = None
     error: str | None = None
+
+
+class CallDecision(NamedTuple):
+    """How an approved tool call was let run: its approval row, and by what (#3959 review)."""
+
+    approval_id: UUID
+    decided_via: str
+    plan_approval_id: UUID | None
+
+
+async def call_decisions(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    run_ids: Collection[UUID],
+    tool_call_ids: Collection[str],
+) -> dict[tuple[UUID, str | None], CallDecision]:
+    """The approved decision behind each of these runs' gated calls, by run and call id.
+
+    One query for a page of messages. A call that was never gated has none, and a
+    call decided more than once - parked again after a resume - takes its latest.
+    """
+    rows = await db.execute(
+        select(
+            ToolApproval.run_id,
+            ToolApproval.tool_call_id,
+            ToolApproval.id,
+            ToolApproval.decided_via,
+            ToolApproval.plan_approval_id,
+        )
+        .where(
+            ToolApproval.organization_id == organization_id,
+            ToolApproval.run_id.in_(list(run_ids)),
+            ToolApproval.tool_call_id.in_(list(tool_call_ids)),
+            # A delegate numbers its own calls; its rows are not the transcript's.
+            ToolApproval.subagent_name.is_(None),
+            ToolApproval.status == ApprovalStatus.APPROVED.value,
+        )
+        .order_by(ToolApproval.created_at)
+    )
+    return {
+        (run_id, call_id): CallDecision(approval_id, decided_via, plan_id)
+        for run_id, call_id, approval_id, decided_via, plan_id in rows.tuples()
+    }
 
 
 async def run_outcomes(db: AsyncSession, run_ids: Collection[UUID]) -> dict[UUID, RunOutcome]:
@@ -3060,6 +3347,47 @@ async def get_recent_messages(
         top_level_only=top_level_only,
         through_ordinal=through_ordinal,
     )
+
+
+async def get_recent_room_messages(
+    db: AsyncSession, conversation_id: UUID, *, thread_root_id: UUID | None, limit: int
+) -> list[Message]:
+    """The last `limit` messages of one line of a room, still oldest first.
+
+    With no thread, the room's own line (`room_line`). With one, the room as it stood when the thread began, its first message included,
+    then the thread's replies; later room messages and other threads are left out.
+    Loaded as `get_recent_messages` loads its window, for the same history.
+    """
+    query = select(Message).where(
+        Message.conversation_id == conversation_id,
+        # That somebody joined is for the people; a model would read it as an instruction.
+        Message.role != "system",
+    )
+    if thread_root_id is None:
+        query = query.where(room_line())
+    else:
+        began = (
+            select(Message.ordinal)
+            .where(Message.id == thread_root_id, Message.conversation_id == conversation_id)
+            .scalar_subquery()
+        )
+        query = query.where(
+            or_(
+                and_(room_line(), Message.ordinal <= began),
+                Message.reply_to_message_id == thread_root_id,
+            )
+        )
+    query = (
+        query.options(
+            # Only public calls belong to another participant's model history.
+            selectinload(Message.tool_calls.and_(ToolCall.ui_visibility.is_(None))),
+            selectinload(Message.files).load_only(*_MESSAGE_FILE_COLUMNS, raiseload=True),
+        )
+        .order_by(Message.ordinal.desc())
+        .limit(limit)
+    )
+    result = await db.execute(query.execution_options(populate_existing=True))
+    return list(reversed(result.scalars().all()))
 
 
 async def get_messages_before(
@@ -3376,15 +3704,77 @@ async def get_messages_by_run(
     return list(reversed(rows)) if newest else rows
 
 
+def visible_to_run_reviewer(reader_id: UUID | None) -> ColumnElement[bool]:
+    """Run reviewers need current membership for room turns, including their own, and for
+    a chat that quotes rooms, in each of them."""
+    ordinary = and_(
+        Conversation.kind != "room",
+        sources_visible(Conversation.source_room_ids, Conversation.organization_id, reader_id),
+    )
+    return ordinary if reader_id is None else or_(ordinary, is_member(reader_id))
+
+
+async def rooms_quoted_in(db: AsyncSession, conversation_id: UUID) -> tuple[UUID | None, ...]:
+    """The rooms whose text this chat holds: what answers in it is those rooms' too."""
+    rooms = await db.scalar(
+        select(Conversation.source_room_ids).where(Conversation.id == conversation_id)
+    )
+    return tuple(rooms or ())
+
+
+async def quote_rooms(
+    db: AsyncSession, conversation_id: UUID, room_ids: Collection[UUID | None]
+) -> None:
+    """Remember that a chat now holds these rooms' text too. Rooms already kept write nothing."""
+    kept = func.coalesce(Conversation.source_room_ids, cast([], Conversation.source_room_ids.type))
+    added = cast(list(room_ids), Conversation.source_room_ids.type)
+    await db.execute(
+        sql_update(Conversation)
+        .where(Conversation.id == conversation_id, ~kept.contains(added))
+        .values(source_room_ids=func.array_cat(kept, added))
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def may_review_transcript(
+    db: AsyncSession, conversation_id: UUID, *, organization_id: UUID, reader_id: UUID | None
+) -> bool:
+    """Check the same live membership as list previews, even in a long-lived session."""
+    return bool(
+        await db.scalar(
+            select(
+                exists().where(
+                    Conversation.id == conversation_id,
+                    Conversation.organization_id == organization_id,
+                    visible_to_run_reviewer(reader_id),
+                )
+            )
+        )
+    )
+
+
 async def first_user_turns(
-    db: AsyncSession, run_ids: Collection[UUID], *, chars: int
+    db: AsyncSession,
+    run_ids: Collection[UUID],
+    *,
+    chars: int,
+    organization_id: UUID,
+    reader_id: UUID | None,
 ) -> dict[UUID, str]:
-    """The first user turn each of these runs recorded, cut to `chars` characters."""
+    """The first user turn per run, excluding room text the reader cannot see."""
     if not run_ids:
         return {}
     result = await db.execute(
         select(Message.run_id, func.left(Message.content, chars))
-        .where(Message.run_id.in_(run_ids), Message.role == "user")
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .join(AgentRun, AgentRun.id == Message.run_id)
+        .where(
+            Message.run_id.in_(run_ids),
+            Message.role == "user",
+            Conversation.organization_id == organization_id,
+            visible_to_run_reviewer(reader_id),
+            sources_visible(AgentRun.source_room_ids, organization_id, reader_id),
+        )
         .distinct(Message.run_id)
         .order_by(Message.run_id, Message.ordinal)
     )
@@ -3473,6 +3863,7 @@ async def create_message(
     reply_to_message_id: UUID | None = None,
     reply_to_excerpt: str | None = None,
     thread_root_message_id: UUID | None = None,
+    quoted_message_id: UUID | None = None,
     attachment_context: str | None = None,
 ) -> Message:
     """Create a new message."""
@@ -3496,6 +3887,7 @@ async def create_message(
         reply_to_message_id=reply_to_message_id,
         reply_to_excerpt=reply_to_excerpt,
         thread_root_message_id=thread_root_message_id,
+        quoted_message_id=quoted_message_id,
         thinking=thinking,
         parts=parts,
         model_name=model_name,
@@ -3529,7 +3921,7 @@ async def create_message(
     )
 
     if message.guardrail_refused:
-        await _invalidate_refused_history(db, conversation_id, message.ordinal)
+        await _invalidate_history_from(db, conversation_id, message.ordinal)
     return message
 
 
@@ -3674,9 +4066,35 @@ async def link_message_to_run(
     )
 
 
-async def _invalidate_refused_history(
-    db: AsyncSession, conversation_id: UUID, ordinal: int
-) -> None:
+async def forget_history_from_file(db: AsyncSession, file_id: UUID) -> None:
+    """Drop a checkpoint that covers the message this file was sent with (#3986).
+
+    A document parser connection can settle a file after its turn: the checkpoint
+    saved then holds the "still being read" briefing, and only the transcript path
+    adds what the read came to. The revision moves too, so a run in flight cannot
+    store a checkpoint built before the read settled (Codex on #3991).
+    """
+    await _forget_history_from(
+        db,
+        Message.id == select(ChatFile.message_id).where(ChatFile.id == file_id).scalar_subquery(),
+    )
+
+
+async def forget_history_from_message(db: AsyncSession, message_id: UUID) -> None:
+    """`forget_history_from_file` for a message whose files are linked only now: an
+    API or channel turn records them with its transcript, after the model answered."""
+    await _forget_history_from(db, Message.id == message_id)
+
+
+async def _forget_history_from(db: AsyncSession, sent_as: ColumnElement[bool]) -> None:
+    sent = (
+        await db.execute(select(Message.conversation_id, Message.ordinal).where(sent_as))
+    ).one_or_none()
+    if sent is not None:
+        await _invalidate_history_from(db, sent.conversation_id, sent.ordinal)
+
+
+async def _invalidate_history_from(db: AsyncSession, conversation_id: UUID, ordinal: int) -> None:
     covered = Conversation.summary_ordinal >= ordinal
     await db.execute(
         sql_update(Conversation)
@@ -3701,7 +4119,7 @@ async def _mark_refused(db: AsyncSession, predicate: ColumnElement[bool]) -> Non
     for conversation_id, ordinal in rows.all():
         earliest[conversation_id] = min(earliest.get(conversation_id, ordinal), ordinal)
     for conversation_id, ordinal in earliest.items():
-        await _invalidate_refused_history(db, conversation_id, ordinal)
+        await _invalidate_history_from(db, conversation_id, ordinal)
 
 
 async def mark_run_messages_refused(db: AsyncSession, *, run_id: UUID) -> None:
@@ -3772,6 +4190,71 @@ async def delete_message(db: AsyncSession, message_id: UUID) -> bool:
         await db.flush()
         return True
     return False
+
+
+async def answer_segments(db: AsyncSession, message: Message) -> list[Message]:
+    """The rows one answer is drawn from: every segment its run wrote for the same agent.
+
+    A run that calls tools between texts writes several assistant rows, and the
+    console shows them as one answer. Anything other than a run's answer is itself.
+    """
+    if message.role != "assistant" or message.run_id is None:
+        return [message]
+    rows = await db.scalars(
+        select(Message)
+        .where(
+            Message.conversation_id == message.conversation_id,
+            Message.run_id == message.run_id,
+            Message.role == "assistant",
+            Message.agent_id.is_not_distinct_from(message.agent_id),
+        )
+        .order_by(Message.ordinal)
+    )
+    return list(rows)
+
+
+async def withdraw_room_messages(db: AsyncSession, messages: list[Message]) -> list[str]:
+    """Preserve ordinals, thread links, accounting and client ids, never the payload."""
+    await _invalidate_history_from(db, messages[0].conversation_id, messages[0].ordinal)
+    ids = [row.id for row in messages]
+    # What told somebody they were named quotes the message.
+    named = {
+        (str(part.get("mention_id")), f"message:{row.id}:{part.get('mention_id')}")
+        for row in messages
+        for part in row.parts or []
+        if part.get("type") == "mention" and part.get("mention_kind") == "member"
+    }
+    if named:
+        await db.execute(
+            sql_delete(Notification).where(
+                Notification.recipient_user_id.in_([UUID(person) for person, _ in named]),
+                Notification.event_type == "mentioned",
+                Notification.occurrence_id.in_([occurrence for _, occurrence in named]),
+            )
+        )
+    files = await db.scalars(
+        sql_delete(ChatFile).where(ChatFile.message_id.in_(ids)).returning(ChatFile.storage_path)
+    )
+    await db.execute(sql_delete(MessageReaction).where(MessageReaction.message_id.in_(ids)))
+    await db.execute(sql_delete(ToolCall).where(ToolCall.message_id.in_(ids)))
+    # A pin quotes the message and a poll asks it: neither outlives its words.
+    await db.execute(sql_delete(RoomMark).where(RoomMark.message_id.in_(ids)))
+    await db.execute(sql_delete(RoomPoll).where(RoomPoll.message_id.in_(ids)))
+    for row in messages:
+        row.room_removed = True
+        row.content = ""
+        row.model_content = row.thinking = row.attachment_context = row.parts = None
+    await db.flush()
+    for row in messages:
+        await db.refresh(row, ["files", "tool_calls"])
+    return list(files)
+
+
+async def remove_message_from_history(db: AsyncSession, message: Message) -> None:
+    """Delete a message, and the checkpoint that would still replay it to the model."""
+    await _invalidate_history_from(db, message.conversation_id, message.ordinal)
+    await db.delete(message)
+    await db.flush()
 
 
 async def get_tool_call_by_id(db: AsyncSession, tool_call_id: UUID) -> ToolCall | None:
@@ -3902,6 +4385,7 @@ async def create_tool_call(
     mcp_connection_id: UUID | None = None,
     tool_id: str | None = None,
     presentation_kind: Literal["draft", "generic", "platform"] | None = None,
+    ui_visibility: str | None = None,
     mcp_app: Mapping[str, Any] | None = None,
     script_calls: ScriptCalls | None = None,
 ) -> ToolCall:
@@ -3912,7 +4396,12 @@ async def create_tool_call(
     reloaded conversation read the one call somebody has to decide about as a
     step that ran (#601). `complete_tool_call` closes the row whichever way the
     call ends - a resume, a rejection replayed, or an expiry.
+
+    A `private` call that parks is stored `redacted`: the person asked to decide
+    had to see the call, so it stays shown once decided.
     """
+    if ui_visibility == "private" and status in ("awaiting_approval", "awaiting_answer"):
+        ui_visibility = "redacted"
     tool_call = ToolCall(
         message_id=message_id,
         tool_call_id=tool_call_id,
@@ -3923,6 +4412,7 @@ async def create_tool_call(
         mcp_connection_id=mcp_connection_id,
         tool_id=tool_id,
         presentation_kind=presentation_kind,
+        ui_visibility=ui_visibility,
         mcp_app=dict(mcp_app) if mcp_app is not None else None,
         script_calls=script_calls,
     )
@@ -4080,6 +4570,23 @@ async def set_model_content(
     await db.flush()
 
 
+async def answer_message(
+    db: AsyncSession, message_id: UUID, *, run_id: UUID, organization_id: UUID
+) -> Message | None:
+    """One saved answer of this tenant's run, by its id; `None` for any other message."""
+    result = await db.execute(
+        select(Message)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(
+            Message.id == message_id,
+            Message.run_id == run_id,
+            Message.role == "assistant",
+            Conversation.organization_id == organization_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
 async def add_channel_reference(
     db: AsyncSession,
     *,
@@ -4090,6 +4597,10 @@ async def add_channel_reference(
     posted_at: datetime | None,
 ) -> bool:
     """Import a native post at most once, including after its transcript was compacted."""
+    # Like every other message writer, lock the parent before allocating an
+    # ordinal: the deferred foreign-key check (0514) no longer fences this
+    # insert against a fork copy or checkpoint holding the parent lock.
+    await _lock_message_order(db, conversation_id)
     if not await remember_channel_source(db, conversation_id=conversation_id, source_id=source_id):
         return False
     stamp = posted_at.isoformat() if posted_at is not None else "unknown"

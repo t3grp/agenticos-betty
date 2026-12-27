@@ -24,7 +24,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.agents.audience import acting_for_no_person, acting_impersonated
+from app.agents.audience import acting_decider, acting_for_no_person, acting_impersonated
 from app.api import deps
 from app.core.audit import set_impersonator
 from app.core.config import settings
@@ -642,6 +642,55 @@ class TestThePublicOrigin:
 
         run = await world.run(run_id)
         assert (run.root_run_id, run.public_origin) == (root.run.id, True)
+
+    @pytest.mark.security
+    async def test_a_triggered_workflow_runs_as_the_triggers_principal(self, world: _World):
+        """An agent's approved write is made by the person who approved it, but the workflow
+        it starts runs as whoever switched the trigger on - and as an outsider's run."""
+        await world.trigger()
+        async with world.factory() as db:
+            decider = User(
+                id=uuid.uuid4(),
+                email=f"{uuid.uuid4().hex}@example.com",
+                hashed_password="x",
+                is_active=True,
+            )
+            db.add(decider)
+            await db.flush()
+            db.add(
+                OrganizationMember(
+                    id=uuid.uuid4(),
+                    organization_id=world.org.id,
+                    user_id=decider.id,
+                    role="admin",
+                )
+            )
+            await resource_grant_repo.upsert(
+                db,
+                organization_id=world.org.id,
+                subject_user_id=decider.id,
+                resource_type=TABLE.key,
+                resource_id=world.leads.id,
+                level=GrantLevel.EDIT,
+            )
+            await db.commit()
+        with acting_for_no_person(True), acting_decider("call-1", decider.id):
+            async with world.factory() as db:
+                await VirtualTableService(db).create_record(
+                    AuthContext(user_id=decider.id, organization_id=world.org.id, role="admin"),
+                    world.leads.id,
+                    RecordCreate(values={str(world.column("Email")): "agent@x"}),
+                )
+                await db.commit()
+
+        async with world.factory() as db:
+            record = (await db.execute(select(VirtualTableRecord))).scalar_one()
+        assert record.created_by == decider.id
+        ((run_id, _entry),) = await world.consume()
+        run = await world.run(run_id)
+        assert run.execution_principal_user_id == world.owner.id
+        assert run.execution_principal_user_id != decider.id
+        assert run.public_origin is True
 
     @pytest.mark.security
     async def test_a_table_write_by_a_widget_run_starts_a_public_run(self, world: _World):
@@ -1365,7 +1414,7 @@ class TestChangesAndDeletions:
 
 
 @pytest.mark.security
-async def test_table_trigger_rechecks_current_app_admin_authority(world):
+async def test_table_trigger_never_uses_deployment_admin_bypass(world):
     workflow = await world.workflow()
     async with world.factory() as db:
         user = await db.get(User, world.owner.id)
@@ -1391,13 +1440,12 @@ async def test_table_trigger_rechecks_current_app_admin_authority(world):
         )
         assert table is not None
         consumer = TableTriggerConsumer(db)
-        allowed = await consumer._fire_context(trigger, table)
-        assert allowed is not None and allowed[0].is_app_admin
+        assert await consumer._fire_context(trigger, table, user) is None
         user = await db.get(User, world.owner.id)
         assert user is not None
         user.is_app_admin = False
         await db.flush()
-        assert await consumer._fire_context(trigger, table) is None
+        assert await consumer._fire_context(trigger, table, user) is None
 
 
 async def _table_editor(world: _World, table: TableRead | None = None) -> AuthContext:
@@ -1426,7 +1474,7 @@ async def _table_editor(world: _World, table: TableRead | None = None) -> AuthCo
 
 
 @pytest.mark.security
-async def test_a_table_editor_pauses_but_cannot_resume_a_private_workflows_trigger(world):
+async def test_a_table_editor_needs_workflow_view_to_pause_and_edit_to_resume(world):
     workflow = await world.workflow()
     async with world.factory() as db:
         await db.execute(
@@ -1437,6 +1485,24 @@ async def test_a_table_editor_pauses_but_cannot_resume_a_private_workflows_trigg
         await db.commit()
     trigger_id = await world.trigger(workflow)
     editor = await _table_editor(world)
+
+    async with world.factory() as db:
+        service = TableTriggerService(db)
+        with pytest.raises(NotFoundError):
+            await service.set_active(
+                editor, world.leads.id, trigger_id, TableTriggerUpdate(is_active=False)
+            )
+        stored = await db.get(VirtualTableTrigger, trigger_id)
+        assert stored is not None and stored.is_active is True
+        await resource_grant_repo.upsert(
+            db,
+            organization_id=world.org.id,
+            subject_user_id=editor.user_id,
+            resource_type=WORKFLOW.key,
+            resource_id=workflow.id,
+            level=GrantLevel.READ,
+        )
+        await db.commit()
 
     async with world.factory() as db:
         service = TableTriggerService(db)

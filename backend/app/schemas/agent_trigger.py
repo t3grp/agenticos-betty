@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -12,19 +12,29 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    StringConstraints,
     computed_field,
     field_validator,
     model_validator,
 )
 
+from app.core import event_prompt
 from app.core.config import settings
 from app.core.cron import cron_has_next
-from app.db.models.agent_trigger import MIN_INTERVAL_SECONDS, EventSource, TriggerDeliveryStatus
+from app.db.models.agent_trigger import (
+    CHECK_COMMAND_MAX_LENGTH,
+    DEFAULT_CHECK_TIMEOUT_SECONDS,
+    MAX_CHECK_TIMEOUT_SECONDS,
+    MIN_INTERVAL_SECONDS,
+    EventSource,
+    TriggerDeliveryStatus,
+)
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.currency import MonetaryInputSchema
 from app.schemas.local_target import LocalTarget
 from app.schemas.routine_notifications import ExternalNotificationChannel
 from app.schemas.routine_sources import RoutineSourceMode
+from app.schemas.routine_tool_keys import RoutineAccessMode
 
 # The interval floor is a database CHECK (`ck_trigger_interval_floor`); this
 # ceiling is input-only, and its job is a 422 rather than a 500. `interval_seconds`
@@ -33,6 +43,36 @@ from app.schemas.routine_sources import RoutineSourceMode
 # past its own limit. Capping at the column's own ceiling refuses both before a row
 # is touched; a cadence longer than 68 years is a cron expression's job anyway.
 MAX_INTERVAL_SECONDS = 2_147_483_647
+
+
+TriggerPrompt = Annotated[
+    str, StringConstraints(min_length=1, max_length=10000, strip_whitespace=True)
+]
+
+
+def _clean_check_command(value: str | None) -> str | None:
+    """A blank check command is no gate, stored as null rather than empty."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
+CheckCommand = Annotated[str, StringConstraints(max_length=CHECK_COMMAND_MAX_LENGTH)]
+
+
+class TriggerPromptPreviewRequest(BaseSchema):
+    # JSON object keys and sample strings are event data, including surrounding space.
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    prompt: TriggerPrompt
+    sample: dict[str, JsonValue]
+
+
+class TriggerPromptPreview(BaseSchema):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    rendered_prompt: str
 
 
 def valid_time_zone(value: str | None) -> str | None:
@@ -216,6 +256,14 @@ class GmailTriggerConfig(BaseSchema):
     sender_contains: str | None = Field(default=None, max_length=255)
     label: str | None = Field(default=None, max_length=128)
     authenticated_only: bool | None = None
+    body_limit: int = Field(
+        default=2000,
+        strict=True,
+        ge=1,
+        le=20_000,
+        description="Maximum characters of the polled message in the standard event context.",
+        exclude_if=lambda limit: limit == 2000,
+    )
 
 
 class OutlookTriggerConfig(BaseSchema):
@@ -316,6 +364,11 @@ class ZendeskTriggerConfig(BaseSchema):
 
 # Every `EventSource` value, for the API's schema.
 EventSourceName = Literal[
+    "slack",
+    "teams",
+    "google_sheets",
+    "imap_mail",
+    "odoo",
     "github",
     "gmail",
     "google_calendar",
@@ -412,10 +465,42 @@ def webhook_url(event_source: str, trigger_id: UUID) -> str:
     return f"{base}/api/v1/webhooks/triggers/{event_source}/{trigger_id}"
 
 
+class IntegrationMessageTriggerConfig(BaseSchema):
+    channels: list[str] = Field(
+        default_factory=list, max_length=20, description="Conversation IDs to poll."
+    )
+    contains: str | None = Field(default=None, max_length=255)
+    mentions_only: bool = False
+    direct_only: bool = False
+
+
+class SheetsRowTriggerConfig(BaseSchema):
+    spreadsheet_id: str = Field(min_length=1, max_length=255, pattern=r"^[A-Za-z0-9_-]+$")
+    sheet_name: str = Field(
+        default="Sheet1", min_length=1, max_length=100, pattern=r"^[^\r\n\x00]+$"
+    )
+
+
+class OdooTriggerConfig(BaseSchema):
+    product_id: Literal[
+        "odoo_contacts",
+        "odoo_crm",
+        "odoo_sales",
+        "odoo_accounting",
+        "odoo_inventory",
+        "odoo_projects",
+    ]
+
+
 # Read from a connected account rather than posted to - no webhook, no secret.
 _POLLED_SOURCES = frozenset(
     {
         EventSource.GMAIL.value,
+        EventSource.SLACK.value,
+        EventSource.TEAMS.value,
+        EventSource.GOOGLE_SHEETS.value,
+        EventSource.IMAP_MAIL.value,
+        EventSource.ODOO.value,
         EventSource.GOOGLE_CALENDAR.value,
         EventSource.GOOGLE_DRIVE.value,
         EventSource.MICROSOFT_FILES.value,
@@ -427,6 +512,11 @@ _POLLED_SOURCES = frozenset(
 _EVENT_CONFIG_MODELS: dict[str, type[BaseSchema]] = {
     EventSource.GITHUB.value: GithubTriggerConfig,
     EventSource.GMAIL.value: GmailTriggerConfig,
+    EventSource.SLACK.value: IntegrationMessageTriggerConfig,
+    EventSource.TEAMS.value: IntegrationMessageTriggerConfig,
+    EventSource.IMAP_MAIL.value: IntegrationMessageTriggerConfig,
+    EventSource.ODOO.value: OdooTriggerConfig,
+    EventSource.GOOGLE_SHEETS.value: SheetsRowTriggerConfig,
     EventSource.GOOGLE_CALENDAR.value: CalendarTriggerConfig,
     EventSource.GOOGLE_DRIVE.value: GoogleDriveTriggerConfig,
     EventSource.HUBSPOT.value: HubspotTriggerConfig,
@@ -470,13 +560,50 @@ class TriggerCreate(MonetaryInputSchema):
     )
     source_mode: RoutineSourceMode = Field(
         default="restricted",
-        description="Freeze the reviewed sources. Follow-agent mode uses current creator permissions and requires owner review for later source or behavior expansions.",
+        description=(
+            "Freeze the reviewed sources as the routine's approved-sources ceiling. "
+            "Both `restricted` and `follow_agent` store a `reviewed` access review: "
+            "`follow_agent` captures that ceiling automatically within the creator's "
+            "current authority, and any later source or behavior expansion requires "
+            "owner review. Neither follows future access (`trust_agent` is chosen "
+            "only through the access review, under its own gates)."
+        ),
     )
     review_before_activation: bool = Field(
         default=False,
-        description="Save paused with source review required before the first activation.",
+        description=(
+            "Save paused, with the access review (GET and PUT .../access) required before "
+            "the first activation. Otherwise the routine's sources and the tools its "
+            "creator may let run are reviewed as it is created."
+        ),
     )
-    prompt: str = Field(min_length=1, max_length=10000)
+    prompt: TriggerPrompt
+    check_command: CheckCommand | None = Field(
+        default=None,
+        description=(
+            "Optional shell command run in the agent's sandbox workspace before each "
+            "scheduled fire, with no vault secrets injected. Exit 0 fires and its "
+            "bounded stdout joins the prompt; non-zero skips that occurrence; a "
+            "timeout or error skips it too and counts toward auto-stop. Schedules "
+            "only; null is no gate. Needs a service sandbox with shell enabled."
+        ),
+    )
+    check_timeout_seconds: int = Field(
+        default=DEFAULT_CHECK_TIMEOUT_SECONDS,
+        ge=1,
+        le=MAX_CHECK_TIMEOUT_SECONDS,
+        description="How long the check command may run before the fire is skipped.",
+    )
+
+    @field_validator("check_command")
+    @classmethod
+    def _blank_check_is_no_gate(cls, value: str | None) -> str | None:
+        return _clean_check_command(value)
+
+    event_prompt_template: bool = Field(
+        default=False,
+        description="Opt into inline {{ field.path }} references for matched event deliveries.",
+    )
     source_id: UUID | None = None
     # An optional human title; null lists the trigger by its agent's name instead.
     name: str | None = Field(default=None, max_length=120)
@@ -509,7 +636,6 @@ class TriggerCreate(MonetaryInputSchema):
         default="shared",
         description="A private editable chat for each execution, or one read-only shared history whose creator may fork an answer.",
     )
-    action_mode: Literal["agent", "manual", "per_tool"] | None = None
     result_mode: Literal["report", "inbox"] = Field(
         default="report",
         description="Legacy delivery compatibility: report permits answer_to delivery; inbox retains only the run log. In both modes, findings are published explicitly through publish_inbox_finding MCP, never parsed from the final answer.",
@@ -519,7 +645,8 @@ class TriggerCreate(MonetaryInputSchema):
         description=(
             "Where each fire's answer goes to the person, beside the run log that always "
             "records it: `primary` is their own conversation with this agent, `conversation` "
-            "is one of their chats (`delivery_conversation_id`), `run_log` only the log (#2575)"
+            "is one of their chats or rooms (`delivery_conversation_id`), `run_log` only the log "
+            "(#2575)"
         ),
     )
     notification_channels: list[ExternalNotificationChannel] | None = Field(
@@ -527,7 +654,7 @@ class TriggerCreate(MonetaryInputSchema):
     )
     delivery_conversation_id: UUID | None = Field(
         default=None,
-        description="With `answer_to` = `conversation`: one of the caller's own chats",
+        description="With `answer_to` = `conversation`: one of the caller's own chats, or a room they are in",
     )
     ends_at: AwareDatetime | None = Field(
         default=None,
@@ -605,7 +732,10 @@ class TriggerCreate(MonetaryInputSchema):
     # defaults and validated server-side against the source the catalog resolves.
     portal_key: str | None = Field(default=None, max_length=64)
     preset_key: str | None = Field(default=None, max_length=64)
-    connection_id: UUID | None = None
+    connection_id: UUID | None = Field(
+        default=None,
+        description="Connected account ID; required for native integration portal triggers.",
+    )
     target: str | None = Field(default=None, max_length=255)
 
     @model_validator(mode="after")
@@ -626,6 +756,8 @@ class TriggerCreate(MonetaryInputSchema):
         else:
             self._reject_schedule_fields()
             self._validate_event()
+            if self.event_prompt_template:
+                event_prompt.parse_references(self.prompt)
         return self
 
     def _validate_schedule(self) -> None:
@@ -688,6 +820,8 @@ class TriggerCreate(MonetaryInputSchema):
         )
 
     def _reject_event_fields(self) -> None:
+        if self.event_prompt_template:
+            raise ValueError("event_prompt_template is only valid for event triggers")
         if self.source_id is not None:
             raise ValueError("source_id is only valid for event triggers")
         if self.event_source is not None:
@@ -704,6 +838,8 @@ class TriggerCreate(MonetaryInputSchema):
             raise ValueError("target is not valid for a schedule")
 
     def _reject_schedule_fields(self) -> None:
+        if self.check_command is not None:
+            raise ValueError("check_command is only valid for a schedule")
         if self.overlap is not None:
             raise ValueError("overlap is not valid for an event trigger")
         if self.interval_seconds is not None:
@@ -713,7 +849,9 @@ class TriggerCreate(MonetaryInputSchema):
 
 
 _UPDATE_NOT_NULLABLE = (
+    "check_timeout_seconds",
     "prompt",
+    "event_prompt_template",
     "is_active",
     "runs_as_creator",
     "overlap",
@@ -757,7 +895,19 @@ class TriggerUpdate(MonetaryInputSchema):
         description="Pause after this many consecutive unsuccessful executions; null disables this limit. Waiting and delivery failures do not count.",
     )
 
-    prompt: str | None = Field(default=None, min_length=1, max_length=10000)
+    prompt: TriggerPrompt | None = None
+    check_command: CheckCommand | None = Field(
+        default=None,
+        description="The check gate command; null or blank removes the gate. Schedules only.",
+    )
+    check_timeout_seconds: int | None = Field(default=None, ge=1, le=MAX_CHECK_TIMEOUT_SECONDS)
+
+    @field_validator("check_command")
+    @classmethod
+    def _blank_check_is_no_gate(cls, value: str | None) -> str | None:
+        return _clean_check_command(value)
+
+    event_prompt_template: bool | None = None
     source_id: UUID | None = None
     name: str | None = Field(default=None, max_length=120)
     schedule_kind: Literal["interval", "cron"] | None = None
@@ -803,7 +953,6 @@ class TriggerUpdate(MonetaryInputSchema):
         decimal_places=6,
         description="This routine's own monthly limit; null removes it",
     )
-    action_mode: Literal["agent", "manual", "per_tool"] | None = None
     chat_mode: Literal["per_run", "shared"] | None = None
     result_mode: Literal["report", "inbox"] | None = None
     answer_to: Literal["run_log", "primary", "conversation"] | None = Field(
@@ -814,7 +963,7 @@ class TriggerUpdate(MonetaryInputSchema):
     )
     delivery_conversation_id: UUID | None = Field(
         default=None,
-        description="With `answer_to` = `conversation`: one of the caller's own chats; null clears it",
+        description="With `answer_to` = `conversation`: one of the caller's own chats, or a room they are in; null clears it",
     )
     ends_at: AwareDatetime | None = Field(
         default=None, description="When a schedule stops by itself; null runs until stopped"
@@ -933,7 +1082,10 @@ class TriggerRead(BaseSchema, TimestampSchema):
         "A version and a named environment cannot both be selected.",
     )
     teams_conversation_id: UUID | None = None
-    action_mode: Literal["agent", "manual", "per_tool"] | None = None
+    access_mode: RoutineAccessMode | None = Field(
+        default=None,
+        description="`trust_agent` when the routine follows its agent without review; null before setup",
+    )
     chat_mode: Literal["per_run", "shared"] = "shared"
     result_mode: Literal["report", "inbox"] = "report"
     answer_to: Literal["run_log", "primary", "conversation"] = "run_log"
@@ -964,6 +1116,12 @@ class TriggerRead(BaseSchema, TimestampSchema):
     event_source: EventSourceName | None = None
     event_config: dict[str, Any] = Field(default_factory=dict)
     prompt: str
+    check_command: str | None = None
+    check_timeout_seconds: int = DEFAULT_CHECK_TIMEOUT_SECONDS
+    last_check_status: Literal["passed", "skipped_by_check", "timeout", "error"] | None = None
+    last_check_at: datetime | None = None
+    last_check_output_excerpt: str | None = None
+    event_prompt_template: bool = False
     source_id: UUID | None = None
     # Null on an event trigger, which has no scheduled next fire.
     next_fire_at: datetime | None = None
@@ -1044,14 +1202,18 @@ class TriggerList(BaseSchema):
     total: int
 
 
-TriggerAttemptStatus = Literal["blocked", "failed"]
-TriggerAttemptStage = Literal["source_review", "preparation"]
+TriggerAttemptStatus = Literal["blocked", "failed", "skipped"]
+TriggerAttemptStage = Literal["source_review", "preparation", "check"]
 TriggerAttemptReason = Literal[
     "platform_identity_required",
     "source_review_required",
     "agent_unavailable",
+    "agent_paused",
     "preparation_failed",
     "previous_run_active",
+    "skipped_by_check",
+    "check_timeout",
+    "check_error",
 ]
 
 
@@ -1074,5 +1236,5 @@ class TriggerAttemptList(BaseSchema):
 class TriggerFireResult(BaseSchema):
     """Worker processing is separate from successful execution by an agent."""
 
-    outcome: Literal["processed", "blocked", "failed"]
+    outcome: Literal["processed", "blocked", "failed", "skipped"]
     attempt_id: UUID | None = None

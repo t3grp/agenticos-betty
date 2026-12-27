@@ -1,5 +1,5 @@
 ---
-source_sha: "cca49070e3d9"
+source_sha: "755aee4272b7"
 ---
 
 # Funkcje { #features }
@@ -148,7 +148,7 @@ jakość wyszukiwania:
 | | |
 |---|---|
 | **Parser PDF** | `pymupdf` — lokalny, szybki i jedyny, który wyciąga osadzone obrazy do opisania · `liteparse` — lokalny i świadomy układu strony, zachowujący tabele jako siatki ASCII, zamiast je spłaszczać · `llamaparse` — usługa chmurowa rozliczana za stronę, zwracająca markdown · `docling` — Docling Serve, który prowadzisz sam, zachowujący układ, tabele i strony |
-| **Chunking** | `recursive`, `markdown` albo `fixed`, z własnym rozmiarem i zakładką |
+| **Chunking** | `recursive`, `markdown`, `fixed` albo `structured` (według struktury dokumentu: tabele, listy i kod zostają w całości), z własnym rozmiarem i zakładką |
 | **OCR** | Na żądanie albo automatycznie, z językiem |
 | **Obrazy w dokumentach** | Opisywane przez wybrany przez Ciebie profil modelu, z Twoim własnym promptem |
 
@@ -172,6 +172,11 @@ Publikujesz raz. Ten sam runner odpowiada na wszystkich tych:
 - **HTTP API** oraz surowy WebSocket do strumieniowania
 - **Slack**, **Telegram**, **Mattermost**, **Discord** i **Matrix**, gdzie `@mention` uruchamia się jako
   osoba, która go wysłała — a nie jako bot
+- **WhatsApp**, w czatach bezpośrednich, z odpowiedziami tekstem i członkiem
+  powiązanym kodem wysłanym z czatu
+- **Feishu** i **Lark**, przez WebSocket lub szyfrowane webhooki, w czatach bezpośrednich
+  i w wątkach grupowych, z odpowiedziami w kartach, których przyciski służą do
+  zatwierdzeń i pytań
 
 Zamiana mowy na tekst działa na nich na własnym providerze organizacji:
 dyktowanie w czacie webowym, na hostowanej stronie i w widgecie oraz

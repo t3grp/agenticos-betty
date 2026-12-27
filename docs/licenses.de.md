@@ -1,5 +1,5 @@
 ---
-source_sha: "1c3891c8286e"
+source_sha: "7c5215ced274"
 ---
 
 # Lizenzen und Drittanbieter-Hinweise { #licences-and-third-party-notices }
@@ -44,11 +44,12 @@ den Notices. Build-Werkzeuge, die in einer Builder-Stage laufen und in der
 finalen Schicht fehlen, etwa `uv`, sind in `licenses/components.toml` als nicht
 ausgeliefert festgehalten.
 
-Die optionalen Extras `kerberos` und `mirage` fehlen in den veröffentlichten
-Images, daher lassen die Notices sie aus. Das Backend-Image enthält `browser`. Wer ein Image mit
-`EXTRAS` baut, liefert auch diese Pakete aus, unter ihren eigenen Lizenzen. Das
-Extra `mirage` bringt [Mirage](https://github.com/strukto-ai/mirage) (Apache-2.0)
-und die Dienst-Clients mit, die seine Backends nutzen.
+Das veröffentlichte Backend enthält `browser` und [Mirage](https://github.com/strukto-ai/mirage)
+mit dem Extra `email` für IMAP (Apache-2.0). Diese Produktionsabhängigkeiten sind
+in den Notices enthalten. Das optionale Extra `kerberos` und zusätzliche
+Dienst-Clients des vollständigen Extras `mirage` fehlen in den veröffentlichten
+Images. Wer mit diesen `EXTRAS` baut, liefert zusätzliche Pakete unter deren
+eigenen Lizenzen aus.
 
 ## Das Inventar { #the-inventory }
 
@@ -133,7 +134,7 @@ Notices-Datei ist die aktuelle Zahl.
 | AGPL-3.0-only (`pymupdf`) | 1 | Netzwerk-Copyleft: Das Image wird unter AGPL-3.0-Bedingungen weitergegeben, und ein verändertes Deployment schuldet seinen Nutzern den veränderten Quellcode (Abschnitt 13) | Bewusst behalten, Bedingungen benannt: [der Abschnitt unten](#the-agpl-component) und das `COPYING` des Wheels im Image |
 | OFL-1.1 (Inter, Bricolage Grotesque, Geist Mono) | 3 Familien | Lizenztext und Copyright-Hinweise bei den Fonts; kein Verkauf der Fonts für sich allein; keine Wiederverwendung der reservierten Namen für veränderte Fonts | `frontend/src/app/fonts/OFL.txt` trägt alle drei Hinweise; die Fonts werden unverändert ausgeliefert |
 | MIT, ISC, BSD-2-Clause, 0BSD (der [Bibliothekssatz](artifacts.md#the-library-set)) | 7 Bibliotheken und aus Open Intelligent UI übernommener Code | Die Hinweise mit den Kopien behalten | Chart.js, d3, Lucide, three.js, Mermaid, idiomorph und Leaflet sind Byte für Byte nach `backend/app/core/catalog/artifact_lib/` kopiert, dessen README jeden Lizenztext enthält; `agenticos-map-1.js` übernimmt das Timing der Pin-Animation aus Open Intelligent UI (MIT) und behält dessen Hinweis im Kopf, und der Skill `visual-design` leiht sich dessen Anleitung. `NOTICE` und `licenses/components.toml` nennen sie alle |
-| CC0-1.0, MIT (Marken-Glyphen) | 4 Quellen | MIT-Hinweise für @lobehub/icons und theSVG; die Marken bleiben Marken ihrer Inhaber | `NOTICE` nennt die Quellen und die markenrechtliche Position |
+| CC0-1.0, MIT, Apache-2.0 (Marken-Glyphen) | 5 Quellen | MIT-Hinweise für @lobehub/icons und theSVG; IconPark: Apache-2.0; die Marken bleiben Marken ihrer Inhaber | `NOTICE` nennt die Quellen und die markenrechtliche Position |
 
 **Von einem Paket, das keine Lizenzdatei veröffentlicht**, lässt sich keine
 kopieren. Mehrere npm-Pakete in der Hülle sind so, darunter

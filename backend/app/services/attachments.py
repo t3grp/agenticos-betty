@@ -20,7 +20,7 @@ the bytes twice stops being worth it.
 import functools
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -246,6 +246,103 @@ def _shown_once(filename: str) -> str:
     )
 
 
+def _read_by_connection(chat_file: ChatFile) -> bool:
+    """Whether the file's text came from a document parser connection (#3986).
+
+    That text is kept beside the original even for an agent that reads originals
+    itself: somebody chose a better reader than the agent's own on purpose.
+    """
+    return (chat_file.read_by or "").startswith("connection:")
+
+
+STILL_BEING_READ = "Its text is still being read by the document parser and is not ready yet."
+"""The note a turn's briefing carries for a file it could not wait for; history looks
+for it to add how the read ended since (`read_since_sent`)."""
+
+
+_PENDING_READER = re.compile(r"\[read by ([^\]\s]+)\]")
+"""Which reader a stored briefing was waiting on, so a later turn adds only that
+reader's result: another run may have read the file since with a reader this
+conversation's agent does not use (Codex on #3991)."""
+
+
+def still_being_read_by(context: str, filename: str) -> str | None:
+    """The reader a stored briefing said was still reading this file, if it said so."""
+    header = f"Attached file: {_named(filename)}"
+    for block in context.split("\n---\n"):
+        first = block.split("\n", 1)[0]
+        if (first == header or first.startswith(header + " ")) and STILL_BEING_READ in block:
+            reader = _PENDING_READER.search(block)
+            return None if reader is None else reader.group(1)
+    return None
+
+
+def read_since_sent(chat_file: ChatFile) -> str:
+    """What a later turn's history adds for a file whose read ended after its turn.
+
+    The briefing stored with that turn says the text was not ready, and a message
+    about the file without attaching it again carries no file to read: without this,
+    an agent with no workspace never sees the text, nor why there is none (Codex on
+    #3991).
+    """
+    if chat_file.read_status == "failed":
+        reason = _read_error(chat_file)
+        return f"\n---\nThe document parser could not read {_named(chat_file.filename)}." + (
+            f" {reason}" if reason else ""
+        )
+    body = cap_text(chat_file.parsed_content, settings.CHAT_PROMPT_TEXT_MAX_CHARS)
+    return (
+        f"\n---\nThe document parser has since read {_named(chat_file.filename)}.\n"
+        f"{as_data('Its text', body or '')}"
+    )
+
+
+def read_since_its_turn(context: str, files: Sequence[ChatFile]) -> str:
+    """What a stored prompt gains from the files of it a parser read after its turn.
+
+    Only a file its briefing (`context`) said was still being read, by the reader that
+    read it since, and within the
+    turn's text budget as `build_prompt` keeps it: the briefing already spent part of
+    it, and a prompt grown past the history's own bound would be dropped whole, the
+    person's message with it (Codex on #3991).
+    """
+    remaining = settings.CHAT_TURN_TEXT_MAX_CHARS - len(context)
+    parts: list[str] = []
+    for chat_file in files:
+        reader = still_being_read_by(context, chat_file.filename)
+        if reader is None or reader != chat_file.read_by:
+            continue
+        block = read_since_sent(chat_file)
+        if len(block) > remaining:
+            parts.append(_TURN_TRUNCATED)
+            break
+        parts.append(block)
+        remaining -= len(block)
+    return "".join(parts)
+
+
+def _reading_note(chat_file: ChatFile) -> str:
+    """What the model is told about a document whose text is not there to read.
+
+    `pending` and `failed` come from a document parser connection reading in the
+    background: the turn waited for it as long as it may (see `attachment_reading`).
+    """
+    if chat_file.read_status == "pending":
+        return (
+            f"\n{STILL_BEING_READ} Say so if you need it, rather than guessing at what it "
+            f"holds. [read by {chat_file.read_by}]"
+        )
+    if chat_file.read_status == "failed":
+        reason = _read_error(chat_file)
+        return "\nThe document parser could not read its text." + (f" {reason}" if reason else "")
+    return ""
+
+
+def _read_error(chat_file: ChatFile) -> str:
+    """Why the read failed, on one line and bounded: our own words (`read_error`)."""
+    return " ".join((chat_file.read_error or "").split())[:300]
+
+
 def _skips_sibling(file_type: str, *, can_parse: bool) -> bool:
     """`AttachmentRouter._skips_sibling`, from the column it reads."""
     return can_parse and file_type in _LIT_READABLE
@@ -301,6 +398,7 @@ def _referenced(chat_file: ChatFile, path: str, *, sibling: str | None) -> str:
         ]
     if sibling is not None:
         parts.append(f"\nIts text, extracted for you, is beside it at {sibling}")
+    parts.append(_reading_note(chat_file))
     if chat_file.parsed_content:
         parts.append("\n" + as_data(f"First {HEAD_LINES} lines", _head(chat_file.parsed_content)))
     return "".join(parts)
@@ -350,6 +448,20 @@ def _unstored(chat_file: ChatFile) -> str:
     return "".join(parts)
 
 
+def _not_read(chat_file: ChatFile) -> str:
+    """A document nothing was set to read, sent to an agent with no workspace.
+
+    The reader chosen for it is none - the file is meant for an agent that opens
+    originals itself - and this one cannot, so the model is told so rather than
+    shown nothing.
+    """
+    return (
+        f"\n---\nAttached file: {_named(chat_file.filename)} "
+        f"({_size(chat_file)}, {chat_file.file_type}) - its text was not read: attachments "
+        "here go to agents as files, and this agent has no workspace to open it from."
+    )
+
+
 def _unreadable(chat_file: ChatFile) -> str:
     """A file no parser could read, with no workspace to open it from.
 
@@ -363,7 +475,7 @@ def _unreadable(chat_file: ChatFile) -> str:
         f"\n---\nAttached file: {_named(chat_file.filename)} "
         f"({_size(chat_file)}, {chat_file.file_type}) - its text could not be extracted, "
         "and this agent has no workspace to open it from."
-    )
+    ) + _reading_note(chat_file)
 
 
 def _archive_without_workspace(chat_file: ChatFile) -> str:
@@ -610,7 +722,7 @@ class AttachmentRouter:
         """What an agent with nowhere to put files gets.
 
         The image ceiling applies here too. It used not to: this path inlined an
-        image of any size while `_inline_images` beside it honoured
+        image of any size while `inline_images` beside it honoured
         `SANDBOX_INLINE_IMAGE_MAX_BYTES`, so the same 40 MB screenshot was refused
         by an agent *with* a workspace and loaded whole by one without - the wrong
         way round, since the one with a workspace has a path to offer instead and
@@ -627,7 +739,7 @@ class AttachmentRouter:
         if chat_file.file_type == ARCHIVE:
             return AttachmentPlan(reference=_archive_without_workspace(chat_file), inline=[])
         if chat_file.file_type == "image":
-            result = await self._inline_images(chat_file, None, inline_budget)
+            result = await inline_images(chat_file, None, inline_budget)
             if result.images:
                 return AttachmentPlan(reference=result.note, inline=result.images)
             # No image: a TIFF whose pages could not be shown carries its own note;
@@ -637,6 +749,8 @@ class AttachmentRouter:
             return AttachmentPlan(reference=_too_large_to_show(chat_file), inline=[])
         if chat_file.parsed_content:
             return AttachmentPlan(reference=_pasted(chat_file), inline=[])
+        if chat_file.read_status == "unread":
+            return AttachmentPlan(reference=_not_read(chat_file), inline=[])
         return AttachmentPlan(reference=_unreadable(chat_file), inline=[])
 
     async def _into_workspace(
@@ -666,7 +780,7 @@ class AttachmentRouter:
         reference = _referenced(chat_file, path, sibling=sibling)
         if chat_file.file_type != "image":
             return AttachmentPlan(reference=reference, inline=[])
-        result = await self._inline_images(chat_file, data, inline_budget)
+        result = await inline_images(chat_file, data, inline_budget)
         if result.note is not None:
             reference += result.note
         return AttachmentPlan(reference=reference, inline=result.images)
@@ -737,9 +851,13 @@ class AttachmentRouter:
     def _skips_sibling(self, chat_file: ChatFile) -> bool:
         """Whether the agent can use the original instead of its extracted text.
 
-        Email keeps its sibling because lit cannot read Outlook messages.
+        Email keeps its sibling because lit cannot read Outlook messages, and so
+        does text a document parser connection read (`_read_by_connection`).
         """
-        return _skips_sibling(chat_file.file_type, can_parse=self._can_parse)
+        return _skips_sibling(
+            chat_file.file_type,
+            can_parse=self._can_parse and not _read_by_connection(chat_file),
+        )
 
     async def _write_extracted_text(
         self, workspace: Workspace, chat_file: ChatFile, path: str
@@ -767,53 +885,54 @@ class AttachmentRouter:
                 "attachment_text_not_written", extra={"path": sibling, "reason": str(refused)}
             )
 
-    async def _inline_images(
-        self, chat_file: ChatFile, data: bytes | None, inline_budget: int | None = None
-    ) -> InlineResult:
-        """The image(s) the model should see, and any note about what was left out.
 
-        A TIFF is converted to one PNG per page (bomb-guarded, metadata-stripped,
-        each within the per-page cap) since the vision APIs do not accept TIFF; a
-        web-safe image is sent as-is when it is inside the inline ceiling. Past the
-        ceiling a web-safe image gets no inline bytes - the model is given the path
-        and can `read_file` it deliberately, usually after resizing, the thing it
-        needed the file on disk for. TIFF is not gated on the whole-file size,
-        because each converted page is bounded on its own.
-        """
-        is_tiff = chat_file.mime_type == _TIFF_MIME
-        # What this turn has left, across every attachment on it. `None` is the
-        # standalone call - a caller routing one file on its own gets the
-        # single-file ceiling, which is what every per-file bound here already is.
-        remaining = settings.CHAT_TURN_INLINE_MAX_BYTES if inline_budget is None else inline_budget
-        if remaining <= 0:
-            return InlineResult(images=[], note=_inline_budget_spent(chat_file))
-        if not is_tiff and chat_file.size > settings.SANDBOX_INLINE_IMAGE_MAX_BYTES:
-            return InlineResult(images=[])
-        if not is_tiff and chat_file.size > remaining:
-            return InlineResult(images=[], note=_inline_budget_spent(chat_file))
-        if data is None:
-            data = await get_file_storage().load(chat_file.storage_path)
-        if is_tiff:
-            # On the file pool, not the request loop: the conversion is Pillow
-            # decode / resize / PNG-encode over up to `CHAT_TIFF_MAX_INLINE_PAGES`
-            # pages - the same blocking CPU work `parse_content` already keeps off
-            # the loop (#1108), which a direct call here reintroduced, stalling
-            # every other request on the worker for its length.
-            conversion = await run_blocking(
-                functools.partial(
-                    tiff_pages_to_png,
-                    data,
-                    max_pages=settings.CHAT_TIFF_MAX_INLINE_PAGES,
-                    max_bytes=settings.SANDBOX_INLINE_IMAGE_MAX_BYTES,
-                    max_pixels=settings.CHAT_IMAGE_MAX_PIXELS,
-                    max_total_bytes=remaining,
-                )
+async def inline_images(
+    chat_file: ChatFile, data: bytes | None, inline_budget: int | None = None
+) -> InlineResult:
+    """The image(s) the model should see, and any note about what was left out.
+
+    A TIFF is converted to one PNG per page (bomb-guarded, metadata-stripped,
+    each within the per-page cap) since the vision APIs do not accept TIFF; a
+    web-safe image is sent as-is when it is inside the inline ceiling. Past the
+    ceiling a web-safe image gets no inline bytes - the model is given the path
+    and can `read_file` it deliberately, usually after resizing, the thing it
+    needed the file on disk for. TIFF is not gated on the whole-file size,
+    because each converted page is bounded on its own.
+    """
+    is_tiff = chat_file.mime_type == _TIFF_MIME
+    # What this turn has left, across every attachment on it. `None` is the
+    # standalone call - a caller routing one file on its own gets the
+    # single-file ceiling, which is what every per-file bound here already is.
+    remaining = settings.CHAT_TURN_INLINE_MAX_BYTES if inline_budget is None else inline_budget
+    if remaining <= 0:
+        return InlineResult(images=[], note=_inline_budget_spent(chat_file))
+    if not is_tiff and chat_file.size > settings.SANDBOX_INLINE_IMAGE_MAX_BYTES:
+        return InlineResult(images=[])
+    if not is_tiff and chat_file.size > remaining:
+        return InlineResult(images=[], note=_inline_budget_spent(chat_file))
+    if data is None:
+        data = await get_file_storage().load(chat_file.storage_path)
+    if is_tiff:
+        # On the file pool, not the request loop: the conversion is Pillow
+        # decode / resize / PNG-encode over up to `CHAT_TIFF_MAX_INLINE_PAGES`
+        # pages - the same blocking CPU work `parse_content` already keeps off
+        # the loop (#1108), which a direct call here reintroduced, stalling
+        # every other request on the worker for its length.
+        conversion = await run_blocking(
+            functools.partial(
+                tiff_pages_to_png,
+                data,
+                max_pages=settings.CHAT_TIFF_MAX_INLINE_PAGES,
+                max_bytes=settings.SANDBOX_INLINE_IMAGE_MAX_BYTES,
+                max_pixels=settings.CHAT_IMAGE_MAX_PIXELS,
+                max_total_bytes=remaining,
             )
-            images = [BinaryContent(data=png, media_type="image/png") for png in conversion.images]
-            if not images:
-                return InlineResult(images=[], note=_tiff_unshowable(chat_file))
-            return InlineResult(images=images, note=_tiff_note(chat_file, conversion))
-        return InlineResult(images=[BinaryContent(data=data, media_type=chat_file.mime_type)])
+        )
+        images = [BinaryContent(data=png, media_type="image/png") for png in conversion.images]
+        if not images:
+            return InlineResult(images=[], note=_tiff_unshowable(chat_file))
+        return InlineResult(images=images, note=_tiff_note(chat_file, conversion))
+    return InlineResult(images=[BinaryContent(data=data, media_type=chat_file.mime_type)])
 
 
 async def _put(workspace: Workspace, chat_file: ChatFile, path: str, data: bytes) -> None:
@@ -927,6 +1046,14 @@ async def find_earlier_attachments(
             file.id for file in found if _skips_sibling(file.file_type, can_parse=True)
         ),
     )
+
+
+def refused_by(screen: Callable[[str], GuardrailResult], file: ChatFile) -> bool:
+    """Whether an agent's input edge refuses this file: its name or any of its text."""
+    try:
+        return screen(f"{file.filename}\n{file.parsed_content or ''}").action == "block"
+    except GuardrailBlocked:
+        return True
 
 
 def _refused_on_restore(

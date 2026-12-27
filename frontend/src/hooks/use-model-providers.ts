@@ -388,6 +388,12 @@ export const KEYED_LISTINGS = [
   "cliproxyapi",
   "martllm",
   "requesty",
+  "atlara",
+  "straitly",
+  "bf16",
+  "worldrouter",
+  "cheaper_inference",
+  "hopscotch",
   ...KEYED_PLAN_ENDPOINTS,
 ];
 

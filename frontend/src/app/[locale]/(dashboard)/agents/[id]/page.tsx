@@ -9,6 +9,7 @@ import { useMoney } from "@/components/providers/currency-provider";
 import { NATIVE_CHOICE } from "@/components/ui/control-styles";
 
 import { canonicalJson, sameJson } from "@/lib/canonical-json";
+import { AttachmentReaderSection } from "@/components/agents/attachment-reader-section";
 import { BuildSection } from "@/components/agents/build-section";
 import { MoreOptions } from "@/components/ui/more-options";
 import { SectionPicker } from "@/components/ui/section-picker";
@@ -18,6 +19,7 @@ import { useResourceCreation, mergeResourceChoices } from "@/components/agents/r
 import { use, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useMcpOAuthOutcome } from "@/hooks/use-mcp-oauth-outcome";
 import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
 import {
   Bug,
@@ -26,6 +28,8 @@ import {
   ShieldCheck,
   Archive,
   ArchiveRestore,
+  Pause,
+  Play,
   Copy,
   Download,
   Pencil,
@@ -38,6 +42,7 @@ import {
   TrendingUp,
   Upload,
   Radio,
+  CalendarClock,
   RotateCcw,
   SearchX,
   UserPlus,
@@ -82,14 +87,18 @@ import { useRemoteDraft } from "@/hooks/use-remote-draft";
 import { AssistantStrip } from "@/components/authoring/assistant-strip";
 import { AlertsPanel } from "@/components/agents/alerts-panel";
 import { LoopGuardFields } from "@/components/agents/loop-guard-fields";
+import { ApprovalReviewerCard } from "@/components/agents/approval-reviewer-card";
 import { ReviewersCard } from "@/components/agents/reviewers-card";
+import { ToolCallJudgeCard } from "@/components/agents/tool-call-judge-card";
 import { CodeModeField } from "@/components/agents/code-mode-field";
+import { UnattendedApprovalField } from "@/components/agents/unattended-approval-field";
 import { CapabilityWorkbench } from "@/components/agents/capability-workbench";
 import type { AgentResources } from "@/components/agents/capability-resources";
 import { A2aPanel } from "@/components/agents/a2a-panel";
 import { EmbedsPanel } from "@/components/agents/embeds-panel";
 import { ExposuresPanel } from "@/components/agents/exposures-panel";
 import { TriggersPanel } from "@/components/triggers/triggers-panel";
+import { BackgroundWork } from "@/components/agents/background-work";
 import type { McpCatalogEntry } from "@/types/mcp";
 import {
   ConnectOwnServerDialog,
@@ -132,6 +141,7 @@ import { gapStatus } from "@/lib/knowledge-gap-status";
 import { AttentionDot } from "@/components/agents/attention-dot";
 import { ImproveButton, ImproveLink } from "@/components/agents/improve-link";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { useAudienceAccess } from "@/components/sharing/audience-chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/states";
 import {
@@ -175,6 +185,7 @@ import {
   useDraftBase,
   useCapabilityCatalog,
   usePromptVariables,
+  useAgentCallers,
   useDelegationTree,
   useEmbeds,
   useExposures,
@@ -261,6 +272,7 @@ function toolChoice(
 
 export default function AgentPage({ params }: PageProps) {
   const { id } = use(params);
+  useMcpOAuthOutcome();
   return (
     <AgentAccessPage agentId={id}>
       <AgentBuilderPage params={params} />
@@ -308,9 +320,10 @@ function AgentBuilderPage({ params }: PageProps) {
     setAvatar,
     setColor,
   } = useAgent(id);
+  const access = useAudienceAccess(agent?.visibility, agent?.shared_groups);
   const { environments } = useAgentEnvironments(id);
   const promotion = useGuardedPromotion(id, environments);
-  const { agents, clone, archive, unarchive, remove } = useAgents();
+  const { agents, clone, archive, unarchive, pause, resume, remove } = useAgents();
   const { capabilities } = useCapabilityCatalog();
   const { variables: promptVariables } = usePromptVariables();
   const instructionsBox = useRef<HTMLTextAreaElement>(null);
@@ -393,7 +406,8 @@ function AgentBuilderPage({ params }: PageProps) {
   const [configProblems, setConfigProblems] = useState<FieldProblem[]>([]);
   const [fixes, setFixes] = useState<SpecFix[]>([]);
   const [fixing, setFixing] = useState(false);
-  const [confirming, setConfirming] = useState<"archive" | "delete" | null>(null);
+  const [confirming, setConfirming] = useState<"archive" | "delete" | "pause" | null>(null);
+  const [pauseReason, setPauseReason] = useState("");
   const [publishOpen, setPublishOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const tPortability = useTranslations("portability");
@@ -494,7 +508,7 @@ function AgentBuilderPage({ params }: PageProps) {
   const canPublish = agent?.can_publish === true && ownedByWorkflow === null;
   // Duplicating creates an agent, which only the role allows - a grant on this
   // one never does.
-  const canDuplicate = can(Perm.agentsEdit);
+  const canDuplicate = can(Perm.agentsCreate) && agent?.can_view_configuration === true;
   const duplicate = () =>
     clone.mutate(id, { onSuccess: (created) => router.push(ROUTES.AGENT_DETAIL(created.id)) });
   // Only the platform runs a system agent - nobody chats with it, gives it tools
@@ -511,6 +525,13 @@ function AgentBuilderPage({ params }: PageProps) {
   const { runs: publishTests } = useDraftEvalRuns(canViewRuns && !isSystem ? id : null, {
     enabled: publishOpen,
   });
+  // Fetched when the dialog opens: who pins this agent is only asked at publish.
+  const { callers: publishCallers, failed: publishCallersFailed } = useAgentCallers(
+    isSystem ? null : id,
+    {
+      enabled: publishOpen,
+    },
+  );
   const { suites: publishSuites } = useAgentEvalSuites(id, {
     enabled:
       publishOpen &&
@@ -525,6 +546,7 @@ function AgentBuilderPage({ params }: PageProps) {
     "toolbox",
     "mcp",
     "availability",
+    "background",
     "limits",
     "evals",
     ...(canViewRuns ? ["gaps"] : []),
@@ -554,8 +576,8 @@ function AgentBuilderPage({ params }: PageProps) {
   const canTestDraft = canStartEvals && canEdit;
   const [testingDraft, setTestingDraft] = useState(false);
   const resourceCreation = useResourceCreation({
-    mayCreateSkill: canEdit && can(Perm.skillsEdit),
-    mayCreateContext: canEdit && can(Perm.contextEdit),
+    mayCreateSkill: canEdit && can(Perm.skillsCreate),
+    mayCreateContext: canEdit && can(Perm.contextCreate),
     setSpec,
   });
   useTestShortcut(canEdit && !isSystem, () => toggleTesting(!testing));
@@ -589,7 +611,7 @@ function AgentBuilderPage({ params }: PageProps) {
     profilesStatus === "loaded" &&
     !profiles.some(spec?.model_credential_mode === "personal" ? runsAgents : usableForAgents) &&
     permissionsLoaded &&
-    !can(Perm.connectionsManage);
+    !can(Perm.modelsManage);
 
   // A draft differs from what is live the moment anything is edited. Showing
   // that difference is what stops someone testing a change that never shipped.
@@ -1220,6 +1242,7 @@ function AgentBuilderPage({ params }: PageProps) {
     { id: "mcp", label: t("mcpServers"), icon: Plug },
     { id: "limits", label: t("limits"), icon: ShieldCheck },
     { id: "availability", label: t("availability"), icon: Radio },
+    { id: "background", label: t("background"), icon: CalendarClock },
     ...(canViewRuns || tab === "evals"
       ? [{ id: "evals", label: t("evals"), icon: FlaskConical, attention: evalsReason }]
       : []),
@@ -1242,6 +1265,7 @@ function AgentBuilderPage({ params }: PageProps) {
           />
         )}
         <PageHeader
+          className="agent-editor-heading"
           icon={
             <StatusRing
               tone={AGENT_RING[agent.status]}
@@ -1254,6 +1278,7 @@ function AgentBuilderPage({ params }: PageProps) {
                 hasAvatar={agent.has_avatar}
                 colorSlot={agent.avatar_color}
                 size="lg"
+                className="max-md:size-11"
                 version={avatarVersion}
               />
               {canEdit && (
@@ -1270,8 +1295,9 @@ function AgentBuilderPage({ params }: PageProps) {
               )}
             </StatusRing>
           }
+          access={access}
           title={
-            <span className="truncate" title={agent.name}>
+            <span className="max-md:line-clamp-2 md:truncate" title={agent.name}>
               {agent.name}
             </span>
           }
@@ -1438,6 +1464,21 @@ function AgentBuilderPage({ params }: PageProps) {
                 />
               ),
             },
+            canEdit &&
+              agent.status !== "archived" &&
+              (agent.paused_at
+                ? {
+                    kind: "item",
+                    label: t("resumeAgent"),
+                    icon: Play,
+                    onSelect: () => resume.mutate(id),
+                  }
+                : {
+                    kind: "item",
+                    label: t("pauseAgent"),
+                    icon: Pause,
+                    onSelect: () => setConfirming("pause"),
+                  }),
             // A seeded system agent is the platform's own: archiving or deleting
             // it is refused, whatever the caller holds.
             canEdit && !agent.system_key && { kind: "separator" },
@@ -1474,9 +1515,10 @@ function AgentBuilderPage({ params }: PageProps) {
                 onClick={handlePublish}
                 disabled={publish.isPending || storing || draftConflict || !spec?.name.trim()}
                 data-tour="agent-publish"
+                className="max-[440px]:size-11 max-[440px]:p-0 max-md:rounded-full"
               >
                 <Upload className="h-4 w-4" />
-                {t("publish")}
+                <span className="max-[440px]:sr-only">{t("publish")}</span>
               </Button>
             )
           }
@@ -1489,6 +1531,22 @@ function AgentBuilderPage({ params }: PageProps) {
               <Button size="sm" onClick={() => void reloadDraft()}>
                 {t("reloadDraft")}
               </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+        {agent.paused_at && (
+          <Alert variant="warning" role="alert">
+            <AlertDescription className="flex flex-wrap items-center gap-3">
+              <span className="min-w-0 flex-1">
+                {agent.pause_reason
+                  ? t("pausedBannerReason", { reason: agent.pause_reason })
+                  : t("pausedBanner")}
+              </span>
+              {canEdit && (
+                <Button size="sm" disabled={resume.isPending} onClick={() => resume.mutate(id)}>
+                  {t("resumeAgent")}
+                </Button>
+              )}
             </AlertDescription>
           </Alert>
         )}
@@ -1580,7 +1638,13 @@ function AgentBuilderPage({ params }: PageProps) {
         </Dialog>
 
         <Dialog open={mapOpen} onOpenChange={setMapOpen}>
-          <DialogContent className={cn(DIALOG_SCROLL, DIALOG_CANVAS)}>
+          <DialogContent
+            className={cn(
+              DIALOG_SCROLL,
+              DIALOG_CANVAS,
+              "max-md:h-[var(--dialog-available-height)] max-md:grid-rows-[auto_minmax(14rem,1fr)]",
+            )}
+          >
             <DialogHeader>
               <DialogTitle>{t("visualMap")}</DialogTitle>
               <DialogDescription>{t("draftAsStandsWhat")}</DialogDescription>
@@ -1676,9 +1740,16 @@ function AgentBuilderPage({ params }: PageProps) {
                 }
               : undefined
           }
-          onConfirm={async () => {
+          callers={
+            isSystem
+              ? undefined
+              : publishCallers !== null
+                ? { status: "ready", list: publishCallers }
+                : { status: publishCallersFailed ? "failed" : "loading" }
+          }
+          onConfirm={async (updateCallers) => {
             try {
-              await publish.mutateAsync(null);
+              await publish.mutateAsync({ updateCallers });
               setPublishOpen(false);
               if (nextVersion === 1) setFirstPublished(true);
             } catch {
@@ -1712,6 +1783,35 @@ function AgentBuilderPage({ params }: PageProps) {
             destructive
             onConfirm={discard}
           />
+        )}
+
+        {confirming === "pause" && (
+          <ConfirmDialog
+            open
+            onOpenChange={() => setConfirming(null)}
+            title={t("pauseNamedConfirm", { name: agent.name })}
+            description={t("pauseDescription")}
+            confirmLabel={t("pauseAgent")}
+            loading={pause.isPending}
+            onConfirm={async () => {
+              await pause.mutateAsync({ id, reason: pauseReason.trim() || null });
+              setPauseReason("");
+              setConfirming(null);
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="pause-reason" className="text-muted-foreground text-xs">
+                {t("pauseReasonLabel")}
+              </Label>
+              <Textarea
+                id="pause-reason"
+                value={pauseReason}
+                maxLength={500}
+                placeholder={t("pauseReasonPlaceholder")}
+                onChange={(event) => setPauseReason(event.target.value)}
+              />
+            </div>
+          </ConfirmDialog>
         )}
 
         {confirming === "archive" && (
@@ -1859,6 +1959,10 @@ function AgentBuilderPage({ params }: PageProps) {
                 {t("availability")}
               </TabsTrigger>
             }
+            <TabsTrigger value="background" data-tour="agent-tab-background">
+              <CalendarClock className="size-4 shrink-0" aria-hidden />
+              {t("background")}
+            </TabsTrigger>
             {(canViewRuns || tab === "evals") && (
               <TabsTrigger
                 value="evals"
@@ -1950,34 +2054,37 @@ function AgentBuilderPage({ params }: PageProps) {
                 ref={attachModelCard}
                 data-tour="agent-model"
                 title={t("model")}
+                // The card never folds, and the picker under it names the model in
+                // use ("Current model"), so the header says only what it does not.
                 summary={
                   profilesStatus === "failed"
                     ? tAgents("modelsCouldNotBeListed")
                     : profilesStatus === "pending"
                       ? tc("loading")
-                      : (profiles.find((profile) => profile.id === spec.model_profile_id)?.label ??
-                        (spec.model_profile_id
+                      : profiles.some((profile) => profile.id === spec.model_profile_id)
+                        ? undefined
+                        : spec.model_profile_id
                           ? t("namedMissing", { name: spec.model_profile_id })
-                          : t("organizationDefault")))
+                          : t("organizationDefault")
                 }
                 headerEnd={<ContextHelp>{t("howAgentAsksIts")}</ContextHelp>}
                 collapsible={false}
                 framed={false}
                 className="scroll-mt-4"
               >
-                <div className="space-y-4">
+                <div className="space-y-2">
                   <div className="space-y-2" data-tour="agent-model-picker">
                     <ModelProfilePicker
-                      // A model profile is `connections:manage`, which somebody who
+                      // A model profile is `models:manage`, which somebody who
                       // may edit this agent need not hold - and both halves of this
                       // panel write one: the form posts `/providers/model-profiles`
                       // and the bin deletes one from under every agent pointed at
                       // it. Ungated, they were a 403 dressed as a control, the same
                       // way Connect server below would be without its own gate.
-                      allowAdd={can(Perm.connectionsManage)}
+                      allowAdd={can(Perm.modelsManage)}
                       // The Builder is where an organization's models are managed,
                       // so it is the one panel that also takes one away.
-                      allowRemove={can(Perm.connectionsManage)}
+                      allowRemove={can(Perm.modelsManage)}
                       requireOrganizationKey={spec.model_credential_mode !== "personal"}
                       profiles={profiles}
                       profilesStatus={profilesStatus}
@@ -1993,67 +2100,73 @@ function AgentBuilderPage({ params }: PageProps) {
                       </p>
                     )}
                   </div>
-                  <MoreOptions
-                    label={`${t("modelCredentialMode")} · ${t(spec.model_credential_mode === "personal" ? "personalModelKey" : "organizationModelKey")}`}
-                  >
-                    <fieldset className="space-y-2" data-tour="agent-model-credentials">
-                      <legend className="text-sm font-medium">{t("modelCredentialMode")}</legend>
-                      <div className="grid gap-1 sm:grid-cols-2">
-                        {(["organization", "personal"] as const).map((mode) => (
-                          <label key={mode} className="flex min-h-10 items-center gap-2 text-sm">
-                            <input
-                              type="radio"
-                              className={NATIVE_CHOICE}
-                              name="model-credential-mode"
-                              value={mode}
-                              checked={(spec.model_credential_mode ?? "organization") === mode}
-                              disabled={!canEdit}
-                              onChange={() => update({ model_credential_mode: mode })}
-                            />
-                            {t(
-                              mode === "organization" ? "organizationModelKey" : "personalModelKey",
-                            )}
-                          </label>
-                        ))}
-                      </div>
-                      {spec.model_credential_mode === "personal" && (
-                        <p className="text-muted-foreground text-xs">{t("personalModelLimits")}</p>
-                      )}
-                    </fieldset>
-                  </MoreOptions>
-                  <MoreOptions label={t("modelSettings")}>
-                    <ModelSettingsForm
-                      value={spec.model_settings}
-                      onChange={(model_settings) => update({ model_settings })}
-                      disabled={!canEdit}
-                    />
-                    {capabilities
-                      .filter((entry) => entry.id === THINKING_ID)
-                      .map((definition) => (
-                        <div key={definition.id} className="border-t pt-4">
-                          <ThinkingSetting
-                            definition={definition}
-                            binding={spec.capabilities.find(
-                              (binding) => binding.id === THINKING_ID,
-                            )}
-                            onToggle={() => toggleCapability(THINKING_ID)}
-                            onChange={updateCapability}
-                            disabled={!canEdit}
-                          />
+                  <div className="space-y-2">
+                    <MoreOptions
+                      label={`${t("modelCredentialMode")} · ${t(spec.model_credential_mode === "personal" ? "personalModelKey" : "organizationModelKey")}`}
+                    >
+                      <fieldset className="space-y-2" data-tour="agent-model-credentials">
+                        <legend className="text-sm font-medium">{t("modelCredentialMode")}</legend>
+                        <div className="grid gap-1 sm:grid-cols-2">
+                          {(["organization", "personal"] as const).map((mode) => (
+                            <label key={mode} className="flex min-h-10 items-center gap-2 text-sm">
+                              <input
+                                type="radio"
+                                className={NATIVE_CHOICE}
+                                name="model-credential-mode"
+                                value={mode}
+                                checked={(spec.model_credential_mode ?? "organization") === mode}
+                                disabled={!canEdit}
+                                onChange={() => update({ model_credential_mode: mode })}
+                              />
+                              {t(
+                                mode === "organization"
+                                  ? "organizationModelKey"
+                                  : "personalModelKey",
+                              )}
+                            </label>
+                          ))}
                         </div>
-                      ))}
-                    <div data-tour="agent-answer-format" className="space-y-3 border-t pt-4">
-                      <div>
-                        <h3 className="text-sm font-medium">{tAnswer("title")}</h3>
-                        <p className="text-muted-foreground text-xs">{tAnswer("description")}</p>
-                      </div>
-                      <AnswerFormatForm
-                        value={spec.output_schema ?? null}
-                        onChange={(output_schema) => update({ output_schema })}
+                        {spec.model_credential_mode === "personal" && (
+                          <p className="text-muted-foreground text-xs">
+                            {t("personalModelLimits")}
+                          </p>
+                        )}
+                      </fieldset>
+                    </MoreOptions>
+                    <MoreOptions label={t("modelSettings")}>
+                      <ModelSettingsForm
+                        value={spec.model_settings}
+                        onChange={(model_settings) => update({ model_settings })}
                         disabled={!canEdit}
                       />
-                    </div>
-                  </MoreOptions>
+                      {capabilities
+                        .filter((entry) => entry.id === THINKING_ID)
+                        .map((definition) => (
+                          <div key={definition.id} className="border-t pt-4">
+                            <ThinkingSetting
+                              definition={definition}
+                              binding={spec.capabilities.find(
+                                (binding) => binding.id === THINKING_ID,
+                              )}
+                              onToggle={() => toggleCapability(THINKING_ID)}
+                              onChange={updateCapability}
+                              disabled={!canEdit}
+                            />
+                          </div>
+                        ))}
+                      <div data-tour="agent-answer-format" className="space-y-3 border-t pt-4">
+                        <div>
+                          <h3 className="text-sm font-medium">{tAnswer("title")}</h3>
+                          <p className="text-muted-foreground text-xs">{tAnswer("description")}</p>
+                        </div>
+                        <AnswerFormatForm
+                          value={spec.output_schema ?? null}
+                          onChange={(output_schema) => update({ output_schema })}
+                          disabled={!canEdit}
+                        />
+                      </div>
+                    </MoreOptions>
+                  </div>
                 </div>
               </BuildSection>
 
@@ -2081,6 +2194,11 @@ function AgentBuilderPage({ params }: PageProps) {
                     (binding) => binding.id === "guardrails" && binding.enabled !== false,
                   ),
                 }}
+                disabled={!canEdit}
+              />
+              <AttachmentReaderSection
+                value={spec.attachment_reader}
+                onChange={(attachment_reader) => update({ attachment_reader })}
                 disabled={!canEdit}
               />
               <StartersPanel
@@ -2253,70 +2371,103 @@ function AgentBuilderPage({ params }: PageProps) {
                   <ContextHelp>{t("agentAposSOwn")}</ContextHelp>
                 </div>
               </CardHeader>
-              <CardContent className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-1">
-                    <Label htmlFor="monthly">
-                      {t("monthlyUsd", { currency: money.currency ?? "—" })}
-                    </Label>
-                    <ContextHelp>{t("monthlyUsdHint")}</ContextHelp>
+              <CardContent className="space-y-5">
+                {/* The figures in one row, the switches in a list under them: a
+                    switch in a half-width grid cell sat a column away from its
+                    label, and Code mode was left alone in its row. */}
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1">
+                      <Label htmlFor="monthly">
+                        {t("monthlyUsd", { currency: money.currency ?? "—" })}
+                      </Label>
+                      <ContextHelp>{t("monthlyUsdHint")}</ContextHelp>
+                    </div>
+                    <MonetaryInput
+                      id="monthly"
+                      monetary={monetary}
+                      field="monthly_usd"
+                      value={spec.budget?.monthly_usd ?? ""}
+                      disabled={!canEdit}
+                      onValueChange={(value, input) =>
+                        update({
+                          budget: value
+                            ? {
+                                monthly_usd: Number(value),
+                                monetary_inputs: input ? { monthly_usd: input } : {},
+                                ...(spec.budget?.hourly_percent == null
+                                  ? {}
+                                  : { hourly_percent: spec.budget.hourly_percent }),
+                              }
+                            : clearedBudget,
+                        })
+                      }
+                      placeholder={t("noLimit")}
+                    />
                   </div>
-                  <MonetaryInput
-                    id="monthly"
-                    monetary={monetary}
-                    field="monthly_usd"
-                    value={spec.budget?.monthly_usd ?? ""}
-                    disabled={!canEdit}
-                    onValueChange={(value, input) =>
-                      update({
-                        budget: value
-                          ? {
-                              monthly_usd: Number(value),
-                              monetary_inputs: input ? { monthly_usd: input } : {},
-                            }
-                          : clearedBudget,
-                      })
-                    }
-                    placeholder={t("noLimit")}
-                  />
-                </div>
-                {/* A system agent calls no tool but its knowledge search, whose
-                  steps are set in that capability's panel, so loops and scripts
-                  are not limits it can reach. */}
-                {
-                  <>
+                  {spec.budget?.monthly_usd != null && (
                     <div className="space-y-2">
                       <div className="flex items-center gap-1">
-                        <Label htmlFor="max-steps">{t("maxStepsPerRun")}</Label>
-                        <ContextHelp>{t("howManyModelRequests")}</ContextHelp>
+                        <Label htmlFor="hourly-percent">{t("hourlyPercent")}</Label>
+                        <ContextHelp>{t("hourlyPercentHint")}</ContextHelp>
                       </div>
                       <Input
-                        id="max-steps"
+                        id="hourly-percent"
                         type="number"
                         step="1"
                         min="1"
-                        max="200"
-                        value={spec.max_steps ?? ""}
+                        max="100"
+                        value={spec.budget.hourly_percent ?? 10}
                         disabled={!canEdit}
                         onChange={(event) =>
                           update({
-                            max_steps: event.target.value ? Number(event.target.value) : null,
+                            budget: {
+                              ...spec.budget,
+                              hourly_percent: Number(event.target.value) || 10,
+                            },
                           })
                         }
                       />
                     </div>
-                    <LoopGuardFields
-                      value={spec.loop_guard}
-                      onChange={(loop_guard) => update({ loop_guard })}
+                  )}
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1">
+                      <Label htmlFor="max-steps">{t("maxStepsPerRun")}</Label>
+                      <ContextHelp>{t("howManyModelRequests")}</ContextHelp>
+                    </div>
+                    <Input
+                      id="max-steps"
+                      type="number"
+                      step="1"
+                      min="1"
+                      max="200"
+                      value={spec.max_steps ?? ""}
                       disabled={!canEdit}
+                      onChange={(event) =>
+                        update({
+                          max_steps: event.target.value ? Number(event.target.value) : null,
+                        })
+                      }
                     />
-                    <CodeModeField
-                      value={spec.code_mode}
-                      onChange={(code_mode) => update({ code_mode })}
-                      disabled={!canEdit}
-                    />
-                  </>
-                }
+                  </div>
+                </div>
+                <div className="divide-border divide-y rounded-lg border [&>*]:px-4 [&>*]:py-3">
+                  <LoopGuardFields
+                    value={spec.loop_guard}
+                    onChange={(loop_guard) => update({ loop_guard })}
+                    disabled={!canEdit}
+                  />
+                  <CodeModeField
+                    value={spec.code_mode}
+                    onChange={(code_mode) => update({ code_mode })}
+                    disabled={!canEdit}
+                  />
+                  <UnattendedApprovalField
+                    value={spec.unattended_approval}
+                    onChange={(unattended_approval) => update({ unattended_approval })}
+                    disabled={!canEdit}
+                  />
+                </div>
               </CardContent>
             </Card>
             {/* Beside the budget rather than in a settings page of its own: the two
@@ -2329,6 +2480,18 @@ function AgentBuilderPage({ params }: PageProps) {
                 onChange={(reviewers) => update({ reviewers })}
                 disabled={!canEdit}
               />
+              {canEdit && (
+                <ApprovalReviewerCard
+                  value={spec.approval_reviewer}
+                  onChange={(approval_reviewer) => update({ approval_reviewer })}
+                />
+              )}
+              {canEdit && (
+                <ToolCallJudgeCard
+                  value={spec.tool_call_judge}
+                  onChange={(tool_call_judge) => update({ tool_call_judge })}
+                />
+              )}
               <AlertsPanel
                 value={spec.notifications}
                 onChange={(notifications) => update({ notifications })}
@@ -2369,18 +2532,25 @@ function AgentBuilderPage({ params }: PageProps) {
               )}
             />
             <A2aPanel agent={agent} canManage={canPublish} />
-            {/* Managing a trigger is the same floor as running the agent, not
-              publishing it - the server resolves `agents:run` per row. */}
-            <TriggersPanel
-              agentId={id}
-              canCreate={agent.can_run && spec.model_credential_mode !== "personal"}
-              reachesPersonal={
-                spec.capabilities.some(
-                  (binding) =>
-                    PERSONAL_CAPABILITIES.includes(binding.id) && binding.enabled !== false,
-                ) || spec.mcp_servers.some((server) => server.account === "personal")
-              }
-            />
+          </TabsContent>
+
+          {/* What it does with nobody at the keyboard: what needs a person
+              first, its routines and watches, then what they last did. */}
+          <TabsContent value="background" className="mt-4 space-y-4">
+            <BackgroundWork agentId={id} canViewRuns={canViewRuns}>
+              {/* Managing a trigger is the same floor as running the agent, not
+                publishing it - the server resolves `agents:run` per row. */}
+              <TriggersPanel
+                agentId={id}
+                canCreate={agent.can_run && spec.model_credential_mode !== "personal"}
+                reachesPersonal={
+                  spec.capabilities.some(
+                    (binding) =>
+                      PERSONAL_CAPABILITIES.includes(binding.id) && binding.enabled !== false,
+                  ) || spec.mcp_servers.some((server) => server.account === "personal")
+                }
+              />
+            </BackgroundWork>
           </TabsContent>
 
           <TabsContent value="history" className="mt-4 space-y-4">
@@ -2578,12 +2748,14 @@ function BuilderSkeleton({ tab }: { tab: string }) {
           Keyed by position rather than by the width class: the classes repeat,
           which React reported as duplicate keys on every load of this page. */}
       <div className="border-border touch:min-h-10 flex h-9 max-w-full min-w-0 items-center gap-3 overflow-hidden border-b px-2">
-        {["w-12", "w-20", "w-28", "w-16", "w-24", "w-16", "w-28", "w-16"].map((width, index) => (
-          <div
-            key={index}
-            className={cn("bg-foreground/10 h-4 shrink-0 animate-pulse rounded-md", width)}
-          />
-        ))}
+        {["w-12", "w-20", "w-28", "w-16", "w-24", "w-24", "w-16", "w-28", "w-16"].map(
+          (width, index) => (
+            <div
+              key={index}
+              className={cn("bg-foreground/10 h-4 shrink-0 animate-pulse rounded-md", width)}
+            />
+          ),
+        )}
       </div>
 
       {tab === "build" ? (

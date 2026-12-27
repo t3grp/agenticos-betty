@@ -11,6 +11,7 @@ from app.api.deps import (
     AuditSvc,
     Auth,
     ConsoleExperienceSvc,
+    ContentReportSvc,
     CredentialRevocationSvc,
     CurrentAppAdmin,
     CurrentSessionId,
@@ -39,13 +40,21 @@ from app.schemas.console_experience import (
     SidebarPromotionClient,
     SidebarPromotionsRead,
 )
+from app.schemas.content_report import AiProcessingRead, MemberBlockList
 from app.schemas.credential_revocation import ActingCredentialList, CredentialsRevoked
 from app.schemas.pre_confirmation import (
     PreConfirmationAction,
     PreConfirmationKind,
     PreConfirmationList,
 )
-from app.schemas.user import UserAgentContext, UserLocale, UserPreferences, UserRead, UserUpdate
+from app.schemas.user import (
+    CurrentUserUpdate,
+    UserAgentContext,
+    UserLocale,
+    UserPreferences,
+    UserRead,
+    UserUpdate,
+)
 from app.schemas.user_appearance import UserAppearance
 from app.services.email.service import get_email_service
 from app.services.impersonation import current_impersonation
@@ -81,7 +90,7 @@ async def delete_current_user(
 
 @router.patch("/me", response_model=UserRead)
 async def update_current_user(
-    user_in: UserUpdate,
+    user_in: CurrentUserUpdate,
     current_user: CurrentUser,
     user_service: UserSvc,
     current_session_id: CurrentSessionId,
@@ -93,9 +102,8 @@ async def update_current_user(
 
     No privilege can be granted from here. `UserUpdate` carries no role and no
     `is_app_admin`, so the guard this used to need - stripping a role a
-    non-admin had put in the body - has nothing left to strip. Granting the one
-    global privilege is a CLI act (`agenticos cmd create-app-admin`), which
-    keeps it off the surface a user can PATCH.
+    non-admin had put in the body - has nothing left to strip. Deployment
+    access has a separate admin-only confirmation endpoint.
 
     It can still take one away from its owner, though: `is_active` is on this
     schema and this route reaches the same column the admin route does, so
@@ -113,6 +121,8 @@ async def update_current_user(
     to move the account to their mailbox. The notice to the old address carries
     a link that cancels the change without signing in.
     """
+    if user_in.calendar_presence is not None and current_impersonation() is not None:
+        raise AuthorizationError(message="Only the account holder can change calendar sharing")
     if user_in.email is not None and user_in.email != current_user.email:
         await require_recent_sign_in(current_user, payload, sessions)
     updated, token = await user_service.update_current(
@@ -230,6 +240,34 @@ async def revoke_acting_credentials(
     return await credentials.revoke_all(
         current_user.id, reason="requested", actor_user_id=current_user.id
     )
+
+
+@router.get("/me/blocks", response_model=MemberBlockList)
+async def list_blocked_members(ctx: Auth, service: ContentReportSvc) -> Any:
+    """The members I blocked in the active organization: their messages are hidden from me."""
+    return MemberBlockList(items=await service.list_blocks(ctx))
+
+
+@router.delete("/me/blocks/{user_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+async def unblock_member(user_id: UUID, ctx: Auth, service: ContentReportSvc) -> None:
+    """Show a member's messages to me again."""
+    await service.unblock(ctx, user_id)
+
+
+@router.get("/me/ai-processing", response_model=AiProcessingRead)
+async def read_ai_processing(ctx: Auth, service: ContentReportSvc) -> Any:
+    """Which AI providers my messages go to, and whether I agreed in the phone app."""
+    return await service.ai_processing(ctx)
+
+
+@router.post("/me/ai-processing/consent", response_model=AiProcessingRead)
+async def consent_to_ai_processing(ctx: Auth, service: ContentReportSvc) -> Any:
+    """Agree that my messages go to the AI providers the organization's models run on.
+
+    Asked once by the phone app before the first message; agreeing again keeps the
+    first date.
+    """
+    return await service.consent_to_ai_processing(ctx)
 
 
 @router.get(

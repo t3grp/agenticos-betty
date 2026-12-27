@@ -37,6 +37,7 @@ def test_starter_visibility_accepts_only_the_historical_presentation_hashes() ->
     from app.services.routine_sources import (
         _NON_SOURCE_FIELDS,
         RoutineSourceSnapshot,
+        _within_ceiling,
         compatible_spec_fingerprints,
         spec_fingerprint,
     )
@@ -66,21 +67,17 @@ def test_starter_visibility_accepts_only_the_historical_presentation_hashes() ->
                 {**material, "show_starters": visible}, sort_keys=True, separators=(",", ":")
             ).encode()
         ).hexdigest()
-        assert snapshot.matches_restricted(policy.model_copy(update={"spec_hash": legacy}))
+        # A review saved before behavior was recorded compares its spec, as a ceiling.
+        assert _within_ceiling(policy, policy.model_copy(update={"spec_hash": legacy}), snapshot)
     assert spec_fingerprint(spec.model_copy(update={"show_starters": False})) == policy.spec_hash
     assert (
         spec_fingerprint(spec.model_copy(update={"skip_document_text_companions": True}))
         == policy.spec_hash
     )
-    for changed in (
-        policy.model_copy(update={"spec_hash": "f" * 64}),
-        policy.model_copy(update={"scope_hash": "c" * 64}),
-        policy.model_copy(update={"consented_by": uuid4()}),
-    ):
-        assert not snapshot.matches_restricted(changed)
+    assert not _within_ceiling(policy, policy.model_copy(update={"spec_hash": "f" * 64}), snapshot)
     changed = spec.model_copy(update={"collection_ids": [uuid4()]})
-    assert not snapshot.matches_restricted(
-        policy.model_copy(update={"spec_hash": spec_fingerprint(changed)})
+    assert not _within_ceiling(
+        policy, policy.model_copy(update={"spec_hash": spec_fingerprint(changed)}), snapshot
     )
 
 
@@ -133,10 +130,16 @@ async def test_readiness_preserves_a_historical_review_without_writing(
         organization_id=trigger.organization_id,
         role=OrgRoleName.MEMBER,
     )
-    current, refreshed = await service.current(ctx, trigger, expected_id=policy.id)
-    assert refreshed and current.spec_hash == spec_fingerprint(spec)
+    admission = await service.current(ctx, trigger, expected_id=policy.id)
+    current = admission.policy
+    assert admission.refreshed and not admission.expanded
+    assert current.spec_hash == spec_fingerprint(spec)
     assert trigger.approved_sources == before
     db.flush.assert_not_awaited()
+    db.scalar.return_value = trigger.id
+    db.refresh.side_effect = lambda target: setattr(
+        target, "approved_sources", current.model_dump(mode="json")
+    )
     admitted = await service.require_current(ctx, trigger, expected_id=policy.id)
     assert admitted == current
     assert trigger.approved_sources["spec_hash"] == current.spec_hash
@@ -165,3 +168,40 @@ async def test_attachment_preference_does_not_change_routine_behavior(
     assert await service._behavior(ctx, [spec], ["root"]) == await service._behavior(
         ctx, [changed], ["root"]
     )
+
+
+@pytest.mark.security
+def test_a_tool_call_judge_neither_changes_nor_appears_in_a_routines_fingerprint() -> None:
+    """It only takes calls away, so adding one asks for no new review of what a routine reaches."""
+    from app.agents.spec import AgentSpec, ToolCallJudgeSpec
+    from app.services.routine_sources import spec_fingerprint
+
+    spec = AgentSpec(name="Worker", instructions="Answer briefly.")
+    judged = spec.model_copy(
+        update={"tool_call_judge": ToolCallJudgeSpec(name="injection", question="Injected?")}
+    )
+
+    assert "tool_call_judge" not in spec.model_dump(mode="json")
+    assert spec_fingerprint(judged) == spec_fingerprint(spec)
+
+
+@pytest.mark.security
+def test_an_agent_without_an_approval_reviewer_keeps_its_reviewed_fingerprint() -> None:
+    """Pinned to the value the spec hashed to before `approval_reviewer` existed."""
+    from app.agents.spec import AgentSpec, ApprovalReviewerSpec
+    from app.services.routine_sources import spec_fingerprint
+
+    spec = AgentSpec(name="Worker", instructions="Answer briefly.")
+
+    assert "approval_reviewer" not in spec.model_dump(mode="json")
+    assert spec_fingerprint(spec) == (
+        "9a5b8bc672a4836bb6f0388ca39a2a1433a0f66ef57c283463bc33ec68565697"
+    )
+    reviewed = spec.model_copy(
+        update={
+            "approval_reviewer": ApprovalReviewerSpec(
+                name="low-risk", question="Could this leak data?", tools=["send_email"]
+            )
+        }
+    )
+    assert spec_fingerprint(reviewed) != spec_fingerprint(spec)

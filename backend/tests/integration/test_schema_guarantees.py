@@ -873,6 +873,10 @@ async def _bot(db, org: Organization, *, platform: str = "slack") -> ChannelBot:
         name="Acme Support",
         token_encrypted="sealed",
     )
+    if platform == "feishu":
+        bot.feishu_region = "cn"
+        bot.feishu_app_id = "cli_acme"
+        bot.feishu_tenant_key = "tenant_acme"
     db.add(bot)
     await db.flush()
     return bot
@@ -926,8 +930,8 @@ class TestExposureConstraints:
     async def test_a_surface_nothing_serves_is_rejected(self, db):
         """A binding on a platform with no adapter would look correct and route nothing."""
         org = await _org(db)
-        agent, bot = await _agent(db, org), await _bot(db, org, platform="whatsapp")
-        db.add(_exposure(agent, bot, surface="whatsapp"))
+        agent, bot = await _agent(db, org), await _bot(db, org, platform="signal")
+        db.add(_exposure(agent, bot, surface="signal"))
         with pytest.raises(IntegrityError):
             await db.flush()
 

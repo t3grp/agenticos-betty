@@ -48,7 +48,7 @@ from app.services.file_storage import get_file_storage
 from app.services.knowledge_base import KnowledgeBaseService
 from app.services.member import MemberService
 from app.services.organization import OrganizationService
-from app.services.rag.ingestion import IngestionService
+from app.services.rag.ingestion import IngestionService, StoredDocument
 from app.services.rag.models import (
     Document,
     DocumentMetadata,
@@ -964,7 +964,11 @@ class TestConcurrentSelfDeletes:
         monkeypatch.setattr(MemberService, "_count_owners", count)
         try:
             async with factory() as removal:
-                await MemberService(removal).remove(org.id, peer.id, requester_id=owner.id)
+                await MemberService(removal).remove(
+                    org.id,
+                    peer.id,
+                    AuthContext(user_id=owner.id, organization_id=org.id, role=OrgRoleName.OWNER),
+                )
                 await removal.commit()
         finally:
             removed.set()
@@ -2191,7 +2195,8 @@ async def test_cli_ingestion_refuses_a_reserved_collection_name(
             return_value=IngestionResult(
                 status=IngestionStatus.DONE, document_id="new-vector", chunk_count=1
             )
-        )
+        ),
+        existing_document=AsyncMock(return_value=StoredDocument()),
     )
     await rag_command.ingest_path_async(
         str(tmp_path), collection, True, MagicMock(), MagicMock(), ingestion
@@ -2460,7 +2465,10 @@ async def _operators_ingest(
         True,
         MagicMock(),
         MagicMock(),
-        MagicMock(ingest_file=AsyncMock(side_effect=write_chunk)),
+        MagicMock(
+            ingest_file=AsyncMock(side_effect=write_chunk),
+            existing_document=AsyncMock(return_value=StoredDocument()),
+        ),
     )
 
 

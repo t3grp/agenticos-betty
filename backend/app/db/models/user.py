@@ -135,6 +135,11 @@ class User(Base, TimestampMixin):
     desktop_install_snoozed_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # When this person agreed, in the phone app, that their messages go to the AI
+    # providers the organization's models run on. Asked once per account.
+    ai_processing_consented_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     oauth_provider: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     oauth_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
 
@@ -171,6 +176,11 @@ class User(Base, TimestampMixin):
     working_hours: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     # This person said no to the organization's nightly look at their week.
     proactive_opt_out: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # Colleagues may see this person as in a meeting while their connected
+    # calendar says they are busy (#3902); off, the calendar is never read for it.
+    calendar_presence: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
 

@@ -55,20 +55,21 @@ export function buildPyramidOverlay(comparison: LandscapeData["comparison"]): Py
  */
 export const MAPPED_CHANGE_COMPARABLE = false;
 
+export type MappedRoleChange = { amount: string; date: string };
+
 export type MappedRoleFamilies = {
   count: number | null;
-  change: string | null;
+  change: MappedRoleChange | null;
 };
 
-export function formatMappedChange(delta: number, since: string): string | null {
+export function formatMappedChange(delta: number, since: string): MappedRoleChange | null {
   if (!Number.isFinite(delta) || typeof since !== "string" || !since) return null;
   const date = new Date(`${since}T00:00:00Z`);
   const sinceLabel = Number.isNaN(date.getTime())
     ? since
     : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   const sign = delta > 0 ? "+" : delta < 0 ? "−" : "±";
-  // i18n-exempt: formatted delta label; the sign, count and date are data, and the surrounding copy is translated.
-  return `${sign}${Math.abs(delta).toLocaleString()} vs ${sinceLabel}`;
+  return { amount: `${sign}${Math.abs(delta).toLocaleString()}`, date: sinceLabel };
 }
 
 /**
@@ -92,7 +93,10 @@ export function buildMappedRoleFamilies(
  * The change against the latest snapshot at least 7 days older than the newest one, or null.
  * Only called once the definitions match (see MAPPED_CHANGE_COMPARABLE).
  */
-export function weekOnWeekMapped(count: number | null, snapshots: BettyRow[]): string | null {
+export function weekOnWeekMapped(
+  count: number | null,
+  snapshots: BettyRow[],
+): MappedRoleChange | null {
   const dated = snapshots
     .flatMap((row) => {
       const date = String(row.snapshot_date ?? "");
@@ -136,40 +140,40 @@ export async function fetchLandscapeSnapshots(country: string): Promise<BettyRow
   throw new BettyTableError("Landscape snapshot exceeds Tables paging bound");
 }
 
-// Diamond overlay (source: "Client and diamond coverage" workbook chart)
-// Categories that name missing data are stated, not ranked — same rule as
-// the source RankedKnown (isUnknownCategory).
-
 /** Category labels that name missing data rather than a category. */
 export function isUnknownCategory(label: string): boolean {
-  return /^(unspecified|unknown|unclassified|n\/a|none|-|—)$|unmapped|not provided/i.test(
+  return /^(unspecified|unknown|unclassified|n\/a|none|-|—)$|unmapped|not (provided|specified|available|set)/i.test(
     label.trim(),
   );
 }
 
-export type DiamondOverlay = {
-  rows: LandscapePoint[];
+/** Buckets that gather a remainder: listed last, in quiet grey, never as the leading category. */
+export function isRemainderCategory(label: string): boolean {
+  return /^others?\b/i.test(label.trim()) || isUnknownCategory(label);
+}
+
+export type KnownCategories = {
+  ranked: LandscapePoint[];
   /**
-   * Share of the workforce with no client coverage recorded, in percent — the
-   * unit of the source chart (RankedKnown `unit="percent"`), not a headcount.
-   * Null when any contributing category has no share, known or unknown: a total
-   * minus the visible parts would reveal a suppressed value, so the total fails closed.
+   * What the categories that name missing data add up to, in the panel's own unit. Zero when
+   * there are none. Null when any value in the panel is hidden: the total minus the visible
+   * parts would give it away.
    */
   unknownTotal: number | null;
 };
 
-export function buildDiamondOverlay(rows: LandscapePoint[]): DiamondOverlay {
-  const ranked = rows.filter((row) => !isUnknownCategory(row.label));
-  // The source chart is percent-unit: RankedKnown sums the percent column.
-  // A share that is not available is withheld, never summed as zero.
-  const shares = rows.filter((row) => isUnknownCategory(row.label)).map((row) => row.percent);
-  const known = shares.filter((share): share is number => share !== null);
-  // A suppressed known category is missing from the ranked rows, so the total alone would
-  // leak it: any row without a share withholds the total.
-  const anySuppressed = rows.some((row) => row.percent === null);
-  const unknownTotal =
-    !anySuppressed && known.length === shares.length
-      ? known.reduce((total, share) => total + share, 0)
-      : null;
-  return { rows: ranked, unknownTotal };
+/** Categories that name missing data are stated as one total, never ranked. */
+export function splitUnknownCategories(
+  rows: LandscapePoint[],
+  value: (row: LandscapePoint) => number | null,
+): KnownCategories {
+  const unknown = rows.filter((row) => isUnknownCategory(row.label));
+  const ranked = rows.filter((row) => !unknown.includes(row));
+  if (!unknown.length) return { ranked, unknownTotal: 0 };
+  return {
+    ranked,
+    unknownTotal: rows.some((row) => value(row) === null)
+      ? null
+      : unknown.reduce((total, row) => total + value(row)!, 0),
+  };
 }

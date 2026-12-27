@@ -33,6 +33,7 @@ from app.services.rag.config import (
     NATIVE_FORMATS,
     PARSER_FORMATS,
     PYMUPDF_FORMATS,
+    SPREADSHEET_FORMATS,
     TEXT_FORMATS,
     PdfParser,
     RAGSettings,
@@ -48,7 +49,9 @@ from app.services.rag.documents import (
     PyMuPDFParser,
     has_indexable_text,
 )
+from app.services.rag.markdown_http import MarkdownHttpParser
 from app.services.rag.models import Document, DocumentMetadata, DocumentPage
+from app.services.rag.vision import VisionParser
 
 pytestmark = pytest.mark.anyio
 
@@ -62,6 +65,8 @@ PARSER_CLASSES: dict[str, type] = {
     "liteparse": LiteParseParser,
     "llamaparse": LlamaParseParser,
     "docling": DoclingParser,
+    "openai_vision": VisionParser,
+    "markdown_http": MarkdownHttpParser,
 }
 
 
@@ -103,7 +108,8 @@ def test_native_formats_are_offered_by_every_parser() -> None:
     every parser's set contains all three.
     """
     assert {".txt", ".md"} == TEXT_FORMATS
-    assert TEXT_FORMATS | {".docx"} == NATIVE_FORMATS
+    assert {".csv", ".xlsx"} == SPREADSHEET_FORMATS
+    assert TEXT_FORMATS | {".docx"} | SPREADSHEET_FORMATS == NATIVE_FORMATS
     for parser_name, formats in PARSER_FORMATS.items():
         assert formats >= NATIVE_FORMATS, f"{parser_name} drops a natively-read format"
 

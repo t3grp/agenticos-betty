@@ -382,6 +382,40 @@ class TestAuthenticatedWebhookReceipts:
         receipts = (await db.scalars(select(AgentTriggerWebhookReceipt))).all()
         assert {receipt.signed_digest for receipt in receipts} == {"a" * 64, "b" * 64}
 
+    async def test_receipts_past_the_retention_cutoff_are_swept(self, db):
+        """Only receipts older than the cutoff go; the replay window holds (#282)."""
+        org = await _org(db)
+        agent = await _agent(db, org)
+        trigger = _event(org, agent)
+        db.add(trigger)
+        await db.flush()
+        now = datetime.now(UTC)
+        db.add_all(
+            [
+                AgentTriggerWebhookReceipt(
+                    organization_id=org.id,
+                    trigger_id=trigger.id,
+                    signed_digest="c" * 64,
+                    created_at=now - timedelta(days=366),
+                ),
+                AgentTriggerWebhookReceipt(
+                    organization_id=org.id,
+                    trigger_id=trigger.id,
+                    signed_digest="d" * 64,
+                    created_at=now - timedelta(days=364),
+                ),
+            ]
+        )
+        await db.flush()
+
+        removed = await agent_trigger_repo.delete_webhook_receipts_before(
+            db, cutoff=now - timedelta(days=365), limit=5000
+        )
+
+        assert removed == 1
+        receipts = (await db.scalars(select(AgentTriggerWebhookReceipt))).all()
+        assert {receipt.signed_digest for receipt in receipts} == {"d" * 64}
+
 
 class TestTheClaimReturnsTheRightRows:
     async def test_the_due_active_triggers_are_claimed_orphans_included(self, db):
@@ -1093,3 +1127,44 @@ async def test_concurrent_filtered_deliveries_share_one_database_cooldown(db: As
     initial, following = await asyncio.gather(writer(True), writer(False))
     assert initial == following
     assert GithubFilteredEvent.model_validate(following).received_at == first.received_at
+
+
+async def test_check_gate_columns_default_and_constrain(db: AsyncSession) -> None:
+    org = await _org(db)
+    agent = await _agent(db, org)
+    trigger = _trigger(org, agent, check_command="test -f report.csv")
+    db.add(trigger)
+    await db.flush()
+    await db.refresh(trigger)
+    assert trigger.check_timeout_seconds == 30
+    assert trigger.last_check_status is None
+
+    for overrides, constraint in (
+        ({"check_timeout_seconds": 301}, "ck_trigger_check_timeout"),
+        ({"check_timeout_seconds": 0}, "ck_trigger_check_timeout"),
+        ({"last_check_status": "maybe"}, "ck_trigger_last_check_status"),
+        ({"check_command": "x" * 4001}, "ck_trigger_check_command_length"),
+    ):
+        with pytest.raises(IntegrityError, match=constraint):
+            async with db.begin_nested():
+                db.add(_trigger(org, agent, **overrides))
+                await db.flush()
+
+
+async def test_check_attempt_vocabulary_is_recorded(db: AsyncSession) -> None:
+    org = await _org(db)
+    agent = await _agent(db, org)
+    trigger = _trigger(org, agent, check_command="false")
+    db.add(trigger)
+    await db.flush()
+    attempt = await agent_trigger_repo.record_attempt(
+        db,
+        trigger_id=trigger.id,
+        organization_id=org.id,
+        activation_id=uuid.uuid4(),
+        status="skipped",
+        stage="check",
+        reason="skipped_by_check",
+    )
+    assert attempt.status == "skipped"
+    assert attempt.reason == "skipped_by_check"

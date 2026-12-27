@@ -1,0 +1,274 @@
+/* ---------------------------------------------------------------------------
+ * Betty accent ramp — Accenture purple
+ *
+ * Overrides BoardUI's eleven accent variables, which default to the blue
+ * primitives. Every interactive surface in the system reads from this ramp:
+ * primary button gradient, ghost and link buttons, checkbox, radio, switch,
+ * slider, tabs, the selected sidebar item, focus rings, and range selection.
+ * Re-tinting Betty is this file and nothing else.
+ *
+ * Five stops are Betty brand values carried over verbatim from the previous
+ * token block; the other six are interpolated between them in OKLCH so the
+ * lightness curve stays monotonic (L 0.970 → 0.245). See DESIGN.md §2.
+ *
+ * Per BoardUI's convention, content and data color is deliberately NOT part of
+ * this ramp — charts, status chips and info notifications keep their own
+ * tokens (see the Betty status block below). This is what keeps DESIGN.md §2's
+ * rule true: aqua is a signal color, not a second brand color.
+ * --------------------------------------------------------------------------*/
+
+/* ---------------------------------------------------------------------------
+ * INTENTIONAL OVERRIDES of upstream t3grp/boardui-pro tokens
+ *
+ * styles/theme.css and styles/typography.css are verbatim copies of upstream
+ * (only line endings differ). Everything Betty changes lives in this file, and
+ * this is the complete list. Anything else that differs is drift: re-sync it.
+ *
+ *   1. --color-accent-50 ... --color-accent-950   Accenture purple ramp
+ *      (replaces the blue accent ramp).
+ *   2. --color-chart-6 / --color-chart-6-active   Betty purple (plain :root
+ *      rule below; upstream is blue-400/500).
+ *   3. --font-inter -> --font-betty-sans and --font-mono-source ->
+ *      --font-betty-mono. Upstream mono is JetBrains Mono; Betty keeps Roboto
+ *      Mono (DESIGN.md section 3, loaded via next/font in app/layout.tsx).
+ *   4. --color-chart-neutral   neutral-500 light / neutral-400 dark (plain
+ *      :root and .dark rules at the end; upstream is neutral-300 / -800).
+ *   5. --color-text-secondary / -tertiary / -placeholder and --color-kbd-foreground
+ *      (light mode only, plain :root rule below). Upstream's neutral-500 and
+ *      neutral-400 give 4.4:1 and 2.4:1 on the neutral-100 page background;
+ *      body text needs 4.5:1 (WCAG 1.4.3). Dark mode is unchanged.
+ *
+ * Betty-only additions (not present upstream): --color-betty-series-*,
+ * --betty-status-* and the other --betty-* aliases in this file and in
+ * app/globals.css (--radius-card, --radius-chrome, chrome colours).
+ * --------------------------------------------------------------------------*/
+
+@theme {
+  --color-accent-50: #f6f3fe;
+  --color-accent-100: #ede7fd;
+  --color-accent-200: #e6dcff; /* was --betty-soft */
+  --color-accent-300: #d4c0ff;
+  --color-accent-400: #c2a3ff; /* was --betty-border-purple */
+  --color-accent-500: #a100ff; /* was --betty-accent — primary action */
+  --color-accent-600: #8b00df;
+  --color-accent-700: #7500c0; /* was --betty-purple-core */
+  --color-accent-800: #5d0098;
+  --color-accent-900: #460073; /* was --betty-purple-deep */
+  --color-accent-950: #2f014f;
+
+  /* Betty's aqua/blue/pink signal colors already exist as --betty-aqua,
+   * --betty-blue and --betty-pink in app/globals.css :root — that's the
+   * canonical definition and stays out of the accent ramp on purpose per
+   * DESIGN.md §2. Nothing to add here; kept as a pointer for anyone looking
+   * for them alongside the ramp. */
+
+  /* ----- Chart series ---------------------------------------------------------
+   * The Highcharts categorical ramp. Stops 1, 2 and 6 are the accent ramp and
+   * the blue signal; the rest are series-only hues that exist so no chart has
+   * to reach for a literal. Values carried over verbatim from the previous
+   * BETTY_CHART_PALETTE, so light mode is unchanged.
+   * DESIGN.md §6: purple ramp for core series, accent for the recommended
+   * signal, aqua for live reference markers.
+   * --------------------------------------------------------------------------*/
+  --color-betty-series-teal: #05a6a6;
+  --color-betty-series-indigo: #5f3dc4;
+  --color-betty-series-grey: #6b7280;
+  --color-betty-series-sand: #d9d9d6;
+
+  /* ----- Carried over from app/boardui-pro/bridge.css (deleted) -------------
+   * styles/theme.css references --font-inter and --font-mono-source without
+   * defining them (it expects BoardUI Pro's theme layer to supply them);
+   * since that layer is gone, alias them to Betty's next/font variables here.
+   * --------------------------------------------------------------------------*/
+  --font-inter: var(--font-betty-sans);
+  --font-mono-source: var(--font-betty-mono);
+}
+
+/* ---------------------------------------------------------------------------
+ * chart-6 override — plain :root, NOT inside the @theme block above.
+ *
+ * theme.css declares --color-chart-6 twice: once as a primitive inside its
+ * own @theme block (var(--color-blue-400)), and again as a self-referential
+ * `@theme inline { --color-chart-6: var(--color-chart-6); }` pass-through
+ * that defers the actual value to normal :root cascade at runtime. Putting
+ * an override for this specific token inside ANOTHER file's @theme block
+ * does not reliably win — Tailwind v4 merges @theme blocks across files at
+ * build time, and that merge does not follow simple last-import-wins for a
+ * primitive that already has an inline pass-through. A plain :root rule,
+ * imported after theme.css, wins via ordinary CSS cascade instead, which is
+ * exactly how the original (now-deleted) app/boardui-pro/bridge.css did it —
+ * that structural detail, not just the value, is what made it work. Verified
+ * against the live app: moving this into @theme rendered chart-6 as BoardUI's
+ * default blue (#3392ff) instead of Betty purple.
+ * --------------------------------------------------------------------------*/
+:root {
+  --color-chart-6: #a100ff;
+  --color-chart-6-active: #8a00db;
+
+  /* ----- Status severity (DESIGN.md §2, §6 Pills) ------------------------------
+   * The one RAG / data-status map. Purple is never a status colour; every
+   * severity points at BoardUI's own status tokens so light and dark mode
+   * come for free and Chip color="lime|yellow|rose|blue|neutral" stays the
+   * only way to paint a status. Consumers: RAG chips, data-status chip,
+   * evidence markers. Replaces --betty-rag-*, --betty-tone-* and the
+   * per-module greens as those consumers migrate (Phase 3).
+   * --------------------------------------------------------------------------*/
+  --betty-status-healthy-bg: var(--color-status-lime-background);
+  --betty-status-healthy-text: var(--color-status-lime-text);
+  --betty-status-watch-bg: var(--color-status-yellow-background);
+  --betty-status-watch-text: var(--color-status-yellow-text);
+  --betty-status-risk-bg: var(--color-status-rose-background);
+  --betty-status-risk-text: var(--color-status-rose-text);
+  --betty-status-snapshot-bg: var(--color-status-blue-background);
+  --betty-status-snapshot-text: var(--color-status-blue-text);
+  --betty-status-none-bg: var(--color-background-secondary-default);
+  --betty-status-none-text: var(--color-text-secondary);
+}
+
+/* ---------------------------------------------------------------------------
+ * chart-neutral override: plain :root and .dark, for the same cascade reason
+ * as chart-6 above.
+ *
+ * Betty paints targets, baselines, comparison series, "other" and unknown
+ * slices and the Bot lever with --color-chart-neutral, so it has to clear
+ * WCAG 1.4.11's 3:1 non-text contrast against the panel. Upstream's
+ * neutral-300 is 1.5:1 on white, and its dark neutral-800 is the dark panel
+ * colour itself. neutral-500 is 4.7:1 on white; neutral-400 is 5.9:1 on the
+ * dark panel. Fills that sit behind a label or mean "nothing here" (empty
+ * heatmap cells, stable treemap tiles) use --color-chart-track instead.
+ * --------------------------------------------------------------------------*/
+:root {
+  --color-chart-neutral: var(--color-neutral-500);
+}
+
+.dark {
+  --color-chart-neutral: var(--color-neutral-400);
+}
+
+/* ---------------------------------------------------------------------------
+ * Categorical series ramp for Ask Betty grouped bars (up to six series).
+ * Every slot clears WCAG 1.4.11's 3:1 non-text contrast against its panel
+ * (white in light, neutral-800 in dark): purple 5.3, teal 5.5, amber 5.0,
+ * pink 6.0, sky 5.9, emerald 5.5 on white; the 400-level tones below are
+ * 6:1 or better on neutral-800. Hues differ, not just lightness, so adjacent
+ * series stay tellable apart; slot 1 is the same purple as the ranked chart.
+ * --------------------------------------------------------------------------*/
+:root {
+  --betty-series-1: #a100ff;
+  --betty-series-2: #0f766e;
+  --betty-series-3: #b45309;
+  --betty-series-4: #be185d;
+  --betty-series-5: #0369a1;
+  --betty-series-6: #047857;
+}
+
+.dark {
+  --betty-series-1: #c084fc;
+  --betty-series-2: #2dd4bf;
+  --betty-series-3: #fbbf24;
+  --betty-series-4: #f472b6;
+  --betty-series-5: #38bdf8;
+  --betty-series-6: #a3e635;
+}
+
+/* ---------------------------------------------------------------------------
+ * Text contrast on the neutral-100 page background (override 5 above).
+ * secondary = neutral-600 (7.3:1); tertiary and placeholder sit between
+ * neutral-500 and neutral-600 (5.1:1), so the secondary > tertiary hierarchy
+ * stays visible while every text tier clears 4.5:1 on neutral-100, white and
+ * the neutral-300 Kbd chip.
+ * --------------------------------------------------------------------------*/
+:root {
+  --color-text-secondary: var(--color-neutral-600);
+  --color-text-tertiary: color-mix(in srgb, var(--color-neutral-500) 70%, var(--color-neutral-600));
+  --color-text-placeholder: var(--color-text-tertiary);
+  --color-kbd-foreground: var(--color-neutral-600);
+}
+
+/* Dark keeps upstream's values (the .dark block in theme.css sets tertiary; secondary and placeholder fall through to the light defaults). */
+.dark {
+  --color-text-secondary: var(--color-neutral-500);
+  --color-text-tertiary: var(--color-neutral-600);
+  --color-text-placeholder: var(--color-neutral-400);
+  --color-kbd-foreground: var(--color-neutral-400);
+}
+
+/* ---------------------------------------------------------------------------
+ * Category hues (DESIGN.md §2): which M1 topic a figure belongs to. One hue
+ * per panel; never a status, never a control, never on a chip. Fill clears
+ * 3:1 on the panel; text clears 4.5:1 on the panel and on its soft tint
+ * (checked by e2e/exec-summary-briefing.spec.ts). Plain :root/.dark, like
+ * chart-neutral above, so the dark stops win by ordinary cascade.
+ * --------------------------------------------------------------------------*/
+:root {
+  --color-category-brand: var(--color-accent-500);
+  --color-category-brand-text: var(--color-accent-700);
+  --color-category-brand-soft: var(--color-accent-200);
+  --color-category-cost: var(--color-blue-600);
+  --color-category-cost-text: var(--color-blue-700);
+  --color-category-cost-soft: var(--color-blue-200);
+  --color-category-attrition: var(--color-pink-600);
+  --color-category-attrition-text: var(--color-pink-800);
+  --color-category-attrition-soft: var(--color-pink-200);
+  --color-category-skills: var(--color-teal-600);
+  --color-category-skills-text: var(--color-teal-800);
+  --color-category-skills-soft: var(--color-teal-200);
+}
+
+.dark {
+  --color-category-brand: var(--color-accent-400);
+  --color-category-brand-text: var(--color-accent-300);
+  --color-category-brand-soft: var(--color-accent-900);
+  --color-category-cost: var(--color-blue-400);
+  --color-category-cost-text: var(--color-blue-300);
+  --color-category-cost-soft: var(--color-blue-900);
+  --color-category-attrition: var(--color-pink-400);
+  --color-category-attrition-text: var(--color-pink-300);
+  --color-category-attrition-soft: var(--color-pink-900);
+  --color-category-skills: var(--color-teal-400);
+  --color-category-skills-text: var(--color-teal-300);
+  --color-category-skills-soft: var(--color-teal-900);
+}
+
+/* SEA_FY27_skills_final_19.html: preserve the reference table palette. */
+:root {
+  --betty-skills-header-text: #ffffff;
+  --betty-skills-lead-label: #4c1d95;
+  --betty-skills-lead-bg: #f5f0ff;
+  --betty-skills-lead-text: #3b0764;
+  --betty-skills-ap27-label: #1e3a8a;
+  --betty-skills-ap27-bg: #eff6ff;
+  --betty-skills-ap27-text: #1e3a8a;
+  --betty-skills-pipe-label: #78350f;
+  --betty-skills-pipe-bg: #fffbeb;
+  --betty-skills-pipe-text: #78350f;
+  --betty-skills-soft-label: #14532d;
+  --betty-skills-soft-bg: #f0fdf4;
+  --betty-skills-soft-text: #14532d;
+  --betty-skills-ap27-xl-bg: #a100ff;
+  --betty-skills-ap27-l-bg: #7500c0;
+  --betty-skills-ap27-m-bg: #c2a3ff;
+  --betty-skills-ap27-s-bg: #e6dcff;
+  --betty-skills-ap27-band-text: #460073;
+  --betty-skills-pipe-xl-bg: #b45309;
+  --betty-skills-pipe-l-bg: #d97706;
+  --betty-skills-pipe-m-bg: #fde68a;
+  --betty-skills-pipe-s-bg: #fef9c3;
+  --betty-skills-pipe-band-text: #78350f;
+}
+
+:root {
+  --betty-skills-band-ink: #451a03;
+  --betty-skills-rp-digital-bg: #e6f1fb;
+  --betty-skills-rp-digital-text: #0c447c;
+  --betty-skills-rp-industry-bg: #faeeda;
+  --betty-skills-rp-industry-text: #633806;
+  --betty-skills-rp-finance-bg: #eaf3de;
+  --betty-skills-rp-finance-text: #3b6d11;
+  --betty-skills-rp-song-bg: #fbeaf0;
+  --betty-skills-rp-song-text: #72243e;
+  --betty-skills-rp-supply-bg: #f1f1ef;
+  --betty-skills-rp-supply-text: #374151;
+  --betty-skills-rp-talent-bg: #e1f5ee;
+  --betty-skills-rp-talent-text: #085041;
+}

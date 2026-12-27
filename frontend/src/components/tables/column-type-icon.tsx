@@ -5,6 +5,7 @@ import {
   Bot,
   Network,
   FileText,
+  Paperclip,
   Calendar,
   CalendarClock,
   CircleDot,
@@ -12,6 +13,7 @@ import {
   Hash,
   Link2,
   ListChecks,
+  ListOrdered,
   type LucideIcon,
   ScanSearch,
   Sigma,
@@ -46,9 +48,11 @@ const ICON: Record<ColumnTypeName, LucideIcon> = {
   single_select: CircleDot,
   multi_select: ListChecks,
   link: Link2,
+  file: Paperclip,
   lookup: ScanSearch,
   rollup: Sigma,
   formula: SquareFunction,
+  autonumber: ListOrdered,
 };
 
 /** What kind of values a column holds, at a glance: its type's icon beside its name. */

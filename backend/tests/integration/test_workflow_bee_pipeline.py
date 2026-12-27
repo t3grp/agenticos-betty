@@ -1,10 +1,11 @@
 """The BEE intake, promote and write steps, run through the real engine on Postgres (#245).
 
-Each graph is published through the validator and driven by the dispatcher. The run input carries
-only a staged payload ref. Staged rows live in `bee_stage_batches`, are written through
-`VirtualTableService`, and are hard-deleted by the retention sweep once expired. Proved here: a planned
-export lands in its tables with the pointer last; a rerun updates in place; a refused plan writes
-nothing; a ref for another organization or an expired batch fails the run; no persisted run input,
+Each graph is published through the validator and driven by the dispatcher as a schedule
+tick: the run input carries only the tick, and the intake claims the newest staged payload.
+Staged rows live in `bee_stage_batches`, are written through `VirtualTableService`, and are
+hard-deleted by the retention sweep once expired. Proved here: a planned export lands in its
+tables with the pointer last; a rerun of the active revision is refused; a refused plan writes
+nothing; a payload for another organization or an expired batch fails the run; no persisted run input,
 output, error or node row holds a staged row; and the retention sweep deletes an expired batch.
 """
 
@@ -49,17 +50,31 @@ def _auth(member) -> AuthContext:
 
 
 async def _run_input(
-    engine: AsyncEngine, auth: AuthContext, run_id: str, *, now: datetime | None = None, ttl=None
+    engine: AsyncEngine,
+    auth: AuthContext,
+    run_id: str,
+    *,
+    now: datetime | None = None,
+    ttl=None,
+    payload_revision: str | None = None,
 ) -> dict[str, Any]:
-    """Stage the payload through the org-authorized ingress. The run input carries only its ref."""
+    """Stage the payload through the org-authorized ingress; the tick claims it as latest.
+
+    `run_id` is a caller label only: since the schedule entry it is not carried in the run
+    input or bound to any node, so it grants no replay identity. `payload_revision` restages
+    the same synthetic export under a new content revision.
+    """
+    payload = _fixture()
+    if payload_revision is not None:
+        payload["catalog"]["content_revision"] = payload_revision
     factory = async_sessionmaker(engine, expire_on_commit=False)
     kwargs = {"now": now or datetime.now(UTC)}
     if ttl is not None:
         kwargs["ttl"] = ttl
     async with factory() as db:
-        ref = await bee_stage.stage_payload(db, auth, _fixture(), **kwargs)
+        await bee_stage.stage_payload(db, auth, payload, **kwargs)
         await db.commit()
-    return {"payload_ref": str(ref), "checked_at": CHECKED_AT, "run_id": run_id}
+    return {"fired_at": CHECKED_AT, "input": {}}
 
 
 async def _world(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch):
@@ -90,12 +105,12 @@ async def _seed_bee_run(
     run_input: dict[str, Any],
     member: tuple[User, Organization],
 ) -> SeededRun:
-    """Seed a BEE integration run through the permitted pinned-org API path."""
+    """Seed a BEE integration run as a schedule tick in the pinned org."""
     return await seed_run(
         engine,
         graph,
         run_input=run_input,
-        triggered_by="api",
+        triggered_by="schedule",
         member=member,
         mode=WorkflowRunMode.REAL,
     )
@@ -178,13 +193,13 @@ async def test_nothing_persisted_for_the_run_holds_a_staged_row(
     run = await drive(seeded)
 
     assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
-    assert set(run.input) == {"payload_ref", "checked_at", "run_id"}
+    assert set(run.input) == {"fired_at", "input"}
     persisted = await _persisted(engine, run.id)
     assert _sample_external_id() not in persisted
     assert '"catalog"' not in persisted and '"pages"' not in persisted
 
 
-async def test_a_rerun_of_the_same_export_updates_in_place(
+async def test_a_rerun_of_the_same_export_is_refused_and_writes_nothing(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     member, tables = await _world(engine, monkeypatch)
@@ -202,8 +217,10 @@ async def test_a_rerun_of_the_same_export_updates_in_place(
         )
     )
 
-    assert second.status == WorkflowRunStatus.SUCCEEDED.value, second.error
+    # The staged revision is already active: refused, never silently re-ingested.
+    assert second.status != WorkflowRunStatus.SUCCEEDED.value
     assert {name: await _count(engine, tables[name].id) for name in DATA_TABLES} == before
+    assert await _pointer(engine, member, tables) == "content-1"
 
 
 async def test_a_refused_plan_completes_with_a_refused_promotion_and_writes_nothing(
@@ -230,8 +247,11 @@ async def test_a_refused_plan_completes_with_a_refused_promotion_and_writes_noth
 async def test_a_run_spoofing_the_winners_run_id_is_refused_and_keeps_the_pointer(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Replay identity is the engine's run, not the caller's `run_id`. A second run that copies the
-    winner's `run_id` has no run-log row of its own at content-1, so a stale plan is refused."""
+    """Replay identity is the engine's run, not the caller's `run_id` label. A second run planned
+    before the winner (snapshot and promote reads staged as "") that copies the winner's `run_id`
+    and reaches the pointer write after it has no run-log row of its own at content-1, so it is
+    refused at the write and the pointer keeps the winner. Without the staged pre-winner reads,
+    promote's already-active gate refuses the same rerun earlier (see the rerun test)."""
     member, tables = await _world(engine, monkeypatch)
     graph = _graph(tables)
     first = await drive(
@@ -241,9 +261,12 @@ async def test_a_run_spoofing_the_winners_run_id_is_refused_and_keeps_the_pointe
     )
     assert first.status == WorkflowRunStatus.SUCCEEDED.value, first.error
     assert await _pointer(engine, member, tables) == "content-1"
+    before = {name: await _count(engine, tables[name].id) for name in DATA_TABLES}
 
+    spoofed = _with_literal(graph, definition_id="bee.promote", field="planned_against", value="")
+    spoofed = _with_literal(spoofed, definition_id="bee.promote", field="active_revision", value="")
     spoofed = _with_literal(
-        graph, definition_id="bee.write_pointer", field="planned_against", value=""
+        spoofed, definition_id="bee.write_pointer", field="planned_against", value=""
     )
     second = await drive(
         await _seed_bee_run(
@@ -257,9 +280,12 @@ async def test_a_run_spoofing_the_winners_run_id_is_refused_and_keeps_the_pointe
     assert second.status != WorkflowRunStatus.SUCCEEDED.value
     assert "POINTER_REVISION_CHANGED" in json.dumps(second.error, default=str)
     assert await _pointer(engine, member, tables) == "content-1"
+    assert {name: await _count(engine, tables[name].id) for name in DATA_TABLES} == before
+    # No run log of its own was written: the pointer and the winner's log only.
+    assert await _count(engine, tables["bee_sync_runs"].id) == 2
 
 
-async def test_a_ref_from_another_organization_fails_the_run(
+async def test_a_payload_staged_only_in_another_organization_fails_the_run(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     member, tables = await _world(engine, monkeypatch)
@@ -275,7 +301,7 @@ async def test_a_ref_from_another_organization_fails_the_run(
     assert "catalog" not in json.dumps(run.error or {}, default=str)
 
 
-async def test_an_expired_ref_fails_the_run(
+async def test_an_expired_payload_is_not_claimed_by_a_tick(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     member, tables = await _world(engine, monkeypatch)
@@ -338,6 +364,25 @@ async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
             .all()
         )
     assert [w.slug for w in rows] == [bee_pipeline.SLUG]
+    # Published with its schedule on, in Singapore time; the second install cut
+    # no new version.
+    assert rows[0].status == "published"
+    assert rows[0].settings.get("timezone") == "Asia/Singapore"
+    assert rows[0].live_trigger == "trigger.schedule"
+    assert rows[0].current_version_id is not None
+    from app.db.models.workflow import WorkflowVersion
+
+    async with factory() as db:
+        versions = (
+            (
+                await db.execute(
+                    sql_select(WorkflowVersion).where(WorkflowVersion.workflow_id == rows[0].id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert len(versions) == 1
     async with factory() as db:
         personal = await seed_member(db)
         org = await db.get(Organization, personal[1].id)
@@ -486,9 +531,11 @@ async def test_a_promotion_planned_against_a_moved_pointer_is_refused_and_writes
 async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A concurrent move between plan and write: the pointer is content-0 when the write runs, the
-    run was planned against content-1, and the pointer is not this run's revision, so the write
-    refuses and leaves content-0 where the other run put it."""
+    """A concurrent move between plan and write: a new revision (content-2) was planned against
+    content-1, the pointer is content-0 when the write runs, and the pointer is not this run's
+    revision, so the write refuses and leaves content-0 where the other run put it. The intake
+    must be a new revision: re-staging content-1 is refused earlier by promote's already-active
+    gate and never reaches the pointer write."""
     from app.services.virtual_tables.presentation import column_keyed
 
     member, tables = await _world(engine, monkeypatch)
@@ -541,7 +588,9 @@ async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(
         await _seed_bee_run(
             engine,
             moved,
-            run_input=await _run_input(engine, _auth(member), "run-moved"),
+            run_input=await _run_input(
+                engine, _auth(member), "run-moved", payload_revision="content-2"
+            ),
             member=member,
         )
     )
@@ -549,6 +598,8 @@ async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(
     assert refused.status != WorkflowRunStatus.SUCCEEDED.value
     assert "POINTER_REVISION_CHANGED" in json.dumps(refused.error, default=str)
     assert await _pointer(engine, member, tables) == "content-0"
+    # No run log was written for the refused move: the pointer and the winner's log only.
+    assert await _count(engine, tables["bee_sync_runs"].id) == 2
 
 
 async def test_the_first_import_is_planned_against_the_empty_revision(

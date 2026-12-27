@@ -1,5 +1,5 @@
 ---
-source_sha: "416796ddf3b9"
+source_sha: "af33ebf1a1e5"
 ---
 
 # Befehle { #commands }
@@ -27,6 +27,7 @@ Führen Sie diese aus dem Wurzelverzeichnis des Projekts aus.
 | `make routes` | Alle registrierten API-Routen anzeigen |
 | `make test` | Backend-Suite plus das 100%-Gate auf der Plattformschicht. Läuft über mehrere Worker-Prozesse (`-n auto --maxprocesses 4`); `pytest-cov` führt deren Daten zusammen, das Gate bleibt also unverändert |
 | `make test-cov` | Tests mit Coverage-Bericht ausführen (HTML + Terminal). Läuft über mehrere Worker-Prozesse wie `make test` |
+| `make test-agent-frameworks` | Nur die Verträge mit Pydantic AI, seinem Graphen, Harness und Skills: Code Mode und seine Checkpoints, Guardrails und Reviewer, Skills, verschachtelte Delegation. Ohne Datenbank, unter einer Minute. `.github/workflows/agent-frameworks.yml` führt es gegen das gelockte Tupel und das neueste aus, das das Lock zulässt; siehe [Aktualisierung von Abhängigkeiten](branching.md#dependency-updates) |
 | `make format` | Code automatisch formatieren — ruff im Backend, prettier im Frontend |
 | `make lint` | Jede statische Prüfung: ruff, ruff format, ty, vulture, deptry, eslint, prettier, tsc, die Guard-Skripte (Backtick, i18n, Routen, Banner-Kommentare), knips Abhängigkeitsprüfung und codespell über den gesamten Baum |
 | `make lint-backend` / `make lint-frontend` | Eine Hälfte des Obigen. CI führt sie in zwei verschiedenen Jobs aus, jede lässt sich also einzeln ausführen |
@@ -167,7 +168,7 @@ Der Worker läuft im Dev-Stack als ein Container und startet mit `make dev`:
 Job-Arten sind in `app/worker/jobs.py` deklariert, ihre Handler liegen in
 `app/worker/tasks/` und werden in `app/worker/handlers.py` gebunden, die
 Zeitpläne stehen in `app/worker/schedules.py`. Beobachten, wiederholen,
-abbrechen und fortsetzen Sie auf der Konsolenseite **Admin → Background jobs**,
+abbrechen und fortsetzen Sie auf der Konsolenseite **Admin → System → Background jobs**,
 als Eigentümer des Deployments.
 
 ### Docker (Entwicklung) { #docker-development }
@@ -548,6 +549,21 @@ uv run agenticos cmd channel-add-bot \
     --api-base-url https://mattermost.acme.internal \
     --webhook-secret <token-from-mattermost>
 
+# WhatsApp: --token ist das dauerhafte Zugriffs-Token, --webhook-secret das
+# App Secret von Meta. Das Verify Token wählen Sie selbst; tragen Sie es mit der
+# Callback-URL, die der Bot anzeigt, in die Meta-App ein.
+uv run agenticos cmd channel-add-bot \
+    --platform whatsapp --name "Support" --token <access-token> \
+    --whatsapp-phone-number-id <id> --whatsapp-account-id <id> \
+    --whatsapp-verify-token <verify-token> --webhook-secret <app-secret>
+
+# Feishu (cn) oder Lark (intl). WebSocket fragt nach dem App Secret.
+# --feishu-transport webhook fragt zusätzlich nach Encrypt Key und Verification Token.
+uv run agenticos cmd channel-add-bot \
+    --platform feishu --name "Support" --feishu-region cn --feishu-transport websocket \
+    --feishu-app-id cli_example --feishu-tenant-key TENANT_KEY
+uv run agenticos cmd channel-feishu-check --bot-id UUID
+
 uv run agenticos cmd channel-list-bots
 uv run agenticos cmd channel-list-bots --platform telegram
 
@@ -555,12 +571,29 @@ uv run agenticos cmd channel-list-bots --platform telegram
 # address are right. --chat-id is a Telegram chat id or a Mattermost channel id.
 uv run agenticos cmd channel-test-message --bot-id <uuid> --chat-id <chat> --text "ping"
 
+# Prüfen, ob Meta dem WhatsApp-Bot den Versand erlaubt, ohne etwas zu senden.
+uv run agenticos cmd channel-whatsapp-health --bot-id <uuid>
+
 # Webhook delivery, or delete the webhook to fall back to polling. Telegram is
 # the only platform with an API for this; for Slack and Mattermost the command
 # prints the URL to paste into their own settings.
 uv run agenticos cmd channel-webhook-register --bot-id <uuid>
 uv run agenticos cmd channel-webhook-delete --bot-id <uuid>
 ```
+
+Bei einem Feishu- oder Lark-Bot mit Webhook zeigt `channel-webhook-register` die HTTPS-URL
+für beide Abonnements an. Richten Sie diese in der Entwicklerkonsole ein oder entfernen
+Sie sie dort und veröffentlichen Sie die Änderung. `channel-webhook-delete` kann sie
+nicht entfernen. Keiner der Befehle ändert den Verbindungsmodus. Verwenden Sie bei
+WebSocket stattdessen `channel-feishu-check`.
+
+Bei WhatsApp bedeutet ein erfolgreicher Versandtest, dass Meta die Anfrage
+angenommen hat. Prüfen Sie die Zustellung am Gerät des Empfängers. Meldet ein
+signierter Webhook `failed`, stehen die numerischen Fehlercodes im Log-Ereignis
+`whatsapp_status_failed`. `channel-whatsapp-health` prüft mit dem Bot-Token die
+Rufnummer, das WhatsApp-Business-Konto, das Unternehmensportfolio und die App.
+Dafür ist die Meta-Berechtigung `whatsapp_business_management` erforderlich.
+Ein positiver Status schließt Einschränkungen für einzelne Empfänger nicht aus.
 
 Einen Bot aus dem CLI zu registrieren ist der einzige Weg auf einem Deployment, auf
 das kein Browser zeigt, was ein Mattermost-Server hinter einem VPN üblicherweise ist.

@@ -9,6 +9,7 @@ import {
   serverFallbackOrg,
   useOrganizationList,
   useOrganizations,
+  useTenantGuard,
   useTenantId,
 } from "./use-organizations";
 import { apiClient } from "@/lib/api-client";
@@ -168,6 +169,22 @@ describe("useTenantId", () => {
     const { result } = renderHook(() => useTenantId(), { wrapper });
 
     expect(result.current).toBeNull();
+  });
+});
+
+describe("useTenantGuard", () => {
+  it("answers for the tenant as it stands now, not as it stood at first render", async () => {
+    useOrgStore.setState({ activeOrgId: "org-1" });
+    serve([org(), org({ id: "org-2" })]);
+    const { result } = renderHook(() => useTenantGuard(), { wrapper });
+
+    await waitFor(() => expect(result.current("org-1")).toBe(true));
+    expect(result.current("org-2")).toBe(false);
+    expect(result.current(null)).toBe(false);
+
+    act(() => useOrgStore.setState({ activeOrgId: "org-2" }));
+    await waitFor(() => expect(result.current("org-2")).toBe(true));
+    expect(result.current("org-1")).toBe(false);
   });
 });
 
@@ -368,6 +385,60 @@ describe("useOrganizations", () => {
     await waitFor(() => expect(result.current.orgs[0]?.chat_may_waive_approvals).toBe(true));
   });
 
+  it("sends whether routines may trust their agent and keeps the answer", async () => {
+    const result = await hook();
+    vi.mocked(apiClient.patch).mockResolvedValue(org({ routines_may_trust_agent: true }));
+
+    await result.current.setRoutinesMayTrustAgent("org-1", true);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", {
+      routines_may_trust_agent: true,
+    });
+    await waitFor(() => expect(result.current.orgs[0]?.routines_may_trust_agent).toBe(true));
+  });
+
+  it("sends the attachment reader, and its connection only when it is one", async () => {
+    const result = await hook();
+    vi.mocked(apiClient.patch).mockResolvedValue(
+      org({ attachment_reader: "connection", attachment_reader_connection_id: "c-1" }),
+    );
+
+    await result.current.setAttachmentReader("org-1", "connection", "c-1");
+    await result.current.setAttachmentReader("org-1", "none", "c-1");
+
+    expect(vi.mocked(apiClient.patch).mock.calls).toEqual([
+      ["/orgs/org-1", { attachment_reader: "connection", attachment_reader_connection_id: "c-1" }],
+      ["/orgs/org-1", { attachment_reader: "none" }],
+    ]);
+    await waitFor(() => expect(result.current.orgs[0]?.attachment_reader).toBe("connection"));
+  });
+
+  it("saves the chat participant limit and updates the organization cache", async () => {
+    const result = await hook();
+    vi.mocked(apiClient.patch).mockResolvedValue(org({ max_agents_per_chat: 3 }));
+
+    await result.current.setMaxAgentsPerChat("org-1", 3);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", { max_agents_per_chat: 3 });
+    await waitFor(() => expect(result.current.orgs[0]?.max_agents_per_chat).toBe(3));
+  });
+
+  it("saves the table file caps and updates the organization cache", async () => {
+    const result = await hook();
+    const changes = {
+      table_file_max_bytes: 5 * 1024 * 1024,
+      table_file_max_per_cell: 3,
+      table_file_allowed_extensions: ["pdf"],
+    };
+    vi.mocked(apiClient.patch).mockResolvedValue(org(changes));
+
+    const updated = await result.current.setTableFileLimits("org-1", changes);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", changes);
+    expect(updated.table_file_max_per_cell).toBe(3);
+    await waitFor(() => expect(result.current.orgs[0]?.table_file_max_bytes).toBe(5 * 1024 * 1024));
+  });
+
   it("persists an explicit footer opt-out and updates the organization cache", async () => {
     const result = await hook();
     vi.mocked(apiClient.patch).mockResolvedValue(org({ public_agenticos_attribution: false }));
@@ -397,6 +468,54 @@ describe("useOrganizations", () => {
     await waitFor(() => expect(result.current.orgs[0]?.public_live_data).toBe(true));
   });
 
+  it("sends the malware-scan settings in one PATCH and caches the answer", async () => {
+    const settings = {
+      enabled: true,
+      host: "clamd.internal",
+      port: 3310,
+      max_bytes: 1024,
+      timeout_seconds: 30,
+      max_signature_age_hours: 24,
+      allowed_content_types: ["application/pdf"],
+    };
+    const other = org({ id: "org-2" });
+    const result = await hook([org(), other]);
+    vi.mocked(apiClient.patch).mockResolvedValue(org({ malware_scan: settings }));
+
+    const updated = await result.current.setMalwareScan("org-1", settings);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", { malware_scan: settings });
+    expect(updated.malware_scan).toEqual(settings);
+    await waitFor(() => expect(result.current.orgs[0]?.malware_scan).toEqual(settings));
+    expect(result.current.orgs[1]).toEqual(other);
+  });
+
+  it("sends only the graph-mailbox field, and keeps the answer in the list", async () => {
+    const other = org({ id: "org-2" });
+    const result = await hook([org(), other]);
+    vi.mocked(apiClient.patch).mockResolvedValue(org({ graph_mailbox_enabled: true }));
+
+    await result.current.setGraphMailboxEnabled("org-1", true);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", {
+      graph_mailbox_enabled: true,
+    });
+    await waitFor(() => expect(result.current.orgs[0]?.graph_mailbox_enabled).toBe(true));
+    expect(result.current.orgs[1]).toEqual(other);
+  });
+
+  it("sends only the tailscale field, and keeps the answer in the list", async () => {
+    const other = org({ id: "org-2" });
+    const result = await hook([org(), other]);
+    vi.mocked(apiClient.patch).mockResolvedValue(org({ tailscale_enabled: true }));
+
+    await result.current.setTailscaleEnabled("org-1", true);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", { tailscale_enabled: true });
+    await waitFor(() => expect(result.current.orgs[0]?.tailscale_enabled).toBe(true));
+    expect(result.current.orgs[1]).toEqual(other);
+  });
+
   it("sends the voice settings in one PATCH and caches the answer", async () => {
     // One request, because the server validates them together: a provider
     // without its model is refused whole.
@@ -422,7 +541,7 @@ describe("useOrganizations", () => {
     const result = await hook();
     vi.mocked(apiClient.delete).mockResolvedValue(undefined);
 
-    await result.current.deleteOrg("org-1");
+    await expect(result.current.deleteOrg("org-1")).resolves.toBe(true);
 
     await waitFor(() => expect(result.current.orgs).toEqual([]));
     expect(useOrgStore.getState().activeOrgId).toBeNull();
@@ -433,7 +552,7 @@ describe("useOrganizations", () => {
     const result = await hook([org(), org({ id: "org-2" })]);
     vi.mocked(apiClient.delete).mockResolvedValue(undefined);
 
-    await result.current.deleteOrg("org-2");
+    await expect(result.current.deleteOrg("org-2")).resolves.toBe(true);
 
     expect(useOrgStore.getState().activeOrgId).toBe("org-1");
   });
@@ -442,7 +561,7 @@ describe("useOrganizations", () => {
     const result = await hook();
     vi.mocked(apiClient.delete).mockRejectedValue(new Error("nope"));
 
-    await result.current.deleteOrg("org-1");
+    await expect(result.current.deleteOrg("org-1")).resolves.toBe(false);
 
     expect(toast.error).toHaveBeenCalledWith("Failed to delete organization");
     expect(result.current.orgs).toHaveLength(1);

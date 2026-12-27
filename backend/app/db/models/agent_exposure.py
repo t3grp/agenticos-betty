@@ -51,9 +51,11 @@ class ExposureSurface(enum.StrEnum):
     IMESSAGE = "imessage"
     WHATSAPP_PERSONAL = "whatsapp_personal"
 
+    WHATSAPP = "whatsapp"
     DISCORD = "discord"
     MATRIX = "matrix"
     GOOGLE_CHAT = "google_chat"
+    FEISHU = "feishu"
 
 
 class AgentExposure(Base, TimestampMixin):
@@ -212,7 +214,7 @@ class AgentExposure(Base, TimestampMixin):
         # the other rows meant.
         UniqueConstraint("channel_bot_id", name="uq_exposure_bot"),
         CheckConstraint(
-            "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', 'whatsapp_personal', 'google_chat')",
+            "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', 'whatsapp_personal', 'google_chat', 'whatsapp', 'feishu')",
             name="ck_exposure_surface",
         ),
     )

@@ -19,13 +19,14 @@ services:
       # Server-side rendering and the route handlers proxy over the compose
       # network, so these are container names rather than public URLs.
       - NODE_ENV=production
+      - BETTY_RESEARCH_WORKFLOWS_ENABLED=${BETTY_RESEARCH_WORKFLOWS_ENABLED:-0}
       - BACKEND_URL=http://app:8000
       - PUBLIC_API_URL=${PUBLIC_API_URL:?PUBLIC_API_URL is required, e.g. https://dev-api.example.com}
       - PUBLIC_WS_URL=${PUBLIC_WS_URL:?PUBLIC_WS_URL is required, e.g. wss://dev-api.example.com}
       - PUBLIC_SITE_URL=${PUBLIC_SITE_URL:?PUBLIC_SITE_URL is required, e.g. https://dev.example.com}
       # Where artifact pages are framed from, when not the API origin above.
       - ARTIFACT_ORIGIN=${ARTIFACT_ORIGIN:-}
-      - CHAT_MAX_UPLOAD_SIZE_MB=${CHAT_MAX_UPLOAD_SIZE_MB:-10}
+      - CHAT_MAX_UPLOAD_SIZE_MB=${CHAT_MAX_UPLOAD_SIZE_MB:-100}
       - DIAGNOSTICS_ENABLED=${DIAGNOSTICS_ENABLED:-true}
       - DIAGNOSTICS_PUBLIC_URL=${DIAGNOSTICS_PUBLIC_URL:-https://analytics-agenticos.testapp.ovh}
       - OAUTH_PROVIDERS=${OAUTH_PROVIDERS:-google,oidc,ldap,kerberos}

@@ -64,7 +64,13 @@ async def test_office_descendants_and_profiles_do_not_survive_the_parse(
     libreoffice.write_text(command.read_text(encoding="utf-8"), encoding="utf-8")
     libreoffice.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
-    monkeypatch.setattr(parsing, "PARSE_TIMEOUT_SECONDS", 8.0)
+    # The converter only starts after the parser child has cold-imported the
+    # ingestion pipeline, which takes well over six seconds on a loaded CI
+    # shard (the cold app-import probe in the same shard took 34s). Size the
+    # budgets for that machine, not a quiet one: the timeout variant pays the
+    # full 45s, which is noise beside a half-hour shard, and a spawn that
+    # merely runs late no longer reads as a containment failure.
+    monkeypatch.setattr(parsing, "PARSE_TIMEOUT_SECONDS", 45.0)
     workspace = tmp_path / "workspace"
 
     def make_workspace(*, prefix: str) -> str:
@@ -77,7 +83,7 @@ async def test_office_descendants_and_profiles_do_not_survive_the_parse(
     # `soffice` is ever spawned.
     task = asyncio.create_task(parsing.analyze(_pptx(), "slides.pptx", parser="liteparse"))
     try:
-        async with asyncio.timeout(6):
+        async with asyncio.timeout(40):
             while not record.exists():
                 if task.done():
                     await task
@@ -92,7 +98,7 @@ async def test_office_descendants_and_profiles_do_not_survive_the_parse(
             await task
         assert not workspace.exists()
         for pid in (data["pid"], data["child"]):
-            for _ in range(50):
+            for _ in range(250):
                 if _process_exited(pid):
                     break
                 await asyncio.sleep(0.02)
@@ -207,3 +213,34 @@ async def test_worker_resource_limits_are_enforced_by_the_kernel(budget: str) ->
     finally:
         if process.returncode is None:
             await parsing._reap_parse_child(process)
+
+
+async def test_the_parser_child_environment_carries_no_deployment_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in (
+        "SECRET_KEY",
+        "VAULT_MASTER_KEY",
+        "POSTGRES_PASSWORD",
+        "REDIS_PASSWORD",
+        "OPENAI_API_KEY",
+        "ENVIRONMENT",
+    ):
+        monkeypatch.setenv(name, "must-not-cross")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("LANG", "en_GB.UTF-8")
+
+    env = parsing._parse_child_env(tmp_path / "document.pdf")
+
+    assert "must-not-cross" not in env.values()
+    assert env["PATH"] == "/usr/bin:/bin"
+    assert env["LANG"] == "en_GB.UTF-8"
+    assert env["TMPDIR"] == env["TMP"] == env["TEMP"] == env["HOME"] == str(tmp_path)
+    assert env["TOKIO_WORKER_THREADS"] == "1"
+    for name in parsing._PARSE_CHILD_FORWARDED_SETTINGS:
+        assert env[name] == str(getattr(parsing.app_settings, name))
+    assert set(env) <= (
+        set(parsing._PARSE_CHILD_ENV_PASSTHROUGH)
+        | {"HOME", "TMPDIR", "TMP", "TEMP", "TOKIO_WORKER_THREADS"}
+        | set(parsing._PARSE_CHILD_FORWARDED_SETTINGS)
+    )

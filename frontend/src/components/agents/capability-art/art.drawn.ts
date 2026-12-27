@@ -4,13 +4,36 @@
 
 export const DRAWN_HUE: Readonly<Record<string, number>> = {
   external_acp: 205,
+  word: 220,
+  imap_mail: 220,
+  odoo_contacts: 280,
+  odoo_crm: 280,
+  odoo_sales: 280,
+  odoo_accounting: 280,
+  odoo_inventory: 280,
+  odoo_projects: 280,
+  business_central: 210,
+
+  gmail: 220,
+  google_calendar: 220,
+  google_drive: 220,
+  google_docs: 220,
+  google_sheets: 220,
+  google_slides: 220,
+  outlook_mail: 220,
+  outlook_calendar: 220,
+  microsoft_files: 220,
+  excel: 220,
+  teams: 220,
+  slack: 220,
+
   channel_actions: 220,
   visuals: 140,
   background_tools: 222,
   background_tasks: 222,
   agent_messages: 250,
   workflows: 270,
-  projects: 205,
+  network_targets: 190,
   text_to_speech: 28,
   computer_use: 200,
   video_generation: 300,
@@ -27,6 +50,7 @@ export const DRAWN_HUE: Readonly<Record<string, number>> = {
   burst: 150,
   proof_scenario: 150,
   secret_request: 45,
+  history_shelf: 14,
   run_limits: 18,
   require_verification: 140,
   completion_check: 95,
@@ -512,18 +536,6 @@ const EXTERNAL_ACP =
   '<rect class="inr" x="151" y="44" width="32" height="41" rx="4"/>' +
   '<path class="igrid2" d="M158 55H176M158 64H172"/></svg>';
 
-/** A shared project folder with reference documents, separate from a terminal. */
-const PROJECTS =
-  '<svg viewBox="0 0 240 135" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
-  '<polygon class="ishb" points="120,46.5 195.7,90.2 120,133.8 44.3,90.2"/>' +
-  '<polygon class="ict" points="120,35 195,78 120,121 45,78"/>' +
-  '<path class="inl" d="M58 40H92L102 49H175V95H58Z"/>' +
-  '<g class="breathe"><rect class="int" x="88" y="22" width="46" height="59" rx="4"/>' +
-  '<path class="igrid2" d="M98 35H124M98 44H124M98 53H116"/></g>' +
-  '<path class="inr" d="M58 61H181L170 101H67Z"/>' +
-  '<path class="igrid2" d="M92 78H151M100 86H141"/>' +
-  "</svg>";
-
 /** Run limits: a gauge standing on the base, its bar nearly full, with a stop above it. */
 const RUN_LIMITS =
   '<svg viewBox="0 0 240 135" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
@@ -554,6 +566,50 @@ const COMPLETION_CHECK =
   '<path class="igrid2" d="M112 66H148M100 88H141"/>' +
   "</svg>";
 
+/** A pinned service on the private network: a node on the base, reached by one path. */
+const NETWORK_TARGETS =
+  '<svg viewBox="0 0 240 135" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
+  '<polygon class="ishb" points="120,46.5 195.7,90.2 120,133.8 44.3,90.2"/>' +
+  '<polygon class="ict" points="120,35 195,78 120,121 45,78"/>' +
+  '<path class="igrid" d="M70 82L118 58L170 82M118 58V96"/>' +
+  '<g class="breathe"><circle class="inl" cx="70" cy="82" r="9"/></g>' +
+  '<g class="bob"><rect class="inr" x="152" y="66" width="36" height="28" rx="4"/><path class="igrid2" d="M160 76H180M160 84H174"/></g>' +
+  '<circle class="ac" cx="118" cy="58" r="6"/>' +
+  "</svg>";
+
+/** Business Central: a purchase-invoice draft on the ledger, unposted. */
+const BUSINESS_CENTRAL =
+  '<svg viewBox="0 0 240 135" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
+  '<polygon class="ishb" points="120,46.5 195.7,90.2 120,133.8 44.3,90.2"/>' +
+  '<polygon class="ict" points="120,35 195,78 120,121 45,78"/>' +
+  '<path class="igrid" d="M76 70L118 94L165 67M118 94V55"/>' +
+  '<g class="breathe"><rect class="int" x="88" y="20" width="52" height="62" rx="4"/>' +
+  '<path class="igrid2" d="M98 34H130M98 44H130M98 54H118M98 68H124"/></g>' +
+  '<g class="bob"><circle class="ac" cx="152" cy="78" r="7"/></g>' +
+  "</svg>";
+
+const HISTORY_SHELF =
+  '<svg viewBox="0 0 240 135" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
+  '<polygon class="ishb" points="120,46.5 195.7,90.2 120,133.8 44.3,90.2"/>' +
+  '<g><polygon class="ict" points="120,33.1 195.7,76.8 120,120.5 44.3,76.8"/>' +
+  '<polygon class="icl" points="44.3,82 120,125.7 120,120.5 44.3,76.8"/>' +
+  '<polygon class="icr" points="195.7,82 120,125.7 120,120.5 195.7,76.8"/></g>' +
+  '<g><polygon class="int" points="120,30 195.7,73.7 120,117.4 44.3,73.7"/>' +
+  '<polygon class="inl" points="44.3,76.8 120,120.5 120,117.4 44.3,73.7"/>' +
+  '<polygon class="inr" points="195.7,76.8 120,120.5 120,117.4 195.7,73.7"/></g>' +
+  '<g transform="matrix(0.9 0.5 -0.9 0.5 120 30)"><path class="igrid2" d="M21 3V81M42 3V81M63 3V81M3 21H81M3 42H81M3 63H81"/></g>' +
+  '<g transform="matrix(0.9 0.5 0 1 70 30)">' +
+  '<rect x="0" y="0" width="30" height="8" rx="2" class="mu" />' +
+  '<rect x="0" y="-10" width="30" height="8" rx="2" class="mu" />' +
+  '<rect x="0" y="-20" width="30" height="8" rx="2" class="ac" /></g>' +
+  '<g transform="matrix(0.9 0.5 0 1 118 52)">' +
+  '<rect x="0" y="0" width="40" height="3" rx="1.5" class="mu" />' +
+  '<rect x="0" y="6" width="28" height="3" rx="1.5" class="mu" />' +
+  '<rect x="0" y="12" width="36" height="3" rx="1.5" class="mu" /></g>' +
+  '<g class="bob"><g transform="translate(172 36)"><rect x="-19" y="-9" width="38" height="16" rx="8" class="pp" />' +
+  '<text x="0" y="2.4" class="tx mono s7 mid b" >recall</text></g></g>' +
+  "</svg>";
+
 export const DRAWN_ART: Readonly<Record<string, string>> = {
   external_acp: EXTERNAL_ACP,
   channel_actions: CHANNEL_ACTIONS,
@@ -562,7 +618,7 @@ export const DRAWN_ART: Readonly<Record<string, string>> = {
   background_tasks: BACKGROUND_TASKS,
   agent_messages: AGENT_MESSAGES,
   workflows: WORKFLOWS,
-  projects: PROJECTS,
+  network_targets: NETWORK_TARGETS,
   monitor: MONITOR,
   babysit_pr: BABYSIT_PR,
   text_to_speech: TEXT_TO_SPEECH,
@@ -581,4 +637,6 @@ export const DRAWN_ART: Readonly<Record<string, string>> = {
   burst: BURST,
   proof_scenario: PROOF_SCENARIO,
   secret_request: SECRET_REQUEST,
+  business_central: BUSINESS_CENTRAL,
+  history_shelf: HISTORY_SHELF,
 };

@@ -1,5 +1,5 @@
 ---
-source_sha: "a17015f018e9"
+source_sha: "94841257d909"
 ---
 
 # Słownik { #glossary }
@@ -31,9 +31,10 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | Nadganianie | Przeniesienie przypiętego agenta albo forka na najnowszą wersję main; tylko na prośbę i po sprawdzeniu | `/skills/behind-main` |
 | Kontekst | Stała wiedza, którą agent zawsze ma, np. słownik albo polityka | `context` |
 | Baza wiedzy | Dokumenty, które agent przeszukuje i cytuje | `collection` |
+| Wersja (dokumentu) | Jeden z kilku plików, które są tym samym dokumentem z różnych okresów. Wyszukiwanie czyta bieżącą | `edition`, `document_group` |
 | Luka w wiedzy | Temat pytań, na które baza wiedzy nie znała odpowiedzi, pogrupowanych według znaczenia; Popraw liczy je jako **Braki w bazie wiedzy** | `knowledge_gap_topic` |
 | Aplikacja | Strona, którą publikuje agent, np. raport albo mały dashboard | `artifact` |
-| Architekt | Asystent w rogu każdej strony, który może budować z tobą agentów | `platform-assistant` |
+| Architekt | Opcjonalny asystent w rogu każdej strony, domyślnie wyłączony, który może budować z tobą agentów | `platform-assistant` |
 | Agent systemowy | Agent, którego uruchamia sama platforma, na przykład sędzia, autor szkiców luk albo klasyfikator luk; wymieniony osobno w sekcji **Agenci systemowi** | `kind` inny niż `agent` |
 | Asystent tworzenia | Sugeruje zmiany w agencie, skillu albo pliku kontekstowym na podstawie negatywnie ocenionych odpowiedzi; o każdej decyduje człowiek | `authoring` |
 | Sugestia | Jedna proponowana zmiana w drafcie, przyjmowana, edytowana albo odrzucana osobno | `spec_proposal_hunk` |
@@ -46,7 +47,9 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | W konsoli | Co to jest | W API i spec |
 |---|---|---|
 | Czat | Rozmowa z agentem w przeglądarce | `conversation` |
-| Kanał | Slack, Telegram, Mattermost, Discord albo Matrix, gdzie ludzie piszą do agenta | `channel_bot` |
+| Kanał | Slack, Telegram, Mattermost, Teams, Discord, Matrix albo WhatsApp, gdzie ludzie piszą do agenta | `channel_bot` |
+| Pokój | Rozmowa, którą ludzie dzielą przez członkostwo, otwarta albo prywatna; agent odpowiada w niej, gdy ktoś nazwie go przez `@`. To nie kanał: kanał to inny produkt, w którym ludzie piszą do agenta | `conversation` z `kind: room`, `/rooms` |
+| Wątek | Odpowiedzi na jedną wiadomość w pokoju, czytane w kolumnie obok niego | `reply_to_message_id` |
 | Rutyna | Agent działający sam, według harmonogramu albo zdarzenia | `trigger` |
 | Suita ewaluacji | Dataset, na którym sprawdzany jest agent, uruchamiany według harmonogramu, po publikacji albo promocji, albo po zmianie | `eval_suite` |
 | Run | Jedna odpowiedź agenta, z jej kosztem i krokami | `agent_run` |
@@ -69,6 +72,8 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | Grupa | Dział albo zespół, któremu udostępnia się agentów, skille i wiedzę | `group` |
 | Lider | Członek grupy, który decyduje, kto jeszcze do niej należy | `is_lead` |
 | Zatwierdzenie | Wywołanie narzędzia czekające, aż człowiek na nie pozwoli | `approval` |
+| Dostęp rutyny | Do czego rutyna może sięgać i, dla każdego narzędzia, Działaj swobodnie, Najpierw pytaj lub Wyłączone | `GET`/`PUT /agents/{id}/triggers/{trigger_id}/access` |
+| Zaufaj agentowi | Harmonogram, który podąża za źródłami swojego agenta bez nowego przeglądu | `mode: trust_agent`, `routines_may_trust_agent` |
 | Budget | Limit wydatków, który zatrzymuje runy po osiągnięciu | `budget` |
 | Zabezpieczenia | Kontrole, które redagują albo blokują to, co przepływa przez run | `guardrails` |
 | Vault | Miejsce na klucze i tokeny, zapieczętowane i nigdy więcej niepokazywane | `secret` |
@@ -130,6 +135,26 @@ w [Capabilities](capabilities.md).
 | Prośba o sekret | `secret_request` |
 | Wersje robocze | `drafts` |
 | Przeglądarka | `browser_use` |
+| Word | `word` |
+| IMAP mail | `imap_mail` |
+| Odoo Contacts | `odoo_contacts` |
+| Odoo CRM | `odoo_crm` |
+| Odoo Sales | `odoo_sales` |
+| Odoo Invoicing | `odoo_accounting` |
+| Odoo Inventory | `odoo_inventory` |
+| Odoo Projects | `odoo_projects` |
+| Slack | `slack` |
+| Teams | `teams` |
+| Excel | `excel` |
+| OneDrive / SharePoint | `microsoft_files` |
+| Outlook Calendar | `outlook_calendar` |
+| Outlook mail | `outlook_mail` |
+| Google Slides | `google_slides` |
+| Google Sheets | `google_sheets` |
+| Google Docs | `google_docs` |
+| Google Drive | `google_drive` |
+| Google Calendar | `google_calendar` |
+| Gmail | `gmail` |
 | Informacje o kanale czatu | `channel_tools` |
 | Podłączone komunikatory | `channel_actions` |
 | Połączenia telefoniczne | `phone_calls` |
@@ -139,6 +164,7 @@ w [Capabilities](capabilities.md).
 | Coding agent | `coding_agent` |
 | Zewnętrzny agent ACP | `external_acp` |
 | Długie rozmowy | `compaction` |
+| Półka historii | `history_shelf` |
 | Obsługa komputera | `computer_use` |
 | Rada | `council` |
 | Kontekst | `context` |
@@ -152,7 +178,6 @@ w [Capabilities](capabilities.md).
 | Pamięć | `memory_files` |
 | Mirage (wirtualny terminal) | `mirage` |
 | Planowanie | `planning` |
-| Projekty | `projects` |
 | Praca w trakcie narzędzi | `background_tools` |
 | Tematy w tle | `background_tasks` |
 | Wiadomości agentów | `agent_messages` |
@@ -179,5 +204,6 @@ w [Capabilities](capabilities.md).
 | Wyszukiwanie w internecie | `web_research` |
 | Tabele | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflowy | `workflows` |
+| Cele sieciowe | `network_targets` |
 
 Angielska nazwa pozycji **Podłączone komunikatory** w konsoli to **Connected chat apps**.

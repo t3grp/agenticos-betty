@@ -1,5 +1,5 @@
 ---
-source_sha: "635845a5ed85"
+source_sha: "57e1e8a06c52"
 ---
 
 # Begriffe { #concepts }
@@ -63,7 +63,7 @@ Der Spec hält zwei Regeln ein, und sie sind es, die ihn nützlich machen.
 
 !!! info "Eine Antwort kann Daten sein"
 
-    Standardmäßig antwortet ein Agent in Text. Stellen Sie **Answer format** auf
+    Standardmäßig antwortet ein Agent in Text. Stellen Sie **Antwortformat** (Answer format) auf
     strukturierte Daten oder `output_schema` im Spec, und er antwortet stattdessen
     mit einem Objekt benannter Felder: Das Modell wird um diese Form gebeten, und
     eine Antwort, die sie verletzt, geht zum Korrigieren zurück, bevor der Run
@@ -81,7 +81,7 @@ Der Spec hält zwei Regeln ein, und sie sind es, die ihn nützlich machen.
 
 !!! note "Categories und Tags stehen neben dem Spec, nicht in ihm"
 
-    Eine Agent-Zeile trägt außerdem editierbare **Categories** und **Tags** —
+    Eine Agent-Zeile trägt außerdem editierbare **Kategorien** (Categories) und **Tags** —
     organisationslokale Labels zum Finden und Filtern von Agents. Wie ein Avatar
     ändern sie weder, was der Agent ausführt, noch was sein exportiertes YAML
     bedeutet, sodass ein Neu-Taggen keine Veröffentlichung und keine neue Version
@@ -146,7 +146,7 @@ des Agenten bleiben synchron. Neue Runs können während der Validierung starten
 
 ### Environments { #environments }
 
-**Environments** sind benannte Zeiger auf Versionen, und jedes sagt, ob eine
+**Umgebungen** (Environments) sind benannte Zeiger auf Versionen, und jedes sagt, ob eine
 Veröffentlichung es verschieben darf.
 
 !!! important "Veröffentlichen prägt eine Version. Sie irgendwohin zu stellen, ist eine eigene Entscheidung"
@@ -316,9 +316,9 @@ genutzt_ einen unbeaufsichtigten Run von dem einer Person unterscheiden kann.
 Jedes Auslösen ist ein eigener Run in **Aktivität** (Aktivität), und seine Antworten sammeln sich
 in einer Run-Log-Unterhaltung, die der Trigger einmal eröffnet — sofort, sobald
 der Trigger angelegt ist, sodass er ein anklickbarer Eintrag ist, bevor er je
-ausgelöst hat. Ein Trigger kann außerdem jede Antwort in einem Teams-Channel oder
-Gruppenchat posten, in dem der Bot seiner Organisation ist
-([Microsoft Teams](channels.md#microsoft-teams)).
+ausgelöst hat. Ein Trigger kann außerdem jede Antwort vom Teams-Bot seines Agents
+in einem Team-Channel posten lassen oder in einem Gruppenchat, in dem die Person ist,
+die ihn erstellt hat ([Microsoft Teams](channels.md#microsoft-teams)).
 
 ### Zwei Arten auszulösen { #two-ways-to-fire }
 
@@ -375,7 +375,7 @@ hinweg gemeinsam aufgelistet, jeweils gefiltert auf die, die Sie ausführen dür
 
 !!! tip "Im Produkt heißen sie Routines"
 
-    Beide Familien zusammen sind **Routines**: ein Dachbegriff, den die
+    Beide Familien zusammen sind **Routinen** (Routines): ein Dachbegriff, den die
     Navigation, die Chat-Seitenleiste, das Onboarding und die polnische Fassung
     (*Rutyny*) gleichermaßen verwenden, sodass eine Person überall, wo das
     Feature auftaucht, einem Wort begegnet.
@@ -417,7 +417,7 @@ seine Antwort ist nicht alles, was verlangt wurde. Die Gründe, nach Vorrang:
 | `goal_unmet` | die [Abschlussprüfung](reference/capabilities.md#completion-check) nahm die Antwort nie an |
 | `unverified` | die Antwort ist ungeprüft: die Änderungen wurden nicht getestet oder der Judge konnte nicht laufen |
 
-Die Konsole zeigt es als Badge **Partial**. Es ist eine Markierung auf einem
+Die Konsole zeigt es als Badge **Teilweise** (Partial). Es ist eine Markierung auf einem
 abgeschlossenen Run, kein eigener Status.
 
 Ein Run, der _innerhalb einer Delegation_ parkt, speichert eine Ebene je Agent,
@@ -554,6 +554,16 @@ wie jeder andere, gestreamt oder nicht. Sie trägt die Klasse der Ausnahme und n
 deren Meldung, denn ein Provider-SDK schreibt die fehlschlagende URL — und damit
 einen Schlüssel in ihrem Query-String — in diesen String.
 
+Eine Antwort, deren Stream **vor dem abschließenden Ereignis des Providers endete**,
+ist als `incomplete` markiert. Der Run arbeitet mit ihr, als wäre sie vollständig,
+und sein Status lautet abgeschlossen, daher zeigt sich eine abgeschnittene Antwort
+an dieser Markierung. Jeder Eintrag nennt außerdem den Anfrageschritt, den er
+beantwortet hat, und der wievielte Versuch er war. Hat ein Fallback oder eine
+Wiederholung den Schritt vorher versucht, listet der Eintrag diese Versuche auf —
+das Modell, ob er eine Ausnahme warf oder seine Antwort abgelehnt wurde, und die
+Klasse der Ausnahme — und eine Antwort, die ein späterer Versuch ersetzt hat, ist
+als `replaced` markiert.
+
 ---
 
 ## Drei weitere, weil sie leicht zu verwechseln sind { #three-more-because-they-are-easy-to-confuse }
@@ -652,6 +662,10 @@ Unterhalb des Inline-Spezialisten sitzt eine dritte Art: ein **dynamischer
 Spezialist**, zur Laufzeit vom Model erfunden unter
 [`allow_dynamic`](reference/capabilities.md#delegation).
 
+Der Auftrag, den das Modell für ihn schreibt, erreicht den Spezialisten als Bitte des
+Nutzers, unterhalb der eigenen Anweisungen der Plattform, nie als sein System-Prompt
+([Autorität von Anweisungen](security.md#instruction-authority)).
+
 Er ist ein Spezialist, der nicht einmal im Spec eines Elternteils steht, und er
 wird nirgends persistiert — einen aufzubewahren hieße, einen Agent zu
 veröffentlichen, und das Veröffentlichen ist die Handlung einer Person.
@@ -704,6 +718,19 @@ ist schlimmer als eine Ablehnung, weil niemand es erfährt.
 Bezahlt wird das im Builder, der jeden Pin mit dem vergleicht, was der Delegate
 jetzt veröffentlicht, und anbietet, ihn weiterzusetzen.
 
+Der Veröffentlichungsdialog zeigt die Agenten, die den zu veröffentlichenden
+Agenten gepinnt haben. Wählen Sie die Aufrufer aus, die zur neuen Version
+wechseln sollen. Das System veröffentlicht sie in derselben Transaktion erneut
+und setzt den Pin auch in ihren Entwürfen auf die neue Version. Aufrufer,
+die Sie nicht neu veröffentlichen dürfen, behalten ihren Pin. Aufrufer,
+die Sie nicht sehen dürfen, erscheinen nur als Anzahl.
+
+Über die API listet `GET /api/v1/agents/{agent_id}/callers` sie auf, und
+`update_callers` in `POST /api/v1/agents/{agent_id}/publish` nennt die, die
+mitgehen. Verweigert einer, wird nichts veröffentlicht. Ein Aufrufer, dessen
+Standard-Environment gepinnt ist, erhält eine neue Version, aber dieses
+Environment bleibt, wo es ist, wie bei jeder anderen Veröffentlichung.
+
 Siehe die [`subagents`-Capability](reference/capabilities.md#delegation) für die
 Obergrenzen und die Tools, und
 [Berechtigungen](permissions.md#delegation-is-not-a-privilege-boundary) dafür,
@@ -715,7 +742,7 @@ wer an was delegieren darf.
 
 Bewertung, Testfallgenerierung und Verbesserung verwenden im Code definierte Helfer. Ihre Konfiguration gehört zum Dataset; sie erscheinen nicht als erstellbare oder bearbeitbare Agenten im Katalog. Architect und AgenticOS-Assistenten bleiben gewöhnliche Produktagenten.
 
-**Bewertung** wählt Modell, Anweisungen, Kriterien und Bestehensgrenze. **Einstellungen** wählt Modelle und Anweisungen für Generierung und Verbesserung, mit derselben Modellauswahl und demselben Markdown-Editor wie Agent Builder. Die anfänglichen Anweisungen stammen aus dem Code. Änderungen benötigen `datasets:edit`, das Hinzufügen eines Modells auch `connections:manage`.
+**Bewertung** wählt Modell, Anweisungen, Kriterien und Bestehensgrenze. **Einstellungen** wählt Modelle und Anweisungen für Generierung und Verbesserung, mit derselben Modellauswahl und demselben Markdown-Editor wie Agent Builder. Die anfänglichen Anweisungen stammen aus dem Code. Änderungen benötigen `datasets:edit`, das Hinzufügen eines Modells auch `models:manage`.
 
 Generierungen, Autorenanfragen und Verbesserungssitzungen behalten Modell und Anweisungen ihres Starts. Änderungen gelten für spätere Aufgaben. Historische Helferidentitäten und veröffentlichte Versionen bleiben für Run-Zuordnung, Budgets und alte Pins gespeichert; sie belegen keine Benutzeragentenplätze.
 

@@ -1,5 +1,5 @@
 ---
-source_sha: "bbf3966a6cf6"
+source_sha: "70fb0a5db561"
 ---
 
 # Konfigurowanie triggera zdarzeniowego { #setting-up-an-event-trigger }
@@ -67,7 +67,7 @@ podczas zmiany czasu są pomijane.
 Termin harmonogramu może nadejść, gdy run odpalony poprzednim razem wciąż
 trwa - nocna synchronizacja, która trwa dłużej niż noc, albo run zaparkowany na
 zatwierdzeniu, którego nikt nie rozstrzygnął. O tym, co się wtedy dzieje,
-decyduje **If the previous run is still going** w formularzu harmonogramu,
+decyduje **Jeśli poprzedni run wciąż trwa** (If the previous run is still going) w formularzu harmonogramu,
 `overlap` w API:
 
 | Opcja                | `overlap`          | Co robi                                                                                                        |
@@ -94,7 +94,7 @@ Wszystko poniżej dotyczy przypadku zdarzeniowego.
 Każde uruchomienie jest zapisane w rozmowie, w której działa — dzienniku uruchomień triggera, chyba że trigger otwiera nową rozmowę na każde odpalenie. `answer_to` mówi, gdzie odpowiedź
 trafia dodatkowo do osoby, która go utworzyła (#2575): `primary`, domyślnie, to jej własna rozmowa z
 agentem, więc wszystko, co jej mówi, jest w jednym miejscu; `conversation` to jeden z jej innych czatów
-(`delivery_conversation_id`), dla rutyny utworzonej w tym czacie; `run_log` nie wysyła nigdzie indziej.
+(`delivery_conversation_id`), dla rutyny utworzonej w tym czacie, albo [pokój](console.md#room-work), w którym jest; `run_log` nie wysyła nigdzie indziej.
 
 Gdy rutyna utworzona w czacie prywatnym w komunikatorze otwiera nowy czat dla każdego
 uruchomienia (`chat_mode=per_run`), bot publikuje każdą odpowiedź także w tym czacie (zob.
@@ -121,7 +121,7 @@ miesiąc rutyny jest już wydany, kończy się jako `budget_exceeded` bez wywoł
 
 ## Gdzie żyją w produkcie i jak je nazywać { #where-they-live-in-the-product-and-what-to-call-them }
 
-**Routines** to parasol - nawigacja, strona, własny panel agenta, boczny pasek
+**Rutyny** (Routines) to parasol - nawigacja, strona, własny panel agenta, boczny pasek
 czatu i kafelek na dashboardzie używają tego jednego słowa, więc człowiek spotyka
 ten sam rzeczownik, gdziekolwiek trafi. Dwie rodziny pod tym parasolem pozostają
 rozróżnione, bo zachowują się inaczej: **harmonogram** odpala się z zegara,
@@ -133,13 +133,13 @@ Cztery powierzchnie, jedna lista:
 
 | Gdzie                                     | Do czego służy                                                                                                                                      |
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Routines** (`/routines`)                | Każda rutyna w organizacji i dwa sposoby, żeby zacząć nową                                                                                          |
-| Zakładka **Availability** agenta          | Tylko rutyny tego agenta, obok miejsca, gdzie konfiguruje się jego ekspozycję                                                                       |
+| **Rutyny** (`/routines`)                | Każda rutyna w organizacji i dwa sposoby, żeby zacząć nową                                                                                          |
+| Zakładka **Dostępność** (Availability) agenta          | Tylko rutyny tego agenta, obok miejsca, gdzie konfiguruje się jego ekspozycję                                                                       |
 | Sekcja Routines w bocznym pasku **czatu** | To, co agent, z którym rozmawiasz, robi sam z siebie                                                                                                |
-| Kafelek **Routines** na dashboardzie      | Najbliższe na górze, wraz z tym, jak poszło ostatnie odpalenie - rutyna psująca się co godzinę jest niewidoczna gdziekolwiek indziej na tej stronie |
+| Kafelek **Rutyny** na dashboardzie      | Najbliższe na górze, wraz z tym, jak poszło ostatnie odpalenie - rutyna psująca się co godzinę jest niewidoczna gdziekolwiek indziej na tej stronie |
 
 Kafelek dashboardu można dodać z `Customize` i jest na domyślnym układzie pod
-**Needs attention**. Czyta tę samą listę obejmującą całą organizację, więc ten,
+**Wymaga uwagi** (Needs attention). Czyta tę samą listę obejmującą całą organizację, więc ten,
 kto może widzieć agentów, widzi ich rutyny; wynik i koszt w każdym wierszu
 wymagają `runs:view` i po prostu ich nie ma bez tego uprawnienia.
 
@@ -293,10 +293,36 @@ ponowić je po minucie, o ile podpis przejdzie kontrolę świeżości. Liczone j
 zgadza, więc nikt bez sekretu go nie wyczerpie - i to ono powstrzymuje wyciekły
 sekret albo przekaźnik w pętli przed wydaniem budżetu w jedno popołudnie.
 
-**To, co przyszło, to dane, nigdy polecenia.** Wiadomość runa to twój prompt, a
-potem zdarzenie w bloku `<event_content>`, który mówi modelowi, by czytał je jako
-dane. Issue, mail czy nazwę pliku pisze ten, kto je wysłał, a zdanie w nich, które
-brzmi jak rozkaz, nadal jest częścią zdarzenia.
+**Wartości zdarzenia są traktowane jako dane.** Domyślnie wiadomość runa
+zawiera Twój prompt, a potem zdarzenie w bloku `<event_content>`. Issue, mail
+lub nazwę pliku pisze nadawca. Zdanie, które brzmi jak rozkaz, pozostaje
+częścią zdarzenia.
+
+Podczas tworzenia lub edycji rutyny zdarzeniowej otwórz **Pola zdarzenia** pod
+polem **Wiadomość**. Wybierz **Lub wklej przykładowy JSON** lub **Nasłuchuj
+zdarzenia**, jeśli rutyna korzysta ze współdzielonego źródła webhook. Przy
+zdarzeniach pobieranych przez konektor użyj próbki danych, które konektor
+przekazuje rutynie. Ustaw kursor w wiadomości albo zaznacz tekst do zastąpienia.
+Wybierz pole. Edytor wstawi odwołanie, na przykład `{{ issue.title }}`,
+i włączy **Użyj pól zdarzenia w wiadomości**.
+
+Włącz **Użyj pól zdarzenia w wiadomości**, aby wpisywać odwołania. Użyj indeksu
+dla elementu tablicy, jak w `{{ items[0].name }}`, oraz cudzysłowu dla kluczy
+dosłownych, jak w `{{ issue["short title"] }}`. Wiadomość może zawierać do
+20 odwołań. To samo pole można wykorzystać wielokrotnie. Wyłącz **Użyj pól
+zdarzenia w wiadomości**, aby zachować podwójne nawiasy klamrowe w zapisanej
+postaci.
+
+**Podgląd z próbką** składa prompt tylko z wiadomości i danych próbki.
+Przy dostarczeniu zdarzenia odwołania są zastępowane tekstem,
+liczbą, wartością logiczną lub null. Każda wartość jest oznaczona jako dane
+zdarzenia. Brakujące pola, obiekty, tablice i zbyt duże wartości są oznaczane
+jako niedostępne. Rutyna zapisuje wiadomość i wybrane ustawienie. Po zmianie
+źródła dodaj nową próbkę, aby sprawdzić odwołania. **Uruchom teraz** używa
+wiadomości w zapisanej postaci.
+
+W API triggerów opcja `event_prompt_template: true` włącza odwołania. Przy
+wyłączonej opcji rutyna używa wiadomości w zapisanej postaci.
 
 Dostarczenie z GitHub dociera do runa także w ustrukturyzowanej postaci: całe
 dostarczenie jako JSON, w tym samym kształcie, w jakim trigger GitHub przepływów
@@ -342,6 +368,8 @@ na inne źródło to nowy trigger: usuń ten, utwórz tamten.
 
 ## Gmail (~1 minuta i żadnego sekretu nigdzie) { #gmail-1-minute-and-no-secret-anywhere }
 
+Ustaw **Limit znaków w treści wiadomości** (`event_config.body_limit`) w zakresie od 1 do 20 000. Domyślnie agent dostaje 2000 znaków z wiadomości, która uruchomiła rutynę. Dłuższy tekst zużywa więcej budżetu. Pola wstawiane wprost do instrukcji mają osobne limity. Ze względu na zewnętrznego nadawcę rutyna zdarzeniowa nie może używać kont osobistych, nawet gdy działa jako twórca.
+
 Gmail jest odpytywany, więc konfiguracja to ekran zgody i nic poza tym.
 
 1. **Podłącz konto.** _Routines → New event trigger → Gmail → Connect account_.
@@ -357,7 +385,7 @@ Gmail jest odpytywany, więc konfiguracja to ekran zgody i nic poza tym.
 Nie ma URL-a do wklejenia ani sekretu do zapisania, bo nic do nas nie wysyła. Co
 warto wiedzieć o tym, jak to czyta:
 
-- **Co minutę albo tak często, jak ustawisz.** Heartbeat pyta Gmaila, co przyszło od ostatniego zajrzenia, więc najgorsze opóźnienie to ten odstęp - minuta, dopóki go nie zmienisz. **Check for new mail every** (1, 5, 15, 30 lub 60 minut) to ustawienie skrzynki, na jej karcie portalu i w kroku triggera Gmail, i dotyczy każdego triggera na tej skrzynce; zmiana wymaga `mcp:manage`. Odpytywanie jest celowe: alternatywa - `users.watch` do
+- **Co minutę albo tak często, jak ustawisz.** Heartbeat pyta Gmaila, co przyszło od ostatniego zajrzenia, więc najgorsze opóźnienie to ten odstęp - minuta, dopóki go nie zmienisz. **Sprawdzaj nowe wiadomości co** (Check for new mail every; 1, 5, 15, 30 lub 60 minut) to ustawienie skrzynki, na jej karcie portalu i w kroku triggera Gmail, i dotyczy każdego triggera na tej skrzynce; zmiana wymaga `mcp:manage`. Odpytywanie jest celowe: alternatywa - `users.watch` do
   tematu Google Cloud Pub/Sub - jest w czasie rzeczywistym i kosztuje temat oraz
   subskrypcję jako wymagania _deploymentu_, plus rejestrację, która wygasa co
   siedem dni i potrzebuje czegoś, co ją odnowi.
@@ -404,8 +432,12 @@ Gmail, więc konfiguracja to znowu ekran zgody.
 1. **Zarejestruj aplikację** w centrum administracyjnym Microsoft Entra: webowy
    redirect URI `{FRONTEND_URL}/api/me/mcp-connections/oauth/callback`, sekret
    klienta i delegowane uprawnienia Microsoft Graph `Mail.Read`,
-   `Mail.Read.Shared` oraz `offline_access`. Żadne z nich nie wymaga zgody
-   administratora.
+   `Mail.Read.Shared`, `Mail.ReadWrite`, `Mail.ReadWrite.Shared` oraz
+   `offline_access`. Żadne z nich nie wymaga zgody administratora. Dwa uprawnienia
+   `ReadWrite` są dla kroku workflow [Oznacz
+   wiadomość](reference/workflow-nodes.md#outlook-message-mark). Połączenie
+   utworzone, zanim o nie proszono, nadal czyta i trzeba je podłączyć ponownie, by
+   pozwolić na zapis.
 2. **Zapisz ją w Vault** jako sekret **Microsoft OAuth app**
    (`microsoft_oauth_app`): identyfikator albo domena tenanta, client id i wartość
    sekretu. `organizations` jako tenanta użyj tylko dla aplikacji zarejestrowanej
@@ -419,7 +451,7 @@ Gmail, więc konfiguracja to znowu ekran zgody.
 
 Czym różni się od Gmaila:
 
-- **Ten sam odstęp sprawdzania.** **Check for new mail every** dotyczy skrzynki
+- **Ten sam odstęp sprawdzania.** **Sprawdzaj nowe wiadomości co** dotyczy skrzynki
   Outlooka tak samo jak Gmaila: jedno ustawienie podłączonej skrzynki, wspólne dla
   każdego triggera na niej.
 - **Czyta foldery, nie skrzynkę.** Microsoft Graph zgłasza nową pocztę po jednym
@@ -663,9 +695,33 @@ tworzeniu.
 
 ### Konfiguracja Appa (raz na organizację) { #setting-up-the-app-once-per-organization }
 
+**Kreator manifestu (zalecany).** Z katalogu `backend/` uruchom:
+
+```bash
+uv run agenticos cmd github-app-setup --base-url https://agents.example.com \
+  --org ORGANIZATION_UUID --name "AgenticOS triggers" --github-org YOUR_GITHUB_ORG
+```
+
+Polecenie pyta o krótkotrwały token dostępu AgenticOS z `secrets:view` i `secrets:edit` (ukryte
+wpisywanie lub `--access-token-file`) i tworzy tymczasowy formularz rejestracji.
+Otwórz plik w przeglądarce i zatwierdź prywatną aplikację w GitHubie. Callback ze
+sprawdzanym stanem nasłuchuje wyłącznie na localhost; wygenerowany PEM i sekret
+webhooka trafiają bezpośrednio do Vault wybranej organizacji, nigdy do pliku.
+Ogranicz zdarzenia powtarzanymi opcjami `--event`; uprawnienia są tylko do odczytu.
+Zainstaluj aplikację z otrzymanego URL-a na wybranych repozytoriach, a następnie
+podłącz ID instalacji jak w krokach 4–5 poniżej. Bez zgody w GitHubie nie powstaje aplikacja.
+
+Uruchom kreator na komputerze z przeglądarką. Przy SSH ustaw `--callback-port 8765`,
+przekieruj ten port do localhost serwera i skopiuj tymczasowy HTML na swój komputer.
+Domyślny czas oczekiwania to 15 minut. Jeśli nie potwierdzono rejestracji lub zapisu
+w Vault, sprawdź ustawienia GitHub App i Vault przed ponowieniem; zapis o nieznanym
+wyniku nie jest powtarzany automatycznie.
+
+**Alternatywa ręczna:**
+
 1. **Zarejestruj Appa** na [github.com/settings/apps](https://github.com/settings/apps)
    (albo w odpowiedniku twojej organizacji).
-   - **Webhook URL**: `https://<twoje wdrożenie>/api/v1/webhooks/github-app`. Jeden
+   - **Adres webhooka** (Webhook URL): `https://<twoje wdrożenie>/api/v1/webhooks/github-app`. Jeden
      URL dla wszystkich instalacji — i dlatego publiczny adres wdrożenia jest tu
      wymaganiem konfiguracji, a nie wartością czytaną w locie.
    - **Webhook secret**: wygeneruj. Podpisuje każdą dostawę z każdej instalacji
@@ -939,4 +995,7 @@ przekaźnika - nie widzą twojej maszyny. Dwa sposoby, żeby to obejść:
 - Odpowiedź sukcesu (`202`, dla Linear `200`) znaczy **przyjęte**, a nie zakończone. Przeczytaj run w Aktywności.
 - **Gmail jest odpytywany**, więc nie ma URL-a ani sekretu w ogóle — podłącz
   skrzynkę i to cała konfiguracja.
-- Na laptopie sięgnij po **Run now**, zanim sięgniesz po tunel.
+- Na laptopie sięgnij po **Uruchom teraz** (Run now), zanim sięgniesz po tunel.
+
+
+Wbudowane połączenia Google, Microsoft, Slack i IMAP również działają w tym obszarze. [Wbudowane integracje](integrations.md) opisują konfigurację, wybór konta, capabilities, operacje workflow, synchronizację wiedzy i trwałe kursory zmian.

@@ -53,6 +53,8 @@ def test_default_and_retired_navigation_keys() -> None:
         StoredConsolePreferences(),
     )
     assert default.navigation == list(NAVIGATION_ENTRIES)
+    assert "rooms" in default.navigation
+    assert "rooms" in default.simple_navigation
     assert "eventSources" in default.navigation
     assert "eventSources" in default.navigation_default
     assert "eventSources" in default.navigation_base_default
@@ -62,11 +64,32 @@ def test_default_and_retired_navigation_keys() -> None:
         StoredConsolePreferences(),
         StoredRoleConsole(navigation=["retired", "chat"]),
         ConsoleNotices(),
-        StoredConsolePreferences(navigation=["chat", "retired"]),
+        StoredConsolePreferences(navigation=["chat", "rooms", "retired"]),
     )
     assert result.navigation == ["chat"]
     assert stored_role_defaults(None) == {}
     assert stored_role_defaults({"member": {"navigation": []}})["member"].navigation == []
+
+
+@pytest.mark.parametrize(
+    ("available", "role", "visible"),
+    [
+        (None, None, True),
+        (None, list(SIMPLE_NAVIGATION), False),
+        (None, [*SIMPLE_NAVIGATION, "settings"], True),
+        (["chat"], ["chat", "settings"], False),
+    ],
+)
+def test_settings_in_search_uses_role_and_deployment_but_not_personal_pins(
+    available: list[str] | None, role: list[str] | None, visible: bool
+) -> None:
+    result = resolve_console_presentation(
+        StoredConsolePreferences(navigation=available),
+        StoredRoleConsole(navigation=role),
+        ConsoleNotices(),
+        StoredConsolePreferences(navigation=["chat"]),
+    )
+    assert result.settings_in_search is visible
 
 
 @pytest.mark.parametrize(

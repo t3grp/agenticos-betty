@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import KBDetailPage from "./page";
 import { apiClient } from "@/lib/api-client";
+import { NO_EDITIONS } from "@/test-utils/editions";
 import { DEFAULT_INGESTION_CONFIG } from "@/lib/ingestion-config";
 import type { KBDocument, KnowledgeBase } from "@/types";
 import type { Permission } from "@/types/permissions";
@@ -59,6 +60,7 @@ const COLLECTION: KnowledgeBase = {
   collection_name: "org_handbook",
   scope: "org",
   is_default: false,
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-small",
   embedding_provider: "openrouter",
@@ -102,6 +104,7 @@ const DOCUMENT: KBDocument = {
  */
 function serve({ documentsTotal = 57, sources = [] as unknown[], isDefault = false } = {}) {
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+    if (path.includes("/editions")) return NO_EDITIONS;
     if (path.includes("/documents")) return { items: [DOCUMENT], total: documentsTotal };
     if (path.endsWith("/connectors")) return { items: [] };
     if (path.endsWith("/sync-sources")) return { items: sources, total: sources.length };
@@ -196,10 +199,10 @@ describe("deleting a collection from its own page", () => {
     serve({ isDefault: true });
     await mount();
     expect(screen.getByRole("button", { name: "Upload" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "More actions" }));
 
-    expect(screen.getByRole("menuitem", { name: "Edit details" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: "Delete knowledge base" })).toBeNull();
   });
 
@@ -255,11 +258,11 @@ describe("editing a collection's details from its own page", () => {
       can_edit: true,
     });
     await mount();
-    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
 
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText(/^Name/), " (2026)");
+    await userEvent.click(within(dialog).getByRole("button", { name: /More options/ }));
     await userEvent.clear(within(dialog).getByLabelText(/^Description/));
     await userEvent.type(within(dialog).getByLabelText(/^Description/), "Policies for everyone");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -288,7 +291,10 @@ describe("the other two confirmations on the page", () => {
     // could reach, and one no guard reported until #395 read a call's arguments.
     await mount();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Remove document" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "More actions for handbook.pdf" }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove document" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Remove handbook.pdf?");

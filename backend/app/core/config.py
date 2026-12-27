@@ -2,6 +2,7 @@
 # ruff: noqa: I001 - Imports structured for Jinja2 template conditionals
 
 import ipaddress
+import os
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -30,6 +31,13 @@ from app.core.sanitize import (
 
 SmtpTlsMode = Literal["auto", "implicit", "starttls"]
 """How an encrypted SMTP connection is opened: chosen by the port, or forced."""
+
+PRODUCT_NAME = "AgenticOS"
+"""The product's own name where the backend shows one, until an operator renames the deployment.
+
+Resolved through `DeploymentSettingsService.app_name_or`, which prefers the name set
+under Admin -> Settings -> Identity.
+"""
 
 
 def _reaches_host(listed: PrivateAllowlist, host: str, *, suffix_reaches: bool) -> bool:
@@ -65,11 +73,56 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    WHATSAPP_BRIDGE_SHARED_SECRET: SecretStr = SecretStr("")
-    """Private bridge credential; unset disables all bridge endpoints."""
+    WHATSAPP_BRIDGE_CONTROL_SECRET_FILE: str | None = None
+    WHATSAPP_BRIDGE_CALLBACK_SECRET_FILE: str | None = None
+
+    def whatsapp_bridge_secret(self, direction: Literal["control", "callback"]) -> str:
+        name = f"WHATSAPP_BRIDGE_{direction.upper()}_SECRET_FILE"
+        path = getattr(self, name)
+        if path is None and name in os.environ:
+            path = os.environ[name]
+
+        def _read_secret() -> str:
+            if not path:
+                raise ValueError
+            with Path(path).open("rb") as stream:
+                raw = stream.read(4097)
+            if len(raw) < 32 or len(raw) > 4096:
+                raise ValueError
+            return raw.decode("utf-8")
+
+        try:
+            return _read_secret()
+        except (
+            OSError,
+            UnicodeError,
+            ValueError,
+        ):
+            raise ValueError("WhatsApp bridge secret unavailable") from None
 
     WHATSAPP_PERSONAL_BRIDGE_ENABLED: bool = False
     """Deployment gate for starting personal WhatsApp sessions; off by default."""
+
+    WHATSAPP_STAGING_ENABLED: bool = False
+    """Explicitly allow the identified agenticos-demo deployment only."""
+
+    WHATSAPP_PERSONAL_STAGING_ACTIVATION: bool = False
+    """Allow the personal bridge on staging only; never enables production."""
+
+    WHATSAPP_PERSONAL_BRIDGE_URL: str | None = None
+    """HTTPS origin for the private WhatsApp bridge; never follows redirects."""
+
+    WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS: set[str] = Field(default_factory=set)
+    """Exact host allowlist for the private bridge URL; no wildcards are accepted."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CA_FILE: str | None = None
+    """Private CA bundle path for the bridge TLS endpoint."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CLIENT_CERT_FILE: str | None = None
+    """Client certificate path for the bridge TLS endpoint."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CLIENT_KEY_FILE: str | None = None
+    """Private client key path for the bridge TLS endpoint."""
 
     # Personal provider accounts and native conversation runtimes. Each person
     # answers for their own account's terms; these switches let an operator
@@ -142,6 +195,9 @@ class Settings(BaseSettings):
             )
         return value.rstrip("/")
 
+    # Set by the desktop app on the stack it runs: that stack updates from its menu.
+    UPDATE_MANAGED_BY: Literal["desktop"] | None = None
+
     @field_validator("UPDATE_PIPELINE_URL")
     @classmethod
     def update_pipeline_link(cls, value: str | None) -> str | None:
@@ -193,19 +249,15 @@ class Settings(BaseSettings):
     TIMEZONE: str = "UTC"  # IANA timezone (e.g. "UTC", "Europe/Warsaw", "America/New_York")
     MODELS_CACHE_DIR: Path = Path("./models_cache")
     MEDIA_DIR: Path = Path("./media")
-    # The knowledge-base document cap: a file that will be parsed, chunked and
-    # embedded, and read back through retrieval rather than in one piece.
-    MAX_UPLOAD_SIZE_MB: int = 50
-    # What may be attached in chat, and deliberately a different number rather
-    # than the one above. A knowledge-base document is chunked; an attachment to
-    # an agent with no workspace is pasted whole into the prompt
-    # (`app/services/attachments.py`), so the two surfaces fail differently at
-    # the same size and one ceiling cannot be right for both. This was a
-    # hardcoded 10 MiB in `file_storage.py` that no operator could raise, while
-    # `/health` published the 50 above and the composer checked against it, so a
-    # 20MB attachment passed the client, crossed the wire and was refused by a
-    # limit no configuration produced (#498).
-    CHAT_MAX_UPLOAD_SIZE_MB: int = 10
+    # Keep the initial allowance aligned across upload surfaces. Deployments
+    # can still tune chat independently of documents and project files.
+    MAX_UPLOAD_SIZE_MB: int = Field(default=100, gt=0)
+    CHAT_MAX_UPLOAD_SIZE_MB: int = Field(default=100, gt=0)
+    # An App task keeps its own copies of its input files, the snapshot each result
+    # was made from, for as long as the task exists (#3712). An operator who wants
+    # abandoned tasks cleaned sets this many idle days, after which the copies go;
+    # answers, history and delivered files stay. 0, the default, keeps them.
+    APP_TASK_SCRATCH_DAYS: int = Field(default=0, ge=0)
 
     # Processing bounds for the extra chat attachment formats (FA-013). Each has a
     # concrete default and `gt=0` so a misconfigured `0`/negative is refused at
@@ -241,7 +293,7 @@ class Settings(BaseSettings):
     # before a third-party parser opens them, so a small upload cannot decompress
     # to an unbounded amount of memory. Member sizes are measured by reading each
     # member, never trusting the forgeable central-directory `file_size`.
-    CHAT_ARCHIVE_MEMBER_MAX_BYTES: int = Field(default=50 * 1024 * 1024, gt=0)
+    CHAT_ARCHIVE_MEMBER_MAX_BYTES: int = Field(default=100 * 1024 * 1024, gt=0)
     CHAT_ARCHIVE_TOTAL_MAX_BYTES: int = Field(default=100 * 1024 * 1024, gt=0)
     CHAT_ARCHIVE_MAX_MEMBERS: int = Field(default=2000, gt=0)
 
@@ -255,7 +307,7 @@ class Settings(BaseSettings):
     WORKSPACE_ARCHIVE_MAX_RATIO: int = Field(default=100, gt=0)
     # One file in an attached archive: the most an unpack holds in memory at
     # once, since it writes one member at a time.
-    WORKSPACE_ARCHIVE_MAX_MEMBER_BYTES: int = Field(default=50 * 1024 * 1024, gt=0)
+    WORKSPACE_ARCHIVE_MAX_MEMBER_BYTES: int = Field(default=100 * 1024 * 1024, gt=0)
 
     # The layered text budget. Stored extracted text is capped so a ZIP/OLE
     # expansion cannot bloat the row; the per-file and per-turn prompt caps bound
@@ -272,6 +324,41 @@ class Settings(BaseSettings):
     # The chat takes no per-turn file count, and even a public embed takes three
     # (#1591 review).
     CHAT_TURN_INLINE_MAX_BYTES: int = Field(default=20 * 1024 * 1024, gt=0)
+
+    # The last safety net on the history a turn replays to its model: past either
+    # bound the oldest messages are dropped with a note saying so. Compaction and
+    # the history shelf keep a conversation well under both, so in normal use
+    # neither is reached; a deployment with long working sessions on a large
+    # window can raise them.
+    MODEL_HISTORY_MESSAGES: int = Field(default=200, ge=20)
+    MODEL_HISTORY_MAX_BYTES: int = Field(default=2 * 1024 * 1024, ge=256 * 1024)
+
+    # A chat attachment read by a document parser connection (#3986) is read in the
+    # background; a turn whose agent needs its text waits up to this long for it,
+    # then goes on and tells the model the file is still being read. Short, because
+    # the turn holds its transaction while it waits, and the console does not send
+    # a message until its files are read: a wait here is an API client that did not
+    # poll, or an agent that reads differently from the organization. The page and
+    # time limits bound one read the way a collection's `max_pages` and
+    # `parse_timeout_seconds` bound a parse.
+    CHAT_ATTACHMENT_READ_WAIT_SECONDS: int = Field(default=120, ge=0, le=900)
+    CHAT_ATTACHMENT_READ_MAX_PAGES: int = Field(default=300, ge=1, le=10000)
+    CHAT_ATTACHMENT_READ_TIMEOUT_SECONDS: int = Field(default=1800, ge=10, le=3600)
+    # How many attachments one person may send to a parser connection per minute.
+    # A read is queued at upload, before any run admits it, and a vision model's
+    # read is up to `CHAT_ATTACHMENT_READ_MAX_PAGES` paid calls: this bounds what
+    # one member's uploads queue and spend. One past it is not queued; it fails
+    # with the reason, and the person's next message about it is the retry.
+    CHAT_ATTACHMENT_READS_PER_MINUTE: int = Field(default=20, gt=0)
+    # The same for a whole organization: a hosted page's visitors upload as its
+    # publisher from many addresses, so a per-person bound alone does not cap what
+    # an organization's connection is sent.
+    CHAT_ATTACHMENT_ORG_READS_PER_MINUTE: int = Field(default=60, gt=0)
+    # Extensions a chat accepts beyond the built-in formats, comma-separated and
+    # without dots (`bin,parquet`). They are stored as files and nothing reads
+    # them: an agent with a workspace gets them under `uploads/`, and one without
+    # is told it cannot open them.
+    CHAT_EXTRA_UPLOAD_EXTENSIONS: str = ""
 
     # A published artifact is one self-contained page, and these bound it. The
     # size is per version: a report with its charts and a library inlined fits
@@ -293,7 +380,7 @@ class Settings(BaseSettings):
     DATASET_MAX_VERSION_ROWS_PER_ORG: int = Field(default=5_000_000, gt=0)
     # The largest file a dataset import reads, whole, before parsing a row. Ten
     # thousand cases of ordinary length fit with room to spare.
-    DATASET_IMPORT_MAX_BYTES: int = Field(default=10 * 1024 * 1024, gt=0)
+    DATASET_IMPORT_MAX_BYTES: int = Field(default=100 * 1024 * 1024, gt=0)
     # The rows one import may hold; parsing stops at the first row past it. A dataset's
     # own ceiling of 10,000 cases still applies to what an import adds.
     DATASET_IMPORT_MAX_ROWS: int = Field(default=10_000, gt=0)
@@ -337,21 +424,17 @@ class Settings(BaseSettings):
     # browsing agents drive: every byte a render needs comes from this API.
     ARTIFACT_RENDER_CDP_URL: str | None = None
 
-    # What a *stranger* may upload to a hosted page, in megabytes. Its own
-    # setting and much smaller, because the two callers are not comparable: a
-    # member uploading a fifty-megabyte export is somebody the organization
-    # employs, and the same allowance on a public link is a way to fill a disk
-    # from an address nobody knows. It is a ceiling on top of the allowlist and
-    # the chat path's own ceiling, never a way past either.
-    EMBED_MAX_UPLOAD_SIZE_MB: int = 5
-    # What one call to the standalone ML services may submit - a document to
-    # parse, a scan to recognise, a recording to transcribe. Its own number
-    # because the work is different in kind from storing a file: the bytes are
-    # parsed or sent to an engine inside one request rather than written down,
-    # so the ceiling is about what a single synchronous call may occupy. It sits
-    # at the transcription client's own 25 MB, which is the smallest engine
-    # ceiling behind this surface and so the first one a larger file would meet.
-    ML_MAX_UPLOAD_SIZE_MB: int = 25
+    # Public pages and unlinked channel senders have no member account.
+    EMBED_MAX_UPLOAD_SIZE_MB: int = Field(default=5, gt=0)
+    # Visitors can abandon a file without sending a message. Bound that pool per page.
+    EMBED_MAX_PENDING_UPLOAD_MB: int = Field(default=100, gt=0)
+    # Individual processing engines can impose lower limits.
+    ML_MAX_UPLOAD_SIZE_MB: int = Field(default=100, gt=0)
+    # The most of one Docling result a worker reads when pictures are described:
+    # they come base64-encoded in the body, twice, and the whole body is parsed in
+    # memory (several times its size). A 40-page document with 30 pictures is about
+    # 90 MB. Past this the document is refused with this setting named.
+    DOCLING_MAX_RESULT_MB: int = Field(default=256, ge=1)
     # How many documents this worker parses at once for the ML services. The
     # rate limit counts starts and cannot see what is still running, so without
     # this a minute's allowance of OCR calls is that many recognitions in flight,
@@ -571,16 +654,98 @@ class Settings(BaseSettings):
     # after the first change, so a burst of them is one run on the end state.
     EVAL_SUITE_DEPENDENCY_DEBOUNCE_SECONDS: int = 600
     ALGORITHM: str = "HS256"
+    OAUTH_BRIDGE_ACCESS_KEY: SecretStr = SecretStr("")
+    """Console-issued deployment key; server-only and never returned to the browser."""
+    OAUTH_BRIDGE_URL: str = ""
+    """Trusted HTTPS OAuth broker origin; empty keeps account consent fully local."""
+
+    @field_validator("OAUTH_BRIDGE_URL")
+    @classmethod
+    def validate_oauth_bridge_url(cls, value: str) -> str:
+        if not value:
+            return value
+        url = urlsplit(value)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path not in {"", "/"}
+        ):
+            raise ValueError("OAUTH_BRIDGE_URL must be an HTTPS origin")
+        if any(ord(char) <= 32 or char == "\\" for char in value):
+            raise ValueError("OAUTH_BRIDGE_URL must not contain whitespace or backslashes")
+        _ = url.port
+        return value.rstrip("/")
+
     FRONTEND_URL: str = "http://localhost:3000"
     PUBLIC_BASE_URL: str = "http://localhost:8000"
 
     # Supplied by the operator's secret store. End users authorize their own apps;
     # the project key and auth-config selection never come from their browser.
+    # Managed Bifrost model (#509, #550): one gateway model for every
+    # organization, provisioned as a managed profile per org. An organization
+    # may set its own key in the vault; BIFROST_API_KEY is the deployment
+    # fallback for organizations that have not, lives only in the deployment
+    # secret store, and is never shown to org users. Provisioning needs only
+    # BIFROST_MODEL; unset, no managed profile is provisioned.
+    BIFROST_API_KEY: SecretStr | None = None
+    BIFROST_MODEL: str | None = None
+    BIFROST_BASE_URL: str = "https://bifrost.t3.group/v1"
+    """Fixed by the deployment, never by an organization: the managed profile
+    carries no base_url, so no org edit can send the deployment key elsewhere."""
+
+    @field_validator("BIFROST_BASE_URL")
+    @classmethod
+    def validate_bifrost_base_url(cls, value: str) -> str:
+        url = urlsplit(value)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or any(ord(char) <= 32 or char == "\\" for char in value)
+        ):
+            raise ValueError("BIFROST_BASE_URL must be an https URL without credentials")
+        _ = url.port
+        return value.rstrip("/")
+
     COMPOSIO_API_KEY: SecretStr | None = None
     # Read-only metadata key for the official toolkit and tool directory. Keep
     # its permissions separate from the runtime key used to create sessions.
     COMPOSIO_CATALOG_API_KEY: SecretStr | None = None
     COMPOSIO_AUTH_CONFIGS: dict[str, str] = Field(default_factory=dict)
+    COMPOSIO_BASE_URL: str = "https://backend.composio.dev/api/v3.1"
+    """Provider API origin. The only alternative is a loopback double for the
+    seeded synthetic journey (#352): the project key is sent to this origin, so
+    a remote override would hand the credential to whoever named it."""
+
+    @field_validator("COMPOSIO_BASE_URL")
+    @classmethod
+    def validate_composio_base_url(cls, value: str) -> str:
+        url = urlsplit(value)
+        loopback = url.hostname in {"127.0.0.1", "localhost", "::1"}
+        provider = url.scheme == "https" and url.hostname == "backend.composio.dev"
+        if (
+            not (provider or (loopback and url.scheme == "http"))
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path.rstrip("/") != "/api/v3.1"
+            or any(ord(char) <= 32 or char == "\\" for char in value)
+        ):
+            raise ValueError(
+                "COMPOSIO_BASE_URL must be https://backend.composio.dev/api/v3.1 "
+                "or a loopback http origin with the same path"
+            )
+        _ = url.port
+        return value.rstrip("/")
+
     COMPOSIO_USER_NAMESPACE: str = Field(
         default="t3os", min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$"
     )
@@ -605,6 +770,10 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/oauth/google/callback"
+
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: SecretStr = SecretStr("")
+    GITHUB_REDIRECT_URI: str = "http://localhost:8000/api/v1/oauth/github/callback"
 
     # A generic OpenID Connect provider - Entra ID, Okta, Keycloak, anything that
     # publishes a discovery document. A company deploying this on its own
@@ -988,6 +1157,19 @@ class Settings(BaseSettings):
     # per member, organization and page. A page's script is untrusted; the console asks
     # the person before each run, and this bounds a frame that asks in a loop.
     RATE_LIMIT_ARTIFACT_ACTIONS_PER_MINUTE: int = Field(default=10, gt=0)
+    # Count retained rooms and human post storage even after archiving.
+    # Only deleting the room releases its charge.
+    ROOMS_MAX_PER_MEMBER: int = Field(default=50, ge=1)
+    ROOMS_MAX_PER_ORGANIZATION: int = Field(default=500, ge=1)
+    ROOM_MAX_STORAGE_BYTES_PER_ORGANIZATION: int = Field(default=1_073_741_824, ge=1)
+    # Voice calls in rooms go from browser to browser. Behind different networks the
+    # browsers need a STUN server to learn their own address and, where that is not
+    # enough, a TURN relay. Empty by default: a public STUN server would learn the
+    # address of everybody who joins a call. The secret is coturn's
+    # `static-auth-secret`; browsers get a password made from it for one day at most.
+    ROOM_CALL_STUN_URLS: list[str] = []
+    ROOM_CALL_TURN_URLS: list[str] = []
+    ROOM_CALL_TURN_SECRET: str = ""
     # Virtual Tables quotas, per organization. Every one is a ceiling on what one
     # tenant may store in the shared PostgreSQL, and a write over one is refused
     # with QUOTA_EXCEEDED and audited without its content (#1823). Tables count
@@ -1000,6 +1182,12 @@ class Settings(BaseSettings):
     TABLES_MAX_RECORD_BYTES: int = Field(default=1_000_000, ge=1)
     # Aggregate PostgreSQL JSONB payload storage: records, history, receipts and outbox.
     TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION: int = Field(default=1_073_741_824, ge=1)
+    # The largest CSV file a table imports in the background. Its parts are kept in
+    # file storage only until the import ends, or a day for an upload left unfinished.
+    TABLES_MAX_IMPORT_BYTES: int = Field(default=100 * 1024 * 1024, ge=1)
+    # What one organization's imports may hold in file storage at once: each unfinished
+    # import reserves its whole file, an ended one what it received until it is removed.
+    TABLES_MAX_STAGED_IMPORT_BYTES_PER_ORGANIZATION: int = Field(default=10_737_418_240, ge=1)
     # How long an idempotency receipt answers a retry. After it, the same key is
     # a new write. Also the bound on how long a receipt's full copy of a record
     # is kept.
@@ -1108,6 +1296,10 @@ class Settings(BaseSettings):
     # Jobs an ingest child runs before it is replaced, so a parser that leaks a
     # little per document is bounded by the recycling.
     WORKER_INGEST_MAX_JOBS: int = Field(default=100, ge=1)
+    # Seconds without a job after which an ingest child is stopped, giving its
+    # memory back; the next file then waits for a new one to import the
+    # application. 0 keeps the children running.
+    WORKER_INGEST_IDLE_SECONDS: int = Field(default=0, ge=0)
     # How long a claimed job is held without a heartbeat. A worker that dies
     # gives its jobs back this long after it stopped, at the latest.
     WORKER_LEASE_SECONDS: int = Field(default=60, ge=10)
@@ -1120,6 +1312,12 @@ class Settings(BaseSettings):
     WORKER_HEALTH_FILE: str = "/tmp/agenticos-worker-alive"  # noqa: S108 - per-container
     # Finished jobs kept for the panel; older ones are deleted daily.
     BACKGROUND_JOB_RETENTION_DAYS: int = Field(default=14, ge=1)
+    # How long a signed agent-trigger webhook receipt blocks a replay of that
+    # delivery; older receipts are deleted daily. Several providers sign
+    # without a timestamp, so this window is the replay protection: a captured
+    # delivery replayed after it fires again. Shortening it trades replay
+    # protection for a smaller table (one small row per signed delivery).
+    TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS: int = Field(default=365, ge=1)
 
     # Nothing about embeddings or parsing is a setting. The model, the provider
     # and the vault key that pays are recorded on the collection; where a local
@@ -1145,17 +1343,34 @@ class Settings(BaseSettings):
     # nothing else.
     SANDBOXD_TOKEN: str = ""
 
+    # Which organizations may be given that token automatically, as a
+    # comma-separated list of organization ids or slugs
+    # (`SANDBOX_LOCAL_AUTOPROVISION_ORGS=acme,3f2b...`). Empty - the default -
+    # is every organization, as before: the first agent that needs a sandbox
+    # registers "This deployment's sandbox" and copies the token into that
+    # organization's vault. Naming organizations scopes that convenience to
+    # them: any other organization gets no auto-created connection and no
+    # vault copy of the token, and its agents are refused with the usual
+    # sentence saying how to register a sandbox of its own. It does not remove
+    # a connection or vault entry an organization already has, and it does not
+    # stop an organization registering its own sandbox with its own credential.
+    # Read at startup, like every setting here, so changing it takes a restart.
+    SANDBOX_LOCAL_AUTOPROVISION_ORGS: str = ""
+
     # How much of an agent's `state` workspace the platform will store, per
     # workspace. It lives in a JSONB column, so this is a real ceiling on a real
     # row rather than a policy: past it, writes are refused with a message the
     # model reads. A run holds the whole document in memory, so the ceiling is
     # also what one open workspace may cost the API process.
-    SANDBOX_STATE_MAX_BYTES: int = 32 * 1024 * 1024
+    # A 100 MiB binary file needs about 134 MiB after base64 encoding.
+    SANDBOX_STATE_MAX_BYTES: int = 160 * 1024 * 1024
     # Above this, an attached image is written to the workspace and *not* also
     # sent inline. Below it the model gets both: it should see the picture, and
     # it should be able to run something over the file. The ceiling is where
     # paying for the bytes twice stops being worth it.
     SANDBOX_INLINE_IMAGE_MAX_BYTES: int = 5 * 1024 * 1024
+    # Off: a check adds 20-400 ms to every model request (docs/projects.md#what-a-check-costs).
+    PROJECT_STALE_FILE_NOTICES: bool = False
 
     # A hard ceiling on one workflow graph. `analyze_graph` (app.workflows.graph.validate)
     # retains an ancestor set per node - up to O(n^2) total memberships for a linear
@@ -1184,6 +1399,14 @@ class Settings(BaseSettings):
     WORKFLOW_ASSET_INPUT_ENABLED: bool = False
     WORKFLOW_IMAGE_GENERATION_ENABLED: bool = False
     WORKFLOW_VIDEO_GENERATION_ENABLED: bool = False
+    # React artifact builder (#411 slice 2): builds an agent-submitted TSX
+    # project with Bun + Tailwind against pinned template dependencies.
+    # Off until the deployment runs the builder network-less with the
+    # template from integrations/artifact-builder/ installed read-only.
+    ARTIFACT_REACT_BUILDER_ENABLED: bool = False
+    ARTIFACT_BUILDER_TEMPLATE_DIR: str | None = None
+    ARTIFACT_BUILDER_BUN_PATH: str = "bun"
+    ARTIFACT_BUILDER_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, le=120)
     # How long a webhook delivery whose graph answers it (`webhook.respond`) holds
     # its request open for that answer. Past it the sender gets the `202` a
     # delivery without one gets, and the run goes on; a proxy in front with a
@@ -1335,7 +1558,7 @@ class Settings(BaseSettings):
     # operator address, not a member's.
     FAILURE_LEARNING_DIGEST_RECIPIENT: str = ""
     EMAIL_FROM: str = "noreply@agenticos.com"
-    EMAIL_FROM_NAME: str = "agenticos"
+    EMAIL_FROM_NAME: str = "Teresa"
     EMAIL_REPLY_TO: str | None = None
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 587
@@ -1361,6 +1584,20 @@ class Settings(BaseSettings):
     CORS_ALLOW_METHODS: list[str] = ["*"]
     CORS_ALLOW_HEADERS: list[str] = ["*"]
 
+    # Capability packages this deployment adds to the built-ins, by dotted
+    # import path: `["acme_capabilities.weather"]`. Each is imported once,
+    # beside the built-ins in `load_builtins`, and registers through the same
+    # `@register` decorator - so a fork ships its own capabilities without
+    # editing the shared import list in `_registry.py`, and the operator, not
+    # whatever happens to be installed, decides what an agent may be given.
+    # The package must be importable by the backend (installed, or on
+    # `PYTHONPATH`) and its import must register at least one capability; a
+    # name that does not import, or registers nothing, is refused loudly at
+    # the first registry lookup rather than vanishing from the Builder.
+    # Empty - the default - is exactly the built-in set. See
+    # `docs/howto/add-capability.md`.
+    EXTRA_CAPABILITY_PACKAGES: list[str] = []
+
     # Hosts a browsing agent may drive a Chromium at. `cdp_url` lives in an agent
     # spec, which anyone holding `edit` on that agent writes - so it is
     # tenant-controlled, and an unbounded one is a request this deployment makes
@@ -1385,6 +1622,9 @@ class Settings(BaseSettings):
     # bound secret to. Exact host names. Empty allows no typed address at all;
     # SaaS backends (Drive, GitHub, Notion...) reach their fixed APIs regardless.
     MIRAGE_ALLOWED_HOSTS: list[str] = []
+
+    # Exact Odoo hosts approved by the operator to receive database API keys.
+    ODOO_ALLOWED_HOSTS: list[str] = []
 
     # The browser a person signs in to a site with from Settings (#2129). An
     # agent's browser is named in its spec; signing in from Settings involves no
@@ -1476,6 +1716,7 @@ class Settings(BaseSettings):
     # as `OUTBOUND_PRIVATE_ALLOWLIST`: a host, a `.suffix`, an address or a CIDR
     # range, case-folded. Empty refuses all.
     MCP_ALLOWED_HOSTS: list[str] = []
+    MCP_SERVER_POLICY_FILE: str | None = None
 
     @field_validator("MCP_ALLOWED_HOSTS")
     @classmethod

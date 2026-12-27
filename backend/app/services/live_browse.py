@@ -26,8 +26,8 @@ import json
 import logging
 import time
 from collections import deque
-from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable, Collection
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -45,8 +45,11 @@ from app.core.exceptions import AuthenticationError
 from app.core.permissions import AuthContext, Perm
 from app.db.session import get_db_context
 from app.repositories import agent as agent_repo
+from app.repositories import conversation_member as conversation_member_repo
 from app.repositories import member as member_repo
 from app.services.access import AGENT, resolve_access
+from app.services.authz import PrincipalService
+from app.services.authz.types import Execution
 from app.services.ws_auth import authenticate_socket_key, authenticate_socket_token
 
 logger = logging.getLogger(__name__)
@@ -78,6 +81,9 @@ class BrowseMeta(BaseModel):
     agent_id: UUID | None
     user_id: str | None
     """Who the run acts for, as the run names them - a user id, or none for a visitor."""
+
+    source_room_ids: tuple[UUID | None, ...] = ()
+    """Rooms required even for the initiator and editors. A deleted source grants no access."""
 
     remembers: bool = False
     """Whether the person the run acts for may keep a sign-in from it (#2129)."""
@@ -189,17 +195,25 @@ async def open_view(run_id: str, call_id: str, meta: BrowseMeta) -> None:
         logger.exception("live_browse_open_failed")
 
 
-async def view_links(run_id: str) -> tuple[str, ...]:
-    """Existing views for a trusted run ID; URLs still require normal sign-in/access."""
+async def _open_calls(run_id: str) -> list[str]:
+    """The calls of a run whose views are still open, oldest first."""
+    assert _redis is not None
+    calls = dict.fromkeys(await _redis.list_range(f"browse:{run_id}:views"))
+    return [
+        call_id for call_id in calls if await _redis.get(_key(run_id, call_id, "meta")) is not None
+    ]
+
+
+async def view_links(run_id: str, *, leaving_out: Collection[str] = ()) -> tuple[str, ...]:
+    """Existing views for a trusted run ID, but those of the calls `leaving_out` names.
+
+    The URLs still require normal sign-in and access.
+    """
     if _redis is None:
         return ()
     try:
-        calls = dict.fromkeys(await _redis.list_range(f"browse:{run_id}:views"))
-        links: list[str] = []
-        for call_id in calls:
-            if await _redis.get(_key(run_id, call_id, "meta")) is not None:
-                links.append(link(run_id, call_id))
-        return tuple(links[-8:])
+        calls = [call for call in await _open_calls(run_id) if call not in leaving_out]
+        return tuple(link(run_id, call_id) for call_id in calls[-8:])
     except Exception:
         logger.exception("live_browse_links_failed")
         return ()
@@ -226,6 +240,22 @@ async def protect_view(run_id: str, call_id: str, event: BrowserEvent) -> None:
         pipe.expire(_key(run_id, call_id, "trace"), TTL_SECONDS)
         pipe.publish(_key(run_id, call_id, "events"), body)
         await pipe.execute()
+
+
+async def latest_view(run_id: str) -> str | None:
+    """The call of a run's newest open view - its browser or its screen - if any.
+
+    For a surface that offers to watch a run; the view itself still checks who
+    may watch and drive it. `None` when Redis is unreachable, as for no view.
+    """
+    if _redis is None:
+        return None
+    try:
+        calls = await _open_calls(run_id)
+    except Exception:
+        logger.exception("live_browse_links_failed")
+        return None
+    return calls[-1] if calls else None
 
 
 def _environment_pointer_key(
@@ -397,7 +427,7 @@ async def access_for(meta: BrowseMeta, auth_token: str, *, recheck: bool = False
     is done as the agent.
 
     An organization key is held to its own scopes rather than its issuer's role:
-    it may watch with `runs:view`, never a person's own browse, and never drive -
+    it may watch with `runs:view`, except personal or room views, and never drive -
     a browse can be signed in to its person's sites, and a read-only key driving
     one would be operating those accounts.
     """
@@ -408,8 +438,9 @@ async def access_for(meta: BrowseMeta, auth_token: str, *, recheck: bool = False
                 key = caller.context
                 if (
                     meta.personal
+                    or meta.source_room_ids
                     or key.organization_id != meta.organization_id
-                    or not key.has(Perm.RUNS_VIEW)
+                    or not PrincipalService.holds(key, Perm.RUNS_VIEW)
                 ):
                     return None
                 return _Access(
@@ -428,11 +459,15 @@ async def access_for(meta: BrowseMeta, auth_token: str, *, recheck: bool = False
         )
         if membership is None:
             return None
-        ctx = AuthContext(
-            user_id=user.id,
-            organization_id=meta.organization_id,
-            role=membership.role,
-            is_app_admin=user.is_app_admin,
+        if meta.source_room_ids and await conversation_member_repo.missing_source_room(
+            db, organization_id=meta.organization_id, user_id=user.id, room_ids=meta.source_room_ids
+        ):
+            return None
+        ctx = replace(
+            PrincipalService(db).from_request(
+                user=user, membership=membership, organization_id=meta.organization_id
+            ),
+            execution=Execution.SOCKET.value,
         )
         # In person: an administrator impersonating the browse's person is not
         # them, and must not keep a sign-in for them or watch their own accounts.
@@ -451,7 +486,7 @@ async def access_for(meta: BrowseMeta, auth_token: str, *, recheck: bool = False
         )
     if meta.personal and not own:
         return None
-    if not (own or edits or ctx.has(Perm.RUNS_VIEW)):
+    if not (own or edits or PrincipalService.holds(ctx, Perm.RUNS_VIEW)):
         return None
     return _Access(
         control=own or edits, own=own, name=user.full_name or user.email, user_id=str(user.id)

@@ -215,6 +215,27 @@ class BadRequestError(AppException):
     status_code = 400
 
 
+class AgentPausedError(BadRequestError):
+    """The agent is paused by an operator (#219); resuming restores it (400).
+
+    Distinct from a plain `BadRequestError` so a trigger fire can tell a
+    temporary pause - skip this fire, stay active - from an agent that is no
+    longer runnable at all, which disables the trigger.
+    """
+
+    code = "AGENT_PAUSED"
+
+
+class NoSpendingLimitError(BadRequestError):
+    """A run with no member behind it has neither an agent budget nor an organization cap (400).
+
+    The message is what a customer may read; `details` names the agent for the log.
+    """
+
+    message = "This line is not answering right now."
+    code = "NO_SPENDING_LIMIT"
+
+
 class EmbeddingBudgetError(BadRequestError):
     """Embedding policy refusal; replay cannot repair missing price or usage."""
 
@@ -251,6 +272,23 @@ class ConfigurationError(AppException):
     message = "This feature is not configured"
     code = "CONFIGURATION_ERROR"
     status_code = 503
+
+
+class ApprovedOutsideTheQueueError(ConfigurationError):
+    """A gated call this run parked came back approved by something other than the approval queue.
+
+    The approval gate releases a gated call only on a decision recorded through the
+    run's approval channel: a person, standing consent or an approved plan. A
+    capability that approves deferred calls inside the run has to record its decision
+    there first, as the voice call's approval bridge does. One that approves through
+    pydantic-ai alone is a composition the agent must not run with, so the run stops
+    naming the capabilities that could have approved it rather than parking the same
+    call a second time. `details` names the tool, the call and those capabilities,
+    never the call's arguments.
+    """
+
+    message = "A gated tool call was approved outside the approval queue"
+    code = "APPROVED_OUTSIDE_THE_QUEUE"
 
 
 class RunFailedError(AppException):

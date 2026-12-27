@@ -6,13 +6,16 @@ there, from the handle the subagents library settles. It lives here so both
 layers write the same sentence for the same failure (#699).
 """
 
+from pydantic import ValidationError
 from pydantic_ai.exceptions import (
     ContentFilterError,
     ModelHTTPError,
     ModelRequestTimeout,
+    UnexpectedModelBehavior,
     UsageLimitExceeded,
 )
 
+from app.agents.proxy_block import ProxyBlock, proxy_block
 from app.core.exceptions import AppException
 
 #: The turn that ended with the model producing nothing at all - no text, no
@@ -37,10 +40,92 @@ def first_leaf(exc: BaseException) -> BaseException:
     return cause
 
 
+# How often the model may be sent back to fix an answer that does not fit the
+# spec's `output_schema` before the run fails on it.
+OUTPUT_RETRIES = 2
+
+
+SCHEMA_MISMATCH = "The answer did not match its output schema"
+"""The stored diagnosis of an answer `StructuredDict(validate=True)` refused.
+
+The validator's own message quotes the answer's values, and a run's error is
+read by everyone who reads runs, so only this sentence is stored."""
+
+
+def output_failure(cause: BaseException | None) -> str | None:
+    """Why a run spent its output retries, or `None` for any other failure.
+
+    Pydantic AI raises the same `UnexpectedModelBehavior` for every way out of
+    the budget, so its message is matched against the pinned SDK's. A schema
+    refusal anywhere in its causes says so, never with the answer; with none,
+    the model kept answering in the wrong form - prose where an object was asked
+    for, or JSON that is not one.
+    """
+    if not isinstance(cause, UnexpectedModelBehavior) or str(cause) != (
+        f"Exceeded maximum output retries ({OUTPUT_RETRIES})"
+    ):
+        return None
+    nested = cause.__cause__
+    while nested is not None:
+        if isinstance(nested, ValidationError) and any(
+            error["type"] == "json_schema_mismatch"
+            for error in nested.errors(include_url=False, include_input=False)
+        ):
+            return SCHEMA_MISMATCH
+        nested = nested.__cause__
+    return f"The model did not give its answer in the form asked for after {OUTPUT_RETRIES} retries"
+
+
+# Stored on `agent_runs.error` and rendered in run history, so it is a
+# controlled sentence about the run, never anything a process wrote on the way
+# down (the log carries nothing extra either - the process that knew more died).
+REAPED_ERROR = (
+    "The process running this run died before recording an outcome; ended by the stale-run sweep."
+)
+
+ASK_ALL_OWNER_LOST_CONFIGURATION = "ask_all_owner_lost_configuration"
+"""A parked run's `error` once its ask-all continuation was refused: the person who
+turned asking about every tool on may no longer view the agent's configuration.
+A code, not a sentence - readers translate it, and the run is waiting, not failed."""
+
+_STILL_WAITING = frozenset({ASK_ALL_OWNER_LOST_CONFIGURATION})
+
+
+def still_waiting_reason(status: str, error: str | None) -> str | None:
+    """Why a run waiting for approval did not continue once decided, as a code, or `None`."""
+    return error if status == "awaiting_approval" and error in _STILL_WAITING else None
+
+
+def recorded_failure(status: str, error: str | None) -> str | None:
+    """`error` as a failure explanation: `None` when it only says why a run still waits."""
+    return None if still_waiting_reason(status, error) else error
+
+
 CONTENT_FILTER_SUMMARY = (
     "The model provider blocked this response with its content filter. "
     "The run stopped without a final answer."
 )
+
+
+FILTERED_PREFIX = "A network filter in front of the model provider refused the request"
+"""How every filtered-request summary starts, so a stored one is recognised by prefix."""
+
+
+def filtered_request_summary(block: ProxyBlock) -> str:
+    """The stored sentence for a request a filter in front of the provider refused.
+
+    Not a credential problem, which is what the 403 used to be reported as: the
+    filter matched something the conversation carries, and the same request is
+    refused every time it is sent. The Ray ID is sixteen hex digits by
+    construction (`proxy_block`), so storing it publishes nothing of the page.
+    """
+    reference = f", Cloudflare Ray ID {block.ray_id}" if block.ray_id else ""
+    return (
+        f"{FILTERED_PREFIX} (HTTP {block.status_code}{reference}). The API key is not the "
+        "problem: the filter matched something this conversation sends, such as a shell "
+        "command or code. Ask whoever runs the model endpoint to exempt its API from the "
+        "filter; until then, rephrase the latest message."
+    )
 
 
 def stored_failure_summary(error: str | None) -> str | None:
@@ -50,10 +135,14 @@ def stored_failure_summary(error: str | None) -> str | None:
     stored messages may predate redaction; shared transcripts get a generic
     failure state rather than copying an unknown error into another audience.
     """
+    if error == REAPED_ERROR:
+        return "The server lost contact with the running agent before it recorded an outcome. Check for changes before retrying."
     if error == CONTENT_FILTER_SUMMARY or (
         error is not None and error.startswith("The run did not finish (ContentFilterError) -")
     ):
         return CONTENT_FILTER_SUMMARY
+    if error is not None and error.startswith(FILTERED_PREFIX):
+        return error
     return None
 
 
@@ -128,6 +217,8 @@ def run_failure_summary(exc: BaseException) -> str:
         )
     if isinstance(cause, ContentFilterError):
         return CONTENT_FILTER_SUMMARY
+    if (spent := output_failure(cause)) is not None:
+        return f"{spent}. The run stopped without an answer."
     diagnosis = type(cause).__name__
     if isinstance(cause, UsageLimitExceeded):
         # Not a fault to retry: the same task stops at the same limit again.
@@ -135,6 +226,8 @@ def run_failure_summary(exc: BaseException) -> str:
             "The run stopped at its step limit (UsageLimitExceeded). Raise `max_steps` "
             "in the agent's spec, or split the task into smaller requests."
         )
+    if (block := proxy_block(cause)) is not None:
+        return filtered_request_summary(block)
     if isinstance(cause, ModelHTTPError):
         if cause.status_code == 402:
             # "Retry it" is the wrong advice here: the account behind the model
@@ -147,6 +240,11 @@ def run_failure_summary(exc: BaseException) -> str:
                 "each key on its own. A new conversation also carries less history."
             )
         diagnosis = f"{diagnosis}, HTTP {cause.status_code}"
+        if cause.status_code == 404:
+            return (
+                f"The run did not finish ({diagnosis}) - check the answering agent's model "
+                "profile and provider endpoint, or select an available model before retrying."
+            )
     return (
         f"The run did not finish ({diagnosis}) - retry it, and check the agent's model "
         "profile if it keeps failing. The server log has the full error."

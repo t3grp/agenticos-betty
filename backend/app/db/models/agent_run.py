@@ -134,9 +134,11 @@ class RunSurface(enum.StrEnum):
     IMESSAGE = "imessage"
     WHATSAPP_PERSONAL = "wa_personal"
 
+    WHATSAPP = "whatsapp"
     DISCORD = "discord"
     MATRIX = "matrix"
     GOOGLE_CHAT = "google_chat"
+    FEISHU = "feishu"
     # A run nobody typed into: the agent-triggers heartbeat fired it on a
     # schedule. The one member here assigned by a machine rather than a surface a
     # person reached the agent through (agenticos#44).
@@ -152,6 +154,9 @@ class RunSurface(enum.StrEnum):
     FOLLOW_UPS = "follow_ups"
     """Optional next-step generation after a saved answer; never an active chat turn."""
     PROACTIVE = "proactive"
+    # An agent filling a table column's cells, one run a cell (#3900), as the member
+    # who set the column up.
+    TABLE = "table"
 
 
 # The chat platforms a person reaches an agent through. A run parked on one of
@@ -165,10 +170,12 @@ CHANNEL_SURFACES = frozenset(
         RunSurface.DISCORD,
         RunSurface.MATRIX,
         RunSurface.GOOGLE_CHAT,
+        RunSurface.FEISHU,
         RunSurface.SMS,
         RunSurface.EMAIL,
         RunSurface.IMESSAGE,
         RunSurface.WHATSAPP_PERSONAL,
+        RunSurface.WHATSAPP,
     }
 )
 
@@ -309,6 +316,10 @@ class AgentRun(Base, TimestampMixin):
     initiated_by_publisher_fallback: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false"), nullable=False
     )
+    # The run acted as its agent with only its spec's grants; `user_id` is NULL.
+    runs_as_agent: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
     # The scopes of the API key that started the run, null for a session. A run
     # resumed later - by whoever approved its parked call - is rebuilt on its
     # owner's current role, and this is the ceiling that keeps it under what the
@@ -334,6 +345,25 @@ class AgentRun(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     routine_policy: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    # All agents in a handover answer the same prompt. Its own run_id stays
+    # attached to the first agent, even when a later one is retried.
+    room_prompt_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(
+            "messages.id", name="fk_agent_run_room_prompt", ondelete="SET NULL", use_alter=True
+        ),
+        nullable=True,
+    )
+    # The room's history stays private when retention clears the conversation link.
+    was_in_room: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # An isolated run can quote several rooms without having a conversation
+    # or a lasting link to the search that started it. Keep the source ids even
+    # if a room is deleted. A null element denotes an already removed source.
+    source_room_ids: Mapped[list[uuid.UUID | None] | None] = mapped_column(
+        ARRAY(PG_UUID(as_uuid=True)), nullable=True
+    )
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("conversations.id", ondelete="SET NULL", deferrable=True, initially="DEFERRED"),
@@ -512,6 +542,12 @@ class AgentRun(Base, TimestampMixin):
     tool_args_repaired: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    # Gated calls refused because nobody followed the run, whose content the
+    # answer carries for the person to act on by hand (#3959). Read by the
+    # morning briefing's "waiting for you".
+    held_back_calls: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
     # Prompt-cache collapses on this run's own requests (#2109): a *bust* is a
     # prefix that moved while the provider should still have held it, an
@@ -529,6 +565,7 @@ class AgentRun(Base, TimestampMixin):
 
     # The trace lives in Logfire; we keep the id so the UI can deep-link into it
     # instead of duplicating spans into our database.
+    logfire_project_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     logfire_trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # Everything the run needs to pick up where it stopped: the message history
@@ -559,6 +596,20 @@ class AgentRun(Base, TimestampMixin):
     # from a slow one in minutes rather than hours. A raw UPDATE, not the ORM,
     # so it leaves `updated_at` - the run's last transition - alone.
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The tool the run is executing right now, and since when, written by the
+    # same beat as `heartbeat_at` (`app.core.run_progress`). Null while the
+    # model itself is working; meaningless once the run leaves `running`, which
+    # is the only status the beat writes in. A view for whoever is watching the
+    # agent from elsewhere, never a record: the transcript is that.
+    current_step: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    current_step_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Why a run's answer has not reached its chat, when the platform refused it
+    # for a reason the run page can explain (WhatsApp's 24-hour window:
+    # `window_no_template`, `window_template_failed`). Set only while nothing of
+    # the answer was delivered, together with a held run; cleared when it is. A
+    # raw UPDATE (`agent_run_repo.mark_undelivered`), so `updated_at` is left alone.
+    undelivered_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     # Set when the chat was told this park could not continue, so the safety net
     # does not tell it a second time; cleared when the run leaves the queue. A
@@ -587,14 +638,33 @@ class AgentRun(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("organization_id", "id", name="uq_agent_runs_org_id"),
         UniqueConstraint("accepted_queue_id", name="uq_agent_run_accepted_queue"),
+        # A retention delete of the parent finds these rows through it.
+        Index(
+            "ix_agent_runs_conversation_id",
+            "conversation_id",
+            postgresql_where=text("conversation_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_agent_runs_room_prompt_id",
+            "room_prompt_id",
+            postgresql_where=text("room_prompt_id IS NOT NULL"),
+        ),
         CheckConstraint(
             "routine_kind IN ('trigger', 'watch') AND "
             "(routine_kind != 'watch' OR (routine_origin_id IS NOT NULL AND routine_policy IS NOT NULL))",
             name="ck_agent_runs_routine_policy",
         ),
         # Monthly spend, per organization. Read before *every* model request to
-        # check the budget, so it is the most frequently served query here.
-        Index("ix_agent_runs_org_started", "organization_id", "started_at"),
+        # check the budget, so it is the most frequently served query here. The
+        # included columns are what the budget sums and filters on, so the check
+        # reads the index alone instead of fetching every run of the month. `id`
+        # is among them because the guard leaves the asking run out by it.
+        Index(
+            "ix_agent_runs_org_started",
+            "organization_id",
+            "started_at",
+            postgresql_include=["cost_usd", "agent_id", "parent_run_id", "id"],
+        ),
         Index(
             "ix_agent_runs_routine_activation",
             "organization_id",
@@ -695,10 +765,21 @@ class ApprovalDecidedVia(enum.StrEnum):
         STANDING: Granted by the conversation's approval mode, by the account
             `decided_by_user_id` names. Nobody saw these arguments before they
             ran; the row is what lets somebody see them afterwards.
+        PLAN: Granted by the person's click on a plan that listed this exact call
+            (#3904); `plan_approval_id` names that plan's own row.
+        REVIEWER: Approved inside the run by the agent's approval reviewer, a
+            second model its spec opted into; `decided_by_reviewer` names it, and
+            no person decided.
+        JUDGE: Refused before anybody was asked by the agent's tool-call judge, a
+            second model its spec opted into; `decided_by_judge` names it, and no
+            person decided. Only ever `rejected`: a judge never approves.
     """
 
     CLICK = "click"
     STANDING = "standing"
+    PLAN = "plan"
+    REVIEWER = "reviewer"
+    JUDGE = "judge"
 
 
 class ToolApproval(Base, TimestampMixin):
@@ -792,6 +873,14 @@ class ToolApproval(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    decided_by_judge: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    """The tool-call judge that refused the call, by its spec name, when `decided_via` is `judge`.
+    A name and not a reference: the agent's spec may drop or rename it, and the row
+    has to keep saying who decided."""
+    decided_by_reviewer: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    """The approval reviewer that approved the call, by its spec name, when `decided_via` is `reviewer`.
+    A name and not a reference: the agent's spec may drop or rename it, and the row
+    has to keep saying who decided."""
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     remember_scope: Mapped[str | None] = mapped_column(String(16), nullable=True)
@@ -802,6 +891,19 @@ class ToolApproval(Base, TimestampMixin):
 
     Written when the call is parked rather than looked up from the tool later,
     because a tool may ask always for some calls and not others.
+    """
+    plan_approval_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tool_approvals.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    """The approved plan this call ran under, when a plan stood in for its click (#3904)."""
+    tool_call_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    """The call in the run's transcript this row decided, as the model numbered it.
+
+    What a receipt reads to say how each call of a plan was let run, rather than
+    guessing from the tool's name (#3959 review). `None` on rows written before it,
+    and on a page action's, which names its source call by `mcp_app_tool_call_id`.
     """
     platform_call: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
@@ -829,13 +931,46 @@ class ToolApproval(Base, TimestampMixin):
     )
 
     __table_args__ = (
+        # A retention delete of the parent finds these rows through it.
+        Index(
+            "ix_tool_approvals_mcp_app_tool_call_id",
+            "mcp_app_tool_call_id",
+            postgresql_where=text("mcp_app_tool_call_id IS NOT NULL"),
+        ),
         CheckConstraint(
             "status IN ('pending', 'approved', 'rejected', 'expired')",
             name="ck_tool_approval_status",
         ),
         CheckConstraint(
-            "decided_via IN ('click', 'standing')",
+            "decided_via IN ('click', 'standing', 'plan', 'reviewer', 'judge')",
             name="ck_tool_approval_decided_via",
+        ),
+        CheckConstraint(
+            "(decided_via = 'judge') = (decided_by_judge IS NOT NULL)",
+            name="ck_tool_approval_judge",
+        ),
+        CheckConstraint(
+            "decided_via <> 'judge' OR status = 'rejected'",
+            name="ck_tool_approval_judge_rejects",
+        ),
+        CheckConstraint(
+            "(decided_via = 'reviewer') = (decided_by_reviewer IS NOT NULL)",
+            name="ck_tool_approval_reviewer",
+        ),
+        CheckConstraint(
+            "(decided_via = 'plan') = (plan_approval_id IS NOT NULL)",
+            name="ck_tool_approval_plan",
+        ),
+        Index(
+            "ix_tool_approvals_plan_approval_id",
+            "plan_approval_id",
+            postgresql_where=text("plan_approval_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_tool_approvals_run_call",
+            "run_id",
+            "tool_call_id",
+            postgresql_where=text("tool_call_id IS NOT NULL"),
         ),
         # The approvals queue: one organization's pending decisions. The single
         # `status` index the column declares cannot serve it - every row in the

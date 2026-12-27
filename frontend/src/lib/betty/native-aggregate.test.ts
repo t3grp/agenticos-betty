@@ -6,7 +6,6 @@ import {
   dateCell,
   familyGroups,
   formatCount,
-  GATED_ISSUE_URL,
   parseAggregateRows,
   publishedCount,
   readNativeAggregate,
@@ -111,7 +110,7 @@ describe("text, count and date cells", () => {
   });
 
   it("keeps a recorded date and marks a null date as not recorded", () => {
-    expect(dateCell("2026-11-01")).toEqual({ kind: "value", text: "2026-11-01" });
+    expect(dateCell("2026-11-01")).toEqual({ kind: "date", iso: "2026-11-01" });
     expect(dateCell(null)).toEqual({ kind: "notRecorded" });
   });
 
@@ -197,9 +196,5 @@ describe("readNativeAggregate", () => {
       "exceeds the Tables paging bound",
     );
     expect(readBettyRows).toHaveBeenCalledTimes(20);
-  });
-
-  it("names the parity decision that gates held views", () => {
-    expect(GATED_ISSUE_URL).toBe("https://github.com/t3grp/agenticos-betty/issues/100");
   });
 });

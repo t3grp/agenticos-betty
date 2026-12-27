@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic_ai import Agent as PydanticAgent
@@ -37,7 +37,7 @@ from app.agents.capabilities.approval import (
 from app.agents.capabilities.subagents._journal import ActingDelegate
 from app.agents.deps import AgentDeps
 from app.agents.subagent_runtime import DelegationStash, ResolvedSubagent
-from app.db.models.agent_run import ApprovalStatus, RunSurface
+from app.db.models.agent_run import ApprovalDecidedVia, ApprovalStatus, RunSurface
 from app.services.agent_runner import AgentRunnerService, ApprovalChannel
 from tests.test_agent_runner import _ctx, _parked_run
 from tests.test_agent_runner import (
@@ -202,15 +202,26 @@ def _stale_row(tool_id: str, args: dict[str, Any], delegate: str | None) -> Simp
     )
 
 
-def _decision_row(row: _Row) -> SimpleNamespace:
-    """A queue row with the two marks `_decisions` reads off an approved one."""
+def _decision_row(
+    row: _Row,
+    *,
+    decided_by: UUID | None = None,
+    tool_call_id: str | None = None,
+    decided_via: ApprovalDecidedVia = ApprovalDecidedVia.CLICK,
+) -> SimpleNamespace:
+    """Include the persisted approval authority that the runner reads on resume."""
     return SimpleNamespace(
         id=row.id,
+        tool_call_id=tool_call_id,
+        decided_via=decided_via.value,
+        capability_tool_id=row.capability_tool_id,
+        subagent_name=row.subagent_name,
         status=row.status,
         tool_args=row.tool_args,
         note=row.note,
         always_asks=False,
         platform_call=False,
+        decided_by_user_id=decided_by,
     )
 
 
@@ -236,6 +247,7 @@ async def _approve_until_it_answers(
     the run before it starts, as a run parked by an older version of the loop has.
     """
     run = _Run()
+    ctx = _ctx()
     rows: list[SimpleNamespace] = list(earlier or [])
     service = AgentRunnerService(MagicMock())
     stash = DelegationStash()
@@ -257,13 +269,18 @@ async def _approve_until_it_answers(
                 run.asked.append((row.tool_id, row.subagent_name))
                 run.call_ids.append(state.tool_call_ids[str(row.id)])
         queue.decide(approved=True)
-        rows += [_decision_row(row) for row in queue.rows]
+        rows += [
+            _decision_row(
+                row, decided_by=ctx.user_id, tool_call_id=state.tool_call_ids.get(str(row.id))
+            )
+            for row in queue.rows
+        ]
         with patch(
             "app.services.agent_runner.agent_run_repo.list_approvals_for_run",
             new=AsyncMock(return_value=list(rows)),
         ):
             decided, plan = await service._decisions(
-                _ctx(), run=MagicMock(id=uuid4(), user_id=None), state=state
+                ctx, run=MagicMock(id=uuid4(), user_id=None), state=state
             )
         stash = DelegationStash(
             resuming=plan.delegations,
@@ -277,6 +294,7 @@ async def _approve_until_it_answers(
             run_id=uuid4(),
             decided=decided,
             continuing=dict(plan.continuing) if continuing else {},
+            carded=plan.carded,
         )
         result = await _parent(
             delegate, stash, filing, gate_task=gate_task, task_call_id=task_call_id
@@ -417,6 +435,7 @@ async def test_the_runner_hands_its_channel_the_delegations_it_resumed(
     speech_run: SpeechRun,
 ) -> None:
     state = speech_run
+    stopped = uuid4()
     await state.service._assemble(
         state.ctx,
         agent=state.agent,
@@ -432,10 +451,13 @@ async def test_the_runner_hands_its_channel_the_delegations_it_resumed(
         already_spent={},
         already_started={"task-call-1": None, "task-call-2": None},
         already_continuing={"task-call-1": None, "task-call-2": "delegate-A"},
+        already_stopped_plans=[stopped],
     )
 
     channel = state.factory.call_args.kwargs["request_approval"]
     assert channel.continuing == {"task-call-1": None, "task-call-2": "delegate-A"}
+    # A plan a step of which failed before the park still covers nothing.
+    assert channel.stopped_plans == {stopped}
 
 
 class TestTheChannelContinuesOnlyWhatItWasTold:
@@ -449,15 +471,22 @@ class TestTheChannelContinuesOnlyWhatItWasTold:
             tool_args={"subagent_type": SPECIALIST, "description": "the weather in Krakow"},
         )
 
-    async def test_a_continued_delegation_runs_with_its_own_arguments_once(self):
+    @pytest.mark.parametrize("carded", [True, False])
+    async def test_a_continued_delegation_runs_with_its_own_arguments_once(self, carded: bool):
+        """Named on a card only when somebody approved the delegation on its own card:
+        one a remembered approval let through stays as private as it ran."""
         channel = ApprovalChannel(
-            organization_id=uuid4(), agent_id=uuid4(), run_id=uuid4(), continuing={"call-1": None}
+            organization_id=uuid4(),
+            agent_id=uuid4(),
+            run_id=uuid4(),
+            continuing={"call-1": None},
+            carded=frozenset({"call-1"}) if carded else frozenset(),
         )
 
         first = await channel(self._asking("call-1"))
         again = await channel(self._asking("call-1"))
 
-        assert first == ApprovalGranted(self._asking("call-1").tool_args)
+        assert first == ApprovalGranted(self._asking("call-1").tool_args, on_card=carded)
         # A second call under the same id is a new act and parks like any other.
         assert isinstance(again, ApprovalPending)
         assert [parked.tool_call_id for parked in channel.requested] == ["call-1"]

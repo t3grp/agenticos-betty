@@ -19,6 +19,7 @@ from app.workflows.graph.validate import validate_graph
 from app.workflows.nodes.core_input._handler import (
     STATIC_PORTS,
     TriggerInputConfig,
+    effective_input_schema,
     input_problems,
     ports_for,
 )
@@ -56,12 +57,36 @@ class TestTheConfig:
             ([{"name": "plan", "type": "choice", "options": ["a", "a"]}], "each option once"),
             ([{"name": "email", "type": "text", "options": ["a"]}], "Only a choice"),
             ([{"name": "a", "type": "text"}, {"name": "a", "type": "date"}], "same name"),
+            ([{"name": "doc", "type": "file", "from_link": "prefill"}], "cannot be supplied"),
+            ([{"name": "utm", "type": "text", "from_link": "hidden"}], "cannot be required"),
+            ([{"name": "utm", "type": "text", "from_link": "always"}], "from_link"),
         ],
-        ids=["bad-name", "reserved", "no-options", "blank", "twice", "not-a-choice", "dupe"],
+        ids=[
+            "bad-name",
+            "reserved",
+            "no-options",
+            "blank",
+            "twice",
+            "not-a-choice",
+            "dupe",
+            "file-from-link",
+            "hidden-required",
+            "unknown-from-link",
+        ],
     )
     def test_a_field_that_could_not_be_asked_for_is_refused(self, fields, says):
         with pytest.raises(ValidationError, match=says):
             _config(fields)
+
+    def test_a_field_ignores_the_link_unless_it_says_otherwise(self):
+        assert all(field.from_link == "never" for field in _config().fields)
+        config = _config(
+            [
+                {"name": "offer", "type": "text", "from_link": "prefill"},
+                {"name": "result", "type": "text", "required": False, "from_link": "hidden"},
+            ]
+        )
+        assert [field.from_link for field in config.fields] == ["prefill", "hidden"]
 
 
 class TestTheRunsInput:
@@ -275,3 +300,52 @@ class TestPublish:
                 ),
             )
         assert "not compatible" in str(refused.value.details)
+
+
+class TestFileFields:
+    """`file` and `files` fields take references an App task stages (#3712)."""
+
+    @staticmethod
+    def _ref() -> dict[str, Any]:
+        return {
+            "kind": "file",
+            "file_id": str(uuid4()),
+            "content_type": "application/pdf",
+            "byte_size": 8,
+        }
+
+    def test_a_file_field_takes_a_reference_and_files_take_one_to_twenty(self) -> None:
+        config = TriggerInputConfig.model_validate(
+            {
+                "fields": [
+                    {"name": "source", "type": "file"},
+                    {"name": "references", "type": "files", "required": False},
+                ]
+            }
+        )
+        assert input_problems(config, {"source": self._ref()}) == []
+        assert input_problems(config, {"source": self._ref(), "references": [self._ref()]}) == []
+        assert [p["field"] for p in input_problems(config, {"source": "spec.pdf"})] == ["source"]
+        too_many = {"source": self._ref(), "references": [self._ref() for _ in range(21)]}
+        assert [p["field"] for p in input_problems(config, too_many)] == ["references"]
+        assert input_problems(config, {"source": self._ref(), "references": []}) != []
+
+    def test_the_published_contract_describes_a_file_reference(self) -> None:
+        schema = effective_input_schema(
+            TriggerInputConfig.model_validate(
+                {"fields": [{"name": "source", "type": "file"}, {"name": "refs", "type": "files"}]}
+            )
+        )
+        properties = schema["properties"]
+        assert isinstance(properties, dict)
+        source, refs = properties["source"], properties["refs"]
+        assert isinstance(source, dict) and isinstance(refs, dict)
+        assert source["required"] == ["kind", "file_id", "content_type", "byte_size"]
+        assert source["additionalProperties"] is False
+        items = refs["items"]
+        assert isinstance(items, dict) and items["required"] == source["required"]
+        assert (refs["type"], refs["minItems"], refs["maxItems"]) == ("array", 1, 20)
+
+    def test_a_public_form_cannot_ask_for_files(self) -> None:
+        with pytest.raises(ValidationError, match="cannot ask for files"):
+            FormTriggerConfig.model_validate({"fields": [{"name": "cv", "type": "file"}]})

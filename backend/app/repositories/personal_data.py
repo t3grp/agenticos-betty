@@ -97,14 +97,17 @@ from app.db.models.notification_route import NotificationRoute
 from app.db.models.oauth import OAuthGrant
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.outcome import Outcome
+from app.db.models.overview import OverviewGroup
 from app.db.models.personal_context import PersonalContextCache
 from app.db.models.personal_model_generation import PersonalModelGeneration
 from app.db.models.personal_model_key import PersonalModelKey
 from app.db.models.project_tracking import ProjectTracking
+from app.db.models.record_comment import RecordComment
 from app.db.models.routine_delivery import RoutineDelivery
 from app.db.models.routine_device_wait import RoutineDeviceWait
 from app.db.models.routine_health import RoutineHealthObservation
 from app.db.models.run_manifest import RunManifest
+from app.db.models.run_outcome import RunOutcomeReport
 from app.db.models.session import Session
 from app.db.models.skill_check import SkillCheck
 from app.db.models.skill_improvement import SkillImprovementIteration, SkillImprovementRun
@@ -115,6 +118,7 @@ from app.db.models.task_board import TaskBoard
 from app.db.models.telephony import PhoneCall, PhoneContact
 from app.db.models.user import User
 from app.db.models.user_slash_command import UserSlashCommand
+from app.db.models.user_status import UserStatus
 from app.db.models.virtual_table import (
     VirtualTable,
     VirtualTableRecord,
@@ -123,10 +127,11 @@ from app.db.models.virtual_table import (
 )
 from app.db.models.watch import Watch
 from app.repositories import memory_claim as memory_claim_repo
+from app.repositories import run_outcome as run_outcome_repo
 
 
 async def conversations_of(db: AsyncSession, user_id: UUID) -> list[Conversation]:
-    """The threads this person started, and the project chats they typed in, newest first.
+    """The threads started and shared chats or rooms written in by this person.
 
     A project's chat is several people's, so whoever started it is not the only
     one with turns there: typing in one makes it part of this person's export
@@ -143,7 +148,9 @@ async def conversations_of(db: AsyncSession, user_id: UUID) -> list[Conversation
         .where(
             or_(
                 Conversation.user_id == user_id,
-                and_(Conversation.project_id.is_not(None), typed_in),
+                and_(
+                    or_(Conversation.project_id.is_not(None), Conversation.kind == "room"), typed_in
+                ),
             )
         )
         .order_by(Conversation.created_at.desc())
@@ -151,12 +158,16 @@ async def conversations_of(db: AsyncSession, user_id: UUID) -> list[Conversation
     return list(result.scalars().all())
 
 
+def _exportable_message(user_id: UUID) -> ColumnElement[bool]:
+    return or_(Conversation.kind != "room", Message.author_user_id == user_id)
+
+
 async def messages_in(
     db: AsyncSession, conversation_ids: list[UUID], *, user_id: UUID
 ) -> list[Message]:
     """This person's turns of those threads, in the order they happened.
 
-    Outside a project, every turn: a thread's answers are part of what the
+    A room exports only what they wrote. Outside a project or room, every turn: a thread's answers are part of what the
     person is asking to see, and a transcript with every second turn removed
     answers nothing. In a project's chat the other members' turns are theirs,
     not this person's, so it holds what this person typed and the turns that
@@ -167,7 +178,10 @@ async def messages_in(
     result = await db.execute(
         select(Message, Conversation.project_id)
         .join(Conversation, Conversation.id == Message.conversation_id)
-        .where(Message.conversation_id.in_(conversation_ids))
+        .where(
+            Message.conversation_id.in_(conversation_ids),
+            _exportable_message(user_id),
+        )
         .order_by(Message.conversation_id, Message.ordinal)
     )
     kept: list[Message] = []
@@ -485,7 +499,7 @@ async def claims_about(db: AsyncSession, owner_key: str) -> list[MemoryClaim]:
 
 
 async def identities_of(db: AsyncSession, user_id: UUID) -> list[ChannelIdentity]:
-    """Their Slack, Telegram and Mattermost accounts, as this deployment knows them."""
+    """Their Slack, Telegram, Mattermost, Teams, Discord and WhatsApp accounts, as this deployment knows them."""
     result = await db.execute(select(ChannelIdentity).where(ChannelIdentity.user_id == user_id))
     return list(result.scalars().all())
 
@@ -497,6 +511,12 @@ async def slash_commands_of(db: AsyncSession, user_id: UUID) -> list[UserSlashCo
 
 async def dashboard_layouts_of(db: AsyncSession, user_id: UUID) -> list[DashboardLayout]:
     result = await db.execute(select(DashboardLayout).where(DashboardLayout.user_id == user_id))
+    return list(result.scalars().all())
+
+
+async def statuses_of(db: AsyncSession, user_id: UUID) -> list[UserStatus]:
+    """The Focus or Away they set, one per organization, ended ones included."""
+    result = await db.execute(select(UserStatus).where(UserStatus.user_id == user_id))
     return list(result.scalars().all())
 
 
@@ -542,6 +562,12 @@ async def suggestions_for(db: AsyncSession, user_id: UUID) -> list[Suggestion]:
 async def watches_of(db: AsyncSession, user_id: UUID) -> list[Watch]:
     """What they asked the platform to watch in their connections, in their own words (#2301)."""
     result = await db.execute(select(Watch).where(Watch.user_id == user_id))
+    return list(result.scalars().all())
+
+
+async def overview_groups_of(db: AsyncSession, user_id: UUID) -> list[OverviewGroup]:
+    """The groups a model sorted their chats into, named from the chats' own titles."""
+    result = await db.execute(select(OverviewGroup).where(OverviewGroup.user_id == user_id))
     return list(result.scalars().all())
 
 
@@ -632,7 +658,13 @@ async def purge_identities_of(db: AsyncSession, user_id: UUID) -> int:
         sa_delete(BackgroundJob).where(
             or_(
                 and_(
-                    BackgroundJob.kind.in_(("process-channel-message", "process-channel-control")),
+                    BackgroundJob.kind.in_(
+                        (
+                            "process-channel-message",
+                            "process-channel-control",
+                            "process-channel-press",
+                        )
+                    ),
                     authored,
                 ),
                 and_(BackgroundJob.kind == "deliver-channel-reply", own_run),
@@ -711,6 +743,64 @@ async def unlink_dataset_cases_of(db: AsyncSession, user_id: UUID) -> int:
     )
     await db.flush()
     return result.rowcount or 0  # ty: ignore[missing-attribute]
+
+
+FORMER_MEMBER_SOURCE: dict[str, str | bool | None] = {
+    "kind": "user",
+    "id": None,
+    "name": "Former member",
+    "slug": None,
+    "has_avatar": False,
+    "avatar_color": None,
+}
+"""What a table write or comment of a deleted account says wrote it."""
+
+_NOT_THIS_PERSON = "$[*] ? (@.id != $person)"
+
+
+async def forget_table_authorship_of(db: AsyncSession, user_id: UUID) -> int:
+    """Stop naming this person as who wrote a record, a change or a comment, in every organization.
+
+    Records, their history and comments keep the person's name in the source that
+    wrote them, which no foreign key clears. Each becomes a former member's, and a
+    comment stops listing them among the people it named. What they wrote stays:
+    it is the organization's record of its own work.
+
+    Returns:
+        How many rows stopped naming them.
+    """
+    person = {"kind": "user", "id": str(user_id)}
+    forgotten = 0
+    for statement in (
+        update(VirtualTableRecord)
+        .where(VirtualTableRecord.created_source.contains(person))
+        .values(created_source=FORMER_MEMBER_SOURCE),
+        update(VirtualTableRecord)
+        .where(VirtualTableRecord.updated_source.contains(person))
+        .values(updated_source=FORMER_MEMBER_SOURCE),
+        update(VirtualTableRecordHistory)
+        .where(VirtualTableRecordHistory.source.contains(person))
+        .values(source=FORMER_MEMBER_SOURCE),
+        update(RecordComment)
+        .where(RecordComment.source.contains(person))
+        .values(source=FORMER_MEMBER_SOURCE),
+    ):
+        result = await db.execute(statement.execution_options(synchronize_session=False))
+        forgotten += result.rowcount or 0  # ty: ignore[missing-attribute]
+    named = await db.execute(
+        update(RecordComment)
+        .where(RecordComment.mentions.contains([{"id": str(user_id)}]))
+        .values(
+            mentions=func.jsonb_path_query_array(
+                RecordComment.mentions,
+                cast(_NOT_THIS_PERSON, JSONPATH),
+                func.jsonb_build_object("person", str(user_id)),
+            )
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await db.flush()
+    return forgotten + (named.rowcount or 0)  # ty: ignore[missing-attribute]
 
 
 async def delete_case_proposals_of(db: AsyncSession, user_id: UUID) -> int:
@@ -1113,7 +1203,8 @@ async def comments_of(db: AsyncSession, user_id: UUID) -> dict[UUID, list[str]]:
 
     Their words reach other people's runs this way: a case keeps a rated-down
     answer's comment as its note, and the authoring assistant quotes the
-    comments of the runs it reads as evidence.
+    comments of the runs it reads as evidence. A `bad` outcome they reported with
+    a note travels the same way, in the words those readers quote.
     """
     result = await db.execute(
         select(Message.run_id, MessageRating.comment)
@@ -1140,6 +1231,16 @@ async def comments_of(db: AsyncSession, user_id: UUID) -> dict[UUID, list[str]]:
     for run_id, note in reviewed.tuples():
         assert run_id is not None and note is not None
         comments[run_id].append(note)
+    outcomes = await db.execute(
+        select(RunOutcomeReport.run_id, run_outcome_repo.bad_comment()).where(
+            RunOutcomeReport.reported_by_user_id == user_id,
+            RunOutcomeReport.verdict == "bad",
+            RunOutcomeReport.note.is_not(None),
+            RunOutcomeReport.note != "",
+        )
+    )
+    for run_id, comment in outcomes.tuples():
+        comments[run_id].append(comment)
     return dict(comments)
 
 
@@ -1730,7 +1831,7 @@ async def attachment_paths_in(db: AsyncSession, conversation_id: UUID) -> list[s
     return [path for path in result.scalars().all() if path]
 
 
-async def export_size(db: AsyncSession, conversation_ids: list[UUID]) -> int:
+async def export_size(db: AsyncSession, conversation_ids: list[UUID], *, user_id: UUID) -> int:
     """How many characters of message content one export would carry.
 
     The export is assembled in memory and serialized in one response, and
@@ -1742,9 +1843,9 @@ async def export_size(db: AsyncSession, conversation_ids: list[UUID]) -> int:
     if not conversation_ids:
         return 0
     total = await db.scalar(
-        select(func.coalesce(func.sum(func.length(Message.content)), 0)).where(
-            Message.conversation_id.in_(conversation_ids)
-        )
+        select(func.coalesce(func.sum(func.length(Message.content)), 0))
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Message.conversation_id.in_(conversation_ids), _exportable_message(user_id))
     )
     return int(total or 0)
 
@@ -1979,8 +2080,6 @@ async def routine_source_export_size(db: AsyncSession, user_id: UUID) -> int:
     size = await db.scalar(
         select(
             func.coalesce(func.sum(func.length(cast(AgentTrigger.approved_sources, Text))), 0)
-            + func.coalesce(func.sum(func.length(cast(AgentTrigger.action_consents, Text))), 0)
-            + func.coalesce(func.sum(func.length(cast(AgentTrigger.tool_settings, Text))), 0)
             + func.count(AgentTrigger.id) * 1024
         ).where(AgentTrigger.created_by_user_id == user_id)
     )
@@ -1992,7 +2091,7 @@ async def purge_routine_authority(db: AsyncSession, user_id: UUID) -> None:
     await db.execute(
         sql_update(AgentTrigger)
         .where(AgentTrigger.created_by_user_id == user_id)
-        .values(approved_sources=None, action_consents=[], tool_settings=[])
+        .values(approved_sources=None)
     )
     await db.execute(
         sql_update(AgentRun).where(AgentRun.user_id == user_id).values(routine_policy=None)

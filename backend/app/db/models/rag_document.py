@@ -4,7 +4,18 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -28,6 +39,30 @@ class DocumentStatus(enum.StrEnum):
     PROCESSING = "processing"
     DONE = "done"
     ERROR = "error"
+
+
+class ParseState(enum.StrEnum):
+    """Where a stored original's preview parse is: parsed without being indexed.
+
+    Null on a row nobody asked to preview. A preview writes the parsed-text
+    snapshot (`parsed_content_path`) and leaves the row `STORED`; indexing it is
+    a separate, explicit step.
+    """
+
+    PARSING = "parsing"
+    PARSED = "parsed"
+    FAILED = "failed"
+
+
+class EditionDecision(enum.StrEnum):
+    """Who placed a file among the editions of a document.
+
+    `PERSON` on a file in no group means somebody looked at it and said that it
+    is not an edition of anything, so a name pattern leaves it alone.
+    """
+
+    PERSON = "person"
+    PATTERN = "pattern"
 
 
 class RAGDocument(TimestampMixin, Base):
@@ -74,12 +109,30 @@ class RAGDocument(TimestampMixin, Base):
         CheckConstraint(
             "writer_kind IN ('document', 'operator', 'legacy_unknown')", name="writer_kind"
         ),
+        CheckConstraint(
+            "document_group_id IS NULL OR "
+            "(edition_label IS NOT NULL AND edition_position IS NOT NULL)",
+            name="grouped_has_edition",
+        ),
+        CheckConstraint("edition_decided_by IN ('person', 'pattern')", name="edition_decided_by"),
         Index("rag_documents_source_path_idx", "source_path", postgresql_using="hash"),
+        # What every search asks: the grouped files of the bases it reads.
+        Index(
+            "rag_documents_grouped_idx",
+            "knowledge_base_id",
+            "document_group_id",
+            postgresql_where=text("document_group_id IS NOT NULL"),
+        ),
     )
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=DocumentStatus.PROCESSING
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    parse_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Which `parse-document` job the current preview parse is: written when a parse
+    # starts and required to settle it, so a job a retry has replaced cannot end
+    # the parse that replaced it.
+    parse_dispatch: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     vector_document_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # A collection's configuration changes; a document does not get re-parsed
@@ -100,12 +153,24 @@ class RAGDocument(TimestampMixin, Base):
     parser_task: Mapped[dict[str, object] | None] = mapped_column(
         JSONB(none_as_null=True), nullable=True
     )
+    # Problems that did not fail the ingest, as `IngestionWarnings`: how many
+    # pictures could not be described. Null when there are none; written by every
+    # completion and cleared by a retry.
+    ingestion_warnings: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     # The model that described the images in this document, as `provider:model`.
     # Null means none did - either the configuration had image description off,
     # or the document predates this column. Stored resolved rather than as the
     # profile id, because a profile can be edited or deleted and what read this
     # document must not change when it is.
     image_description_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The pictures the last preview parse found, as `PictureRecord`s: where each is
+    # drawn and what the model said. Null until a preview parse completes, and
+    # cleared when another starts. Read by the upload preview only.
+    parse_pictures: Mapped[list[dict[str, object]] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     # The embedding model this document's vectors were produced by, copied from
     # the collection at ingestion.
     embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -164,4 +229,21 @@ class RAGDocument(TimestampMixin, Base):
     # settlement whose passed attempt no longer matches this column.
     ingestion_attempt: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
+    )
+    # Which document this file is an edition of, and where in its order. Null for
+    # a file in no group, which is always searched. A label and a position left
+    # behind by a deleted group mean nothing.
+    document_group_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("rag_document_groups.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    edition_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    edition_position: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # An `EditionDecision`, null while nobody and no pattern has placed the file.
+    edition_decided_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # It says what another file at its place says, which is searched instead.
+    edition_is_duplicate: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )

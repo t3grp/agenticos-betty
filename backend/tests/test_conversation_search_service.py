@@ -10,6 +10,7 @@ refuses has already told the model the thread exists; and a transcript that name
 the thread's owner on a turn a colleague typed puts words in somebody's mouth.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -72,6 +73,22 @@ def db(monkeypatch) -> MagicMock:
 
 
 class TestWhatMayBeReached:
+    async def test_no_message_sources_needs_no_channel_membership_check(self, db):
+        assert (
+            await service.readable_message_conversations(
+                db, message_ids=set(), organization_id=ORG, user_id=PERSON
+            )
+            == {}
+        )
+        service.channel_membership.confirmed_participant_threads.assert_not_awaited()
+
+    async def test_destination_check_reads_the_organizations_conversation(self, db, monkeypatch):
+        shared = AsyncMock(return_value=True)
+        monkeypatch.setattr(search_repo, "destination_is_shared", shared)
+
+        assert await service.destination_is_shared(organization_id=ORG, conversation_id=THREAD)
+        shared.assert_awaited_once_with(db, organization_id=ORG, conversation_id=THREAD)
+
     async def test_the_search_confirms_channel_membership_before_it_queries(self, db, monkeypatch):
         """Having spoken in a channel is a claim, not access: somebody removed from
         it kept reading everything said afterwards until the claim was checked
@@ -348,3 +365,69 @@ class TestSearching:
         assert found[0].thread_root_message_id == ROOT_MESSAGE
         assert found[0].matched_at == AT
         assert search_repo.search.await_args.kwargs["literal"] is True
+
+    async def test_a_slow_search_times_out_and_unwinds_its_session(self, db, monkeypatch):
+        """#339: result limits bound the answer, not the wait. A query that
+        outlives the deadline is cancelled, the session context exits - the
+        rollback/close cleanup - and the caller gets a clear timeout rather
+        than holding a pooled connection without limit."""
+        cleaned_up = []
+        cancelled = []
+
+        @asynccontextmanager
+        async def _context():
+            try:
+                yield db
+            finally:
+                cleaned_up.append(True)
+
+        async def _slow_search(*args, **kwargs):
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                cancelled.append(True)
+                raise
+
+        monkeypatch.setattr(service, "get_db_context", _context)
+        monkeypatch.setattr(service, "SEARCH_TIMEOUT_SECONDS", 0.01)
+        monkeypatch.setattr(search_repo, "readable_by", MagicMock())
+        monkeypatch.setattr(search_repo, "search", _slow_search)
+
+        with pytest.raises(service.ConversationSearchTimeoutError) as raised:
+            await service.search(query="slow", organization_id=ORG, user_id=PERSON, limit=5)
+
+        assert raised.value.status_code == 503
+        assert raised.value.code == "CONVERSATION_SEARCH_TIMEOUT"
+        assert raised.value.details == {"timeout_seconds": 0.01}
+        assert cancelled == [True]
+        assert cleaned_up == [True]
+
+    async def test_a_callers_cancellation_is_not_a_search_timeout(self, db, monkeypatch):
+        """Only the deadline's own expiry becomes the timeout error. A caller
+        that cancels - a disconnected request, a stopped run - still sees
+        cancellation, and the session still unwinds."""
+        cleaned_up = []
+
+        @asynccontextmanager
+        async def _context():
+            try:
+                yield db
+            finally:
+                cleaned_up.append(True)
+
+        async def _slow_search(*args, **kwargs):
+            await asyncio.sleep(60)
+
+        monkeypatch.setattr(service, "get_db_context", _context)
+        monkeypatch.setattr(search_repo, "readable_by", MagicMock())
+        monkeypatch.setattr(search_repo, "search", _slow_search)
+
+        task = asyncio.create_task(
+            service.search(query="slow", organization_id=ORG, user_id=PERSON, limit=5)
+        )
+        await asyncio.sleep(0.01)
+        task.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert cleaned_up == [True]

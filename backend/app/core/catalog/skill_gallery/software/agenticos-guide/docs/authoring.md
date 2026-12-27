@@ -31,6 +31,12 @@ In Agent Builder, **Build** contains the configuration and **Test** opens the in
 
 ## What it reads { #what-it-reads }
 
+An assistant can draw on several [rooms](https://os.t3.group/help/console/#rooms) in one request. To read a stored report or decide on a suggestion, you need to belong to every room it used, including rooms the suggestion does not quote. This also applies to skills and context files. Leaving a room removes access to these results.
+
+If a search uses training examples from a room, the same rule covers the variants it generates, their explanations and any edits you select. People outside the room can still see scores and progress.
+
+When you test a suggested change, its instructions stay private even if the questions are public. To open the evaluation, you need to belong to every room used to prepare the change. To see the answer and how it was judged, you also need access to the rooms the question came from.
+
 What the assistant reads is gathered for it, from the last 30
 days of the agent's runs:
 
@@ -38,7 +44,9 @@ days of the agent's runs:
 - runs that failed, hit a budget or were blocked by a guardrail;
 - answers rated up, as the contrast.
 
-An unrated run that succeeded says nothing either way and is not read. Neither is
+A [later outcome](#outcomes) counts as a rating: a `bad` one with the answers
+rated down, its label and note read as their comment, a `good` one as the
+contrast. An unrated run that succeeded says nothing either way and is not read. Neither is
 a test from the Builder's test panel, nor a delegate's run.
 
 The built-in assistant has no tools. A helper agent picked in its place may bind
@@ -54,6 +62,24 @@ When there is more to read than fits one request, the runs are read in groups
 first and the suggestions are written from what each group showed.
 
 If an evidence source account is erased while the model is working, the entire generated result is discarded, including summaries, proposed bodies and the helper's recorded model input/output. The request fails with an explanation so it can be started again using current evidence. Already incurred costs remain recorded.
+
+### Outcomes reported later { #outcomes }
+
+Whether an answer worked is often known only after the run: the customer
+replied, the deal closed, the email bounced. Report it with
+`POST /runs/{run_id}/outcomes` - a `label` such as `deal_won`, a `verdict` of
+`good`, `bad` or `neutral`, and optionally a `value`, a `note` and when it
+happened - or let an agent report it with the platform tool
+`report_run_outcome`. Both need `runs:view` and `agents:run`, so a read-only key
+cannot write evidence, and a run still going is refused. Reporting the same label
+again replaces it, so a retrying system does not count twice; a run holds at most
+20 labels.
+
+A `bad` outcome is then read here, and a case kept from that answer with **Add
+to dataset** takes it as its note when nobody commented on the answer; evals of
+that dataset measure against it. The run's detail in Activity lists its
+outcomes. A note is the reporter's words: their data export lists it, and
+erasing them clears it wherever it was copied.
 
 ### Every quote is checked { #every-quote-is-checked }
 
@@ -208,9 +234,9 @@ capability or MCP server it refers to, never an identifier.
 | Model | Change the model profile |
 | Model settings | Set temperature, top-p, max tokens, timeout or parallel tool calls |
 | Step limit | Set `max_steps` |
-| Capabilities | Add or remove one, or change its settings - only where the settings are about quality alone, such as how much knowledge to retrieve or when to compact; settings that reach a URL, a domain, a connection, a provider or personal data never change, and Subagents are never added or reconfigured. A capability whose tools reach beyond the deployment - the web, a browser or a desktop, a messaging channel or a phone, a mounted service, a sandbox, a workflow or another agent - is never added. A safeguard - Guardrails - can only be added: never removed or reconfigured, however the suggestion names it |
+| Capabilities | Add or remove one, or change its settings - only where the settings are about quality alone, such as how much knowledge to retrieve or when to compact; settings that reach a URL, a domain, a connection, a provider or personal data never change, and Subagents are never added or reconfigured. A capability whose tools reach beyond the deployment - the web, a browser or a desktop, a messaging channel or a phone, a mounted service, a native account such as Gmail or Teams, a sandbox, a workflow or another agent - is never added. A safeguard - Guardrails - can only be added: never removed or reconfigured, however the suggestion names it |
 | Approval | Make a capability or one of its tools ask first |
-| Specialists | Rewrite the description of an inline [specialist](https://vstorm-co.github.io/agenticos/reference/capabilities/#delegation) |
+| Specialists | Rewrite the description of an inline [specialist](https://os.t3.group/help/reference/capabilities/#delegation) |
 | Knowledge bases | Bind or unbind one |
 | Context files | Bind or unbind one |
 | MCP tools | Change which tools of a bound server the agent may call |
@@ -312,7 +338,7 @@ and are refused once it changed since, for a skill change as for a file.
 
 ## Describing a new agent { #describing-a-new-agent }
 
-The create dialog’s **Create with Architect** action opens the [Architect](https://vstorm-co.github.io/agenticos/console/#the-assistant) widget without sending a prompt or creating an agent. Describe what you need in that conversation; the Architect asks before creating an ordinary draft.
+The create dialog’s **Create with Architect** action opens the [Architect](https://os.t3.group/help/console/#the-assistant) widget without sending a prompt or creating an agent. Describe what you need in that conversation; the Architect asks before creating an ordinary draft. **Make an agent of this** and **Make a skill of this** under a chat turn, and the agent cards of suggestions and setup proposals, open the same conversation with their request written in and nothing sent.
 
 ## Cost and budget { #cost-and-budget }
 
@@ -525,7 +551,7 @@ The API answers any change to a finished session with `409`, except repeating th
 
 #### Asking the Architect { #asking-the-architect }
 
-The [Architect](https://vstorm-co.github.io/agenticos/console/#the-assistant) reads an agent's sessions, test runs and
+The [Architect](https://os.t3.group/help/console/#the-assistant) reads an agent's sessions, test runs and
 test questions, and explains a result in plain words: what an attempt fixed and
 broke, whether a change was confirmed by asking again, and how the held-out
 questions moved. It links the wizard rather than retelling it.
@@ -615,7 +641,7 @@ skill](skills.md#searching-variants-of-a-skill).
 
 The assistant can propose **Worth creating a skill** when a reusable procedure appears in at least three distinct evidence answers. Each supporting passage must occur in the answer itself; reader comments alone do not establish a repeated procedure. The card shows its name, description, full body, rationale and verified evidence. A check binds a temporary skill to the candidate only: no skill row or published version is created.
 
-**Accept** creates the private skill and binds it to the agent's draft in the same transaction. It requires `skills:edit` as well as edit access to the agent. Without creation permission the proposal remains readable and testable, but Accept explains why it is disabled. **Dismiss** creates nothing. **Undo** removes the binding and keeps the independent skill; accepting again reuses it only while its name and body still match. Skills contain written know-how and grant no tools. Additional tool access needs separate policy-checked proposals, with writing tools requiring approval.
+**Accept** creates the private skill and binds it to the agent's draft in the same transaction. It requires `skills:create` as well as edit access to the agent. Without creation permission the proposal remains readable and testable, but Accept explains why it is disabled. **Dismiss** creates nothing. **Undo** removes the binding and keeps the independent skill; accepting again reuses it only while its name and body still match. Skills contain written know-how and grant no tools. Additional tool access needs separate policy-checked proposals, with writing tools requiring approval.
 
 A procedure drawn from fewer than three distinct answers is not proposed as a suggestion. It waits in **To review**, under New skills, with its full text. **Dismiss** moves it to **Decided**, and Undo brings it back. **Create skill** opens a preview: the name, description and body can be edited, and a warning says how many answers it is based on. **Create skill** in the preview creates the skill in the library and binds it to the agent's draft, never to a published version. It needs the same permissions as Accept and makes no model call. A second click returns the skill already created.
 

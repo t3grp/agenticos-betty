@@ -7,6 +7,7 @@ import { InboxPage } from "./inbox-page";
 import type { ToolApproval } from "@/types/runs";
 import type { Suggestion } from "@/lib/suggestions-api";
 import type { WaitingChatQuestion } from "@/lib/chat-questions-api";
+import type { WaitingWorkflowQuestion, WorkflowApprovalRead } from "@/lib/workflows/types";
 
 /**
  * The inbox (#2301): what waits, narrowed by where it came from, and what was
@@ -55,7 +56,8 @@ const pending = vi.hoisted(() => ({
     | "context"
     | "content_hidden"
   >[],
-  steps: [] as { id: string; title: string; workflow_name: string }[],
+  steps: [] as (Pick<WorkflowApprovalRead, "id" | "title" | "workflow_name"> &
+    Partial<WorkflowApprovalRead>)[],
   count: 0,
   decidesAll: true,
   isLoading: false,
@@ -104,6 +106,19 @@ const questions = vi.hoisted(() => ({
   refetch: vi.fn(),
 }));
 vi.mock("@/hooks/use-waiting-chat-questions", () => ({ useWaitingChatQuestions: () => questions }));
+const workflowQuestions = vi.hoisted(() => ({
+  items: [] as WaitingWorkflowQuestion[],
+  count: 0,
+  error: null as Error | null,
+  isLoading: false,
+  hasNextPage: false,
+  isFetching: false,
+  fetchNextPage: vi.fn(),
+  refetch: vi.fn(),
+}));
+vi.mock("@/hooks/use-waiting-workflow-questions", () => ({
+  useWaitingWorkflowQuestions: () => workflowQuestions,
+}));
 vi.mock("@/components/assistant/your-suggestions", () => ({
   YourSuggestions: () => <section aria-label="Personal suggestion preferences" />,
 }));
@@ -118,6 +133,8 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.filter ? { filter: state.filter } : {}),
   useRouter: () => ({ push: state.push }),
   usePathname: () => "/inbox",
+  redirect: vi.fn(),
+  permanentRedirect: vi.fn(),
 }));
 vi.mock("@/components/dashboard/page-header", () => ({
   PageHeader: ({ title, actions }: { title: string; actions?: ReactNode }) => (
@@ -158,6 +175,14 @@ beforeEach(() => {
   questions.isFetching = false;
   questions.fetchNextPage.mockReset();
   questions.refetch.mockReset();
+  workflowQuestions.items = [];
+  workflowQuestions.count = 0;
+  workflowQuestions.error = null;
+  workflowQuestions.isLoading = false;
+  workflowQuestions.hasNextPage = false;
+  workflowQuestions.isFetching = false;
+  workflowQuestions.fetchNextPage.mockReset();
+  workflowQuestions.refetch.mockReset();
   state.open = [];
   state.loading = false;
   state.error = null;
@@ -209,6 +234,16 @@ describe("parked chat questions", () => {
     },
   );
 
+  it("shows all pending items in the chat sheet without inheriting the host filter", () => {
+    state.filter = "done";
+    state.open = [item("new")];
+    render(<InboxPage preview />);
+    expect(screen.getByRole("link", { name: /Open chat: Delivery/ })).toBeVisible();
+    expect(state.shown).toEqual(state.open);
+    expect(screen.queryByRole("heading", { name: "Inbox" })).toBeNull();
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
   it("does not show parked questions under the routine-results filter", () => {
     state.filter = "watches";
     render(<InboxPage />);
@@ -242,6 +277,78 @@ describe("parked chat questions", () => {
   });
 });
 
+describe("waiting workflow questions", () => {
+  beforeEach(() => {
+    const question: WaitingWorkflowQuestion = {
+      workflow_id: "order-workflow",
+      workflow_run_id: "order-run",
+      node_run_id: "scope-step",
+      workflow_name: "Order review",
+      node_name: "Confirm scope",
+      asked_at: "2026-11-22T12:00:00Z",
+    };
+    workflowQuestions.items = [
+      question,
+      { ...question, node_run_id: "format-step", node_name: "Choose format" },
+      { ...question, node_run_id: "other-step", node_name: null },
+    ];
+    workflowQuestions.count = 4;
+  });
+
+  it.each([null, "urgent"])("links each question to its own form in %s", (filter) => {
+    state.filter = filter;
+    questions.count = 2;
+    render(<InboxPage />);
+
+    const section = screen.getByRole("region", { name: "Workflow questions waiting for you" });
+    expect(
+      within(section).getByRole("link", { name: /Order review.*Confirm scope/ }),
+    ).toHaveAttribute(
+      "href",
+      "/workflows/order-workflow/runs/order-run#workflow-question-scope-step",
+    );
+    expect(
+      within(section).getByRole("link", { name: /Order review.*Choose format/ }),
+    ).toHaveAttribute(
+      "href",
+      "/workflows/order-workflow/runs/order-run#workflow-question-format-step",
+    );
+    expect(within(section).getByRole("link", { name: /Order review.*Agent step/ })).toBeVisible();
+    expect(screen.getByLabelText("6 waiting")).toBeVisible();
+  });
+
+  it.each(["watches", "suggestions", "done"])("hides workflow questions in %s", (filter) => {
+    state.filter = filter;
+    render(<InboxPage />);
+    expect(screen.queryByRole("region", { name: "Workflow questions waiting for you" })).toBeNull();
+  });
+
+  it("keeps available rows on a refresh failure and can request later pages", async () => {
+    workflowQuestions.hasNextPage = true;
+    workflowQuestions.isFetching = true;
+    workflowQuestions.error = new Error("offline");
+    const { rerender } = render(<InboxPage />);
+
+    expect(screen.getByText("Workflow questions could not be loaded.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show more questions" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(workflowQuestions.refetch).toHaveBeenCalledOnce();
+    workflowQuestions.error = null;
+    workflowQuestions.isFetching = false;
+    rerender(<InboxPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Show more questions" }));
+    expect(workflowQuestions.fetchNextPage).toHaveBeenCalledOnce();
+  });
+
+  it("waits for workflow questions before presenting the empty inbox", () => {
+    workflowQuestions.items = [];
+    workflowQuestions.count = 0;
+    workflowQuestions.isLoading = true;
+    render(<InboxPage />);
+    expect(screen.queryByText("Nothing waits here")).toBeNull();
+  });
+});
+
 describe("InboxPage", () => {
   it("filters the phone inbox through its accessible picker", async () => {
     const media = vi.spyOn(window, "matchMedia").mockReturnValue({
@@ -260,6 +367,7 @@ describe("InboxPage", () => {
     render(<InboxPage />);
 
     const filter = screen.getByRole("combobox", { name: "Show" });
+    expect(screen.queryByText("2 waiting")).not.toBeInTheDocument();
     await userEvent.click(filter);
     await userEvent.click(screen.getByRole("option", { name: "Urgent" }));
     expect(filter).toHaveTextContent("Urgent");
@@ -440,6 +548,11 @@ describe("approvals waiting on the reader", () => {
     render(<InboxPage />);
 
     const section = screen.getByRole("region", { name: "Needs you" });
+    expect(section.querySelector("ul")).toHaveClass(
+      "[&>li]:rounded-xl",
+      "[&>li]:border",
+      "[&>li]:bg-card",
+    );
     expect(section).toHaveTextContent("Send the refund?");
     expect(section).toHaveTextContent("Refunds");
     expect(section).toHaveTextContent("Confirm the delivery date");
@@ -539,6 +652,34 @@ describe("approvals waiting on the reader", () => {
     });
     expect(decideTool).toHaveBeenCalledWith({ id: "t1", approved: false });
     expect(state.push).toHaveBeenCalledWith("/runs?tab=approvals&run=run-1");
+  });
+
+  it("opens a workflow proposal from the inbox without putting the document in the list", async () => {
+    pending.steps = [
+      {
+        id: "s1",
+        title: "Send the refund?",
+        workflow_name: "Refunds",
+        proposal: "# Refund policy",
+        proposal_format: "markdown",
+      },
+    ];
+    render(<InboxPage />);
+
+    const section = screen.getByRole("region", { name: "Needs you" });
+    expect(section).toHaveTextContent("Confirm the delivery date");
+    expect(section).not.toHaveTextContent("Refund policy");
+    await userEvent.click(within(section).getByRole("button", { name: "Review proposal" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Send the refund?" });
+    expect(await within(dialog).findByRole("heading", { name: "Refund policy" })).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    expect(decideStep).toHaveBeenCalledWith({
+      id: "s1",
+      approved: true,
+      final: undefined,
+      choice: undefined,
+    });
   });
 
   it("leads approvals with the action and keeps request JSON behind Details", () => {

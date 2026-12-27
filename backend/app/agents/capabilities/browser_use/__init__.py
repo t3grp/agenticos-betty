@@ -1,7 +1,7 @@
 """A real web browser the agent works step by step, on the run's own model."""
 
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, Field, JsonValue, field_validator
@@ -39,6 +39,7 @@ from app.core.secret_kinds import (
 __all__ = [
     "BROWSER_CAPABILITY_ID",
     "BROWSER_STEP_MODEL_RESOURCE",
+    "RUN_TIME_ZONE_RESOURCE",
     "WebBrowser",
     "WebBrowserConfig",
     "connection_problems",
@@ -51,6 +52,11 @@ BROWSER_STEP_MODEL_RESOURCE = "browser_step_model"
 """The built model `browse_web` asks for each step, resolved by the runner from
 `step_model_profile_id` - building one needs the database and the vault, which a
 capability builder does not have."""
+
+RUN_TIME_ZONE_RESOURCE = "run_time_zone"
+"""The IANA zone the run keeps (`prompt_variables.run_time_zone`): the person's,
+unless the agent names one. What the browser reports when `timezone` is left empty,
+so a page's clock agrees with the sandbox's and with the person's own."""
 
 _DEFAULT_CDP_PORT = 9222
 """Chromium's own default debugging port, which is what a suggestion should guess."""
@@ -267,7 +273,8 @@ class WebBrowserConfig(BaseModel):
         default=None,
         description=(
             "An IANA time zone such as Europe/Warsaw. Set it to match the proxy's "
-            "region: a browser whose clock and address disagree reads as a bot."
+            "region: a browser whose clock and address disagree reads as a bot. "
+            "Empty: the person's own zone, or the deployment's."
         ),
         json_schema_extra={"x-advanced": True, "x-placeholder": "Europe/Warsaw"},
     )
@@ -323,6 +330,29 @@ class WebBrowserConfig(BaseModel):
         return value
 
 
+_HOSTED_URL_MAX_LENGTH = 8192
+_HOSTED_QUERY_MAX_FIELDS = 128
+
+
+def _hosted_address_problem(url: str, key_param: str) -> str | None:
+    if len(url) > _HOSTED_URL_MAX_LENGTH:
+        return "The hosted browser's address is too long"
+    if (problem := address_problem(url, kind="hosted")) is not None:
+        return f"The hosted browser's address cannot be used: {problem}"
+    try:
+        query = parse_qs(
+            urlsplit(url).query, keep_blank_values=True, max_num_fields=_HOSTED_QUERY_MAX_FIELDS
+        )
+    except ValueError:
+        return "The hosted browser's address has too many query parameters"
+    if key_param in query:
+        return (
+            f"Take {key_param} out of the hosted browser's address: "
+            "save its value as the binding's key, and each browse adds it back"
+        )
+    return None
+
+
 def connection_problems(config: WebBrowserConfig, *, has_secret: bool) -> list[str]:
     """What is wrong with how this binding says its browses reach the web.
 
@@ -356,8 +386,8 @@ def connection_problems(config: WebBrowserConfig, *, has_secret: bool) -> list[s
     if config.connection == "hosted":
         if not config.hosted_url:
             problems.append("Say where the hosted browser is")
-        elif (problem := address_problem(config.hosted_url, kind="hosted")) is not None:
-            problems.append(f"The hosted browser's address cannot be used: {problem}")
+        elif problem := _hosted_address_problem(config.hosted_url, config.hosted_key_param):
+            problems.append(problem)
     if (problem := timezone_problem(config.timezone)) is not None:
         problems.append(problem)
     return problems
@@ -581,6 +611,7 @@ def _build(ctx: CapabilityBuildContext) -> AbstractCapability[object]:
     )
     local_session = ctx.resources.get("local_browser_session")
     retained = ctx.resources.get("conversation_browser")
+    run_zone = ctx.resources.get(RUN_TIME_ZONE_RESOURCE)
     native_local = (
         config.prefer_native_browser
         and not config.vision
@@ -616,7 +647,16 @@ def _build(ctx: CapabilityBuildContext) -> AbstractCapability[object]:
             proxy_url=config.proxy_url,
             hosted_url=config.hosted_url,
             hosted_key_param=config.hosted_key_param,
-            timezone=config.timezone,
+            # The agent's own setting wins. Otherwise the run's zone, except in the
+            # person's own browser, which already keeps their clock.
+            timezone=config.timezone
+            or (
+                run_zone
+                if isinstance(run_zone, str)
+                and config.connection != "local"
+                and not isinstance(local_session, UUID)
+                else None
+            ),
             locale=config.locale,
             credential=credential,
         ),

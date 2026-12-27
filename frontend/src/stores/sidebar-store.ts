@@ -6,6 +6,8 @@ import { persist } from "zustand/middleware";
 interface SidebarState {
   /** The mobile slide-over. Ephemeral: nothing about it is worth remembering. */
   isOpen: boolean;
+  drawerMode: "chat" | "developer";
+  setDrawerMode: (mode: SidebarState["drawerMode"]) => void;
   open: () => void;
   close: () => void;
   toggle: () => void;
@@ -21,24 +23,39 @@ interface SidebarState {
    */
   isCollapsed: boolean;
   toggleCollapsed: () => void;
+  /**
+   * Whether somebody widened the navigation on the chat in a window where the
+   * chat starts it as icons. Kept apart from `isCollapsed`: the chat's default
+   * is about room for a transcript, and widening it there says nothing about
+   * the other pages.
+   */
+  chatNavigationExpanded: boolean;
+  toggleChatNavigation: () => void;
 }
 
 export const useSidebarStore = create<SidebarState>()(
   persist(
     (set) => ({
       isOpen: false,
+      drawerMode: "chat",
+      setDrawerMode: (drawerMode) => set({ drawerMode }),
       open: () => set({ isOpen: true }),
       close: () => set({ isOpen: false }),
       toggle: () => set((state) => ({ isOpen: !state.isOpen })),
       isCollapsed: false,
       toggleCollapsed: () => set((state) => ({ isCollapsed: !state.isCollapsed })),
+      chatNavigationExpanded: false,
+      toggleChatNavigation: () =>
+        set((state) => ({ chatNavigationExpanded: !state.chatNavigationExpanded })),
     }),
     {
       name: "agenticos.sidebar",
       // Not `isOpen`: that is the phone's slide-over, and restoring it would
       // open a drawer over the page somebody just loaded.
       partialize: (state) => ({
+        drawerMode: state.drawerMode,
         isCollapsed: state.isCollapsed,
+        chatNavigationExpanded: state.chatNavigationExpanded,
       }),
     },
   ),

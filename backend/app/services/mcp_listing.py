@@ -21,16 +21,22 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import AuthContext, Perm
+from app.core.secret_kinds import SecretKind
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.mcp_registry_server import McpRegistryServer
 from app.db.models.mcp_server_check import CheckOutcome, McpServerCheck
-from app.repositories import mcp_registry_server_repo, mcp_server_check_repo
+from app.repositories import (
+    mcp_registry_server_repo,
+    mcp_server_check_repo,
+    organization_secret_repo,
+)
 from app.schemas.console_catalogs import catalog_intersection
+from app.schemas.mcp_connection import McpPersonalField
 from app.services import mcp_catalog
 from app.services.console_catalogs import ConsoleCatalogService
 from app.services.mcp_audit import BUNDLED_CHECKS, StoredCheck, auth_found, verified
 from app.services.mcp_catalog import CatalogEntry
-from app.services.mcp_connection import McpConnectionService
+from app.services.mcp_connection import GOOGLE_MCP_HOSTS, McpConnectionService, is_google_mcp
 
 
 @dataclass(frozen=True)
@@ -66,6 +72,8 @@ class ListedServer:
     custom: bool = False
     connection_ids: tuple[UUID, ...] | None = None
     gallery_visible: bool = True
+    personal_fields: tuple[McpPersonalField, ...] = ()
+    field_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +113,8 @@ def _curated(entry: CatalogEntry, check: McpServerCheck | StoredCheck | None) ->
         description=entry.description,
         category=entry.category,
         auth=entry.auth.value,
+        personal_fields=entry.personal_fields,
+        field_revision=entry.field_revision,
         url=entry.url or None,
         docs_url=entry.docs_url or None,
         token_hint=entry.token_hint or None,
@@ -140,7 +150,11 @@ def _mirrored(server: McpRegistryServer, check: McpServerCheck | None) -> Listed
 
 
 async def curated(db: AsyncSession) -> tuple[ListedServer, ...]:
-    """The whole curated catalog, each entry with its last check."""
+    """The whole curated catalog, each entry with its last check.
+
+    Not filtered by the organization's Google client: the unpaged list is what a saved
+    connection is resolved against, so a Google-hosted entry must stay in it.
+    """
     checks = await mcp_server_check_repo.get_many(db, [entry.key for entry in mcp_catalog.CATALOG])
     return tuple(_curated(entry, checks.get(entry.key)) for entry in mcp_catalog.CATALOG)
 
@@ -158,6 +172,7 @@ async def _connected(
     query: str,
     auth: str,
     organization_only: bool = False,
+    templates: tuple[CatalogEntry, ...] = (),
 ) -> list[ListedServer]:
     """Resolve only accessible saved accounts, including servers no longer offered.
 
@@ -169,16 +184,15 @@ async def _connected(
         return []
     service = McpConnectionService(db)
     connections: list[McpConnection] = []
-    if organization_only or ctx.has(Perm.MCP_MANAGE):
+    if organization_only:
         # The gallery asks which approved org servers exist, not which ones
         # this caller may administer: discovery must not require org
         # management, so it reads the usable set (org rows unconditionally,
         # the rest narrowed by `mcp:use`) instead of the administer-only list.
-        if organization_only:
-            connections.extend(await service.list_usable(ctx))
-        else:
-            organization, _ = await service.list_for_org(ctx)
-            connections.extend(organization)
+        connections.extend(await service.list_usable(ctx))
+    elif ctx.has(Perm.MCP_MANAGE):
+        organization, _ = await service.list_for_org(ctx)
+        connections.extend(organization)
     if not organization_only and ctx.user_id is not None and ctx.key_allows(Perm.AGENTS_RUN):
         personal, _ = await service.list_for_user(user_id=ctx.user_id)
         connections.extend(personal)
@@ -196,6 +210,7 @@ async def _connected(
     )
     curated_keys = {entry.key for entry in mcp_catalog.CATALOG}
     entries = [
+        *[_curated(entry, None) for entry in templates],
         *[_curated(entry, checks.get(entry.key)) for entry in mcp_catalog.CATALOG],
         *[
             _mirrored(server, checks.get(server.id))
@@ -206,16 +221,19 @@ async def _connected(
     by_key = {entry.key: entry for entry in entries}
     by_url: dict[str, ListedServer] = {}
     for entry in entries:
-        if entry.url:
+        if entry.url and not entry.personal_fields:
             by_url.setdefault(_normalize_url(entry.url), entry)
 
     accounts: dict[str, list[McpConnection]] = {}
     customs: dict[tuple[str, str], list[McpConnection]] = {}
     for one in connections:
+        owner = mcp_catalog.template_owner(one.catalog_key or "")
+        if owner and owner != ctx.organization_id:
+            continue
         entry = (
             by_key.get(one.catalog_key or "")
             or by_url.get(_normalize_url(one.url))
-            or by_key.get(one.name)
+            or (None if owner else by_key.get(one.name))
         )
         if entry is None:
             identity = (
@@ -284,11 +302,16 @@ async def _gallery_scope(
 async def catalog_for_reader(db: AsyncSession, ctx: AuthContext) -> ServerPage:
     """Gallery metadata plus accessible existing bindings, including retired choices."""
     allowed, approved = await _gallery_scope(db, ctx)
-    connected = await _connected(db, ctx, query="", auth="") if allowed is not None else []
+    templates = await mcp_catalog.organization_entries(db, ctx.organization_id)
+    connected = (
+        await _connected(db, ctx, query="", auth="", templates=templates)
+        if allowed is not None
+        else []
+    )
     saved_keys = {entry.key for entry in connected}
     entries = tuple(
         replace(entry, gallery_visible=allowed is None or entry.key in allowed)
-        for entry in await curated(db)
+        for entry in (*(_curated(record, None) for record in templates), *await curated(db))
         if allowed is None or entry.key in allowed or entry.key in saved_keys
     )
     entries += tuple(
@@ -326,6 +349,20 @@ def _matches(row: ListedServer, *, query: str, category: str, auth: str) -> bool
     )
 
 
+async def _google_app_stored(db: AsyncSession, ctx: AuthContext | None) -> bool:
+    """Whether the organization has stored the Google client its hosted servers spend.
+
+    Counted the way the connect flow counts it - org-visible secrets of the kind - so the
+    listing and the connect flow agree on what is stored.
+    """
+    if ctx is None:
+        return False
+    stored = await organization_secret_repo.list_org_visible_by_kind(
+        db, organization_id=ctx.organization_id, kind=SecretKind.GOOGLE_OAUTH_APP.value
+    )
+    return bool(stored)
+
+
 async def page(
     db: AsyncSession,
     *,
@@ -351,6 +388,10 @@ async def page(
     found dead, broken or duplicated; Connected keeps their saved accounts
     manageable. Every filter is applied before counting and pagination.
 
+    Browsing also leaves out Google-hosted servers until the organization stores its
+    Google client, since they cannot connect without one. A saved account keeps its
+    server listed.
+
     `reviewed_only` keeps the mirror out of browsing altogether: the list
     defaults to what somebody here reviewed, and the registry is reached only
     behind an explicit ask. It does not hide a connected account: a registry
@@ -358,7 +399,8 @@ async def page(
     `state="connected"`, because hiding it would strand a credential no screen
     can revoke.
     """
-    connected = await _connected(db, ctx, query=query, auth=auth)
+    templates = await mcp_catalog.organization_entries(db, ctx.organization_id) if ctx else ()
+    connected = await _connected(db, ctx, query=query, auth=auth, templates=templates)
     allowed, approved = await _gallery_scope(db, ctx)
     mirror_total = await mcp_registry_server_repo.count(db, allowed_ids=allowed)
     if state == "connected":
@@ -377,12 +419,16 @@ async def page(
         )
 
     accounts = {row.key: row.connection_ids for row in connected}
+    google_app = await _google_app_stored(db, ctx)
     matched_curated = tuple(
         entry
-        for entry in mcp_catalog.matching(query, category=category)
+        for entry in mcp_catalog.matching(query, category=category, templates=templates)
         if not auth or entry.auth.value == auth
         if allowed is None or entry.key in allowed
         if state != "not-connected" or entry.key not in accounts
+        # Without the organization's Google client a Google-hosted server cannot connect, so
+        # browsing leaves it out. A saved account keeps it listed, so it stays manageable.
+        if google_app or entry.key in accounts or not is_google_mcp(entry.url or "")
     )
     shown = matched_curated[skip : skip + limit]
     checks = await mcp_server_check_repo.get_many(db, [entry.key for entry in shown])
@@ -395,6 +441,12 @@ async def page(
     # many of them the earlier pages consumed - so a page boundary landing inside
     # the join neither skips a server nor shows one twice.
     wanted = limit - len(items)
+    excluded = set(accounts) if state == "not-connected" else set()
+    if not google_app and not reviewed_only:
+        candidates = await mcp_registry_server_repo.with_hosts(db, hosts=GOOGLE_MCP_HOSTS)
+        excluded.update(
+            key for key, url in candidates if key not in accounts and is_google_mcp(url)
+        )
     if reviewed_only:
         # No mirror rows and no mirror count: a page that never shows them has
         # no use for either, and searching the mirror is the expensive half of
@@ -408,7 +460,7 @@ async def page(
             auth=auth,
             skip=max(0, skip - len(matched_curated)),
             limit=max(wanted, 1),
-            excluded_ids=set(accounts) if state == "not-connected" else None,
+            excluded_ids=excluded or None,
             allowed_ids=allowed,
         )
     if wanted > 0:
@@ -417,8 +469,10 @@ async def page(
             for server, check in servers[:wanted]
         ]
 
+    # Gallery approval makes a server discoverable. Only a managed or personal
+    # connection may contribute its ID to the card.
     customs = [
-        row
+        replace(row, connection_ids=accounts.get(row.key, ()))
         for row in {item.key: item for item in (*connected, *approved)}.values()
         if row.custom
         and (allowed is None or row.key in allowed)

@@ -1,15 +1,41 @@
 """RAG API schemas."""
 
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import Field, computed_field, field_validator
 
 from app.core.secret_kinds import SecretKind
 from app.schemas.base import BaseSchema
-from app.services.ingestion_config import IngestionOverride
+from app.services.ingestion_config import IngestionOverride, PdfParserName
 from app.services.rag.citation import cited_page
 from app.services.rag.config import DEFAULT_COLLECTION_NAME
 from app.services.rag.filters import RetrievalFilters
+from app.services.rag.models import IngestionWarnings
+
+
+class KBDocumentQuery(BaseSchema):
+    """Filter and order the collection before taking a page. An exact filename remains available for citations."""
+
+    model_config = {"str_strip_whitespace": False}
+
+    skip: int = Field(0, ge=0)
+    limit: int = Field(50, ge=1, le=100)
+    filename: str | None = Field(None, max_length=255)
+    name_contains: str | None = Field(None, max_length=255)
+    parser: PdfParserName | Literal["unrecorded"] | None = None
+    status: (
+        Literal["stored", "processing", "done", "error", "parsing", "missing_pictures"] | None
+    ) = None
+    sort_by: Literal["filename", "parser", "status"] | None = None
+    direction: Literal["asc", "desc"] = "asc"
+    versions: Literal["current", "older", "ungrouped"] | None = Field(
+        None,
+        description=(
+            "`current` leaves out the files a newer edition or a later copy replaces, "
+            "`older` lists only those, and `ungrouped` the files in no document."
+        ),
+    )
 
 
 class RAGSearchRequest(BaseSchema):
@@ -28,7 +54,7 @@ class RAGSearchRequest(BaseSchema):
         None, description="Search across multiple collections (overrides collection_name)"
     )
     query: str = Field(..., description="Natural language search query")
-    limit: int = Field(default=4, ge=1, le=20)
+    limit: int = Field(default=4, ge=1, le=50)
     min_score: float = Field(default=0.0, ge=0.0, le=1.0)
     filters: RetrievalFilters | None = Field(
         None, description="Structured business filters (narrowing only)."
@@ -44,6 +70,32 @@ class RAGSearchRequest(BaseSchema):
             "accepted; any other string is rejected. Use `filters.parent_doc_id` instead."
         ),
     )
+    document: str | None = Field(
+        None,
+        min_length=1,
+        max_length=255,
+        description=(
+            "Search one document only, by its name or part of it: its current edition, "
+            "unless `edition` names another. A name that fits several documents, or none, "
+            "is a 400 with the closest names in `details.names`. Not together with "
+            "`filters.parent_doc_id`."
+        ),
+    )
+    edition: str | None = Field(
+        None,
+        min_length=1,
+        max_length=64,
+        description="The label of the edition of `document` to search, such as an older one.",
+    )
+
+
+class ResultOlderEditions(BaseSchema):
+    """The older editions a search left out of the document one result comes from."""
+
+    document: str = Field(description="What to ask for as `document`.")
+    editions: list[str] = Field(
+        description="What to ask for as `edition`: their labels, the newest first."
+    )
 
 
 class RAGSearchResult(BaseSchema):
@@ -53,6 +105,9 @@ class RAGSearchResult(BaseSchema):
     score: float
     metadata: dict[str, Any]
     parent_doc_id: str
+    older_editions: ResultOlderEditions | None = Field(
+        default=None, description="Null when no older edition of its document was left out."
+    )
 
     @computed_field  # type: ignore[prop-decorator]  # pydantic's documented form
     @property
@@ -66,10 +121,33 @@ class RAGSearchResult(BaseSchema):
         return cited_page(self.metadata)
 
 
+class DocumentOlderEditions(BaseSchema):
+    """One document whose older editions a search did not read."""
+
+    document: str
+    editions: list[str] = Field(description="Their labels, oldest first; the last ten.")
+    more: int = Field(default=0, description="How many still older ones are not listed.")
+
+
+class OlderEditions(BaseSchema):
+    """The older editions a search left out, of the documents its results come from.
+
+    Without results, those of the document that was asked for. `documents` is empty
+    when there were neither: some older editions exist and none was read. Ask for one
+    with `document` and `edition`.
+    """
+
+    documents: list[DocumentOlderEditions] = Field(description="At most five.")
+    more: int = Field(default=0, description="How many further documents are not listed.")
+
+
 class RAGSearchResponse(BaseSchema):
     """List of results found in the vector store."""
 
     results: list[RAGSearchResult]
+    older_editions: OlderEditions | None = Field(
+        default=None, description="Null when no older edition was left out."
+    )
 
 
 class RAGFilterValues(BaseSchema):
@@ -101,6 +179,10 @@ class RAGIngestionStatus(BaseSchema):
             "`complete` once every one has finished or failed. A failed document does "
             "not hold it at `indexing`; it is counted in `failed_count`."
         ),
+    )
+    parsing_count: int = Field(
+        default=0,
+        description="Originals being parsed for preview, independent of indexing and document list filters.",
     )
     processing_count: int = Field(
         default=0, description="Documents queued or being ingested - neither finished nor failed"
@@ -154,6 +236,26 @@ class RAGMessageResponse(BaseSchema):
     message: str
 
 
+class DocumentEdition(BaseSchema):
+    """Which document a file is an edition of, and whether a normal search reads it."""
+
+    group_id: UUID
+    document: str
+    label: str
+    number: int = Field(description="Which edition it is, counted from 1, the oldest.")
+    count: int = Field(description="How many editions the document has.")
+    searched: bool = Field(
+        description=(
+            "False for an older edition, which a newer one replaces, for a file added again "
+            "later as the same edition, and for one not indexed."
+        )
+    )
+    duplicate: bool = Field(
+        description="Whether another file of the same edition is searched in its place."
+    )
+    decided_by: Literal["person", "pattern"]
+
+
 class RAGTrackedDocumentItem(BaseSchema):
     """A document tracked in the SQL database."""
 
@@ -168,6 +270,9 @@ class RAGTrackedDocumentItem(BaseSchema):
     chunk_count: int = 0
     has_file: bool = False
     has_parsed_content: bool = False
+    # A stored original's preview parse: `parsing`, `parsed` or `failed`, and
+    # null when nobody asked for one. Its failure is in `error_message`.
+    parse_state: str | None = None
     created_at: str | None = None
     completed_at: str | None = None
     # What actually read this document, rather than what the collection is
@@ -176,6 +281,9 @@ class RAGTrackedDocumentItem(BaseSchema):
     # start calling ordinary uploads departures.
     parser: str | None = None
     image_description_model: str | None = None
+    # What did not go right in a document that still indexed, for example how many
+    # pictures the description model could not describe; `None` when nothing.
+    ingestion_warnings: IngestionWarnings | None = None
     embedding_model: str | None = None
     was_overridden: bool = False
     # Which part of the organization the document was ingested as belonging to,
@@ -183,6 +291,8 @@ class RAGTrackedDocumentItem(BaseSchema):
     # before anything wrote the dimension, and for an upload that named no unit
     # (#1777).
     organizational_unit: str | None = None
+    # Set in a knowledge base's own listing, for a file that is in a group.
+    edition: DocumentEdition | None = None
 
 
 class RAGTrackedDocumentList(BaseSchema):
@@ -208,6 +318,31 @@ class RAGParsedPage(BaseSchema):
     has_text: bool
 
 
+class RAGParsedPicture(BaseSchema):
+    """A picture a preview parse found, and what became of it.
+
+    `bbox` is where it is drawn, in points from the top left of a page of
+    `page_size`; both are null when the parser does not report placements.
+    `description` is what the model said, for a `described` picture only. A
+    preview sends nothing to the model, so what it finds is `pending`: read when
+    the document is indexed. `scan` marks a whole page with no text layer, which
+    PyMuPDF's OCR hands to the same model. A `skipped` picture is not described on
+    its own: `reason` says why, and `refers_to` is the place (from 1) in this list of
+    the picture that describes it, when there is one.
+    """
+
+    page_num: int
+    fate: Literal["described", "failed", "too_small", "too_large", "pending", "skipped"]
+    bbox: tuple[float, float, float, float] | None = None
+    page_size: tuple[float, float] | None = None
+    description: str = ""
+    scan: bool = False
+    reason: Literal["grouped", "duplicate", "clipped", "hidden", "folded", "unreadable"] | None = (
+        None
+    )
+    refers_to: int | None = None
+
+
 class RAGParsedContent(BaseSchema):
     """How a document parsed: the stored chunks, reconstructed in page order."""
 
@@ -217,6 +352,26 @@ class RAGParsedContent(BaseSchema):
     chunk_count: int
     has_text: bool
     pages: list[RAGParsedPage]
+    describes_pictures: bool = False
+    """Whether the configuration it was parsed with sends pictures to a model."""
+    image_model: str | None = None
+    """The `provider:model` that read its pictures or scans, if one did."""
+    pictures: list[RAGParsedPicture] = Field(default_factory=list)
+    """The pictures a preview parse found; empty for an indexed document."""
+
+
+class RAGDocumentPage(BaseSchema):
+    """One page of a document's original, as the preview draws it."""
+
+    page_num: int
+    width: float
+    height: float
+
+
+class RAGDocumentPages(BaseSchema):
+    """The pages of a PDF original, in points; empty for any other file."""
+
+    pages: list[RAGDocumentPage]
 
 
 class RAGIngestResponse(BaseSchema):
@@ -277,6 +432,9 @@ class RAGSyncLogItem(BaseSchema):
     error_message: str | None = None
     started_at: str | None = None
     completed_at: str | None = None
+    # Whether this is a run still under way, so worth reading again: `running`,
+    # and not older than any run could last (`sync_run_live`).
+    live: bool = False
 
     @field_validator("started_at", "completed_at", mode="before")
     @classmethod
@@ -326,6 +484,7 @@ class EmbeddingProviderEntry(BaseSchema):
     # empty and the form asks for a name.
     any_model: bool
     secret_kind: SecretKind | None = None
+    env_credentials: bool = False
 
 
 class EmbeddingModelsResponse(BaseSchema):

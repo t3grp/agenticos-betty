@@ -72,6 +72,11 @@ class ArtifactMediaType(StrEnum):
     MARKDOWN = "text/markdown"
     """Rendered to HTML when served; the source is what is stored."""
 
+    REACT = "application/vnd.agenticos.react-app+json"
+    """A React project envelope: source files plus the HTML built from them
+    at publish (see `app/services/artifact_react.py`). Served as the built
+    document, under the same policy as HTML."""
+
 
 class ConsentState(StrEnum):
     """Where a version stands on its owner's consent to share the data it reads.
@@ -155,6 +160,10 @@ class Artifact(Base, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
+    task_destinations: Mapped[dict[str, dict[str, str | None]] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    """Optional Project filing rules keyed by workflow, used only in the authenticated viewer."""
     # The unguessable half of an "anyone with the link" address, or null when
     # the artifact has none. Clearing it is the revocation; a fresh one is a
     # rotation. 192 bits, the same rule the hosted page's key follows.
@@ -167,6 +176,7 @@ class Artifact(Base, TimestampMixin):
     # A version number rather than a foreign key: the version rows reference
     # this table, and a number is what "keep this one" means to pruning.
     public_version_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    public_execution: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     public_password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     public_view_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
@@ -258,7 +268,7 @@ class ArtifactVersion(Base, TimestampMixin):
         index=True,
     )
     number: Mapped[int] = mapped_column(Integer, nullable=False)
-    media_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    media_type: Mapped[str] = mapped_column(String(64), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     # What makes a republish of the same bytes a no-op rather than a version: a
     # scheduled run that finds nothing new publishes an identical page.
@@ -330,7 +340,9 @@ class ArtifactVersion(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("artifact_id", "number", name="uq_artifact_version_number"),
         CheckConstraint(
-            "media_type IN ('text/html', 'text/markdown')", name="ck_artifact_version_media_type"
+            "media_type IN ('text/html', 'text/markdown', "
+            "'application/vnd.agenticos.react-app+json')",
+            name="ck_artifact_version_media_type",
         ),
         CheckConstraint("size_bytes >= 0", name="ck_artifact_version_size"),
         CheckConstraint(

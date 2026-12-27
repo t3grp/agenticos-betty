@@ -7,11 +7,13 @@ import { toast } from "sonner";
 
 import {
   useConversations,
+  useWidgetConversations,
   useConversationSearch,
   useConversationTitleSearch,
   type ConversationQuery,
 } from "./use-conversations";
 import { apiClient } from "@/lib/api-client";
+import { ApiError } from "@/lib/api-error";
 import * as invalidation from "@/lib/coalesced-invalidation";
 import { qk } from "@/lib/query-keys";
 import type { ConversationMessagesResponse, User } from "@/types";
@@ -48,6 +50,41 @@ function conversation(id: string, overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+describe("iOS recent conversations", () => {
+  it("requests newest active chats independent of the sidebar and stops on privacy changes", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => "muted" + i);
+    const get = vi
+      .mocked(apiClient.get)
+      .mockResolvedValueOnce({ items: ids.map((id) => conversation(id)), total: 40 })
+      .mockResolvedValueOnce({ items: [conversation("new"), conversation("older")], total: 40 });
+    const { result, rerender } = renderHook(
+      ({ hidden }) =>
+        useWidgetConversations("owner", { hide_previews: hidden, muted_conversations: ids }),
+      { wrapper, initialProps: { hidden: true } },
+    );
+    expect(get).not.toHaveBeenCalled();
+    rerender({ hidden: false });
+    await waitFor(() => expect(result.current?.map((chat) => chat.id)).toEqual(["new", "older"]));
+    const path =
+      "/conversations?limit=30&sort_by=updated_at&sort_dir=desc&favourites_first=false&hide_api=true&skip=";
+    expect(get.mock.calls.map(([url]) => url)).toEqual([path + "0", path + "30"]);
+    rerender({ hidden: true });
+    expect(result.current).toBeUndefined();
+  });
+  it("bounds reads when a server repeats a muted page", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => "quiet" + i);
+    const get = vi
+      .mocked(apiClient.get)
+      .mockResolvedValue({ items: ids.map((id) => conversation(id)), total: 200 });
+    const { result } = renderHook(
+      () => useWidgetConversations("owner", { hide_previews: false, muted_conversations: ids }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toEqual([]));
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+});
 
 /** The list route, plus whatever `/messages` should answer with. */
 function serve({
@@ -193,6 +230,17 @@ describe("the conversation list", () => {
     vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("offline"));
     await act(async () => result.current.markRead("c-1"));
     await waitFor(() => expect(result.current.conversations[0]?.unread).toBe(false));
+  });
+
+  it("asks the rooms again once one is read, so its unread count clears in the sidebar", async () => {
+    const invalidate = vi.spyOn(invalidation, "invalidateSoon");
+    serve({ items: [] });
+    const result = await hook();
+
+    await act(async () => result.current.markRead("r-launch"));
+
+    expect(invalidate).toHaveBeenCalledWith(expect.anything(), qk.rooms.list(null));
+    invalidate.mockRestore();
   });
 
   it("counts what matches rather than what was fetched", async () => {
@@ -583,7 +631,7 @@ describe("the conversation named in the address bar", () => {
       currentCost: { input_tokens: 1, output_tokens: 2, cost_usd: "4.00", cost_is_partial: false },
     });
     vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
-      if (path.includes("/messages")) throw new Error("404");
+      if (path.includes("/messages")) throw new ApiError(404, "Not found");
       return { items: [], total: 0 };
     });
 
@@ -594,7 +642,30 @@ describe("the conversation named in the address bar", () => {
     expect(useConversationStore.getState().currentConversationId).toBeNull();
     expect(useConversationStore.getState().currentMessages).toEqual([]);
     expect(useConversationStore.getState().currentCost).toBeNull();
+    expect(new URLSearchParams(window.location.search).get("id")).toBeNull();
   });
+
+  it.each([
+    ["a server error", new ApiError(503, "Unavailable")],
+    ["a request that never answered", new TypeError("Failed to fetch")],
+  ])(
+    "keeps the linked id through %s, which says nothing about the conversation",
+    async (_, failure) => {
+      window.history.replaceState({}, "", "/chat?id=c-9");
+      const result = await hook();
+      vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+        if (path.includes("/messages")) throw failure;
+        return { items: [], total: 0 };
+      });
+
+      await act(async () => {
+        await result.current.fetchConversations();
+      });
+
+      expect(new URLSearchParams(window.location.search).get("id")).toBe("c-9");
+      expect(result.current.error).not.toBeNull();
+    },
+  );
 
   it("drops a linked thread that arrives after somebody else has signed in", async () => {
     // Same race as a select, through the other door: the address bar's `?id=`
@@ -1095,6 +1166,57 @@ describe("creating, renaming and removing a conversation", () => {
     });
 
     expect(toast.error).toHaveBeenCalledWith("Failed to delete conversation");
+  });
+
+  it("reports a project chat deletion returning 404 without clearing the open chat", async () => {
+    const transcript = [
+      {
+        id: "m-1",
+        conversation_id: "c-1",
+        role: "user",
+        content: "hello",
+        created_at: "2026-07-01T00:00:00Z",
+      },
+    ] as const;
+    window.history.replaceState(null, "", "/chat?id=c-1");
+    serve({
+      items: [conversation("c-1", { project_id: "p-1", user_id: "starter" })],
+      messages: [...transcript],
+    });
+    const result = await hook();
+    await act(async () => {
+      await result.current.fetchConversations();
+    });
+    expect(useConversationStore.getState().currentMessages).toEqual(transcript);
+    act(() => {
+      useChatStore.getState().addMessage({
+        id: "m-1",
+        role: "user",
+        content: "hello",
+        timestamp: new Date(transcript[0].created_at),
+      });
+    });
+    const messages = useChatStore.getState().messages;
+    vi.mocked(apiClient.delete).mockRejectedValue(
+      new ApiError(404, "Conversation not found", {
+        error: {
+          code: "NOT_FOUND",
+          message: "Conversation not found",
+          details: { conversation_id: "c-1" },
+        },
+      }),
+    );
+
+    await act(async () => {
+      await result.current.deleteConversation("c-1");
+    });
+
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to delete conversation");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(useConversationStore.getState().currentConversationId).toBe("c-1");
+    expect(useConversationStore.getState().currentMessages).toEqual(transcript);
+    expect(useChatStore.getState().messages).toEqual(messages);
+    expect(window.location.search).toBe("?id=c-1");
   });
 });
 
@@ -1718,6 +1840,41 @@ describe("reading an open conversation again (#54)", () => {
     expect(useChatStore.getState().messages).toHaveLength(1);
   });
 
+  it("starts over from the newest page when more came than one page holds", async () => {
+    // Open it through the select path, so the rows on screen carry the loaded
+    // transcript's provenance. Seeding the store directly leaves that proof
+    // absent, the re-read then treats the old rows as nobody's, and this
+    // branch is never taken however the assertions below read.
+    serve({ messages: [{ id: "long-ago", role: "user", content: "long ago" }] });
+    const result = await hook();
+    await act(async () => result.current.selectConversation("c-1"));
+    const loadedIdentity = useConversationStore.getState().loadedTranscript;
+    expect(loadedIdentity).not.toBeNull();
+    const page = Array.from({ length: 101 }, (_, index) => ({ id: `n-${index}` }));
+    vi.mocked(apiClient.get).mockResolvedValue({ items: page, total: 300 });
+    let reread!: boolean | void;
+    await act(async () => {
+      reread = await result.current.rereadConversation("c-1");
+    });
+    expect(reread).toBe(true);
+    const after = useConversationStore.getState();
+    // Nothing between the two could ever have been read.
+    expect(after.currentMessages.map((message) => message.id)).toEqual(
+      page.slice(-100).map((message) => message.id),
+    );
+    expect(after.hasEarlierMessages).toBe(true);
+    // The newest page stands alone, but it is still this selection's
+    // transcript: paging back from it must not be refused for want of proof.
+    expect(after.loadedTranscript).toEqual(loadedIdentity);
+    vi.mocked(apiClient.get).mockResolvedValue({
+      items: [{ id: "before-the-gap" }],
+      total: 300,
+    });
+    await act(async () => result.current.loadEarlierMessages());
+    expect(useConversationStore.getState().currentMessages[0]?.id).toBe("before-the-gap");
+    expect(useConversationStore.getState().hasEarlierMessages).toBe(false);
+  });
+
   it("drops an answer for a conversation no longer open, or an older re-read", async () => {
     const result = await hook();
     useConversationStore.getState().setCurrentConversationId("c-2");
@@ -1734,8 +1891,8 @@ describe("reading an open conversation again (#54)", () => {
           pending.push(resolve);
         }),
     );
-    let first!: Promise<void>;
-    let second!: Promise<void>;
+    let first!: ReturnType<typeof result.current.rereadConversation>;
+    let second!: ReturnType<typeof result.current.rereadConversation>;
     act(() => {
       first = result.current.rereadConversation("c-1");
       second = result.current.rereadConversation("c-1");
@@ -1819,7 +1976,7 @@ describe("loaded transcript provenance", () => {
   it("distinguishes a pending empty selection from a successfully loaded empty room", async () => {
     const result = await hook();
     const pending = holdTranscripts();
-    let reading!: Promise<void>;
+    let reading!: Promise<boolean | void>;
     act(() => {
       reading = result.current.selectConversation("room-a");
     });
@@ -1902,7 +2059,7 @@ describe("loaded transcript provenance", () => {
     const firstHook = await hook();
     const secondHook = await hook();
     const pending = holdTranscripts();
-    let oldRead!: Promise<void>;
+    let oldRead!: Promise<boolean | void>;
     let newRead!: Promise<void>;
     act(() => {
       oldRead = firstHook.current.selectConversation("room-a");
@@ -1926,7 +2083,7 @@ describe("loaded transcript provenance", () => {
     const firstHook = await hook();
     const secondHook = await hook();
     const pending = holdTranscripts();
-    let oldRead!: Promise<void>;
+    let oldRead!: Promise<boolean | void>;
     let otherRead!: Promise<void>;
     let newRead!: Promise<void>;
     act(() => {
@@ -1961,7 +2118,7 @@ describe("loaded transcript provenance", () => {
       await result.current.selectConversation("room-a");
     });
     const pending = holdTranscripts();
-    let oldRead!: Promise<void>;
+    let oldRead!: Promise<boolean | void>;
     let otherRead!: Promise<void>;
     let newRead!: Promise<void>;
     act(() => {
@@ -1995,7 +2152,7 @@ describe("loaded transcript provenance", () => {
       await result.current.selectConversation("room-a");
     });
     const pending = holdTranscripts();
-    let reading!: Promise<void>;
+    let reading!: Promise<boolean | void>;
     act(() => {
       reading =
         read === "select"

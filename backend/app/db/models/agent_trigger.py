@@ -70,11 +70,26 @@ from app.db.models.routine_device_wait import RoutineDeviceWait
 # worst case a fat-fingered value reaches.
 MIN_INTERVAL_SECONDS = 60
 
+# The deterministic check gate (#552): an optional shell command run in the
+# agent's sandbox workspace before a scheduled fire. Exit 0 fires (bounded
+# stdout joins the prompt); non-zero skips the occurrence; a timeout or an
+# execution error also skips - fail-closed - and counts toward auto-stop.
+CHECK_COMMAND_MAX_LENGTH = 4000
+DEFAULT_CHECK_TIMEOUT_SECONDS = 30
+MAX_CHECK_TIMEOUT_SECONDS = 300
+CHECK_OUTPUT_MAX_CHARS = 4000
+
+
+class CheckStatus(enum.StrEnum):
+    PASSED = "passed"
+    SKIPPED_BY_CHECK = "skipped_by_check"
+    TIMEOUT = "timeout"
+    ERROR = "error"
+
+
 # The event sources read from a connected account rather than posted to: no
 # inbound door, so no per-trigger secret (`ck_trigger_shape`).
-_POLLED = (
-    "'gmail', 'google_calendar', 'google_drive', 'microsoft_files', 'outlook', 'outlook_calendar'"
-)
+_POLLED = "'gmail', 'google_calendar', 'google_drive', 'microsoft_files', 'outlook', 'outlook_calendar', 'slack', 'teams', 'google_sheets', 'imap_mail', 'odoo'"
 
 
 class TriggerDeliveryStatus(enum.StrEnum):
@@ -187,6 +202,11 @@ class EventSource(enum.StrEnum):
 
     GITHUB = "github"
     GMAIL = "gmail"
+    SLACK = "slack"
+    TEAMS = "teams"
+    GOOGLE_SHEETS = "google_sheets"
+    IMAP_MAIL = "imap_mail"
+    ODOO = "odoo"
     GOOGLE_CALENDAR = "google_calendar"
     GOOGLE_DRIVE = "google_drive"
     HUBSPOT = "hubspot"
@@ -267,12 +287,20 @@ class AgentTrigger(Base, TimestampMixin):
     # sandbox. Only with `runs_as_creator` - a fire nobody is behind reaches
     # nobody's computer - and cleared with it.
     local_target: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # The routine's access review (`RoutineSourcePolicy`): the sources it may reach
+    # and a setting for each of its agent's tools (`docs/design/routine-access.md`).
     approved_sources: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
 
     @property
     def setup_required(self) -> bool:
         """A saved schedule whose source review has not been admitted."""
         return (self.approved_sources or {}).get("pending_review") is True
+
+    @property
+    def access_mode(self) -> str | None:
+        """How the access review treats the agent's changes; null before it is set up."""
+        mode = (self.approved_sources or {}).get("mode")
+        return None if self.setup_required or not isinstance(mode, str) else mode
 
     @property
     def setup_issues(self) -> list[str]:
@@ -282,19 +310,6 @@ class AgentTrigger(Base, TimestampMixin):
 
     chat_mode: Mapped[str] = mapped_column(
         String(16), nullable=False, default="shared", server_default="shared"
-    )
-
-    action_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    """Null retains the historical source-mode policy; new routines choose explicitly."""
-
-    action_consents: Mapped[list[dict[str, object]]] = mapped_column(
-        JSONB, nullable=False, default=list, server_default="[]"
-    )
-
-    # The owner's narrowing of the agent's own tool settings for this routine:
-    # `ask` or `off` per tool, never a release (`app/services/routine_tools.py`).
-    tool_settings: Mapped[list[dict[str, object]]] = mapped_column(
-        JSONB, nullable=False, default=list, server_default="[]"
     )
 
     # A human label for this trigger, shown where it is listed away from a form.
@@ -368,6 +383,25 @@ class AgentTrigger(Base, TimestampMixin):
     )
 
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    event_prompt_template: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # The check gate (#552). Schedules only, enforced in the schemas/service:
+    # an event arrival is already the deterministic signal. Null command is
+    # no gate - every fire runs as before. `last_check_*` is the most recent
+    # gate verdict, shown on the routines list; the excerpt is bounded to
+    # `CHECK_OUTPUT_MAX_CHARS` and never carries injected secrets, because
+    # the check runs with no vault secrets in its environment.
+    check_command: Mapped[str | None] = mapped_column(Text, nullable=True)
+    check_timeout_seconds: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=DEFAULT_CHECK_TIMEOUT_SECONDS,
+        server_default=text(str(DEFAULT_CHECK_TIMEOUT_SECONDS)),
+    )
+    last_check_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_check_output_excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
 
     # When a *schedule* is next due. The heartbeat's claim query is
@@ -499,6 +533,7 @@ class AgentTrigger(Base, TimestampMixin):
         PG_UUID(as_uuid=True),
         ForeignKey("mcp_connections.id", ondelete="SET NULL"),
         nullable=True,
+        index=True,
     )
     delivery_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
     provider_webhook_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -519,11 +554,20 @@ class AgentTrigger(Base, TimestampMixin):
             name="fk_agent_trigger_source_tenant",
             ondelete="RESTRICT",
         ),
-        CheckConstraint(
-            "action_mode IS NULL OR action_mode IN ('agent', 'manual', 'per_tool')",
-            name="ck_trigger_action_mode",
-        ),
         CheckConstraint("result_mode IN ('report', 'inbox')", name="ck_trigger_result_mode"),
+        CheckConstraint(
+            f"check_timeout_seconds BETWEEN 1 AND {MAX_CHECK_TIMEOUT_SECONDS}",
+            name="ck_trigger_check_timeout",
+        ),
+        CheckConstraint(
+            "last_check_status IS NULL OR last_check_status IN "
+            "('passed', 'skipped_by_check', 'timeout', 'error')",
+            name="ck_trigger_last_check_status",
+        ),
+        CheckConstraint(
+            f"check_command IS NULL OR char_length(check_command) <= {CHECK_COMMAND_MAX_LENGTH}",
+            name="ck_trigger_check_command_length",
+        ),
         CheckConstraint(
             "max_failures IS NULL OR max_failures BETWEEN 1 AND 20", name="ck_routine_max_failures"
         ),
@@ -560,8 +604,12 @@ class AgentTrigger(Base, TimestampMixin):
         CheckConstraint(
             "event_source IS NULL OR event_source IN "
             "('github', 'gmail', 'google_calendar', 'google_drive', 'hubspot', "
-            "'linear', 'microsoft_files', 'outlook', 'outlook_calendar', 'webhook', 'zendesk')",
+            "'linear', 'microsoft_files', 'outlook', 'outlook_calendar', 'webhook', 'zendesk', 'slack', 'teams', 'google_sheets', 'imap_mail', 'odoo')",
             name="ck_trigger_event_source",
+        ),
+        CheckConstraint(
+            "NOT event_prompt_template OR trigger_type = 'event'",
+            name="ck_trigger_event_prompt_template",
         ),
         # The discriminator across both concepts, in one constraint so a row can
         # never be a half-schedule-half-event. A schedule carries a next fire, one
@@ -626,6 +674,12 @@ class AgentTriggerWebhookReceipt(Base, TimestampMixin):
     retryable while a committed request remains idempotent across process and
     Redis restarts. It contains only a digest of authenticated material; the
     unsigned provider delivery id remains run metadata, never replay authority.
+
+    Receipts are deleted once older than
+    `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS` (default 365) by the daily
+    `sweep-webhook-receipts` job, so the table holds at most one small row per
+    signed delivery inside that window instead of growing for the trigger's
+    whole life. Past the window a replayed delivery is admitted again.
     """
 
     __tablename__ = "agent_trigger_webhook_receipts"
@@ -685,13 +739,16 @@ class TriggerAttempt(Base):
     __table_args__ = (
         Index("uq_trigger_attempt_activation", "trigger_id", "activation_id", unique=True),
         Index("ix_trigger_attempt_history", "organization_id", "trigger_id", "occurred_at", "id"),
-        CheckConstraint("status IN ('blocked', 'failed')", name="ck_trigger_attempt_status"),
         CheckConstraint(
-            "stage IN ('source_review', 'preparation')", name="ck_trigger_attempt_stage"
+            "status IN ('blocked', 'failed', 'skipped')", name="ck_trigger_attempt_status"
+        ),
+        CheckConstraint(
+            "stage IN ('source_review', 'preparation', 'check')", name="ck_trigger_attempt_stage"
         ),
         CheckConstraint(
             "reason IN ('platform_identity_required', 'source_review_required', "
-            "'agent_unavailable', 'preparation_failed', 'previous_run_active')",
+            "'agent_unavailable', 'agent_paused', 'preparation_failed', "
+            "'previous_run_active', 'skipped_by_check', 'check_timeout', 'check_error')",
             name="ck_trigger_attempt_reason",
         ),
     )

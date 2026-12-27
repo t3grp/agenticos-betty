@@ -37,8 +37,32 @@
   --betty-border: #ebebeb;
   --betty-text: #0a0a0a;
   --betty-text-muted: #525252;
-  --betty-text-faint: #737373;
+  --betty-text-faint: #696969;
   --betty-focus: var(--betty-accent-500);
+
+  /* Cards and controls. In dark mode a divider takes the card fill, so their edge needs its own. */
+  --betty-border-strong: #ebebeb;
+  --betty-shadow-card: 0 1px 2px rgb(10 10 10 / 3%);
+
+  /* betty-next chart ramp: a lone series is ink, and purple marks the row that matters. */
+  --betty-chart-1: #a100ff;
+  --betty-chart-2: #737373;
+  --betty-chart-3: #2f014f;
+  --betty-chart-4: #c2a3ff;
+  --betty-chart-5: #e6dcff;
+  --betty-chart-6: #d4c0ff;
+  --betty-chart-ink: #525252;
+  --betty-chart-track: #ebebeb;
+
+  /* The section's type and radius scale. Tailwind reads these at run time, so its utilities follow. */
+  --radius-xl: 16px;
+  --radius-lg: 10px;
+  --text-2xl--line-height: 2.125rem;
+  --text-xl--line-height: 1.625rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.375rem;
+  --text-base--line-height: 1.375rem;
+  --tracking-tight: 0em;
 
   color: var(--betty-text);
   background: var(--betty-page);
@@ -52,9 +76,15 @@
   --betty-series-5: #38bdf8;
   --betty-series-6: #a3e635;
 
-  --betty-page: #0a0a0a;
-  --betty-surface: #171717;
-  --betty-border: #262626;
+  --betty-page: #171717;
+  --betty-surface: #262626;
+  --betty-border: #404040;
+  --betty-border-strong: #404040;
+  --betty-shadow-card: 0 1px 2px rgb(250 250 250 / 3%);
+  --betty-chart-2: #a1a1a1;
+  --betty-chart-3: #7500c0;
+  --betty-chart-ink: #a3a3a3;
+  --betty-chart-track: #404040;
   --betty-text: #fafafa;
   --betty-text-muted: #a3a3a3;
   --betty-text-faint: #8a8a8a;
@@ -67,13 +97,329 @@
   fill: var(--betty-text-muted);
 }
 
+.betty-section .recharts-cartesian-axis-tick-value {
+  font-size: 11px;
+}
+
 .betty-section .recharts-cartesian-grid line {
   stroke: var(--betty-border);
+  stroke-dasharray: 3 3;
 }
 
 .betty-section :focus-visible {
   outline: 2px solid var(--betty-focus);
   outline-offset: 2px;
+}
+/*
+ * Shared surfaces, from betty-next's workspace.module.css, surface.module.css,
+ * boardui-base.css and tabs.tsx. A panel that sets its own padding does not use
+ * `.betty-panel`: these rules are unlayered, so they win over utilities.
+ */
+.betty-panel {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--betty-border-strong);
+  border-radius: 16px;
+  background: var(--betty-surface);
+  box-shadow: var(--betty-shadow-card);
+}
+.betty-panel > :is(h2, h3):first-child,
+.betty-panel > header :is(h2, h3) {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.betty-panel > :is(h2, h3):first-child,
+.betty-panel > header {
+  margin-bottom: 28px;
+}
+.betty-panel > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.betty-panel-description {
+  max-width: 70ch;
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--betty-text-muted);
+}
+.betty-panel > :is(h2, h3):first-child:has(+ .betty-panel-description) {
+  margin-bottom: 0;
+}
+.betty-panel > .betty-panel-description {
+  margin-bottom: 28px;
+}
+
+.betty-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.betty-table :is(th, td) {
+  height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--betty-border);
+  font-weight: 400;
+  vertical-align: middle;
+}
+.betty-table thead th {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.15px;
+  white-space: nowrap;
+  color: var(--betty-text-muted);
+}
+.betty-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.betty-table tbody tr:hover {
+  background: var(--betty-header-hover);
+}
+
+/* Detail rows behind a chart, closed until asked for. */
+.betty-evidence > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--betty-border-strong);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--betty-text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+.betty-evidence > summary::-webkit-details-marker {
+  display: none;
+}
+.betty-evidence > summary svg {
+  width: 16px;
+  height: 16px;
+}
+.betty-evidence[open] > summary svg {
+  transform: rotate(180deg);
+}
+@media (pointer: coarse) {
+  .betty-evidence > summary {
+    min-height: 44px;
+  }
+}
+
+.betty-tabs {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--betty-border);
+}
+.betty-tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--betty-text);
+}
+.betty-tabs [role="tab"] svg {
+  margin-right: -4px;
+  width: 16px;
+  height: 16px;
+}
+.betty-tabs [aria-selected="true"] {
+  font-weight: 500;
+  color: var(--betty-accent-600);
+  box-shadow: inset 0 -2px 0 var(--betty-accent-600);
+}
+.betty-tab-count {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--betty-text-muted);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.betty-tabs [aria-selected="true"] .betty-tab-count {
+  color: inherit;
+}
+.dark .betty-tabs [aria-selected="true"] {
+  color: var(--betty-accent-300);
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+@media (pointer: coarse) {
+  .betty-tabs [role="tab"] {
+    min-height: 44px;
+  }
+}
+
+.betty-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--betty-border-strong);
+  border-radius: 16px;
+  background: var(--betty-surface);
+  box-shadow: var(--betty-shadow-card);
+}
+.betty-metrics > div {
+  display: flex;
+  flex: 1 1 136px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 20px;
+  box-shadow:
+    inset -1px 0 0 var(--betty-border),
+    inset 0 -1px 0 var(--betty-border);
+}
+/* Inside a card the strip is card content: no second frame, and cell text lines up with the title. */
+.betty-panel .betty-metrics {
+  margin-inline: -20px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: inset(0 1px 1px 0);
+}
+.betty-metrics dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--betty-text-muted);
+}
+.betty-metrics dd {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--betty-text-muted);
+}
+.betty-metrics dd + dd {
+  margin-top: auto;
+}
+.betty-metrics dd:first-of-type {
+  font-size: 24px;
+  line-height: 34px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--betty-text);
+}
+
+.betty-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.15px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: #404040;
+  background: #ebebeb;
+}
+.betty-chip[data-tone="soft"] {
+  color: var(--betty-text-muted);
+  background: var(--betty-page);
+}
+.betty-chip[data-tone="good"] {
+  color: #3c6300;
+  background: #d8f999;
+}
+.betty-chip[data-tone="watch"] {
+  color: #894b00;
+  background: #fff085;
+}
+.betty-chip[data-tone="risk"] {
+  color: #a50036;
+  background: #ffccd3;
+}
+.betty-chip[data-tone="info"] {
+  color: #193cb8;
+  background: #bedbff;
+}
+.betty-chip[data-tone="brand"] {
+  color: #9810fa;
+  background: #f3e8ff;
+}
+.dark .betty-chip {
+  color: #d4d4d4;
+  background: #404040;
+}
+.dark .betty-chip[data-tone="soft"] {
+  color: var(--betty-text-muted);
+  background: var(--betty-page);
+}
+.dark .betty-chip[data-tone="good"] {
+  color: #9ae600;
+  background: rgb(25 46 3 / 60%);
+}
+.dark .betty-chip[data-tone="watch"] {
+  color: #f0b100;
+  background: rgb(67 32 4 / 60%);
+}
+.dark .betty-chip[data-tone="risk"] {
+  color: #ff637e;
+  background: rgb(77 2 24 / 60%);
+}
+.dark .betty-chip[data-tone="info"] {
+  color: #8ec5ff;
+  background: rgb(22 36 86 / 60%);
+}
+.dark .betty-chip[data-tone="brand"] {
+  color: #dab2ff;
+  background: rgb(89 22 139 / 50%);
+}
+
+.betty-state-planned {
+  border: 1px dashed var(--betty-border-strong);
+  border-radius: 16px;
+  background: repeating-linear-gradient(
+    45deg,
+    var(--betty-surface) 0 6px,
+    var(--betty-page) 6px 12px
+  );
+}
+.betty-skeleton {
+  border-radius: 8px;
+  background: var(--betty-chart-track);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .betty-skeleton {
+    animation: betty-skeleton 1.6s ease-in-out infinite;
+  }
+}
+@keyframes betty-skeleton {
+  50% {
+    opacity: 0.5;
+  }
 }
 /* Shell geometry from t3grp/Betty 93d3354 workspace.module.css and precision-workspace.module.css. */
 .betty-workspace {
@@ -288,6 +634,17 @@
   overflow-wrap: anywhere;
   padding-inline: 0;
 }
+/* A withheld page, as betty-next's rail marks it. */
+.betty-nav-entry .betty-nav-dot {
+  position: relative;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--betty-border);
+}
 .betty-nav-entry:not(:disabled):hover {
   background: var(--betty-border);
   color: var(--betty-text);
@@ -342,7 +699,37 @@
   scroll-padding-block: 24px;
   padding: 16px clamp(16px, 2.5vw, 28px) 28px;
 }
+.betty-ask-launcher {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 44;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--betty-accent-500);
+  color: #fff;
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 10%),
+    0 4px 6px -4px rgb(0 0 0 / 10%);
+}
+/* The platform assistant keeps the corner where a workspace has one. */
+@media (min-width: 48rem) {
+  body:has([data-assistant-launcher]:not(.hidden)) .betty-ask-launcher {
+    right: 36px;
+    bottom: 100px;
+  }
+}
+.betty-ask-launcher:hover {
+  background: var(--betty-accent-600);
+}
 @media (max-width: 896px) {
+  /* Room to scroll the last line out from under the floating button. */
+  .betty-workspace:has(> .betty-ask-launcher) .betty-content {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
   .betty-workspace {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
@@ -401,6 +788,7 @@
   }
 }
 @media print {
+  .betty-ask-launcher,
   .betty-navigation {
     display: none;
   }

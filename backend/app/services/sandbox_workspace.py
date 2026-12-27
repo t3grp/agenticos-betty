@@ -40,6 +40,7 @@ from collections.abc import (
 )
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -55,7 +56,12 @@ from pydantic import SecretStr
 from pydantic_ai.workspaces import Workspace, WorkspaceBackend, WorkspaceRef
 from pydantic_ai_backends import FileData, FileInfo, StateBackend
 from pydantic_ai_backends.remote.archive import DEFAULT_TIMEOUT_SECONDS, WorkspaceArchiveError
-from pydantic_ai_backends.remote.wire import MAX_TREES
+from pydantic_ai_backends.remote.wire import (
+    MAX_TREES,
+    NOT_NATIVE_STATUS,
+    TOKEN_HEADER,
+    ServicePolicy,
+)
 from pydantic_ai_backends.workspaces import (
     DaytonaWorkspace,
     FilesystemBinding,
@@ -78,6 +84,7 @@ from app.agents.capabilities.sandbox._identity import (
 )
 from app.agents.capabilities.sandbox._opensandbox import OpenSandboxWorkspace, OrgOpenSandboxBackend
 from app.agents.capabilities.sandbox._recording import RecordingWorkspace
+from app.agents.capabilities.sandbox._time_zone import zoned
 from app.agents.capabilities.tool_output_limits import OVERFLOW_PREFIX
 from app.agents.spec import AgentSpec
 from app.core.background import spawn_after_commit
@@ -97,22 +104,29 @@ from app.db.models.project import Project
 from app.db.session import get_db_context, get_worker_db_context
 from app.repositories import agent as agent_repo
 from app.repositories import agent_workspace as workspace_repo
+from app.repositories import chat_file_repo, deployment_settings_repo, project_repo
 from app.repositories import conversation as conversation_repo
-from app.repositories import member as member_repo
 from app.repositories import pending_sandbox_destroy as pending_destroy_repo
 from app.repositories import project_filesystem_bindings as filesystem_binding_repo
-from app.repositories import project_repo
 from app.schemas.project_context import ProjectExecutionTarget
 from app.schemas.project_filesystem_authority import ProjectFilesystemCredential
-from app.schemas.workspace import ConversationWorkspaceOrigins, WorkspaceOriginRead
+from app.schemas.workspace import (
+    ConversationWorkspaceOrigins,
+    WorkspaceOriginRead,
+    WorkspaceUploadProgress,
+)
 from app.services import device_hub
 from app.services.access import PROJECT, accessible_ids, resolve_access
+from app.services.authz import PrincipalService
 from app.services.device_hub import DeviceWorkspace, LocalTarget
+from app.services.file_limits import check_capacity
+from app.services.member_directory import visible_member_emails
 from app.services.sandbox_connection import ResolvedConnection, SandboxConnectionService
 from app.services.sandbox_runtimes import CATALOG, runtime_briefing, runtime_parses_documents
 from app.services.sandboxd_compat import explain_unavailable
 from app.services.skill_workspace import LEGACY_SKILLS_ROOT, RESERVED_SKILL_PREFIXES
 from app.services.workspace_archive import stream_zip, zip_folder, zip_members
+from app.services.workspace_upload import WorkspacePart, write_workspace_part
 
 ServiceSandbox = (
     SandboxdWorkspace | DaytonaWorkspace | E2BWorkspace | OpenSandboxWorkspace | BoxdWorkspace
@@ -170,6 +184,68 @@ async def _on_host_thread[T](call: Callable[..., T], *args: object) -> T:
     )
 
 
+@dataclass
+class ProjectProbe:
+    """What one stale-file read may still fetch, and what it has fetched so far.
+
+    Attributes:
+        remaining: Bytes the read may take before it is refused.
+        fetched: Bytes the read has taken from the service, refused or not.
+    """
+
+    remaining: int
+    fetched: int = 0
+
+
+# Only a stale-file probe sets this. The process-wide client also serves
+# unrelated tasks, which must keep their ordinary file transfer limits.
+project_probe: ContextVar[ProjectProbe | None] = ContextVar("project_probe", default=None)
+
+
+class _ProbeStream(httpx.AsyncByteStream):
+    def __init__(self, source: httpx.AsyncByteStream, probe: ProjectProbe) -> None:
+        self.source = source
+        self.probe = probe
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        async for chunk in self.source:
+            self.probe.fetched += len(chunk)
+            if self.probe.fetched > self.probe.remaining:
+                raise OSError("Project file grew beyond the notice budget")
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self.source.aclose()
+
+
+async def _limit_project_probe(response: httpx.Response) -> None:
+    """Hold a stale-file read to the service's native read and to what is left of its budget.
+
+    Any other answer during the read means the client is about to read the file
+    through shell commands, which no byte count bounds, so the read is refused
+    there instead.
+    """
+    probe = project_probe.get()
+    if probe is None:
+        return
+    if not response.request.url.path.endswith("/files/read"):
+        raise OSError("Project file can only be checked through the service's native read")
+    if response.status_code == NOT_NATIVE_STATUS:
+        raise OSError("Project file can only be checked through the service's native read")
+    if response.headers.get("content-encoding", "identity") != "identity":
+        raise OSError("Compressed file cannot be checked within the notice budget")
+    length = response.headers.get("content-length", "")
+    # A chunked response can cross the budget before the iterator gets
+    # control. Defer the notice unless the body has a known size.
+    if "transfer-encoding" in response.headers or not length.isascii() or not length.isdecimal():
+        raise OSError("Project file size is unknown")
+    length = length.lstrip("0") or "0"
+    if len(length) > len(str(probe.remaining)) or int(length) > probe.remaining:
+        raise OSError("Project file grew beyond the notice budget")
+    assert isinstance(response.stream, httpx.AsyncByteStream)
+    response.stream = _ProbeStream(response.stream, probe)
+
+
 _sandboxd_client: httpx.AsyncClient | None = None
 _sandboxd_loop: asyncio.AbstractEventLoop | None = None
 
@@ -192,7 +268,10 @@ def _sandboxd_http() -> httpx.AsyncClient:
     global _sandboxd_client, _sandboxd_loop
     loop = asyncio.get_running_loop()
     if _sandboxd_client is None or _sandboxd_client.is_closed or _sandboxd_loop is not loop:
-        _sandboxd_client = httpx.AsyncClient(limits=httpx.Limits(max_connections=None))
+        _sandboxd_client = httpx.AsyncClient(
+            limits=httpx.Limits(max_connections=None),
+            event_hooks={"response": [_limit_project_probe]},
+        )
         _sandboxd_loop = loop
     return _sandboxd_client
 
@@ -378,14 +457,15 @@ def browsable(entries: list[FileInfo]) -> list[FileInfo]:
     itself beside its files, and with the files dropped it read as an empty
     folder the agent had made for nothing.
     """
+    return [entry for entry in entries if not hidden_from_browser(str(entry.get("path", "")))]
 
-    def hidden(path: str) -> bool:
-        relative = path.lstrip("/").rstrip("/")
-        if f"{relative}/".startswith(NOT_BROWSABLE):
-            return True
-        return any(segment in TOOLING_DIRS for segment in relative.split("/"))
 
-    return [entry for entry in entries if not hidden(str(entry.get("path", "")))]
+def hidden_from_browser(path: str) -> bool:
+    """Whether a workspace path is one `browsable` leaves out of every listing."""
+    relative = path.lstrip("/").rstrip("/")
+    if f"{relative}/".startswith(NOT_BROWSABLE):
+        return True
+    return any(segment in TOOLING_DIRS for segment in relative.split("/"))
 
 
 @dataclass(frozen=True)
@@ -787,6 +867,49 @@ class SandboxWorkspaceService:
             raise NotFoundError(message="The task's original workspace is unavailable", details={})
         return allowed
 
+    async def add_chat_part(
+        self, ctx: AuthContext, conversation_id: UUID, part: WorkspacePart
+    ) -> WorkspaceUploadProgress:
+        """Only write into the chat's own recorded, writable sandboxd session."""
+        from app.services.attachments import safe_name
+
+        row = await self._conversation_workspace(ctx, conversation_id)
+        if (
+            row is None
+            or row.backend != "service"
+            or row.scope != "conversation"
+            or row.project_id is not None
+            or not row.session_id
+            or not row.connection_id
+        ):
+            raise BadRequestError(
+                message="Large files require this chat's own sandboxd container", details={}
+            )
+        ref = WorkspaceRef(provider=f"sandboxd:{row.connection_id}", id=row.session_id)
+        target = f"uploads/{part.upload_id.hex}_{safe_name(part.path)}"
+        async with self.open_recorded(ctx, conversation_id=conversation_id, ref=ref) as workspace:
+            chat = None
+            if part.check_quota:
+                chat = await chat_file_repo.lock_upload(
+                    self.db, conversation_id=conversation_id, organization_id=ctx.organization_id
+                )
+                limit = await deployment_settings_repo.file_limit_mb(self.db, "chat")
+                if limit is not None:
+                    used = await chat_file_repo.attachment_bytes(
+                        self.db, message_id=None, conversation_id=conversation_id
+                    )
+                    check_capacity("chat", limit, used, part.size)
+            progress = await write_workspace_part(
+                workspace,
+                ctx,
+                binding=f"{conversation_id}:{row.id}:{row.session_id}",
+                target=target,
+                part=part,
+            )
+            if chat is not None and part.final:
+                chat.container_upload_bytes += part.size
+            return progress
+
     @asynccontextmanager
     async def open_recorded(
         self, ctx: AuthContext, *, conversation_id: UUID, ref: WorkspaceRef
@@ -820,6 +943,7 @@ class SandboxWorkspaceService:
         on_wait: SandboxWaitSink | None = None,
         local: LocalTarget | None = None,
         defer_local: bool = False,
+        time_zone: str | None = None,
     ) -> OpenWorkspace | None:
         """The workspace this run should use, or `None` when it has no sandbox.
 
@@ -837,6 +961,11 @@ class SandboxWorkspaceService:
         channel with threads in it - and one value for both was the wrong shape.
         The spec keeps the default; the binding that admitted this run may narrow
         it.
+
+        `time_zone` is the IANA zone the run's commands keep their clock in, as
+        `TZ` on each one (`prompt_variables.run_time_zone`); `None` leaves the
+        image's own, UTC. A container-backed workspace only: the person's own
+        computer already keeps their time, and a stored document runs nothing.
 
         Raises:
             BadRequestError: If the spec asks for a backend this deployment
@@ -882,6 +1011,7 @@ class SandboxWorkspaceService:
             identity=identity,
             scope=scope,
             on_wait=on_wait,
+            time_zone=time_zone,
         )
 
     async def _open_local(
@@ -1046,6 +1176,7 @@ class SandboxWorkspaceService:
         identity: WorkspaceIdentity,
         scope: SessionScope,
         on_wait: SandboxWaitSink | None = None,
+        time_zone: str | None = None,
     ) -> OpenWorkspace:
         """`open`, for a configuration already read out of a spec or a project."""
         if config.backend == "state":
@@ -1065,7 +1196,9 @@ class SandboxWorkspaceService:
         key = self._key(
             identity, scope, "service", resolved.row.id, _keyed_runtime(config, resolved)
         )
-        return await self._open_service(config, identity, key, scope, resolved, on_wait=on_wait)
+        return await self._open_service(
+            config, identity, key, scope, resolved, on_wait=on_wait, time_zone=time_zone
+        )
 
     @staticmethod
     def _key(
@@ -1161,6 +1294,7 @@ class SandboxWorkspaceService:
         resolved: ResolvedConnection,
         *,
         on_wait: SandboxWaitSink | None = None,
+        time_zone: str | None = None,
     ) -> OpenWorkspace:
         """A workspace on one of the organization's registered connections.
 
@@ -1233,7 +1367,7 @@ class SandboxWorkspaceService:
         # tool is what makes it impossible to forget for the ninth tool.
         backend = sandbox.backend(opened)
         recorder = RecordingWorkspace(
-            Workspace(backend),
+            zoned(Workspace(backend), time_zone),
             db=self.operation_db,
             organization_id=identity.organization_id,
             session_key=key,
@@ -1658,12 +1792,15 @@ class SandboxWorkspaceService:
             filesystem_binding_id=None if filesystem is None else filesystem.binding_id,
         )
 
-    async def open_project(self, ctx: AuthContext, project: Project) -> OpenWorkspace:
+    async def open_project(
+        self, ctx: AuthContext, project: Project, *, time_zone: str | None = None
+    ) -> OpenWorkspace:
         """A project's container, opened outside any run - to add or remove files.
 
         The caller has already decided the caller may work in the project. The
         same key a run in the project opens, so a file put here is the file the
-        agent finds, and `close` must follow as it does after a run.
+        agent finds, and `close` must follow as it does after a run. A run that
+        works in it passes its `time_zone`, as `open` takes it.
         """
         return await self._open_config(
             project_sandbox(project),
@@ -1676,6 +1813,7 @@ class SandboxWorkspaceService:
                 project_workspace_id=project.workspace_generation,
             ),
             scope="project",
+            time_zone=time_zone,
         )
 
     async def project_files(
@@ -2143,7 +2281,7 @@ class SandboxWorkspaceService:
             agent_id=agent_id,
         )
         for row in rows:
-            ctx = AuthContext(user_id=None, organization_id=row.organization_id, role="")
+            ctx = AuthContext.anonymous(row.organization_id)
             await self._purge_remote(ctx, row)
             await workspace_repo.delete(self.db, workspace=row)
         return len(rows)
@@ -2193,7 +2331,9 @@ class SandboxWorkspaceService:
         )
         try:
             resolved = await self.connections.resolve_for_teardown(ctx, row.connection_id)
-            sandbox = self._service_capability(resolved, row.scope_key)
+            sandbox = self._service_capability(
+                resolved, row.scope_key, tenant=str(row.organization_id)
+            )
         except Exception:
             # A service that is down must not stop a user deleting their chat.
             # The tombstone is committed with the deletion, and the sweep retries.
@@ -2270,7 +2410,7 @@ class SandboxWorkspaceService:
         # Only for the scopes where more than one chat reaches one workspace. A
         # conversation-scoped workspace has exactly one by construction, and
         # counting it would be a query answering a question nobody asked.
-        owners = await self._owner_names(rows, organization_id=ctx.organization_id)
+        owners = await self._owner_names(ctx, rows)
         shared = {
             row.agent_id
             for row in rows
@@ -2321,9 +2461,7 @@ class SandboxWorkspaceService:
             )
         return overviews
 
-    async def _owner_names(
-        self, rows: list[AgentWorkspace], *, organization_id: UUID
-    ) -> dict[UUID, str]:
+    async def _owner_names(self, ctx: AuthContext, rows: list[AgentWorkspace]) -> dict[UUID, str]:
         """Whose each of these workspaces is, by workspace id.
 
         One grouped query, like the agent names beside it. Only the refs that are
@@ -2340,9 +2478,7 @@ class SandboxWorkspaceService:
         for workspace_id, ref in refs.items():
             with contextlib.suppress(ValueError):
                 accounts[workspace_id] = UUID(ref)
-        emails = await member_repo.get_emails_for_users(
-            self.db, organization_id=organization_id, user_ids=list(set(accounts.values()))
-        )
+        emails = await visible_member_emails(self.db, ctx, user_ids=list(set(accounts.values())))
         named: dict[UUID, str] = {}
         for workspace_id, ref in refs.items():
             account = accounts.get(workspace_id)
@@ -2363,7 +2499,7 @@ class SandboxWorkspaceService:
         listing files from chats belonging to people who are not the caller - so
         the bar is the operator's, not a member's.
         """
-        return ctx.has(Perm.CONNECTIONS_MANAGE)
+        return PrincipalService.holds(ctx, Perm.CONNECTIONS_MANAGE)
 
     async def measured(
         self, ctx: AuthContext, overviews: list[WorkspaceOverview], *, hosts: bool, limit: int = 25
@@ -2918,7 +3054,8 @@ class SandboxWorkspaceService:
         # container-backed host raises the same way for "no such file" as for "this
         # host cannot be read", so without this a missing file is reported as a
         # configuration problem - and 400 is the wrong answer to a typo in a path.
-        if _absent(row, contents, path):
+        located = _locate(row, contents, path)
+        if located is None:
             raise NotFoundError(message="No such file", details=details)
         if row.backend == "state":
             state = self._state_bytes(row, path)
@@ -2926,13 +3063,13 @@ class SandboxWorkspaceService:
                 raise NotFoundError(message="No such file", details=details)
             return state
 
-        raw = await self._read_bytes_from(ctx, row, path)
+        raw = await self._read_bytes_from(ctx, row, located.path, unlisted=located.unlisted)
         if raw is None:
             raise NotFoundError(message="No such file", details=details)
         return raw
 
     async def _read_bytes_from(
-        self, ctx: AuthContext, row: AgentWorkspace, path: str
+        self, ctx: AuthContext, row: AgentWorkspace, path: str, *, unlisted: bool = False
     ) -> bytes | None:
         """One file's bytes off a container-backed host's volume.
 
@@ -2942,6 +3079,11 @@ class SandboxWorkspaceService:
         arrived later, because a PNG decoded to text and re-encoded is a corrupt PNG.
         Then `read` turned out to be the *model's* read, numbering every line, so the
         text path moved onto this too.
+
+        Args:
+            unlisted: The listing was cut short before it reached this path, so
+                the host's own 404 is the only word on whether it exists, and
+                answers `None` like a stored workspace without the file.
         """
         async with self._archive(ctx, row) as archive:
             if archive is None:
@@ -2951,6 +3093,8 @@ class SandboxWorkspaceService:
                     archive.read_bytes, row.session_id or row.scope_key, path
                 )
             except Exception as exc:
+                if unlisted and isinstance(exc, WorkspaceArchiveError) and exc.status_code == 404:
+                    return None
                 # A 400 naming the reason rather than a 404: the file is listed, so
                 # "missing" is the one thing this is not.
                 raise BadRequestError(
@@ -3098,10 +3242,10 @@ class SandboxWorkspaceService:
     async def read_file_of(self, ctx: AuthContext, workspace_id: UUID, *, path: str) -> str | None:
         """One file's text from a workspace addressed by its own id."""
         row = await self._workspace_of(ctx, workspace_id)
-        contents = await self._browsable(ctx, row)
-        if _absent(row, contents, path):
+        located = _locate(row, await self._browsable(ctx, row), path)
+        if located is None:
             return None
-        return await self._read_from(ctx, row, path)
+        return await self._read_from(ctx, row, located.path, unlisted=located.unlisted)
 
     async def listing(
         self, ctx: AuthContext, *, conversation_id: UUID
@@ -3211,7 +3355,9 @@ class SandboxWorkspaceService:
             return None
         return await self._read_from(ctx, row, path)
 
-    async def _read_from(self, ctx: AuthContext, row: AgentWorkspace, path: str) -> str | None:
+    async def _read_from(
+        self, ctx: AuthContext, row: AgentWorkspace, path: str, *, unlisted: bool = False
+    ) -> str | None:
         """One file out of one workspace, as its own text.
 
         Shared by the two ways a workspace is addressed - through its conversation
@@ -3233,7 +3379,7 @@ class SandboxWorkspaceService:
         raw = (
             self._state_bytes(row, path)
             if row.backend == "state"
-            else await self._read_bytes_from(ctx, row, path)
+            else await self._read_bytes_from(ctx, row, path, unlisted=unlisted)
         )
         if raw is None:
             return None
@@ -3378,13 +3524,17 @@ async def retry_pending_destroys() -> int:
     async with get_db_context() as db:
         service = SandboxWorkspaceService(db)
         for pending in await pending_destroy_repo.claim_due(db, now=now, limit=RETRY_BATCH):
-            ctx = AuthContext(user_id=None, organization_id=pending.organization_id, role="")
+            ctx = AuthContext.anonymous(pending.organization_id)
             try:
                 resolved = await service.connections.resolve_for_teardown(
                     ctx, pending.connection_id
                 )
-                sandbox = service._service_capability(resolved, pending.scope_key)
-                await sandbox.destroy(WorkspaceRef(provider=_provider(sandbox), id=pending.ref_id))
+                sandbox = service._service_capability(
+                    resolved, pending.scope_key, tenant=str(pending.organization_id)
+                )
+                await _destroy_workspace(
+                    sandbox, WorkspaceRef(provider=_provider(sandbox), id=pending.ref_id)
+                )
             except Exception:
                 attempts = pending.attempts + 1
                 logger.warning(
@@ -3401,6 +3551,77 @@ async def retry_pending_destroys() -> int:
     return destroyed
 
 
+def _sandboxd_attach_error(error: httpx.HTTPStatusError, status: int, detail: bytes) -> bool:
+    return (
+        error.request.method == "POST"
+        and error.request.url.path.endswith("/sessions")
+        and error.response.status_code == status
+        and detail in error.response.content
+    )
+
+
+def _sandboxd_runtime_mismatch(error: httpx.HTTPStatusError) -> bool:
+    return _sandboxd_attach_error(error, 409, b'"Retained session scope does not match"') or (
+        _sandboxd_attach_error(error, 400, b'"Unknown runtime ')
+    )
+
+
+async def _destroy_with_runtime_fallback(sandbox: SandboxdWorkspace, ref: WorkspaceRef) -> None:
+    """Recover the runtime of a closed sandboxd session from the host's allowlist."""
+    try:
+        await sandbox.destroy(ref)
+    except httpx.HTTPStatusError as error:
+        if not _sandboxd_runtime_mismatch(error):
+            raise
+        response = await _sandboxd_http().get(
+            f"{sandbox.service_url.rstrip('/')}/policy", headers={TOKEN_HEADER: sandbox.token}
+        )
+        response.raise_for_status()
+        policy = ServicePolicy.model_validate_json(response.content)
+        attempted_runtime = sandbox.runtime or policy.default_runtime
+        # Keep the same ref and tenant. The host verifies both against the
+        # retained scope before an attach can succeed and allow a purge.
+        for runtime in policy.runtimes:
+            if runtime.alias == attempted_runtime:
+                continue
+            try:
+                await replace(sandbox, runtime=runtime.alias).destroy(ref)
+            except httpx.HTTPStatusError as alternate_error:
+                if not _sandboxd_runtime_mismatch(alternate_error):
+                    raise
+            else:
+                return
+        raise
+
+
+async def _destroy_workspace(sandbox: ServiceSandbox, ref: WorkspaceRef) -> None:
+    if not isinstance(sandbox, SandboxdWorkspace):
+        await sandbox.destroy(ref)
+        return
+    try:
+        await _destroy_with_runtime_fallback(sandbox, ref)
+    except httpx.HTTPStatusError as error:
+        if not _sandboxd_attach_error(
+            error, 409, b'"Session erasure is incomplete; retry deletion with purge"'
+        ):
+            raise
+        # A prior purge fenced this session against attaches until DELETE succeeds.
+        response = await _sandboxd_http().delete(
+            f"{sandbox.service_url.rstrip('/')}/sessions/{ref.id}",
+            params={"purge": "true"},
+            headers={TOKEN_HEADER: sandbox.token},
+            timeout=30.0,
+        )
+        if response.status_code == 404:
+            # Ambiguous 404: either a concurrent purge finished or sandboxd restarted
+            # and lost its in-memory erasure record while retained files stay on disk.
+            # Reattach and purge to confirm the scoped workspace is actually gone.
+            await _destroy_with_runtime_fallback(sandbox, ref)
+            return
+        if response.status_code != 410:
+            response.raise_for_status()
+
+
 async def _destroy_and_forget(
     sandbox: ServiceSandbox,
     ref: WorkspaceRef,
@@ -3413,7 +3634,7 @@ async def _destroy_and_forget(
     sweep tries again.
     """
     try:
-        await sandbox.destroy(ref)
+        await _destroy_workspace(sandbox, ref)
     except Exception:
         logger.warning("workspace_purge_failed", extra={"scope_key": scope_key}, exc_info=True)
         return
@@ -3451,19 +3672,95 @@ def _refused_this_file(refused: BadRequestError) -> bool:
     return isinstance(cause, WorkspaceArchiveError) and cause.status_code in (400, 404)
 
 
-def _absent(row: AgentWorkspace, contents: WorkspaceContents, path: str) -> bool:
-    """Whether a listing that could be read says this path is not in it.
+@dataclass(frozen=True)
+class _Located:
+    """Where a host is asked for a file, as `_locate` found it."""
+
+    path: str
+    """The path in the listing's own spelling, or as asked where it has none."""
+
+    unlisted: bool
+    """A listing cut short did not reach it, so only the host can say it is absent."""
+
+
+def _locate(row: AgentWorkspace, contents: WorkspaceContents, path: str) -> _Located | None:
+    """The listing's spelling of `path`, or `None` where a readable listing lacks it.
+
+    A reference to a file does not always spell it the way the host lists it.
+    `present_file` names the path the agent's workspace resolved -
+    `/workspace/report.pdf` - where the host lists `report.pdf`, so a card that
+    named its file exactly was refused "No such file" until the console happened
+    to hold a fresh listing and sent the listing's spelling instead. The match is
+    the console's own (`listedEntry` in `frontend/src/lib/presented-file.ts`):
+    exact first, then without a leading `./` or `/`, then, in an agent's
+    workspace, without its `workspace/` mount.
 
     Only asked of a workspace kept on a host. A stored one answers from its own
-    document, so a listing is never its oracle. An unreadable listing answers
-    `False`: it knows nothing, and a "no such file" built on it would be a
-    confident wrong answer.
+    document, so a listing is never its oracle. An unreadable listing knows
+    nothing, and a "no such file" built on it would be a confident wrong answer;
+    nor does a truncated one, which stops at a depth or a count the file may lie
+    past, so a path it lacks is left for the host to answer.
+
+    A path the listing would hide is refused before either. The listing is what
+    keeps `skills/`, `.agenticos/` and the tooling folders out of reach of these
+    reads, so a listing that knows nothing must not hand them to the host - in
+    whichever spelling the host would resolve to them.
+
+    An agent's `/workspace/q3.xlsx` is the host's `q3.xlsx`, so that file is
+    matched before a `workspace/q3.xlsx` the agent made in a folder of that name.
     """
     if row.backend == "state":
-        return False
+        return _Located(path=path, unlisted=False)
+    if any(hidden_from_browser(spelling) for spelling in _host_spellings(row, path)):
+        return None
     if contents.unreadable_reason is not None or not contents.entries:
-        return False
-    return all(str(entry.get("path")) != path for entry in contents.entries)
+        return _Located(path=path, unlisted=False)
+    listed = [str(entry.get("path")) for entry in contents.entries]
+    if path in listed:
+        return _Located(path=path, unlisted=False)
+    spellings: tuple[Callable[[str], str], ...] = (
+        (_bare_path,) if row.project_id is not None else (_as_host_reads, _bare_path, _below_mount)
+    )
+    for spelling in spellings:
+        wanted = spelling(path)
+        match = next((entry for entry in listed if spelling(entry) == wanted), None)
+        if match is not None:
+            return _Located(path=match, unlisted=False)
+    return _Located(path=path, unlisted=True) if contents.truncated else None
+
+
+def _bare_path(path: str) -> str:
+    """A path without a leading `./` or `/`, as the console compares them."""
+    return path.removeprefix("./").lstrip("/")
+
+
+def _below_mount(path: str) -> str:
+    """A bare path without the `workspace/` an agent's container mounts it under."""
+    return _bare_path(path).removeprefix("workspace/")
+
+
+def _as_host_reads(path: str) -> str:
+    """An agent's path as its host resolves it: `/workspace/x` is `x`.
+
+    Only an absolute path is taken below the mount. A relative `workspace/x` is a
+    folder the agent named `workspace`, and stays one.
+    """
+    bare = _bare_path(path)
+    return bare.removeprefix("workspace/") if path.startswith("/workspace/") else bare
+
+
+def _host_spellings(row: AgentWorkspace, path: str) -> set[str]:
+    """The workspace-relative paths a host could resolve `path` to.
+
+    `.` segments and repeated slashes are dropped as the host drops them; a climb
+    with `..` stays in, for the host to refuse. An absolute path under an agent's
+    `/workspace` mount resolves below it, and is also checked as spelled.
+    """
+    parts = [part for part in PurePosixPath(path).parts if part not in (".", "/")]
+    spellings = {"/".join(parts)}
+    if row.project_id is None and path.startswith("/") and parts[:1] == ["workspace"]:
+        spellings.add("/".join(parts[1:]))
+    return spellings
 
 
 def stored_entries(files: dict[str, FileData], directories: Sequence[str] = ()) -> list[FileInfo]:

@@ -6,6 +6,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import KBDetailPage from "./page";
 import { apiClient } from "@/lib/api-client";
+import { NO_EDITIONS } from "@/test-utils/editions";
 import { DEFAULT_INGESTION_CONFIG } from "@/lib/ingestion-config";
 import { qk } from "@/lib/query-keys";
 import { useOrgStore } from "@/stores";
@@ -31,6 +32,7 @@ const KB: KnowledgeBaseDetail = {
   organization_id: "org-1",
   owner_user_id: null,
   is_default: false,
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-large",
   embedding_provider: "openrouter",
@@ -54,6 +56,7 @@ beforeEach(() => {
 it("names ingestion settings for the person while retaining the technical collection and API id", async () => {
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
     if (path === `/kb/${KB_ID}`) return KB;
+    if (path.includes("/editions")) return NO_EDITIONS;
     if (path === `/kb/${KB_ID}/ingestion`)
       return {
         indexing_status: "complete",
@@ -82,14 +85,15 @@ it("names ingestion settings for the person while retaining the technical collec
   await act(async () => {
     await params;
   });
-  // The collection's settings are edited from the tab that shows them.
-  await userEvent.click(await screen.findByRole("tab", { name: "How documents are read" }));
+  // The collection's settings are edited from the Edit button in its header.
   await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
-  const dialog = await screen.findByRole("dialog", { name: "Ingestion settings" });
-  expect(within(dialog).getByText(KB.name)).toHaveClass("font-medium");
+  const dialog = await screen.findByRole("dialog", { name: "Edit knowledge base" });
   expect(within(dialog).getByText(KB.name)).not.toHaveClass("font-mono");
   expect(dialog).not.toHaveTextContent(COLLECTION_ID);
 
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: /Chunking and parsing details/ }),
+  );
   const size = within(dialog).getByRole("spinbutton", { name: "Chunk size" });
   await userEvent.clear(size);
   await userEvent.type(size, "3000");

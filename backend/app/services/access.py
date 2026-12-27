@@ -17,11 +17,19 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import AuthContext, OrgRoleName, Perm, Scope
+from app.core.permissions import AuthContext, Perm, Scope
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.resource_grant import GRANT_ORDER, GrantLevel, Visibility
 from app.db.models.skill import Skill
-from app.repositories import member_repo, resource_grant_repo, user_repo
+from app.db.models.workflow_run import WorkflowRun
+from app.repositories import organization_assistant_repo, resource_grant_repo
+from app.repositories import project as project_repo
+
+
+def _principal_service():
+    from app.services.authz.principals import PrincipalService
+
+    return PrincipalService
 
 
 class OwnedResource(Protocol):
@@ -89,6 +97,17 @@ MCP_CONNECTION = ResourceType(key="mcp_connection", view=Perm.MCP_USE, edit=Perm
 NETWORK_CONNECTION = ResourceType(
     key="network_connection", view=Perm.NETWORKS_VIEW, edit=Perm.NETWORKS_MANAGE
 )
+# A named service on a peer of an organization connection (#485). Private or
+# org visibility only - never team - and private by default, because org
+# visibility under a `shared` scope reaches its holders with no grant at all.
+# Grants are to a member or a group; there is no role subject, so a role
+# reaches a target only through these scopes.
+NETWORK_TARGET = ResourceType(
+    key="network_target",
+    view=Perm.NETWORKS_VIEW,
+    edit=Perm.NETWORKS_MANAGE,
+    visibilities=(Visibility.PRIVATE, Visibility.ORG),
+)
 
 
 # The grant level a member needs before a scope-based check is even consulted.
@@ -154,6 +173,56 @@ def _scope_allows(scope: Scope, resource: OwnedResource, user_id: UUID) -> bool:
     return False
 
 
+ARCHITECT_TEMPLATE_KEY = "general/platform-assistant"
+"""The shipped template the organization's AI Architect is installed from."""
+
+
+def may_access_architect(ctx: AuthContext) -> bool:
+    """Whether this caller is an authorized operator for the AI Architect (#359).
+
+    The Architect is an internal agent: it holds the platform's own MCP
+    server, so client users must not reach it even though it is installed
+    organization-visible. "Operator" is read from the existing catalog, not
+    a new role or permission: `approvals:decide` at `Scope.ALL` is held by
+    exactly the owner, admin and operator presets (and an app admin), while
+    builder and member hold it only at `OWN` for their own runs and viewer
+    not at all. A grant or org visibility never widens this - see
+    :func:`_architect_denied`. A publisher standing in for an anonymous
+    visitor is not an operator however senior the publisher is, so an
+    exposure, embed or channel binding cannot lend the Architect out; a
+    routine firing for its operator creator still runs for that member.
+    """
+    return ctx.runs_for_member and ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL
+
+
+def is_architect_agent(resource: OwnedResource) -> bool:
+    """Whether a row carries the Architect template's provenance stamp."""
+    shipped = getattr(resource, "shipped_template", None)
+    return isinstance(shipped, dict) and shipped.get("key") == ARCHITECT_TEMPLATE_KEY
+
+
+async def _architect_denied(
+    db: AsyncSession, ctx: AuthContext, resource: OwnedResource, resource_type: ResourceType
+) -> bool:
+    """Whether the Architect gate refuses this caller this agent, whatever else allows it.
+
+    The stamp alone is not the whole identity: an assistant installed before
+    stamps, or edited past recognition, is still the row
+    `organization_assistants` names, so a non-operator's agent check also
+    reads that one primary-key row. Operators skip both reads.
+    """
+    if resource_type is not AGENT or may_access_architect(ctx):
+        return False
+    if is_architect_agent(resource):
+        return True
+    if ctx.user_id is None:
+        # A subject-less context reaches an agent only through an agent
+        # principal's own grants; the stamp above is its Architect check.
+        return False
+    assistant = await organization_assistant_repo.get(db, ctx.organization_id)
+    return assistant is not None and assistant.agent_id == resource.id
+
+
 def platform_skill_write_allowed(ctx: AuthContext, name: str) -> bool:
     """Bundled instructions are part of the shipped assistants' authority boundary."""
     from app.services import skill_library
@@ -162,7 +231,30 @@ def platform_skill_write_allowed(ctx: AuthContext, name: str) -> bool:
         name in {entry.name for entry in skill_library.library()}
         or name in skill_library.architect_names()
     )
-    return not protected or ctx.scope_for(Perm.AGENTS_EDIT) is Scope.ALL
+    return not protected or _principal_service().scope_for(ctx, Perm.AGENTS_EDIT) is Scope.ALL
+
+
+def _agent_allows(
+    ctx: AuthContext, resource: OwnedResource, perm: Perm, resource_type: ResourceType
+) -> bool:
+    """Whether an agent principal's grants reach this row at the level `perm` needs.
+
+    Everything else with no subject is refused: only a context built by
+    :meth:`PrincipalService.for_agent_identity` carries `principal_agent_id`, and its grants are matched
+    on the resource type as well as the id, so a grant on one kind of row never
+    reaches another kind that happens to share the id. A role is never consulted.
+    """
+    if ctx.principal_agent_id is None or resource.organization_id != ctx.organization_id:
+        return False
+    required = _PERM_MIN_GRANT.get(perm)
+    if required is None:
+        return False
+    return any(
+        kind == resource_type.key
+        and resource_id == resource.id
+        and GRANT_ORDER[GrantLevel(level)] >= GRANT_ORDER[required]
+        for kind, resource_id, level in ctx.agent_grants
+    )
 
 
 async def resolve_access(
@@ -181,16 +273,21 @@ async def resolve_access(
     a resource from another tenant is refused before either check runs.
 
     A context with no subject reaches nothing at all, and is refused before the
-    grant table is consulted. Both halves matter. Scopes and grants are answers
+    grant table is consulted - except an agent principal, which reaches the rows in
+    its own grants (:func:`_agent_allows`) and still never touches the table.
+    Both halves matter. Scopes and grants are answers
     to "what may *this person* do", and there is no person here - an anonymous
     visitor's access comes from the exposure that admitted them, not from this
     function. And a lookup keyed on a `NULL` subject asks the database a
     question whose answer depends on what rows happen to exist rather than on
     the invariant, so it is never asked.
     """
+    if await _architect_denied(db, ctx, resource, resource_type):
+        return False
+
     subject = ctx.user_id
     if subject is None:
-        return False
+        return _agent_allows(ctx, resource, perm, resource_type)
 
     if resource.organization_id != ctx.organization_id:
         return False
@@ -245,6 +342,22 @@ def _personal_secret_allows(ctx: AuthContext, resource: OwnedResource) -> bool:
     return person is not None and resource.owner_user_id == person
 
 
+async def can_read_workflow_task(db: AsyncSession, ctx: AuthContext, run: WorkflowRun) -> bool:
+    """Apply the App task's access rules after checking access to the workflow."""
+    if not run.for_app_task:
+        return True
+    if ctx.api_key_id is not None and not run.public_origin:
+        return False
+    if ctx.has(Perm.RUNS_VIEW):
+        return True
+    if run.project_id is None:
+        return ctx.user_id is not None and run.execution_principal_user_id == ctx.user_id
+    project = await project_repo.get(db, run.project_id, organization_id=ctx.organization_id)
+    return project is not None and await resolve_access(
+        db, ctx, project, Perm.PROJECTS_VIEW, resource_type=PROJECT
+    )
+
+
 async def accessible_ids(
     db: AsyncSession,
     ctx: AuthContext,
@@ -265,7 +378,8 @@ async def accessible_ids(
     lookup answers `None` and no query is issued at all.
 
     A context with no subject reaches nothing, the same as `resolve_access`, and
-    is answered with the empty set before any lookup. An empty `resources` is
+    is answered with the empty set before any lookup - except an agent principal,
+    answered row by row from its own grants. An empty `resources` is
     answered the same way, because there is nothing to admit and no reason to pay
     for a grant query to prove it.
 
@@ -275,9 +389,25 @@ async def accessible_ids(
     the input can never be returned.
     """
     subject = ctx.user_id
-    if subject is None:
-        return set()
     resources = list(resources)
+    if resource_type is AGENT and resources and not may_access_architect(ctx):
+        assistant = (
+            await organization_assistant_repo.get(db, ctx.organization_id)
+            if subject is not None
+            else None
+        )
+        resources = [
+            resource
+            for resource in resources
+            if not is_architect_agent(resource)
+            and (assistant is None or assistant.agent_id != resource.id)
+        ]
+    if subject is None:
+        return {
+            resource.id
+            for resource in resources
+            if _agent_allows(ctx, resource, perm, resource_type)
+        }
     if not resources:
         return set()
 
@@ -298,15 +428,24 @@ async def accessible_ids(
             if isinstance(resource, Skill) and not platform_skill_write_allowed(ctx, resource.name)
         )
     if resource_type is TABLE:
-        from app.services.task_access import table_access
+        from app.repositories import task as task_repo
+        from app.services.task_access import board_allows
 
-        for resource in resources:
-            if resource.organization_id == ctx.organization_id:
-                managed = await table_access(db, ctx, resource.id, perm)
-                if managed is True:
-                    allowed.add(resource.id)
-                elif managed is False:
-                    allowed.discard(resource.id)
+        # A task board's audience decides its table; read every board of the page at once.
+        boards = await task_repo.for_tables(
+            db,
+            [
+                resource.id
+                for resource in resources
+                if resource.organization_id == ctx.organization_id
+            ],
+            ctx.organization_id,
+        )
+        for table_id, board in boards.items():
+            if await board_allows(db, ctx, board, perm):
+                allowed.add(table_id)
+            else:
+                allowed.discard(table_id)
     return allowed
 
 
@@ -354,21 +493,11 @@ async def member_context(
 ) -> AuthContext | None:
     """`user_id` as the member they are now, or `None` when they are not an active one.
 
-    For a run acting for a member: what it does in the organization is done with the
-    role they hold at the moment of the call, not the one they held when the run
-    began, so someone removed or deactivated mid-conversation stops acting through it
-    at once. Read through `member_repo.get_active` for the reason `publisher_context`
-    gives. Unlike that function this never stands anyone in: no member, no context.
+    Fork call sites read this name; upstream moved the constructor to
+    `PrincipalService.for_member`, which also refuses a deactivated user.
     """
-    member = await member_repo.get_active(db, organization_id=organization_id, user_id=user_id)
-    user = await user_repo.get_by_id(db, user_id) if member is not None else None
-    if member is None or user is None:
-        return None
-    return AuthContext(
-        user_id=user_id,
-        organization_id=organization_id,
-        role=member.role,
-        is_app_admin=user.is_app_admin,
+    return await _principal_service()(db).for_member(
+        organization_id=organization_id, user_id=user_id
     )
 
 
@@ -377,97 +506,21 @@ async def decider_context(
 ) -> AuthContext | None:
     """`user_id` as their own request was, for work done on their behalf afterwards.
 
-    Rebuilt the way `get_auth_context` builds a console request's context: the
-    user must exist and be active, the membership is read with `member_repo.get`
-    (not `get_active`, which the request does not use), and an app admin who is no
-    member is still accepted, with no role - they hold every permission anyway.
-    `None` when none of that holds. A continuation a person's decision started
-    runs as exactly who made it, no more and no less.
+    Fork call sites read this name; upstream moved the constructor to
+    `PrincipalService.for_continuation`.
     """
-    user = await user_repo.get_by_id(db, user_id)
-    if user is None or not user.is_active:
-        return None
-    membership = await member_repo.get(db, organization_id=organization_id, user_id=user_id)
-    if membership is None and not user.is_app_admin:
-        return None
-    return AuthContext(
-        user_id=user_id,
-        organization_id=organization_id,
-        role=membership.role if membership else "",
-        is_app_admin=user.is_app_admin,
+    return await _principal_service()(db).for_continuation(
+        organization_id=organization_id, user_id=user_id
     )
 
 
 async def acting_member(
     db: AsyncSession, organization_id: UUID | None, user_id: str | None
 ) -> AuthContext | None:
-    """The member a run acts for, with the role they hold now - or `None` when the run
-    acts for no member, or they are no longer an active one.
+    """The member a run acts for, with the role they hold now, or `None`.
 
-    :func:`member_context` for a run's own identifiers, which arrive as text, or not at
-    all: a capability that acts in the organization on a member's behalf - a table
-    write, a workflow started, a page bound to data - acts as who they are at the
-    moment of the call, so someone removed mid-conversation stops acting through it at
-    once.
+    :func:`member_context` for a run's own identifiers, which arrive as text.
+    Fork call sites read this name; upstream moved the constructor to
+    `PrincipalService.for_agent_tool`.
     """
-    if organization_id is None or user_id is None:
-        return None
-    try:
-        member_id = UUID(user_id)
-    except ValueError:
-        return None
-    return await member_context(db, organization_id=organization_id, user_id=member_id)
-
-
-async def publisher_context(
-    db: AsyncSession,
-    *,
-    organization_id: UUID,
-    publisher_user_id: UUID | None,
-    channel_identity_id: UUID | None = None,
-) -> AuthContext:
-    """The role a turn nobody can name runs under: whoever published the surface.
-
-    A widget on somebody's site, a hosted page behind a link, an agent bound to a
-    Slack channel - on all three the person in front of it is anonymous or is a chat
-    account with no platform user behind it, and a run still takes a subject: the
-    role is what resolves what the agent may reach. So it is the member who
-    published, which is both the honest record and the only answer available.
-
-    **`viewer` when they are no longer a member, when their account has been
-    deactivated, and when there is no publisher recorded at all.** Their departure
-    must not silently *widen* what a public surface reaches, and neither must a row
-    old enough to predate the column naming who made it. That is the whole reason
-    this function exists rather than the two call sites reading a membership each: it
-    was written twice - once for `agent_embeds.owner_user_id` and once for
-    `agent_exposures.created_by_user_id` - and two copies of an authorization
-    decision is one that gets fixed once (#640).
-
-    Deactivation counts as no longer a member, which is why this reads
-    `member_repo.get_active` rather than `get`: the membership row survives a
-    deactivation, so the plain read left a deactivated Owner's widget, hosted page
-    and channel binding running turns at their full authority - an account refused
-    on every path a person signs in through, still spending the organization's
-    budget.
-
-    `channel_identity_id` is a *different* fact and is only passed through: it
-    records who **asked**, while the role comes from who **published**. Merging them
-    would make a channel run claim the sender's authority, which is exactly what an
-    unlinked sender does not have.
-    """
-    role = OrgRoleName.VIEWER.value
-    if publisher_user_id is not None:
-        membership = await member_repo.get_active(
-            db, organization_id=organization_id, user_id=publisher_user_id
-        )
-        if membership is not None:
-            role = membership.role
-    return AuthContext(
-        user_id=publisher_user_id,
-        organization_id=organization_id,
-        role=role,
-        channel_identity_id=channel_identity_id,
-        # `user_id` is the publisher standing in for an asker nobody signed in as, so
-        # per-user memory must refuse rather than attribute their note to the owner (#788).
-        subject_is_publisher_fallback=True,
-    )
+    return await _principal_service()(db).for_agent_tool(organization_id, user_id)

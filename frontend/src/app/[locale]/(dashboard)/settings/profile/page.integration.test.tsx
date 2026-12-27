@@ -8,7 +8,11 @@ import type { User } from "@/types";
 import { ProfileIdentitySettings } from "@/components/settings/profile-identity-settings";
 import ProfileSettingsPage from "./page";
 
+vi.mock("@/hooks/use-mcp-oauth-outcome", () => ({ useMcpOAuthOutcome: vi.fn() }));
 vi.mock("@/hooks", () => ({ useAuth: () => ({ user: useAuthStore((state) => state.user) }) }));
+vi.mock("@/hooks/use-console-experience", () => ({
+  useConsoleExperience: () => ({ data: undefined }),
+}));
 vi.mock("@/lib/api-client", () => ({ apiClient: { patch: vi.fn() } }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/components/dashboard/active-sessions", () => ({ ActiveSessions: () => null }));
@@ -28,7 +32,6 @@ vi.mock("@/components/settings/subscription-accounts", () => ({
 vi.mock("@/components/settings/chat-accounts", () => ({
   ChatAccounts: () => <h2>Connected accounts</h2>,
 }));
-vi.mock("@/components/memory/forget-me", () => ({ ForgetMe: () => null }));
 
 const USER: User = {
   id: "u1",
@@ -40,6 +43,12 @@ const USER: User = {
 beforeEach(() => {
   vi.mocked(apiClient.patch).mockReset();
   useAuthStore.setState({ user: USER });
+});
+
+it("keeps personal service accounts out of the profile", () => {
+  render(<ProfileSettingsPage />);
+  expect(screen.queryByText("Your connected accounts")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Connected accounts" })).toBeVisible();
 });
 
 it("offers saving only when the profile differs from the stored values", async () => {

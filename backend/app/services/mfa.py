@@ -16,6 +16,7 @@ from app.clients.redis import RedisClient
 from app.core.audit import record_audit
 from app.core.exceptions import (
     AuthenticationError,
+    AuthorizationError,
     BadRequestError,
     ConfigurationError,
     DatabaseError,
@@ -116,7 +117,9 @@ def _legacy_recovery_hash(code: str) -> str:
 
 
 def _new_recovery_codes() -> list[SecretStr]:
-    return [SecretStr(secrets.token_hex(_RECOVERY_CODE_LENGTH // 2)) for _ in range(_RECOVERY_COUNT)]
+    return [
+        SecretStr(secrets.token_hex(_RECOVERY_CODE_LENGTH // 2)) for _ in range(_RECOVERY_COUNT)
+    ]
 
 
 def _factor_for_code(code: str) -> MfaFactor:
@@ -356,6 +359,25 @@ class MfaService:
         )
         return updated, codes
 
+    async def confirm_admin_change(
+        self, user: User, session_id: UUID | None, password: str, code: str | None
+    ) -> None:
+        """Prove this action even when the session already has recent proof."""
+        user = await self.lock_sign_in(user)
+        if session_id is None or not await self.sessions.is_personal_session(user.id, session_id):
+            raise AuthorizationError(message="Sign in to your own account to change admin access.")
+        try:
+            await self._verify_password(user, password)
+            if user.totp_secret is not None:
+                if not code:
+                    raise BadRequestError(message="Enter an authenticator or recovery code.")
+                await self._consume_factor(user, code)
+            elif await deployment_requires_mfa(self.db):
+                raise AuthorizationError(message="Use the server command for this MFA policy.")
+        except AuthenticationError as exc:
+            # A rejected confirmation must not trigger 401 session refresh and resubmission.
+            raise BadRequestError(message=exc.message, details=exc.details) from exc
+
     async def disable(self, user: User, session_id: UUID | None, password: str, code: str) -> User:
         user = await self.lock_sign_in(user)
         await self.require_personal_session(user, session_id)
@@ -499,8 +521,7 @@ class MfaService:
         remaining = []
         for value in stored:
             matches_current = secrets.compare_digest(value, digest) or (
-                accept_unprefixed_current
-                and secrets.compare_digest(value, unversioned_digest)
+                accept_unprefixed_current and secrets.compare_digest(value, unversioned_digest)
             )
             matches_legacy_digest = secrets.compare_digest(value, legacy_digest)
             matches_legacy = accept_legacy and matches_legacy_digest

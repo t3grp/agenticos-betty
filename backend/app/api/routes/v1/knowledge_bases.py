@@ -8,24 +8,33 @@ app-admin role required by the bulk `/rag` endpoints.
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Path, Query, Response, UploadFile, status
 
 from app.api.deps import (
     Auth,
     CollectionAccessSvc,
+    DocumentGroupSvc,
     EmbeddingProbeSvc,
     IngestionSvc,
     KnowledgeBaseSvc,
+    ProjectSvc,
     RAGDocumentSvc,
     SyncSourceSvc,
     VectorStoreSvc,
     require,
 )
 from app.api.public_api import PUBLIC
-from app.api.routes.v1._stored_bytes import stored_file_response
+from app.api.routes.v1._stored_bytes import picture_response, stored_file_response
 from app.core.exceptions import NotFoundError
 from app.core.field_errors import refused_field
 from app.core.permissions import Perm
+from app.schemas.document_group import (
+    EditionOverview,
+    EditionQuery,
+    GroupingChange,
+    GroupingPreview,
+    GroupingSave,
+)
 from app.schemas.embedding_probe import (
     EmbeddingProbeEstimate,
     EmbeddingProbeResult,
@@ -37,17 +46,23 @@ from app.schemas.knowledge_base import (
     KnowledgeBaseDetailRead,
     KnowledgeBaseList,
     KnowledgeBaseUpdate,
+    ProjectDocumentImport,
 )
 from app.schemas.rag import (
+    KBDocumentQuery,
+    RAGDocumentPages,
     RAGIngestionStatus,
     RAGIngestResponse,
     RAGParsedContent,
     RAGSyncLogList,
     RAGSyncResponse,
+    RAGTrackedDocumentItem,
     RAGTrackedDocumentList,
 )
 from app.schemas.sync_source import (
     ConnectorList,
+    SyncSourceCheck,
+    SyncSourceCheckResult,
     SyncSourceClone,
     SyncSourceCreate,
     SyncSourceList,
@@ -55,6 +70,7 @@ from app.schemas.sync_source import (
     SyncSourceUpdate,
 )
 from app.services.ingestion_config import parse_override
+from app.services.project import project_path
 
 router = APIRouter(dependencies=[PUBLIC])
 
@@ -84,7 +100,7 @@ async def list_knowledge_bases(
     "",
     response_model=KnowledgeBaseDetailRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.COLLECTIONS_EDIT))],
+    dependencies=[Depends(require(Perm.COLLECTIONS_CREATE))],
 )
 async def create_knowledge_base(
     data: KnowledgeBaseCreate,
@@ -109,7 +125,7 @@ async def create_knowledge_base(
 @router.post(
     "/embedding-probe",
     response_model=EmbeddingProbeResult,
-    dependencies=[Depends(require(Perm.COLLECTIONS_EDIT))],
+    dependencies=[Depends(require(Perm.COLLECTIONS_CREATE))],
 )
 async def probe_new_embedding(
     data: NewEmbeddingProbeRequest, service: EmbeddingProbeSvc, ctx: Auth
@@ -210,18 +226,18 @@ async def list_kb_documents(
     service: KnowledgeBaseSvc,
     rag_doc_service: RAGDocumentSvc,
     ctx: Auth,
-    skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
-    filename: str | None = Query(None, max_length=255),
+    query: Annotated[KBDocumentQuery, Query()],
 ) -> Any:
     """List documents ingested into a Knowledge Base.
 
     `filename` returns only the documents with exactly that name: a search
     result or an agent's citation names its file, and this is how the console
-    opens the original from one.
+    opens the original from one. Use `name_contains` for a literal substring,
+    `parser=unrecorded` for legacy files and `status=missing_pictures` for partial
+    results. Sorting defaults to newest first and applies before pagination.
     """
     await service.get(kb_id, ctx=ctx)
-    return await rag_doc_service.list_for_kb(kb_id=kb_id, skip=skip, limit=limit, filename=filename)
+    return await rag_doc_service.list_for_kb(kb_id=kb_id, query=query)
 
 
 @router.get("/{kb_id}/ingestion", response_model=RAGIngestionStatus)
@@ -243,6 +259,86 @@ async def get_kb_ingestion(
     return await rag_doc_service.ingestion_for_kb(kb_id)
 
 
+@router.get("/{kb_id}/editions", response_model=EditionOverview)
+async def list_kb_editions(
+    kb_id: UUID,
+    service: DocumentGroupSvc,
+    ctx: Auth,
+    query: Annotated[EditionQuery, Query()],
+) -> Any:
+    """The documents of a Knowledge Base that are kept in several editions.
+
+    Each with its files in order, oldest first; `searched_now` is false for an
+    older edition, which a normal search leaves out. `waiting` lists the indexed
+    files that are in no document and that nobody has decided about - they are
+    searched like any other file.
+    """
+    return await service.overview(ctx, kb_id, query)
+
+
+@router.post("/{kb_id}/editions/preview", response_model=GroupingPreview)
+async def preview_kb_editions(
+    kb_id: UUID, data: GroupingChange, service: DocumentGroupSvc, ctx: Auth
+) -> Any:
+    """What a change to which files are editions of one document would do.
+
+    Changes nothing. Shows each document of the change with every file it would
+    hold, which files a normal search reads before and after, and what deserves a
+    look. The `token` is what `POST /kb/{id}/editions` takes with the same change.
+    """
+    return await service.preview(ctx, kb_id, data)
+
+
+@router.post("/{kb_id}/editions", response_model=EditionOverview)
+async def save_kb_editions(
+    kb_id: UUID, data: GroupingSave, service: DocumentGroupSvc, ctx: Auth
+) -> Any:
+    """Save a previewed change, all of it or nothing.
+
+    Send the documents as the preview answered them, with its `token`. A file or
+    document that has changed since is a 409 with the code `GROUPING_CHANGED`:
+    preview it again. Agents and workflows that search this base answer from the
+    current editions as soon as this returns.
+    """
+    return await service.save(ctx, kb_id, data)
+
+
+@router.post(
+    "/{kb_id}/documents/from-project",
+    response_model=RAGIngestResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def import_project_document(
+    kb_id: UUID,
+    data: ProjectDocumentImport,
+    service: KnowledgeBaseSvc,
+    projects: ProjectSvc,
+    rag_doc_service: RAGDocumentSvc,
+    vector_store: VectorStoreSvc,
+    ctx: Auth,
+) -> Any:
+    """Copy one original into the base and queue normal parsing and indexing.
+
+    Requires write access to this base and read access to the shared project.
+    The original remains in place. The copy has the knowledge base's audience
+    and lifecycle. The response identifies the queued document, not its contents.
+    """
+    kb = await service.get_for_write(kb_id, ctx=ctx)
+    path = project_path(data.path)
+    content = await projects.file_bytes(ctx, data.project_id, path=path)
+    return await rag_doc_service.dispatch_upload(
+        ctx=ctx,
+        collection=kb,
+        file_data=content,
+        filename=path.rsplit("/", 1)[-1],
+        replace=False,
+        vector_store=vector_store,
+        organization_id=ctx.organization_id,
+        knowledge_base_id=kb.id,
+        index=True,
+    )
+
+
 @router.post(
     "/{kb_id}/documents",
     response_model=RAGIngestResponse,
@@ -256,6 +352,14 @@ async def upload_kb_document(
     ctx: Auth,
     file: UploadFile = File(...),
     replace: bool = Query(False),
+    index: bool = Query(
+        True,
+        description=(
+            "False keeps the file as a stored original without indexing it: parse it "
+            "with `POST /rag/documents/{doc_id}/parse` to preview, and index it with "
+            "`POST /rag/documents/{doc_id}/retry`."
+        ),
+    ),
     ingestion: str | None = Form(
         default=None,
         description=(
@@ -284,11 +388,10 @@ async def upload_kb_document(
     added.
     """
     kb = await service.get_for_write(kb_id, ctx=ctx)
-    data = await file.read()
     return await rag_doc_service.dispatch_upload(
         ctx=ctx,
         collection=kb,
-        file_data=data,
+        file_data=file.file,
         filename=file.filename or "unknown",
         replace=replace,
         vector_store=vector_store,
@@ -296,7 +399,28 @@ async def upload_kb_document(
         organizational_unit=organizational_unit,
         organization_id=ctx.organization_id,
         knowledge_base_id=kb.id,
+        index=index,
     )
+
+
+@router.get("/{kb_id}/documents/{doc_id}", response_model=RAGTrackedDocumentItem)
+async def get_kb_document(
+    kb_id: UUID,
+    doc_id: UUID,
+    service: KnowledgeBaseSvc,
+    rag_doc_svc: RAGDocumentSvc,
+    access: CollectionAccessSvc,
+    ctx: Auth,
+) -> Any:
+    """One KB document, as the listing shows it.
+
+    What the console polls while a stored upload is parsed for its preview:
+    the document may sit on any page of the listing, and only its own row
+    says whether the parse is still running, finished or failed.
+    """
+    kb = await service.get(kb_id, ctx=ctx)
+    doc = await access.kb_document(kb, str(doc_id))
+    return rag_doc_svc.tracked(doc)
 
 
 @router.get("/{kb_id}/documents/{doc_id}/download", response_model=None)
@@ -324,6 +448,66 @@ async def download_kb_document(
     if response is None:
         raise NotFoundError(message="File not found on disk")
     return response
+
+
+@router.get("/{kb_id}/documents/{doc_id}/pages", response_model=RAGDocumentPages)
+async def list_kb_document_pages(
+    kb_id: UUID,
+    doc_id: UUID,
+    service: KnowledgeBaseSvc,
+    rag_doc_svc: RAGDocumentSvc,
+    access: CollectionAccessSvc,
+    ctx: Auth,
+) -> Any:
+    """The pages of a KB document's PDF original, in points; empty for any other file.
+
+    What the upload preview lays out before it draws each page, so the original
+    and its chunks can scroll together page by page.
+    """
+    kb = await service.get(kb_id, ctx=ctx)
+    await access.kb_document(kb, str(doc_id))
+    return await rag_doc_svc.original_pages(str(doc_id))
+
+
+@router.get("/{kb_id}/documents/{doc_id}/pages/{page_num}", response_model=None)
+async def render_kb_document_page(
+    kb_id: UUID,
+    doc_id: UUID,
+    service: KnowledgeBaseSvc,
+    rag_doc_svc: RAGDocumentSvc,
+    access: CollectionAccessSvc,
+    ctx: Auth,
+    page_num: int = Path(ge=1),
+    width: int = Query(default=1000, ge=200, le=2000),
+) -> Response:
+    """One page of a KB document's PDF original, drawn as a JPEG `width` pixels wide."""
+    kb = await service.get(kb_id, ctx=ctx)
+    await access.kb_document(kb, str(doc_id))
+    image = await rag_doc_svc.render_original_page(str(doc_id), page_num, width)
+    # A stored original does not change, so neither does a drawing of its page.
+    return Response(
+        content=image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"}
+    )
+
+
+@router.get("/{kb_id}/documents/{doc_id}/pictures/{picture_id}", response_model=None)
+async def get_kb_document_picture(
+    kb_id: UUID,
+    doc_id: UUID,
+    picture_id: UUID,
+    service: KnowledgeBaseSvc,
+    rag_doc_svc: RAGDocumentSvc,
+    access: CollectionAccessSvc,
+    ctx: Auth,
+) -> Response:
+    """A picture of a KB document whose description was indexed, as it was found in the file.
+
+    The id is the one the indexed text names it by, `<image_description id="...">`.
+    """
+    kb = await service.get(kb_id, ctx=ctx)
+    await access.kb_document(kb, str(doc_id))
+    storage_path, mime_type = await rag_doc_svc.document_picture(str(doc_id), picture_id)
+    return await picture_response(storage_path, mime_type)
 
 
 @router.get("/{kb_id}/documents/{doc_id}/parsed", response_model=RAGParsedContent)
@@ -391,10 +575,14 @@ async def list_kb_sync_sources(
     """List the caller organization's sync sources feeding this KB.
 
     A source feeds the base its sync writes under, so a base sharing its
-    collection name with another lists only its own sources.
+    collection name with another lists only its own sources. Each carries
+    `last_run_status`, the status of its newest run in the history its logs
+    listing shows: `running` while a run is in progress, where
+    `last_sync_status` still holds the previous run's result.
     """
     kb = await service.get(kb_id, ctx=ctx)
-    return sync_source_svc.as_list(await access.kb_sync_sources(ctx, kb))
+    sources = await access.kb_sync_sources(ctx, kb)
+    return await sync_source_svc.as_kb_list(sources, scope=await access.kb_sync_log_scope(ctx, kb))
 
 
 @router.get(
@@ -459,6 +647,22 @@ async def create_kb_sync_source(
     kb = await service.get_for_write(kb_id, ctx=ctx)
     payload = data.model_copy(update={"collection_name": kb.collection_name})
     return await sync_source_svc.create_source(payload, ctx=ctx, knowledge_base=kb)
+
+
+@router.post("/{kb_id}/sync-sources/check", response_model=SyncSourceCheckResult)
+async def check_kb_sync_source(
+    kb_id: UUID,
+    data: SyncSourceCheck,
+    service: KnowledgeBaseSvc,
+    sync_source_svc: SyncSourceSvc,
+    ctx: Auth,
+) -> Any:
+    """Test a sync source's connection before saving it. Stores nothing.
+
+    Gated like creating the source: the caller must be able to write this base.
+    """
+    await service.get_for_write(kb_id, ctx=ctx)
+    return await sync_source_svc.check_connection(data, ctx=ctx)
 
 
 @router.post(

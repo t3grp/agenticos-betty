@@ -40,6 +40,7 @@ class FakeClient:
             "draft_revision": 4,
             "current_version_id": VERSION,
             "draft_graph": self.graph,
+            "settings": {"timezone": driver.TIMEZONE},
         }
         self.run_status = "failed"
         self.revision = "old-private-revision"
@@ -54,6 +55,9 @@ class FakeClient:
         if path.startswith("/workflows?"):
             return {"items": [self.workflow]}
         if path == "/workflows/" + WORKFLOW:
+            return self.workflow
+        if path == f"/workflows/{WORKFLOW}/settings" and method == "PUT":
+            self.workflow["settings"] = dict(body or {})
             return self.workflow
         if path == f"/workflows/{WORKFLOW}/versions/{VERSION}":
             return {"id": VERSION, "graph": self.graph}
@@ -110,14 +114,40 @@ class RolloutTests(unittest.TestCase):
         self.assertEqual(result["mode"], "dry-run")
         self.assertTrue(all(method == "GET" for method, _, _ in client.calls))
 
-    def test_installed_graph_is_idempotent_and_manual(self) -> None:
+    def test_installed_graph_is_idempotent_and_scheduled(self) -> None:
         client = FakeClient()
         for _ in range(2):
             result = driver.rollout(client, ORG, "betty", apply=True)
             self.assertEqual(result["stage"], "published")
         self.assertTrue(all(method == "GET" for method, _, _ in client.calls))
-        self.assertEqual(result["schedule"], "manual-only")
+        self.assertEqual(result["schedule"], "30 6,18 * * * Asia/Singapore")
         self.assertEqual(result["research"], "disabled")
+        entry = next(n for n in client.graph["nodes"] if n["id"] == client.graph["entry_node_id"])
+        self.assertEqual(entry["definition_id"], "trigger.schedule")
+        self.assertEqual(entry["config"]["cron_expression"], "30 6,18 * * *")
+
+    def test_apply_sets_singapore_timezone_before_publishing(self) -> None:
+        client = FakeClient()
+        client.workflow["settings"] = {"timezone": "UTC"}
+        client.workflow["current_version_id"] = None
+        published = []
+
+        original = client.request
+
+        def request(method, path, body=None):
+            if path.endswith("/publish"):
+                published.append((method, path))
+                client.calls.append((method, path, body))
+                return {"id": VERSION}
+            return original(method, path, body)
+
+        client.request = request
+        result = driver.rollout(client, ORG, "betty", apply=True)
+        self.assertEqual(result["stage"], "published")
+        self.assertEqual(client.workflow["settings"]["timezone"], "Asia/Singapore")
+        put = next(i for i, c in enumerate(client.calls) if c[0] == "PUT")
+        publish = next(i for i, c in enumerate(client.calls) if c[1].endswith("/publish"))
+        self.assertLess(put, publish)
 
     def test_pins_come_from_table_schema_versions(self) -> None:
         client = FakeClient()
@@ -149,7 +179,7 @@ class RolloutTests(unittest.TestCase):
             payload.write_text(json.dumps({"catalog": {}, "pages": [{"private": "SECRET ROW"}]}))
             result = driver.rollout(client, ORG, "betty", apply=True, payload_file=payload)
             start = next(body for _, path, body in client.calls if path == "/workflow-runs")
-            self.assertEqual(set(start["input"]), {"payload_ref", "checked_at", "run_id"})
+            self.assertEqual(start["input"], {"fired_at": "2026-12-05T00:00:00+00:00", "input": {}})
             self.assertEqual(start["mode"], "real")
             self.assertNotIn("SECRET ROW", json.dumps(result))
             self.assertFalse(result["verified_promoted"])

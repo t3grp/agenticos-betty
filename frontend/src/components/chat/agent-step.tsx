@@ -2,7 +2,7 @@
 
 import { Children, useId, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, EyeOff, type LucideIcon } from "lucide-react";
 
 import { logoDataUri } from "@/lib/mcp-catalog";
 import { cn } from "@/lib/utils";
@@ -106,7 +106,7 @@ interface AgentStepProps {
   detail?: string | null;
   kind: StepKind;
   icon?: LucideIcon;
-  /** `stopped`: the run ended while this call was still going, so it has no result. */
+  /** `stopped`: the transcript has no outcome for this call. */
   state: "running" | "done" | "error" | "parked" | "idle" | "stopped";
   /**
    * What a parked step waits for. A question's own label already says it waits
@@ -122,6 +122,8 @@ interface AgentStepProps {
   card?: boolean;
   /** How long it took, already worded; shown at the end of the row. */
   duration?: string | null;
+  /** Who else sees this step, when that is not everyone who reads the chat. */
+  hiddenNote?: string | null;
   children?: ReactNode;
 }
 
@@ -163,6 +165,7 @@ export function AgentStep({
   actions,
   card = false,
   duration = null,
+  hiddenNote,
   children,
 }: AgentStepProps) {
   const t = useTranslations("chat.steps");
@@ -214,7 +217,7 @@ export function AgentStep({
       </span>
       {state === "stopped" && (
         <span className="text-muted-foreground shrink-0 text-[11px] leading-4">
-          {t("interrupted")}
+          {t("noResult")}
         </span>
       )}
       {state === "parked" && parkedOn === "approval" && (
@@ -225,6 +228,12 @@ export function AgentStep({
       {state === "parked" && parkedOn === "answer" && (
         <span className="border-border bg-muted text-foreground/80 shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] leading-4">
           {t("waitingForAnswer")}
+        </span>
+      )}
+      {hiddenNote !== null && hiddenNote !== undefined && (
+        <span className="border-border text-muted-foreground inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] leading-4">
+          <EyeOff className="size-3" aria-hidden />
+          {hiddenNote}
         </span>
       )}
       {detail !== null && detail !== undefined && (
@@ -260,7 +269,7 @@ export function AgentStep({
   );
 
   return (
-    <div className="group/step relative py-0.5">
+    <div className="group/step relative py-0.5" data-step-open={expanded ? "" : undefined}>
       {/* The icon sits on the rail rather than beside it, which is what makes a run
           of steps read as one thread instead of an indented list. */}
       <div className="flex items-center gap-2">
@@ -295,9 +304,10 @@ export function AgentStep({
 
       {children !== undefined && (
         <DisclosureContent open={expanded} id={detailsId} triggerId={`${detailsId}-toggle`}>
-          <div className="border-border/60 bg-muted/15 mt-1 mb-2 ml-9 min-w-0 overflow-hidden rounded-lg border p-3">
-            {children}
-          </div>
+          {/* No frame of its own: every detail inside brings its own box, and a
+              box around those was a card in a card. Flush on a phone, where the
+              indent under the label cost a sixth of the width. */}
+          <div className="mt-1 mb-2 ml-9 min-w-0 max-sm:ml-0">{children}</div>
         </DisclosureContent>
       )}
     </div>

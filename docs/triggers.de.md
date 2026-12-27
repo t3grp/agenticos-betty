@@ -1,5 +1,5 @@
 ---
-source_sha: "bbf3966a6cf6"
+source_sha: "70fb0a5db561"
 ---
 
 # Einen Event-Trigger einrichten { #setting-up-an-event-trigger }
@@ -69,7 +69,7 @@ Einzelwerte gespeichert. Nicht existierende Uhrzeiten bei Zeitumstellungen werde
 Ein Zeitplan kann fällig werden, während der Run, den er beim letzten Mal
 ausgelöst hat, noch läuft - ein nächtlicher Sync, der länger dauert als eine
 Nacht, oder einer, der an einer Freigabe hängt, über die niemand entschieden
-hat. **If the previous run is still going** im Formular des Zeitplans,
+hat. **Wenn der vorige Lauf noch läuft** (If the previous run is still going) im Formular des Zeitplans,
 `overlap` in der API, entscheidet, was geschieht:
 
 | Option               | `overlap`         | Was es tut                                                                                                                       |
@@ -96,7 +96,7 @@ Alles Weitere unten gilt dem Event-Fall.
 Jeder Lauf wird in der Unterhaltung festgehalten, in der er läuft — dem Ausführungsprotokoll des Triggers, es sei denn, der Trigger öffnet pro Auslösung eine frische Unterhaltung. `answer_to` sagt, wohin die Antwort
 zusätzlich an die Person geht, die ihn angelegt hat (#2575): `primary`, der Standard, ist ihre eigene
 Unterhaltung mit dem Agenten, sodass alles, was er ihr sagt, an einem Ort steht; `conversation` ist einer
-ihrer anderen Chats (`delivery_conversation_id`), für eine in diesem Chat angelegte Routine; `run_log`
+ihrer anderen Chats (`delivery_conversation_id`), für eine in diesem Chat angelegte Routine, oder ein [Raum](console.md#room-work), in dem sie ist; `run_log`
 postet sonst nirgends.
 
 Öffnet eine Routine, die in einem privaten Chat in einer Chat-App angelegt wurde, für jeden
@@ -126,7 +126,7 @@ Modell aufzurufen.
 
 ## Wo sie im Produkt liegen, und wie man sie nennt { #where-they-live-in-the-product-and-what-to-call-them }
 
-**Routines** ist der Oberbegriff - die Navigation, die Seite, das eigene Panel des
+**Routinen** (Routines) ist der Oberbegriff - die Navigation, die Seite, das eigene Panel des
 Agents, die Chat-Seitenleiste und die Dashboard-Karte verwenden alle dieses eine
 Wort, eine Person trifft also überall auf dasselbe Substantiv, wo immer sie
 ankommt. Die beiden Familien darunter bleiben unterschieden, weil sie sich
@@ -139,13 +139,13 @@ Vier Oberflächen, eine Liste:
 
 | Wo                                                  | Wofür es da ist                                                                                                                                    |
 | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Routines** (`/routines`)                          | Jede Routine der Organisation, und die beiden Wege, eine zu beginnen                                                                               |
-| Der Tab **Availability** eines Agents               | Nur die dieses Agents, neben der Stelle, an der seine Exposure konfiguriert wird                                                                   |
+| **Routinen** (`/routines`)                          | Jede Routine der Organisation, und die beiden Wege, eine zu beginnen                                                                               |
+| Der Tab **Verfügbarkeit** (Availability) eines Agents               | Nur die dieses Agents, neben der Stelle, an der seine Exposure konfiguriert wird                                                                   |
 | Der Abschnitt Routines in der **Chat**-Seitenleiste | Was der Agent, mit dem Sie sprechen, von sich aus tut                                                                                              |
-| Die Dashboard-Karte **Routines**                    | Die nächsten zuerst, mit dem Ausgang der letzten Auslösung - eine Routine, die stündlich fehlschlägt, ist sonst nirgends auf dieser Seite sichtbar |
+| Die Dashboard-Karte **Routinen**                    | Die nächsten zuerst, mit dem Ausgang der letzten Auslösung - eine Routine, die stündlich fehlschlägt, ist sonst nirgends auf dieser Seite sichtbar |
 
 Die Dashboard-Karte lässt sich über `Customize` hinzufügen und liegt in der
-Standardanordnung unter **Needs attention**. Sie liest dieselbe organisationsweite
+Standardanordnung unter **Braucht Aufmerksamkeit** (Needs attention). Sie liest dieselbe organisationsweite
 Liste, wer also die Agents sehen darf, sieht ihre Routinen; Ausgang und Kosten in
 jeder Zeile brauchen `runs:view` und fehlen ohne es schlicht.
 
@@ -304,11 +304,40 @@ erst, wenn die Signatur stimmt, niemand ohne das Secret kann das Kontingent also
 aufbrauchen - und es ist das, was ein geleaktes Secret oder ein Relay in einer
 Schleife davon abhält, das Budget an einem Nachmittag auszugeben.
 
-**Was ankam, sind Daten, nie Anweisungen.** Die Nachricht des Runs ist Ihr
-Prompt, danach das Ereignis in einem `<event_content>`-Block, der dem Modell sagt,
-es als Daten zu lesen. Ein Issue, eine E-Mail oder ein Dateiname stammt von dem,
-der sie geschickt hat, und ein Satz darin, der wie ein Befehl klingt, ist trotzdem
-Teil des Ereignisses.
+**Ereigniswerte werden als Daten behandelt.** Standardmäßig enthält die
+Nachricht des Runs Ihren Prompt und anschließend das Ereignis in einem
+`<event_content>`-Block. Ein Issue, eine E-Mail oder einen Dateinamen schreibt
+der Absender. Ein Satz darin, der wie ein Befehl klingt, bleibt Teil des
+Ereignisses.
+
+Öffnen Sie beim Erstellen oder Bearbeiten einer Ereignisroutine unter
+**Nachricht** den Abschnitt **Ereignisfelder**. Wählen Sie **Oder JSON-Beispiel
+einfügen** oder bei einer wiederverwendbaren Webhook-Quelle **Auf Ereignis
+warten**. Verwenden Sie bei abgefragten Ereignissen ein Beispiel für die Daten,
+die der Connector an die Routine liefert. Setzen Sie den Cursor in die
+Nachricht oder markieren Sie Text, den Sie ersetzen möchten. Wählen Sie dann
+ein Feld. Der Editor fügt eine Referenz wie `{{ issue.title }}` ein und
+aktiviert **Ereignisfelder in der Nachricht verwenden**.
+
+Aktivieren Sie **Ereignisfelder in der Nachricht verwenden**, um Referenzen
+direkt einzugeben. Verwenden Sie einen Index für Arrays, etwa
+`{{ items[0].name }}`, und Anführungszeichen für wörtliche Schlüssel, etwa
+`{{ issue["short title"] }}`. Eine Nachricht kann bis zu 20 Referenzen
+enthalten. Sie können dasselbe Feld mehrmals verwenden. Deaktivieren Sie
+**Ereignisfelder in der Nachricht verwenden**, um doppelte geschweifte
+Klammern wie geschrieben zu übernehmen.
+
+**Vorschau mit Beispieldaten** setzt den Prompt nur aus den gelieferten
+Beispieldaten und Ihrer Nachricht zusammen. Bei einer echten Zustellung
+werden Text, Zahlen, boolesche Werte und Nullwerte in die Nachricht eingefügt
+und als Ereignisdaten gekennzeichnet. Fehlende Felder, Objekte, Arrays und
+Werte über dem Größenlimit erscheinen als nicht verfügbar. Die Routine
+speichert die Nachricht und ihre Einstellung. Fügen Sie nach einem
+Quellenwechsel ein neues Beispiel hinzu, um Ihre Referenzen zu prüfen.
+**Jetzt ausführen** verwendet die Nachricht wie geschrieben.
+
+In der Trigger-API aktiviert `event_prompt_template: true` die Referenzen.
+Routinen mit deaktivierter Einstellung verwenden die Nachricht wie geschrieben.
 
 Eine GitHub-Zustellung erreicht den Run außerdem als ein strukturierter Teil: die
 ganze Zustellung als JSON, in derselben Form, in der der Workflow-GitHub-Trigger
@@ -356,6 +385,8 @@ diesen, legen Sie jenen an.
 
 ## Gmail (~1 Minute, und nirgends ein Secret) { #gmail-1-minute-and-no-secret-anywhere }
 
+Stelle das **Zeichenlimit für den Nachrichtentext** (`event_config.body_limit`) auf 1 bis 20.000 ein. Der Standardprompt enthält 2.000 Zeichen der auslösenden Nachricht. Mehr Text verbraucht mehr Budget. Für Inline-Felder gelten eigene Grenzen. Da die Nachricht von Dritten stammt, können Ereignisse auch bei Ausführung als Ersteller keine persönlichen Integrationskonten verwenden.
+
 Gmail wird abgefragt, die Einrichtung ist also ein Zustimmungsbildschirm und sonst
 nichts.
 
@@ -372,7 +403,7 @@ nichts.
 Es gibt keine URL zum Einfügen und kein Secret zum Speichern, weil nichts an uns
 postet. Was Sie darüber wissen sollten, wie es liest:
 
-- **Jede Minute oder so oft, wie Sie es festlegen.** Der Heartbeat fragt Gmail, was seit dem letzten Blick angekommen ist, die schlimmstenfalls auftretende Latenz ist also das Intervall - eine Minute, solange Sie es nicht ändern. **Check for new mail every** (1, 5, 15, 30 oder 60 Minuten) ist eine Einstellung des Postfachs, auf seiner Portalkarte und in einem Gmail-Trigger-Schritt, und gilt für jeden Trigger auf diesem Postfach; sie zu ändern braucht `mcp:manage`. Das Abfragen ist Absicht: die Alternative - `users.watch` in ein Google-Cloud-Pub/Sub-Topic -
+- **Jede Minute oder so oft, wie Sie es festlegen.** Der Heartbeat fragt Gmail, was seit dem letzten Blick angekommen ist, die schlimmstenfalls auftretende Latenz ist also das Intervall - eine Minute, solange Sie es nicht ändern. **Auf neue Mails prüfen** (Check for new mail every, 1, 5, 15, 30 oder 60 Minuten) ist eine Einstellung des Postfachs, auf seiner Portalkarte und in einem Gmail-Trigger-Schritt, und gilt für jeden Trigger auf diesem Postfach; sie zu ändern braucht `mcp:manage`. Das Abfragen ist Absicht: die Alternative - `users.watch` in ein Google-Cloud-Pub/Sub-Topic -
   ist echtzeitfähig und kostet ein Topic und ein Abonnement als _Deployment_-
   Voraussetzungen, dazu eine Registrierung, die alle sieben Tage abläuft und etwas
   braucht, das sie erneuert.
@@ -422,8 +453,12 @@ Gmail, die Einrichtung ist also wieder ein Zustimmungsbildschirm.
 1. **Registrieren Sie eine App** im Microsoft Entra Admin Center: eine
    Web-Redirect-URI `{FRONTEND_URL}/api/me/mcp-connections/oauth/callback`, ein
    Client-Secret und die delegierten Microsoft-Graph-Berechtigungen `Mail.Read`,
-   `Mail.Read.Shared` und `offline_access`. Keine davon braucht die Zustimmung
-   eines Administrators.
+   `Mail.Read.Shared`, `Mail.ReadWrite`, `Mail.ReadWrite.Shared` und
+   `offline_access`. Keine davon braucht die Zustimmung eines Administrators. Die
+   beiden `ReadWrite`-Berechtigungen sind für den Workflow-Schritt [Nachricht
+   markieren](reference/workflow-nodes.md#outlook-message-mark). Eine Verbindung,
+   die vor ihnen hergestellt wurde, liest weiter und wird neu verbunden, um
+   Schreiben zu erlauben.
 2. **Speichern Sie sie in Vault** als Secret **Microsoft OAuth app**
    (`microsoft_oauth_app`): die Tenant-ID oder -Domain, die Client-ID und den Wert
    des Secrets. `organizations` als Tenant nur für eine als mehrinstanzenfähig
@@ -439,7 +474,7 @@ Gmail, die Einrichtung ist also wieder ein Zustimmungsbildschirm.
 
 Was anders ist als bei Gmail:
 
-- **Dasselbe Prüfintervall.** **Check for new mail every** gilt für ein
+- **Dasselbe Prüfintervall.** **Auf neue Mails prüfen** gilt für ein
   Outlook-Postfach wie für Gmail: eine Einstellung für das verbundene Postfach,
   geteilt von jedem Trigger darauf.
 - **Er liest Ordner, nicht ein Postfach.** Microsoft Graph meldet neue Mail
@@ -694,6 +729,32 @@ Webhook zu finden, weil es keinen gibt; einer unter **GitHub** hat genau einen,
 von der Plattform beim Anlegen hinzugefügt.
 
 ### Die App einrichten (einmal je Organisation) { #setting-up-the-app-once-per-organization }
+
+**Manifest-Assistent (empfohlen).** Führen Sie in `backend/` aus:
+
+```bash
+uv run agenticos cmd github-app-setup --base-url https://agents.example.com \
+  --org ORGANIZATION_UUID --name "AgenticOS triggers" --github-org YOUR_GITHUB_ORG
+```
+
+Der Befehl fragt nach einem kurzlebigen AgenticOS-Zugriffstoken mit `secrets:view` und `secrets:edit`
+(verdeckte Eingabe oder `--access-token-file`) und erstellt ein temporäres
+Registrierungsformular. Öffnen Sie es im Browser und bestätigen Sie die private
+App auf GitHub. Der zustandsgebundene Callback lauscht nur auf localhost; PEM und
+Webhook-Geheimnis gelangen direkt in den Vault der gewählten Organisation, nie
+in eine Datei. Begrenzen Sie Ereignisse mit wiederholtem `--event`; alle Rechte
+sind nur lesend. Installieren Sie die App auf ausgewählten Repositories und
+verbinden Sie ihre Installations-ID wie in Schritt 4–5. Ohne Ihre GitHub-Freigabe
+wird keine App registriert.
+
+Starten Sie den Assistenten auf dem Rechner mit dem Browser. Für SSH verwenden
+Sie `--callback-port 8765`, leiten den Port an localhost des Servers weiter und
+kopieren die temporäre HTML-Datei auf Ihren Rechner. Die Wartezeit beträgt
+standardmäßig 15 Minuten. Bei unbestätigter Registrierung oder Speicherung prüfen
+Sie GitHub App und Vault vor einem Neustart; ein unklarer Schreibvorgang wird nicht
+automatisch wiederholt.
+
+**Manuelle Alternative:**
 
 1. **App registrieren** unter [github.com/settings/apps](https://github.com/settings/apps)
    (oder dem Pendant Ihrer Organisation).
@@ -993,5 +1054,8 @@ hindurch:
 - Eine Erfolgsantwort (`202`, bei Linear `200`) bedeutet **angenommen**, nicht fertig. Lesen Sie den Run in **Aktivität** (Activity).
 - **Gmail wird abgefragt**, es hat also überhaupt keine URL und kein Secret —
   verbinden Sie das Postfach, und das ist die Einrichtung.
-- Greifen Sie auf einem Laptop nach **Run now**, bevor Sie nach einem Tunnel
+- Greifen Sie auf einem Laptop nach **Jetzt ausführen** (Run now), bevor Sie nach einem Tunnel
   greifen.
+
+
+Integrierte Google-, Microsoft-, Slack- und IMAP-Verbindungen funktionieren auch hier. [Integrierte Integrationen](integrations.md) beschreibt Einrichtung, Kontowahl, Capabilities, Workflow-Operationen, Wissenssynchronisierung und dauerhafte Änderungscursor.

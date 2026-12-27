@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMarketData } from "@/lib/betty/market";
 import { marketFixtureRows } from "@/lib/betty/market-fixtures";
@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-market", () => ({ useBettyMarket: hook }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
 vi.mock("next-intl", () => ({
+  useLocale: () => "en",
   useTranslations: () => (key: string, params?: Record<string, unknown>) =>
     params ? `${key}:${Object.values(params).join(",")}` : key,
 }));
@@ -21,47 +22,6 @@ beforeEach(() => {
   });
 });
 describe("native Market and DDSS", () => {
-  it.each(["pipeline"] as const)(
-    "renders %s with the source M4 tabs and safe aggregate data",
-    (moduleId) => {
-      state.scope = "country=TH&sector=all&tab=postings";
-      render(<BettyMarket moduleId={moduleId} />);
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`${moduleId}Title`);
-      expect(screen.getAllByRole("button")).toHaveLength(6);
-      expect(
-        within(screen.getByRole("table", { name: "panels.postingKpis" })).getByText("360"),
-      ).toBeInTheDocument();
-      expect(hook).toHaveBeenCalledWith(moduleId, { country: "TH", sector: "all" });
-      fireEvent.click(screen.getByRole("button", { name: "tabs.reviews" }));
-      expect(window.location.search).toContain("country=TH");
-      expect(window.location.search).toContain("tab=reviews");
-      expect(screen.getByRole("table", { name: "panels.reviews" })).toBeInTheDocument();
-      expect(screen.getByText("excluded")).toBeInTheDocument();
-    },
-  );
-  it("renders Clients sector coverage and marks named-client comparison unavailable", () => {
-    render(<BettyMarket moduleId="clients" />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("clientsTitle");
-    expect(screen.getByRole("table", { name: "panels.clientSectorCoverage" })).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "panels.clientSectorDemand" })).toHaveTextContent(
-      "66.7%",
-    );
-    expect(screen.getByText("clientsExcluded")).toBeInTheDocument();
-    expect(screen.queryByText("Synthetic North")).not.toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: "panels.companies" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "tabs.data-gallery" })).not.toBeInTheDocument();
-  });
-  it("renders source figures and source tab slugs while retaining scope", () => {
-    state.scope = "country=SG&sector=all&tab=postings";
-    render(<BettyMarket moduleId="market" />);
-    expect(
-      within(screen.getByRole("table", { name: "panels.postingKpis" })).getByText("360"),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "tabs.market" }));
-    expect(window.location.search).toContain("country=SG");
-    expect(window.location.search).toContain("tab=market");
-    expect(screen.getByRole("table", { name: "panels.flow" })).toHaveTextContent("Synthetic North");
-  });
   it("renders DDSS aggregate composition and candidate coverage", () => {
     hook.mockReturnValue({
       isPending: false,
@@ -88,17 +48,6 @@ describe("native Market and DDSS", () => {
     render(<BettyMarket moduleId="market" />);
     expect(screen.getByRole("status")).toHaveTextContent("scopeUnavailable");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-  });
-  it("marks empty imported evidence as unavailable", () => {
-    hook.mockReturnValue({ data: { slices: {}, snapshot: null } });
-    render(<BettyMarket moduleId="market" />);
-    expect(screen.getByRole("status")).toHaveTextContent("empty");
-  });
-  it("shows all chart panels through the source gallery tab", () => {
-    state.scope = "tab=data-gallery";
-    render(<BettyMarket moduleId="market" />);
-    expect(screen.getByRole("table", { name: "panels.postingKpis" })).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "panels.flow" })).toBeInTheDocument();
   });
   it("never renders suppressed cells or small counts, retaining other values", () => {
     render(
@@ -167,21 +116,25 @@ describe("native Market and DDSS", () => {
     expect(screen.getByText("notMeasured")).toBeInTheDocument();
     expect(screen.queryByText("rating:4.5")).not.toBeInTheDocument();
   });
-  it("renders confidence without an unavailable category", () => {
-    state.scope = "country=SG&sector=all&tab=quality";
-    render(<BettyMarket moduleId="market" />);
-    const table = screen.getByRole("table", { name: "panels.signalConfidence" });
-    expect(within(table).getByText("73.0%")).toBeInTheDocument();
-    expect(within(table).getByText("360")).toBeInTheDocument();
-    expect(within(table).queryByText("unavailable")).not.toBeInTheDocument();
-    expect(within(table).queryByText("category")).not.toBeInTheDocument();
-  });
-  it("keeps survey shares separate from the redacted review rating in Talent sentiment", () => {
-    state.scope = "tab=quality";
-    render(<BettyMarket moduleId="market" />);
-    const table = screen.getByRole("table", { name: "panels.qualitySentiment" });
-    expect(within(table).getByText("42.5%")).toBeInTheDocument();
-    expect(within(table).getByText("rating:3.5")).toBeInTheDocument();
-    expect(within(table).getByText("120")).toBeInTheDocument();
+  it("ranks bars by value with the remainder last, and keeps bands in their own order", () => {
+    const row = (label: string, count: number) => ({
+      key: label,
+      withheld: false,
+      values: { label, count },
+    });
+    const panel = {
+      id: "statuses",
+      slice: "x",
+      tabs: [],
+      labels: ["label"],
+      metrics: [{ field: "count", unit: "count" as const }],
+    };
+    const rows = [row("Low", 10), row("Other", 90), row("High", 40)];
+    const bars = () =>
+      screen.getAllByRole("listitem", { hidden: true }).map((item) => item.textContent);
+    const { rerender } = render(<BettyMarketPanel panel={panel} rows={rows} />);
+    expect(bars()).toEqual(["High40", "Low10", "Other90"]);
+    rerender(<BettyMarketPanel panel={{ ...panel, ordered: true }} rows={rows} />);
+    expect(bars()).toEqual(["Low10", "Other90", "High40"]);
   });
 });

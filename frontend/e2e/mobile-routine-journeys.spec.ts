@@ -78,13 +78,19 @@ test("phone schedule search, refusal, edit, reload and deletion keep the action 
     await expect(row).toBeVisible();
     await page.getByPlaceholder("Search routines").fill("nothing-matches-ui-review");
     await expect(page.getByText("No routine matches that.", { exact: true })).toBeVisible();
-    await page
-      .getByRole("button", { name: "Clear search", exact: true })
-
-      .click();
+    await page.getByRole("button", { name: "Clear search", exact: true }).click();
     await expect(row).toBeVisible();
-    await row.getByRole("button", { name: "Edit", exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const openDetails = async (title: string) => {
+      const routine = row.getByRole("button", { name: title, exact: true });
+      await expect(routine.getByText("Paused", { exact: true })).toBeVisible();
+      await routine.tap();
+      const details = page.getByRole("dialog", { name: `Details — ${title}`, exact: true });
+      await expect(details.getByText(title, { exact: true })).toBeVisible();
+      return details;
+    };
+    const details = await openDetails(name);
+    await details.getByRole("button", { name: "Edit", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit schedule", exact: true });
     await dialog.getByLabel(/^Name/).fill(`${name} updated`);
     await dialog
       .getByRole("textbox", { name: "Message", exact: true })
@@ -109,11 +115,26 @@ test("phone schedule search, refusal, edit, reload and deletion keep the action 
     await expect(dialog.getByLabel(/^Name/)).toBeEnabled();
     await held.remove();
     await expect(dialog.getByLabel(/^Name/)).toHaveValue(`${name} updated`);
+    const edited = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === path &&
+        response.request().method() === "PATCH" &&
+        response.ok(),
+    );
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await edited;
+    // A new prompt is a change to what the routine does, so its access is
+    // reviewed again before it runs, in the dialog that replaces the form.
+    const review = page.getByRole("dialog", {
+      name: `Routine access: ${name} updated`,
+      exact: true,
+    });
+    await expect(review).toBeVisible();
     await submitDialog(page, {
-      dialog,
-      submit: dialog.getByRole("button", { name: "Save", exact: true }),
-      path,
-      method: "PATCH",
+      dialog: review,
+      submit: review.getByRole("button", { name: "Save changes", exact: true }),
+      path: `${path}/access`,
+      method: "PUT",
     });
     const saved = await nowMatching(
       page.request,
@@ -124,19 +145,23 @@ test("phone schedule search, refusal, edit, reload and deletion keep the action 
     expect(saved.is_active).toBe(false);
     await page.reload();
     await page.getByPlaceholder("Search routines").fill(`${name} updated`);
-    await row.getByRole("button", { name: "Edit", exact: true }).click();
+    const updated = await openDetails(`${name} updated`);
+    await updated.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(dialog.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
       "Include the customer, blocker and next owner for every open question.",
     );
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await row.getByRole("button", { name: "Delete", exact: true }).click();
+    await updated.getByRole("button", { name: "Delete", exact: true }).click();
+    const confirmation = page.getByRole("dialog", { name: "Delete this trigger?", exact: true });
     await submitDialog(page, {
-      dialog: page.getByRole("dialog"),
-      submit: page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }),
+      dialog: confirmation,
+      submit: confirmation.getByRole("button", { name: "Delete", exact: true }),
       path,
       method: "DELETE",
     });
     id = undefined;
+    await expect(updated).toBeHidden();
+    await expect(page.getByRole("main")).toBeVisible();
     await expect(row).toHaveCount(0);
   } finally {
     release?.();
@@ -155,8 +180,14 @@ test("phone event wizard preserves back navigation and a refused draft before cr
   let release: (() => void) | undefined;
   try {
     await page.goto("/routines");
-    await page.getByRole("button", { name: "New routine", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Run when an event arrives", exact: true }).click();
+    await page.getByRole("button", { name: "New routine", exact: true }).tap();
+    const menu = page.getByRole("menu");
+    // Chromium can redirect a touch just below the handle to the first
+    // command. Tapping the grab area must leave the choices open.
+    await menu.locator("[data-sheet-grip]").tap({ position: { x: 40, y: 12 } });
+    const event = menu.getByRole("menuitem", { name: "Run when an event arrives", exact: true });
+    await expect(event).toBeVisible();
+    await event.tap();
     await page
       .getByRole("group", { name: "Webhook or API trigger", exact: true })
       .getByRole("button", { name: "Create trigger", exact: true })
@@ -203,13 +234,13 @@ test("phone event wizard preserves back navigation and a refused draft before cr
     );
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     id = await createdId(await accepted);
-    const review = page.getByRole("dialog", { name: "Review routine access", exact: true });
+    const review = page.getByRole("dialog", { name: `Routine access: ${name}`, exact: true });
     await expect(review).toBeVisible();
     const paused = await nowMatching(page.request, path, (entry) => entry.id === id, name);
     expect(paused.is_active).toBe(false);
     await submitDialog(page, {
       dialog: review,
-      submit: review.getByRole("button", { name: "Enable routine", exact: true }),
+      submit: review.getByRole("button", { name: "Save and enable", exact: true }),
       path: `${path}/${id}`,
       method: "PATCH",
     });

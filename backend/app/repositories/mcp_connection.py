@@ -22,6 +22,7 @@ from sqlalchemy.sql import Select
 from app.db.locks import LockScope, hold_name, try_hold_name
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.resource_grant import Visibility
+from app.db.models.user import User
 
 
 async def get_by_id(
@@ -308,11 +309,24 @@ _POLL_SLACK = timedelta(seconds=5)
 
 def _portal_poll_query(*, portal_keys: list[str], now: datetime) -> Select[McpConnection]:
     interval = func.make_interval(0, 0, 0, 0, 0, McpConnection.poll_interval_minutes)
+    from app.db.models.agent_trigger import AgentTrigger
+
+    native = (
+        select(AgentTrigger.id)
+        .where(
+            AgentTrigger.connection_id == McpConnection.id,
+            AgentTrigger.is_active.is_(True),
+            AgentTrigger.portal_key.in_(portal_keys),
+        )
+        .exists()
+    )
     return select(McpConnection).where(
-        McpConnection.purpose == "portal",
-        McpConnection.portal_key.in_(portal_keys),
+        or_(
+            (McpConnection.purpose == "portal") & McpConnection.portal_key.in_(portal_keys),
+            (McpConnection.purpose == "account") & native,
+        ),
         McpConnection.is_enabled.is_(True),
-        McpConnection.oauth_payload.is_not(None),
+        or_(McpConnection.oauth_payload.is_not(None), McpConnection.auth_token.is_not(None)),
         or_(
             McpConnection.polled_at.is_(None),
             McpConnection.polled_at + interval <= now + _POLL_SLACK,
@@ -642,7 +656,7 @@ async def portal_grants_for_account(
 async def list_accounts(
     db: AsyncSession,
     *,
-    provider: str,
+    provider: str | None,
     user_id: UUID | None = None,
     organization_id: UUID | None = None,
 ) -> list[McpConnection]:
@@ -651,23 +665,52 @@ async def list_accounts(
     Exactly one of `user_id` and `organization_id`; the two are different owners
     and a read across both would show a person the organization's grants as theirs.
     Only accounts whose consent completed - a row still waiting at the consent
-    screen has no grant to mount.
+    screen has no grant to mount. With no provider filter, list all of that owner's accounts.
     """
     owner = (
         McpConnection.user_id == user_id
         if user_id is not None
         else (McpConnection.scope == "org") & (McpConnection.organization_id == organization_id)
     )
-    result = await db.execute(
+    query = (
         select(McpConnection)
         .execution_options(populate_existing=True)
         .where(
             owner,
             McpConnection.purpose == "account",
-            McpConnection.catalog_key == provider,
-            McpConnection.oauth_payload.is_not(None),
+            or_(McpConnection.oauth_payload.is_not(None), McpConnection.auth_token.is_not(None)),
         )
         .order_by(McpConnection.created_at)
+    )
+    if provider is not None:
+        query = query.where(McpConnection.catalog_key == provider)
+    result = await db.execute(query)
+    return list(result.scalars().all())
+
+
+async def list_calendar_accounts(
+    db: AsyncSession, *, providers: Sequence[str]
+) -> list[McpConnection]:
+    """Every person's own account on one of `providers` that may show them in a meeting (#3902).
+
+    Across every organization, for the sweep that reads them: accounts whose consent
+    completed and that are switched on, of active people who have not turned
+    `users.calendar_presence` off. The caller works out the organization each
+    belongs to and reads it with that person's own authority.
+    """
+    result = await db.execute(
+        select(McpConnection)
+        .join(User, User.id == McpConnection.user_id)
+        .where(
+            McpConnection.scope == "user",
+            McpConnection.purpose == "account",
+            McpConnection.catalog_key.in_(providers),
+            McpConnection.is_enabled.is_(True),
+            or_(McpConnection.oauth_payload.is_not(None), McpConnection.auth_token.is_not(None)),
+            User.is_active.is_(True),
+            User.calendar_presence.is_(True),
+        )
+        .order_by(McpConnection.user_id, McpConnection.created_at)
     )
     return list(result.scalars().all())
 

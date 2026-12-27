@@ -18,10 +18,10 @@ This page is the whole picture: what runs where, what a session is, which
 environments an agent may ask for and how to change them, what isolates one
 organization from another, and how long any of it survives.
 
-[Configuration](https://vstorm-co.github.io/agenticos/configuration/#the-services-own-settings) is the
+[Configuration](https://os.t3.group/help/configuration/#the-services-own-settings) is the
 variable-by-variable reference.
 
-Podman deployments use the [manual Docker Compose provider path](https://vstorm-co.github.io/agenticos/deploy/#podman-support),
+Podman deployments use the [manual Docker Compose provider path](https://os.t3.group/help/deploy/#podman-support),
 with an additional override for sandbox socket and workspace permissions. The
 quickstart supports Docker; `podman-compose` 1.6.0 is unsupported.
 
@@ -57,7 +57,7 @@ none of them involves any of the above; neither does the person's own computer
 
 `sandboxd` can also run on a machine of its own, away from the API and the
 database, as a second connection beside the local one:
-[Run sandboxes on their own machine](https://vstorm-co.github.io/agenticos/howto/remote-sandbox/).
+[Run sandboxes on their own machine](https://os.t3.group/help/howto/remote-sandbox/).
 
 ### Live project files in the agent sandbox
 
@@ -106,9 +106,21 @@ on the next start.
 
 The pin lives in the checkout, not in `AGENTICOS_VERSION`, so a host that pins
 or rolls back the backend by hand checks out that release's tag as well
-([Pin a release](https://vstorm-co.github.io/agenticos/deploy/#the-images)). An install without a checkout, as
+([Pin a release](https://os.t3.group/help/deploy/#the-images)). An install without a checkout, as
 `scripts/quickstart.sh` sets one up, downloads that release's `docker-compose.yml`
-instead ([Install](https://vstorm-co.github.io/agenticos/install/)).
+instead ([Install](https://os.t3.group/help/install/)).
+
+The host updater carries a new pin with its release. It refuses an image that
+differs from the release's lock, a release that changes the service's volumes,
+ports or user, and a live project exporter left on another version
+([operator guide](https://github.com/vstorm-co/agenticos/tree/main/deploy/updater#sandbox-service-versions)).
+
+Retained state stays on the host across the change:
+moving between 0.3.0 and 0.4.0 with retained containers kept a named
+workspace's files, its persistent home and a retained Browser profile in both
+directions. Session tokens issued before the service was recreated are refused
+afterwards; the platform keeps only session ids and reattaches with the
+connection's own token.
 
 A moving tag broke this before (#2484). A cached `sandboxd:0.2` served an older
 API than the client spoke, and every command failed as `sandboxd session '…' is
@@ -168,6 +180,14 @@ Otherwise the agent starts on the stored `state` workspace: files without a shel
 which needs nothing, so a new agent publishes on a deployment with no sandbox
 service.
 
+An operator can scope that automatic setup to named organizations with
+`SANDBOX_LOCAL_AUTOPROVISION_ORGS` in `backend/.env`: a comma-separated list of
+organization ids or slugs. Empty, the default, is every organization. An organization
+not named gets no auto-created connection and no copy of the deployment's sandbox
+token in its vault, so it registers a sandbox of its own or its agents start on
+`state`; a connection or vault entry it already has is left alone. The setting is
+read at startup, so changing it takes a restart.
+
 The capability catalog the Builder starts from and a template install both ask
 this per organization, and the answer is kept for a minute. A `sandboxd` that
 should answer and does not is logged as `sandbox_service_not_answering`, and the
@@ -178,7 +198,7 @@ A publish refused for want of a sandbox offers a fix beside the reason.
 saves it and checks it again. **Stop sharing what this agent cannot share** does the
 same for a delegation share list that names a capability the agent no longer holds,
 and drops `subagents` from it too, which a delegate never inherits. Neither publishes: that stays a click of its own. The codes travel in the refusal's
-`details.fixes` (see [architecture](https://vstorm-co.github.io/agenticos/architecture/#a-refusal-that-names-a-field)).
+`details.fixes` (see [architecture](https://os.t3.group/help/architecture/#a-refusal-that-names-a-field)).
 
 ## A session, and what shares one
 
@@ -234,6 +254,29 @@ What separates one tenant from another:
   `SANDBOXD_MAX_SESSIONS` (20) — so one organization cannot take the installation.
   Over the ceiling the service refuses with `already holds 10 of 10`.
 
+### Its clock is the person's { #its-clock-is-the-persons }
+
+A sandbox image keeps UTC. So that `date`, a script's `datetime.now()` and a file's
+modification time read the time of the person a run is for, every command the
+agent's tools run there - the shell, code execution, the coding agent, computer
+use's desktop - gets `TZ` set to one IANA zone, chosen when the run starts:
+
+1. the agent's own `time_zone`, when it names a zone rather than `system` or `user`;
+2. the person's zone: what their browser reported for this chat, or the one saved
+   on their account;
+3. the deployment's [`TIMEZONE`](https://os.t3.group/help/configuration/), `UTC` unless an operator sets it.
+
+The zone travels on each command, not with the container: `sandboxd` takes no
+container settings from a client, and one session can serve runs for people in
+different zones. A command that sets `TZ` itself keeps its own. Only a name spelled
+as the tz database spells it is used, since the container's zone files are
+case-sensitive and an unknown `TZ` reads as UTC without a word. The person's own
+computer is left alone; it already keeps their time.
+
+The [web browser](https://os.t3.group/help/reference/capabilities/#browser-automation) reports the same zone
+when its own `timezone` is empty. A browser or desktop kept open with a private
+chat is not opened by the run, so it keeps its own clock.
+
 ## Which environments an agent may ask for
 
 **Two runtimes ship, and they are defined in this repository** —
@@ -243,7 +286,7 @@ What separates one tenant from another:
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Built on          | `python:3.12-slim`                                                                                                                       |
 | Languages         | Python 3.12; Node 24.19.0 LTS with npm 11 and `tsx` for TypeScript                                                                       |
-| Coding agents     | Claude Code 2.1.288 and Codex 0.160.0, for the [coding agent](https://vstorm-co.github.io/agenticos/reference/capabilities/#coding-agent)                                    |
+| Coding agents     | Claude Code 2.1.288 and Codex 0.160.0, for the [coding agent](https://os.t3.group/help/reference/capabilities/#coding-agent)                                    |
 | Tools             | `git`, `curl`, `ripgrep`, `fd`, `jq`, `less`, `procps`, `unzip`, `zip`, `uv`, `pdftotext`/`pdfinfo`                                      |
 | Reading           | **liteparse** (`lit`) — PDFs and images to text or markdown, OCR included; `poppler-utils` for the fast text-layer path and a page count |
 | Documents         | `pypdf`, `python-docx`, `openpyxl`, `python-pptx`, `reportlab`; **LibreOffice** headless for conversion and the legacy formats           |
@@ -254,7 +297,7 @@ What separates one tenant from another:
 | Memory            | 2 GiB                                                                                                                                    |
 | Network           | yes                                                                                                                                      |
 
-|          | `desktop` — for [computer use](https://vstorm-co.github.io/agenticos/reference/capabilities/#computer-use)                        |
+|          | `desktop` — for [computer use](https://os.t3.group/help/reference/capabilities/#computer-use)                        |
 | -------- | --------------------------------------------------------------------------------------------- |
 | Built on | `python:3.12-slim`                                                                            |
 | Desktop  | Xvfb on display `:0`, XFCE, Firefox ESR; `xdotool` and `scrot`, which drive and photograph it |
@@ -566,7 +609,7 @@ What holds:
 - no network at all unless the runtime asks for one, and both shipped runtimes do;
 - 2 CPUs, 512 processes and a 64 MiB `tmpfs` at `/tmp` per sandbox, plus
   `SANDBOXD_EXECUTE_TIMEOUT` (300 s) on every command and
-  `SANDBOXD_MAX_READ_BYTES` (8 MiB) on every read;
+  `SANDBOXD_MAX_READ_BYTES` (100 MiB in Compose) on every read;
 - `SANDBOXD_SANDBOX_UID: 10001` — a sandbox runs as an unprivileged user rather
   than as root, and every file an agent writes is owned by that uid on the host. It
   **has to be the service's own uid**: opening a session `chown`s the workspace to
@@ -705,7 +748,7 @@ A file that cannot be read after the download has started is left out and named,
 with the host's reason, in a `NOT-INCLUDED.txt` in the zip's top folder
 (`_NOT-INCLUDED.txt` if the folder has a file of that name). That is a file deleted
 since the listing, or one larger than the host's own read limit
-(`SANDBOXD_MAX_READ_BYTES`, 8 MiB by default). If the host stops answering, or the
+(`SANDBOXD_MAX_READ_BYTES`, 100 MiB in Compose by default). If the host stops answering, or the
 files grow past the byte limit after the listing, the stream stops, and the download
 is incomplete and will not open.
 
@@ -713,7 +756,7 @@ A folder on this computer, in the desktop app, has no such button: it is already
 folder on this computer.
 
 Archives go the other way too: a `.zip` or `.tar.gz` attached to a chat is
-unpacked into `uploads/` — see [Archives](https://vstorm-co.github.io/agenticos/file-processing/#archives).
+unpacked into `uploads/` — see [Archives](https://os.t3.group/help/file-processing/#archives).
 
 ## How long anything survives
 
@@ -774,7 +817,7 @@ sandboxes run, and are billed, on its own account. A sandbox is paused at the en
 of its hour rather than killed, so a longer-scoped workspace keeps its files, and
 the destroy sweep ends it as it ends a Daytona one.
 
-**An OpenSandbox connection.** Select `opensandbox` in **Settings → Sandboxes → Connections**, enter the backend-reachable server URL, choose that server’s API key from the vault, [stored for that URL](https://vstorm-co.github.io/agenticos/secrets/#where-a-key-may-be-sent), and set a sandbox image such as `python:3.12-slim`. The image needs a POSIX shell and basic file tools. The server is operated separately; both Docker and Kubernetes deployments are supported. Follow the [OpenSandbox server configuration](https://open-sandbox.ai/getting-started/configuration). Use server/execd `release-1.2.0` or later compatible releases; execd must be at least 1.1.1 for command output. AgenticOS uses SDK 1.2 with retries disabled for commands and creation.
+**An OpenSandbox connection.** Select `opensandbox` in **Settings → Sandboxes → Connections**, enter the backend-reachable server URL, choose that server’s API key from the vault, [stored for that URL](https://os.t3.group/help/secrets/#where-a-key-may-be-sent), and set a sandbox image such as `python:3.12-slim`. The image needs a POSIX shell and basic file tools. The server is operated separately; both Docker and Kubernetes deployments are supported. Follow the [OpenSandbox server configuration](https://open-sandbox.ai/getting-started/configuration). Use server/execd `release-1.2.0` or later compatible releases; execd must be at least 1.1.1 for command output. AgenticOS uses SDK 1.2 with retries disabled for commands and creation.
 
 Press **Test server and image** to create one disposable sandbox, check its shell and remove it. This explicit test can pull the image and use server capacity; opening the form never creates one. Publish an agent with the existing sandbox capability on this connection; the file and shell tools and workspace sharing scopes work as before. The connection default holds image references up to 512 characters; an agent’s optional runtime override remains limited to 64.
 
@@ -784,7 +827,7 @@ A later turn attaches to its recorded workspace. A missing or unreachable worksp
 
 Validation for this integration covered the Docker lifecycle, file persistence, reattachment, missing-workspace refusal and cleanup on server/execd 1.2.0.
 
-Local OpenShift 5.0.0 validation also exercised Kubernetes BatchSandbox, Secure Access, shell probing and file persistence on server/controller/execd/gateway 1.2.1. Conversation deletion needs the cleanup-order fix described in the [Kubernetes guide](https://vstorm-co.github.io/agenticos/kubernetes/#oidc-and-sandbox-configuration); released 1.80.0 leaves remote workspaces behind. Agent tools can read/write files, but the console workspace archive API does not browse or download OpenSandbox files.
+Local OpenShift 5.0.0 validation also exercised Kubernetes BatchSandbox, Secure Access, shell probing and file persistence on server/controller/execd/gateway 1.2.1. Conversation deletion needs the cleanup-order fix described in the [Kubernetes guide](https://os.t3.group/help/kubernetes/#oidc-and-sandbox-configuration); released 1.80.0 leaves remote workspaces behind. Agent tools can read/write files, but the console workspace archive API does not browse or download OpenSandbox files.
 
  Downgrading migration `0317_opensandbox_connections.py` is refused while OpenSandbox connections or runtime names longer than 64 characters remain.
 
@@ -847,7 +890,9 @@ reap.
 - **Files are kept indefinitely** unless you set `SANDBOXD_WORKSPACE_TTL`. Disk use
   only grows.
 
-The `state` backend counts files and empty directories against its storage ceiling, including the final concurrent merge. If individually accepted snapshots cannot fit together, the shared document stays unchanged and the later snapshot is committed as a recovery copy in **Documents**. The run records a failure with the recovery workspace ID; a project mutation returns a conflict instead of success. Project copies require both view and use access. A source foreign key removes each copy when its source is deleted, including concurrent erasure. Lowering the setting below an existing document still allows that document to shrink.
+The `state` backend counts its files, directories and the SHA-256 digest kept for each file against its storage ceiling, including the final concurrent merge. Lowering the setting below an existing document still allows that document to shrink.
+
+If individually accepted snapshots cannot fit together, the shared document stays unchanged and the later snapshot is committed as a recovery copy in **Documents**. The run records a failure with the recovery workspace ID; a project mutation returns a conflict instead of success. Project copies require both view and use access. A source foreign key removes each copy when its source is deleted, including concurrent erasure.
 
 The workbench briefing tells agents that commands run under POSIX `/bin/sh`, not Bash. For example, `mkdir -p sources inbox notes` creates three folders; `{sources,inbox,notes}` is not expanded by this shell. The active executor keeps its own working folder. With live project access, `PROJECT_DIR` points at `/project/<lease UUID>`; use that path for shared project files. The user home (`~`) is outside those files. Each command starts a new process, so shell variables and changes of directory do not carry into the next call. Agents are instructed to inspect failures and verify files before reporting success.
 
@@ -869,10 +914,10 @@ An authorized browser viewer fits an idle page to the actual panel width, height
 
 A retained sandbox desktop requires a conversation-, user-, agent- or project-scoped container-backed executor. Existing run-lifetime desktops using ephemeral run/channel executors keep their original per-run factory and cannot be opened manually between runs. End and idle expiry close the owned view and control session; they do not destroy a shared daemon or workspace container, whose lifecycle follows its own configuration. Owned browser contexts and separate E2B desktops are disposed.
 
-A retained private Docker desktop can keep a separate [Project files
-path](projects.md#what-an-agent-gets-in-a-project) after its agent run ends. The first
-actual Project tool may prepare that desktop. Its file requests never extend idle
-expiry; ending the environment revokes the path.
+A private Docker desktop can keep its own [project file path](projects.md#what-an-agent-gets-in-a-project)
+after an agent run ends. A command in the agent workspace can prepare this desktop.
+Direct project file tools work without opening it. File access leaves the idle
+deadline unchanged. Ending the desktop revokes the path.
 
 ## State after browser and desktop sleep
 

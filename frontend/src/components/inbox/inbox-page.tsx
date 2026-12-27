@@ -48,11 +48,13 @@ import type { Suggestion } from "@/lib/suggestions-api";
 import { timeAgo } from "@/lib/utils";
 import { usePendingApprovals } from "@/hooks/use-pending-approvals";
 import { useWaitingChatQuestions } from "@/hooks/use-waiting-chat-questions";
+import { useWaitingWorkflowQuestions } from "@/hooks/use-waiting-workflow-questions";
 import { ApprovalsWaiting } from "./approvals-waiting";
 import { useAnswered } from "@/components/runs/answered-row";
 import styles from "./inbox-row.module.css";
 import { QuestionsWaiting } from "./questions-waiting";
 import { SuggestionRows } from "./suggestion-rows";
+import { WorkflowQuestionsWaiting } from "./workflow-questions-waiting";
 
 type Filter = "all" | "urgent" | "watches" | "suggestions" | "done";
 
@@ -84,7 +86,7 @@ function initialFilter(param: string | null): Filter {
  * under Done, what they already took or declined - with the way back. One card,
  * read like a mailbox: the filters as tabs above it, a row per item.
  */
-export function InboxPage() {
+export function InboxPage({ preview = false }: { preview?: boolean }) {
   const phone = usePhoneLayout();
   const t = useTranslations("inbox");
   const ts = useTranslations("common");
@@ -92,21 +94,32 @@ export function InboxPage() {
   const suggested = useSuggestions();
   const { suggestions } = suggested;
   const [asked, setFilter] = useUrlState("filter");
-  const filter = initialFilter(asked);
+  // The chat sheet shows all pending items. Its host owns the URL.
+  const filter = preview ? "all" : initialFilter(asked);
   const open = filter === "done" ? [] : suggestions.filter(KEEPS[filter]);
   // A step or a tool call standing still until somebody decides is as urgent as
   // anything here, so it leads the list wherever urgent things are shown.
   const pending = usePendingApprovals();
   const questions = useWaitingChatQuestions();
+  const workflowQuestions = useWaitingWorkflowQuestions();
   const approvals = pending.count;
   const isLoading = suggested.isLoading || pending.isLoading;
   const error = suggested.error ?? pending.error;
   const refetch = () => Promise.all([suggested.refetch(), pending.refetch()]);
   const showsUrgent = filter === "all" || filter === "urgent";
   const showsApprovals = showsUrgent && !isLoading && !error && approvals > 0;
-  const waiting = suggestions.length + approvals + questions.count;
+  const waiting = suggestions.length + approvals + questions.count + workflowQuestions.count;
   const showsQuestions = showsUrgent && (questions.items.length > 0 || !!questions.error);
-  const counted = !isLoading && !questions.isLoading && !error && !questions.error && waiting > 0;
+  const showsWorkflowQuestions =
+    showsUrgent && (workflowQuestions.items.length > 0 || !!workflowQuestions.error);
+  const questionsLoading = questions.isLoading || workflowQuestions.isLoading;
+  const counted =
+    !isLoading &&
+    !questionsLoading &&
+    !error &&
+    !questions.error &&
+    !workflowQuestions.error &&
+    waiting > 0;
   const changeFilter = (value: string) => {
     const next = FILTERS.find((each) => each === value);
     if (next) setFilter(next === "all" ? null : next);
@@ -115,8 +128,14 @@ export function InboxPage() {
   const { answered, record, dismiss } = useAnswered();
 
   const list = (
-    <ListCard fill namedByPage title={t("title")} contentClassName="@container/inbox p-0">
+    <ListCard
+      fill={!preview}
+      namedByPage
+      title={t("title")}
+      contentClassName="@container/inbox p-0"
+    >
       {showsQuestions && <QuestionsWaiting questions={questions} />}
+      {showsWorkflowQuestions && <WorkflowQuestionsWaiting questions={workflowQuestions} />}
       {showsApprovals && (
         <ApprovalsWaiting
           tools={pending.tools}
@@ -129,7 +148,7 @@ export function InboxPage() {
       )}
       {filter === "done" ? (
         <Decided />
-      ) : isLoading || (showsUrgent && questions.isLoading) ? (
+      ) : isLoading || (showsUrgent && questionsLoading) ? (
         <LoadingState variant="skeleton-list" rows={3} className="p-5" />
       ) : error ? (
         <ErrorState
@@ -138,12 +157,14 @@ export function InboxPage() {
           cta={{ label: ts("retry"), onClick: () => void refetch() }}
         />
       ) : open.length === 0 ? (
-        !showsApprovals && !showsQuestions && <Nothing filter={filter} />
+        !showsApprovals && !showsQuestions && !showsWorkflowQuestions && <Nothing filter={filter} />
       ) : (
-        <SuggestionRows items={open} expandedDetails />
+        <SuggestionRows items={open} />
       )}
     </ListCard>
   );
+
+  if (preview) return list;
 
   return (
     <div className="flex flex-1 flex-col space-y-4">
@@ -178,10 +199,18 @@ export function InboxPage() {
           the card - the strip Runs and a project use - not pills inside it. */}
       {phone ? (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
-          <div className="flex shrink-0 items-center gap-2" data-tour="inbox-filters">
+          <div className="shrink-0" data-tour="inbox-filters">
             <Select value={filter} onValueChange={changeFilter}>
-              <SelectTrigger aria-label={t("filterLabel")} className="h-11 min-w-0 flex-1">
+              <SelectTrigger aria-label={t("filterLabel")} className="h-11 w-full min-w-0">
                 <SelectValue />
+                {filter === "all" && counted && (
+                  <span
+                    aria-label={t("waiting", { count: waiting })}
+                    className="bg-foreground/10 ms-auto rounded-full px-2 py-0.5 text-xs tabular-nums"
+                  >
+                    {waiting}
+                  </span>
+                )}
               </SelectTrigger>
               <SelectContent>
                 {FILTERS.map((value) => {
@@ -197,11 +226,6 @@ export function InboxPage() {
                 })}
               </SelectContent>
             </Select>
-            {counted && (
-              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                {t("waiting", { count: waiting })}
-              </span>
-            )}
           </div>
           {list}
         </div>
@@ -303,7 +327,7 @@ function Decided() {
                 when: timeAgo(item.created_at, tTime, locale),
               })}
             </span>
-            {item.detail && <p className={styles.detail}>{item.detail}</p>}
+            {item.detail && <p className={`${styles.detail} line-clamp-2`}>{item.detail}</p>}
           </div>
           <div className={styles.actions}>
             <Badge variant="secondary">{tStatus(`status.${item.status}`)}</Badge>

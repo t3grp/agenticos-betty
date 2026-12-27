@@ -42,15 +42,28 @@ const CATALOG: RoleCatalog = {
   })),
 };
 const POLICY: RoleNavigationPolicy = {
-  hidden_items: { owner: [], admin: [], builder: [], operator: [], member: ["skills"], viewer: [] },
+  hidden_items: {
+    owner: [],
+    admin: [],
+    builder: [],
+    operator: [],
+    member: ["skills"],
+    viewer: [],
+    custom: [],
+  },
   configurable_items: [
+    "today",
     "chat",
     "inbox",
     "agentMessages",
     "allApps",
+    "marketplace",
+    "betty",
+    "explore",
     "agents",
     "workflows",
     "routines",
+    "eventSources",
     "datasets",
     "allProjects",
     "knowledgeBases",
@@ -202,13 +215,15 @@ describe("role navigation editor", () => {
     await renderEditor();
     await userEvent.click(screen.getByRole("checkbox", { name: "Show Skills" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Show All pages" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show Marketplace" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show Betty" }));
     expect(preview().queryByText("Pages")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save sidebar" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Save sidebar" }));
     await waitFor(() =>
       expect(apiClient.patch).toHaveBeenCalledWith(
         "/roles/navigation/member",
-        { hidden_items: ["allApps"] },
+        { hidden_items: ["allApps", "marketplace", "betty"] },
         { headers: { "X-Organization-Id": "org-a" } },
       ),
     );

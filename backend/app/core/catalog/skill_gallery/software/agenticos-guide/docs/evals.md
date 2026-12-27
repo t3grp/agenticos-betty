@@ -96,7 +96,7 @@ A dataset’s **Results → Test runs** view lists every agent measured on it wi
 
 The dashboard's **Eval runs** card lists the organization's latest runs with
 their agent and verdict. An eval's cases and the judge's grading are kept out
-of every other dashboard figure. [Activity](https://vstorm-co.github.io/agenticos/console/#activity) lists them
+of every other dashboard figure. [Activity](https://os.t3.group/help/console/#activity) lists them
 with every other run, labelled **Eval** and **Grader**, and its **Source**
 filter narrows to them. Activity's list shows what
 every run was asked - its first user turn, or the eval case's question, and for
@@ -257,11 +257,11 @@ That role is read again before each case. When the starter has left the
 organization, lost access to the agent or the dataset, or had their key revoked,
 the run fails before it answers another case.
 
-An agent with a [completion check](https://vstorm-co.github.io/agenticos/reference/capabilities/#completion-check) is
+An agent with a [completion check](https://os.t3.group/help/reference/capabilities/#completion-check) is
 checked in its evals too, so a case's run carries the same review rounds and may
 be recorded as partial.
 
-Each case runs **isolated**, as [Environments](https://vstorm-co.github.io/agenticos/environments/#in-an-eval)
+Each case runs **isolated**, as [Environments](https://os.t3.group/help/environments/#in-an-eval)
 describes: a tool with a test connection on the run's environment runs against
 it, a read of this deployment's own data runs on the normal connection, and
 anything that writes, or reads from outside the deployment, is not executed -
@@ -309,7 +309,7 @@ provider allows the organization.
 Cancelling (`POST /api/v1/eval-runs/{id}/cancel`, by whoever started it or
 anyone who may edit the agent) stops what has not started: cases already running
 finish and are kept, and no other case starts. Cancelling a run's job in
-**Admin** → **Background jobs** before a worker took it cancels the run the
+**Admin** → **System** → **Background jobs** before a worker took it cancels the run the
 same way, within seconds.
 
 A run its worker cannot finish - the database lost mid-run, say - ends `failed`
@@ -552,7 +552,7 @@ answers a case differently from one try to the next leaves its flips
 unconfirmed, and the verdict reads `no_difference` even when the pass rate
 moved - that means the model is unsteady on those cases, not that nothing
 changed. What helps is more cases in the dataset, a steadier model or a lower
-`temperature` in its [model settings](https://vstorm-co.github.io/agenticos/models/#model-settings), and reading the
+`temperature` in its [model settings](https://os.t3.group/help/models/#model-settings), and reading the
 unconfirmed cases in the table.
 
 A run's page says so when nothing held but three or more cases changed once, or
@@ -643,6 +643,10 @@ threshold and how it last came out. Opening one lists every result, why it fell
 short, the cases that broke and a link to the eval run behind it; that run's
 page names the suite that started it.
 
+The suite list and detail return `owner_email` only to readers with
+`members:view`. Other readers can still see the suites they have access to,
+with `null` in that field.
+
 ### When a suite runs { #when-a-suite-runs }
 
 Any combination of:
@@ -673,7 +677,7 @@ for the next one. A paused suite does not run, by any trigger or by hand.
 A suite that **guards an environment** also runs before a promotion onto it -
 on the version about to be promoted, beside the one the environment serves -
 and the promotion waits for it to pass; see
-[Guarding a promotion with evals](https://vstorm-co.github.io/agenticos/environments/#guarding-a-promotion-with-evals).
+[Guarding a promotion with evals](https://os.t3.group/help/environments/#guarding-a-promotion-with-evals).
 Its results read *Before promotion* (`gate`). A suite that guards an
 environment is pinned to the dataset version and the scoring it had when it
 became a guard, so editing the dataset does not change what it checks until the
@@ -698,6 +702,8 @@ minimum the pass rate misses even were every undecided case to pass. It names
 the cases left undecided.
 
 A guardrail block is graded as a refusal, including its recorded reason; content withheld by an output guardrail is not scored. Waiting for approval or a person's answer, cancellation and an unfinished run leave a case incomplete. A failed run, a stopped loop or a step limit counts as a crash. The crash count records first answers independently of the settled majority: any such crash fails a suite even if reruns pass or tie.
+
+An isolated case never waits for a person: an approval or a question that reaches the end of a step, in the agent or in any delegate, is settled inside the run: the approval is refused in the words the isolation guard uses, the question is told that nobody can answer it, and the answer is graded with that in it.
 
 A guard holds its judge publication as well as its dataset and scoring. Republishing the judge does not change guard runs or their rescoring. Moving that pin needs `promotions:override` and records the old and new judge versions in `agent.environment_guards_changed`. A missing pinned judge leaves grading incomplete; it never falls back to a new publication. After upgrade, old runs without a recorded judge pin cannot open a guard.
 
@@ -803,7 +809,7 @@ A result holds the agent's answer and the arguments of every call it made, so
 it can hold personal data from the case it answered and from the recording it
 was answered from. It is deleted with its run, and a run with its agent or its
 dataset; deleting the conversation a case was taken from does not delete
-results already produced from it. [Data protection](https://vstorm-co.github.io/agenticos/data-protection/)
+results already produced from it. [Data protection](https://os.t3.group/help/data-protection/)
 lists it with the other stores.
 
 Recognized secrets in retained answers, tool-call evidence and errors are replaced with the same placeholders used in Review and dataset cases. Initial scoring evaluates the original answer in memory before persistence; rescoring uses the retained, redacted evidence. The upgrade also redacts existing results and cannot restore removed secrets on downgrade.

@@ -116,7 +116,24 @@ async function fillMessage(page: Page, box: Locator, content: string, agent?: st
     return;
   }
   await mentionAgent(page, box, agent);
-  await box.pressSequentially(content);
+  // Insert, do not type or fill: pressSequentially at zero delay dropped
+  // single characters at scattered positions from a long CALL-TOOL directive
+  // in the thread composer under CI load (run 49352687722), so the stub model
+  // could not decode it and the run completed instead of parking. But fill()
+  // replaces the whole value, and the composer reads that as an edit covering
+  // the picked mention token, so it drops the token's identity while leaving
+  // its text: the post then names no agent and the server creates no request
+  // (run 49365941913). insertText appends at the caret after the token in one
+  // input event, which keeps both the characters and the mention. The
+  // mention pick above is still driven by the keyboard; what this spec
+  // proves is submission, not typing speed. Assert the whole value landed
+  // so a future drop fails here, naming the box, not downstream.
+  await box.evaluate((element: HTMLTextAreaElement) => {
+    element.focus();
+    element.setSelectionRange(element.value.length, element.value.length);
+  });
+  await page.keyboard.insertText(content);
+  await expect(box).toHaveValue(`@${agent} ${content}`);
 }
 
 async function postMessage(page: Page, roomId: string, content: string, agent?: string) {
@@ -166,6 +183,14 @@ async function colleaguePage(
   const organization = page.getByRole("menuitem").nth(organizationIndex);
   await expect(organization).toContainText(fixture.orgName);
   await organization.click();
+  // Chat pages default to the icon rail, where the switcher shows only the
+  // org's initial: widen the nav so the switch shows its full name. The org
+  // switch can suspend the column while it settles, so wait for the rail to
+  // be there before widening it - a bare count() here raced the settle and
+  // skipped the click.
+  const nav = page.locator("[data-app-sidebar]");
+  await expect(nav).toHaveAttribute("data-collapsed", "", { timeout: 15000 });
+  await nav.getByRole("button", { name: "Expand the sidebar", exact: true }).click();
   await expect(switcher).toContainText(fixture.orgName);
   return page;
 }

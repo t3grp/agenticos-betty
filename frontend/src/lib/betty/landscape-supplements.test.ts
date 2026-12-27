@@ -10,6 +10,7 @@ import type { BettyRow } from "./tables-source";
 
 const api = vi.hoisted(() => ({ listTables: vi.fn(), getTable: vi.fn(), queryRecords: vi.fn() }));
 vi.mock("@/lib/tables-api", () => api);
+vi.mock("./people-disclosure", () => import("@/test-utils/people-disclosure-lifted"));
 let tables: Record<string, BettyRow[]>;
 const schemas: Record<string, string[]> = {
   source_files: [
@@ -345,9 +346,9 @@ describe("pyramid and diamond overlays", () => {
 
   it("reports the mapped count and the change against the latest snapshot at least 7 days old", async () => {
     const { buildMappedRoleFamilies, formatMappedChange } = await import("./landscape-supplements");
-    expect(formatMappedChange(2, "2026-10-20")).toBe("+2 vs 20 Oct");
-    expect(formatMappedChange(-3, "2026-10-20")).toBe("−3 vs 20 Oct");
-    expect(formatMappedChange(0, "2026-10-20")).toBe("±0 vs 20 Oct");
+    expect(formatMappedChange(2, "2026-10-20")).toEqual({ amount: "+2", date: "20 Oct" });
+    expect(formatMappedChange(-3, "2026-10-20")).toEqual({ amount: "−3", date: "20 Oct" });
+    expect(formatMappedChange(0, "2026-10-20")).toEqual({ amount: "±0", date: "20 Oct" });
     // The change is withheld while the live count (supply of at least 5) and the snapshot
     // (supply above 0) differ in definition. Expected change: null, whatever the snapshots hold.
     const mapped = buildMappedRoleFamilies(12, LANDSCAPE_SNAPSHOT_FIXTURES);
@@ -366,8 +367,8 @@ describe("pyramid and diamond overlays", () => {
       { snapshot_date: "2026-10-30", mapped_role_family_count: 99 },
     ];
     expect(buildMappedRoleFamilies(12, snapshots).change).toBeNull();
-    expect(weekOnWeekMapped(12, snapshots)).toBe("+2 vs 20 Oct");
-    expect(weekOnWeekMapped(15, snapshots)).toBe("+5 vs 20 Oct");
+    expect(weekOnWeekMapped(12, snapshots)).toEqual({ amount: "+2", date: "20 Oct" });
+    expect(weekOnWeekMapped(15, snapshots)).toEqual({ amount: "+5", date: "20 Oct" });
     // Only snapshots within 7 days of the newest: no prior, so no change.
     expect(weekOnWeekMapped(12, [snapshots[0] as BettyRow, snapshots[2] as BettyRow])).toBeNull();
     // No count, or no usable snapshot: no change.
@@ -385,49 +386,38 @@ describe("pyramid and diamond overlays", () => {
     expect(await fetchLandscapeSnapshots("SG")).toEqual([]);
   });
 
-  it("states unclassified diamond categories instead of ranking them", async () => {
-    const { buildDiamondOverlay, isUnknownCategory } = await import("./landscape-supplements");
-    expect(isUnknownCategory("Not provided")).toBe(true);
-    expect(isUnknownCategory("Diamond clients")).toBe(false);
-    const overlay = buildDiamondOverlay([
-      { label: "Diamond clients", count: 600, percent: 60 },
-      { label: "Not provided", count: 400, percent: 40 },
-    ]);
-    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
-    // Percent, not headcount: 40, not 400.
-    expect(overlay.unknownTotal).toBe(40);
+  it("states categories that name missing data as one total, in the panel's own unit", async () => {
+    const { isRemainderCategory, isUnknownCategory, splitUnknownCategories } =
+      await import("./landscape-supplements");
+    for (const label of ["Not provided", "Unspecified", "None", "-", "Low Signal Unmapped"])
+      expect(isUnknownCategory(label)).toBe(true);
+    expect(isUnknownCategory("Tier one clients")).toBe(false);
+    expect(isRemainderCategory("Other clients")).toBe(true);
+    const rows = [
+      { label: "Tier one clients", count: 600, percent: 60 },
+      { label: "Not provided", count: 300, percent: 30 },
+      { label: "Unspecified", count: 100, percent: 10 },
+    ];
+    expect(splitUnknownCategories(rows, (row) => row.percent)).toEqual({
+      ranked: [rows[0]],
+      unknownTotal: 40,
+    });
+    expect(splitUnknownCategories(rows, (row) => row.count).unknownTotal).toBe(400);
+    expect(splitUnknownCategories([rows[0]!], (row) => row.percent).unknownTotal).toBe(0);
   });
 
-  it("withholds the unknown total when any unclassified share is not available", async () => {
-    const { buildDiamondOverlay } = await import("./landscape-supplements");
-    const overlay = buildDiamondOverlay([
-      { label: "Diamond clients", count: 600, percent: 60 },
-      { label: "Not provided", count: 400, percent: 40 },
-      // The 100 is visible but its share is not: 40% would understate the total.
-      { label: "Unspecified", count: 100, percent: null },
-    ]);
-    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
-    expect(overlay.unknownTotal).toBeNull();
-  });
-
-  it("withholds the unknown total when a known category is suppressed and an unknown total is present", async () => {
-    const { buildDiamondOverlay } = await import("./landscape-supplements");
-    const overlay = buildDiamondOverlay([
-      { label: "Diamond clients", count: 600, percent: 60 },
-      // Under five: as landscapeCount delivers it, the count is masked (null) and so is the share.
-      { label: "Diamond partners", count: null, percent: null },
-      { label: "Not provided", count: 400, percent: 40 },
-    ]);
-    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients", "Diamond partners"]);
-    expect(overlay.rows.find((row) => row.label === "Diamond partners")?.count).toBeNull();
-    // The unknown share (40) is present, but the suppressed category's share sits inside the 100%.
-    expect(overlay.unknownTotal).toBeNull();
-  });
-
-  it("has a zero unknown total when no category is unclassified", async () => {
-    const { buildDiamondOverlay } = await import("./landscape-supplements");
-    const overlay = buildDiamondOverlay([{ label: "Diamond clients", count: 600, percent: 60 }]);
-    expect(overlay.unknownTotal).toBe(0);
+  it("withholds the unknown total when any row of the panel is hidden", async () => {
+    const { splitUnknownCategories } = await import("./landscape-supplements");
+    const known = { label: "Tier one clients", count: 600, percent: 60 };
+    const small = { label: "Tier two clients", count: null, percent: null };
+    const unknown = { label: "Not provided", count: 400, percent: 40 };
+    const split = splitUnknownCategories([known, small, unknown], (row) => row.percent);
+    expect(split.ranked).toEqual([known, small]);
+    expect(split.unknownTotal).toBeNull();
+    expect(
+      splitUnknownCategories([known, { ...unknown, percent: null }], (row) => row.percent)
+        .unknownTotal,
+    ).toBeNull();
   });
 
   it("builds the pyramid overlay from the comparison rollup rows", async () => {
@@ -516,7 +506,7 @@ describe("landscape supplement edge cases", () => {
     expect(formatMappedChange(Number.NaN, "2026-10-20")).toBeNull();
     expect(formatMappedChange(1, "")).toBeNull();
     expect(formatMappedChange(1, undefined as unknown as string)).toBeNull();
-    expect(formatMappedChange(1, "not-a-date")).toBe("+1 vs not-a-date");
+    expect(formatMappedChange(1, "not-a-date")).toEqual({ amount: "+1", date: "not-a-date" });
   });
 
   it("skips snapshots without a valid date or mapped count and hides the change without a count", async () => {

@@ -11,8 +11,8 @@ or on an incoming event — a GitHub issue, an inbound email (see
 [Concepts](concepts.md#trigger)).
 
 It uses the same spending ledger, approval queue and audit trail. The
-[unattended action policy](#routine-action-consent) tightens which calls need
-approval; routine tool settings retain or tighten the agent's rules.
+[routine access review](#routine-access) sets which calls need approval: a
+routine can make a tool ask or turn it off, never release an approval its agent requires.
 
 Unattended work also has defined outcomes for a **refusal**:
 
@@ -97,13 +97,13 @@ After migration `0270_mcp_authorization_generation.py`, review existing watches'
 
 Routine runs retain the MCP accounts and tool aliases admitted for that execution. Resuming a call reuses those aliases: renaming an account or choosing a different default does not redirect an existing approval. Delegates remain within the admitted accounts. Current account ownership, endpoint, authorization generation and tool allowlists are checked again before calls; new or changed accounts are filtered before credentials are resolved.
 
-A parked routine without this admission state cannot continue managed-account MCP calls. Start a new run after reviewing its access. Ordinary interactive agent defaults and explicit approval policies are unchanged; account-specific routine approval exceptions are still separate from this source check.
+A parked routine without this admission state cannot continue managed-account MCP calls. Start a new run after reviewing its access. Ordinary interactive agent defaults and explicit approval policies are unchanged; a routine's setting for each account's tools belongs to the same [access review](#routine-access).
 
-The built-in AgenticOS platform MCP server requires **Run as me**, including when a published delegate binds it. Without a person-backed identity, source review and routine creation refuse this configuration with an explicit explanation. Turn on Run as me or remove the platform binding from the agent and its delegates. The platform never borrows the creator’s identity automatically.
+The built-in AgenticOS platform MCP server requires **Run as me**, including when a published delegate binds it. Without a person-backed identity, the access review and routine creation refuse this configuration with an explicit explanation. Turn on Run as me or remove the platform binding from the agent and its delegates. The platform never borrows the creator’s identity automatically.
 
 Routine history also lists blocked or failed attempts that ended before an agent run existed. Each shows its time, stage and a repair direction. They incur no model charges and never contain prompts, provider errors or credentials. Records remain until their routine or organization is deleted. Notification delivery failure does not remove this history. The fire-trigger worker job records a separate blocked or failed outcome; completing the queue job does not imply an agent ran successfully.
 
-The routine list also says, before the next activation, whether it would run. Each routine asks the checks a fire makes, evaluated as its creator and without side effects: the creator's active membership and run grant on the agent, a runnable version, the source review, the end date, the monthly budget, a previous run parked on an approval or an answer, and the actions that lack standing consent.
+The routine list also says, before the next activation, whether it would run. Each routine asks the checks a fire makes, evaluated as its creator and without side effects: the creator's active membership and run grant on the agent, a runnable version, the access review, whether a routine that trusts its agent may still do so, the end date, the monthly budget, a previous run parked on an approval or an answer, and the tools the routine makes ask.
 
 A routine that would not start a run is outlined red; one with actions requiring approval if used is amber; a paused routine is greyed out and still says what resuming would meet. Each line names the reason, and its creator gets the control that fixes it. While a check is pending or unavailable, a neutral message says so instead of implying the routine is ready. A failed check offers Retry; Run now still performs its own admission checks.
 
@@ -179,6 +179,24 @@ refusal names it - _Sales department monthly budget exhausted_.
 The department's lead and the administrators hear when it passes 80% of its
 month, once, and again when its cap stops a run. A run nobody started - a
 schedule, a channel visitor - belongs to no department and is not counted.
+
+### An hourly breaker { #hourly-breaker }
+
+An agent with a monthly cap also has an hourly one for the work nobody follows:
+its routines, watches, event triggers, schedules and table cells. Once the agent
+has spent its `budget.hourly_percent` of the month in the current clock hour - 10%
+unless the spec says otherwise, so $10 an hour on a $100 month - those runs stop
+with _Agent hourly budget exhausted_ until the hour ends, and the next fire runs
+again.
+
+The owner and whoever the agent's budget alert names hear once that hour,
+not once per refused run. Chats, channels, the API and workflow steps are not
+held by it; every spend still counts towards it. The Builder's **Hourly share of
+the monthly budget** sets the share.
+
+The hour counts what was spent in it. A run that waited for a decision across
+the hour brings its earlier cost back to its own and the monthly caps, but not
+to the new hour's.
 
 ### Enforcement is before the request
 
@@ -256,8 +274,9 @@ cap stops the run on the request after it.
 Stav also accepts deployment currency rates for its billed currency, including EUR. A configured NOK rate takes precedence over the legacy `STAV_NOK_PER_USD` fallback described below. USD remains the stored accounting currency; usage retains the actual billed currency and applied rate.
 
 Stav's billed cost takes precedence over the snapshot: `usage.cost` with
-`cost_currency`, or the `x-stav-cost` and `x-stav-cost-currency` headers. Both
-Chat Completions and Responses include streamed requests. USD is used directly;
+`cost_currency`, on an answer or a stream's final usage, for both Chat
+Completions and Responses. Stav's `x-stav-cost` header only repeats it and is
+not read. USD is used directly;
 NOK requires `STAV_NOK_PER_USD` ([configuration](configuration.md)), maintained
 by the operator. It is NOK per dollar: a value of `10` would divide NOK by 10,
 not a current exchange-rate recommendation. No rate is fetched automatically.
@@ -265,6 +284,8 @@ Usage retains the billed amount, currency, rate and USD cost, and the ledger
 marks the source as provider-reported.
 
 An invalid or absent provider cost permits the catalog fallback. A valid bill with a missing or unsupported currency rate remains unpriced: its original amount and currency are retained, and a capped run refuses further requests. A configured custom token-price override remains authoritative.
+
+OpenRouter's reported cost takes precedence over the snapshot in the same way. It comes in USD on an answer or a stream's final usage. With your own provider key (BYOK), it is OpenRouter's fee plus the upstream provider's inference cost, and the run is charged the sum. A model the snapshot does not know is priced from that cost. An answer without a valid cost is priced from the snapshot, and a profile's custom token prices still take precedence. Decision profiles are priced as before.
 
 Without a usable provider-reported cost, pricing falls back to `genai-prices`.
 It does not know every model. When a run reaches one it has no entry
@@ -320,10 +341,12 @@ A 500,000-token history is half of a 1M-context model and **390%** of a 128K one
 and the second is a request the provider refuses outright. A share frozen with the
 reading would still read "50%".
 
-So the denominator is resolved where the selection is known, from the model
-profile's own recorded window and the pricing registry behind it. Where neither can
-say, **no share is drawn at all** — a percentage against an assumed window is a
-guess presented as a measurement.
+The console calculates the share from the active model's window. An explicit
+`context_window` in **Long conversations** supplies the agent's compaction
+window. When a different profile is picked, the console uses the smaller of
+that explicit setting and the picked profile's recorded window. A picked
+profile with no recorded window shows no percentage. With the published model,
+the pricing registry can fill in a missing profile window.
 
 That switch is also what compaction is for. Its trigger is a **fraction resolved
 per request** against the model the request is going to, so a history that sat
@@ -588,7 +611,7 @@ Older runs cannot recover exchanges that were never recorded; oversized records
 explicitly say they were trimmed.
 
 The model field uses the same provider, model and vault-key picker as the Agent
-Builder. With `connections:manage`, a member can create a model profile there;
+Builder. With `models:manage`, a member can create a model profile there;
 without it, they choose an existing profile. Creating a profile stores it
 immediately. **Save** applies the selection to the organization's nightly
 suggestions. The briefing lists existing findings without a model call. Selected-agent watches share the per-person limit.
@@ -733,7 +756,8 @@ In **Settings → Notifications**, explicitly choose one linked private chat per
 platform for the current organization. Linking an account alone never enables
 notifications. Group chats, another person's account and another organization's
 bots are excluded. E-mail and push keep their existing setup. The chat selector
-in the event preferences changes which platform's switches you edit.
+in the event preferences changes which platform's switches you edit, and which
+platform its column header turns on or off for every event.
 
 Destinations bind the particular account link and bot authorization. Unlinking,
 relinking, replacing the bot's token/server or changing the destination requires
@@ -779,42 +803,111 @@ next activation has budget again, or the responsibility is removed, its open
 budget cases resolve and pending sends are cancelled. Changing the configured
 limit allows a new breach notice; a muted case stays muted for that month.
 
-### Routine tools { #routine-action-consent }
+### Routine access { #routine-access }
 
-New routines run as their creator, with that person's current permissions. Creation defaults to eligible tools running automatically under the agent's approval rules (`action_mode=agent`), with runs collected in one shared, read-only chat. A separate editable chat per run remains available. Identity, conversation history and tool approval are independent settings.
+A routine has one **access review**: the sources it may reach, as a ceiling, and a
+setting for each of its agent's tools. Its creator opens it as **Routine access** from
+the shield on the routine's row, from a blocker or during setup. The **Tools** tab opens
+first. The **Sources** tab lists the reviewed sources by kind - capabilities, skills,
+knowledge bases, tables, accounts - and marks an unavailable source on its row with a
+link to fix it. One banner names the most important reason a review is needed, and a
+blocker opens the tab it concerns.
 
-**Routine tools** groups capabilities, AgenticOS tools and concrete MCP accounts, with search and these choices:
+Each tool is **Run freely**, **Ask first** or **Off**. Rows are grouped by capability,
+account and platform and labelled as a read or a change. **Set all** offers **As the
+agent**, **Ask for everything** and **Run freely where allowed**. For one call:
 
-| Setting | Effect in this routine |
-|---|---|
-| **Follow agent** | Keep the agent's approval rules. A tool requiring approval still requires it. |
-| **Ask every time** | Add approval before using this tool, including reads. This choice is offered when the agent does not already ask. |
-| **Off** | Prevent the routine from using this tool. It does not mean skipping approval. |
+1. **Off** hides the tool from the model and refuses the call if it is made anyway.
+2. An approval the agent, an MCP binding or the platform requires always asks. A lock
+   marks those tools: a routine never releases an approval its agent, a connection or
+   the platform requires, and **Run freely** is accepted only where the agent lets the
+   tool run without asking.
+3. **Ask first** parks the call for approval.
+4. **Run freely** on a read runs it. On a tool that changes something it runs without
+   asking, and the approval record names the creator as having consented
+   (`decided_via = "standing"`). This needs the creator to hold `approvals:decide` and
+   the organization's `chat_may_waive_approvals` when the call is made; if either is
+   missing, the call asks.
+5. A tool with no setting of its own takes the mode's default: a read runs and a
+   tool that changes something asks.
 
-These settings only restrict the agent. Explicit agent or MCP requirements and mandatory platform or native approvals remain enforced. Delegated agents keep their own rules; a parent's settings do not authorize a delegate's actions. Provider-executed tools are excluded when the platform cannot enforce these restrictions. Code mode remains disabled for routine runs.
+A setting is stored only where it differs from that default. **Ask first** on a
+locked tool is not stored either: it is the only choice there besides **Off**, so when
+the agent stops asking, the routine follows. Each row also says what a call does now,
+the agent's own approvals included.
 
-The routine's creator can change these restrictions while signed in as themselves. An API key, another administrator, impersonation, an agent or a routine acting as its creator cannot make this review. Adding restrictions does not require `approvals:decide` or the organization's approval-waiver switch: it grants no new authority.
+**Delegate agents** is one more row, for the delegates as a whole: their tools that
+change something ask unless it is **Run freely**, which needs the same permission and
+organization setting. Delegates are not configured tool by tool. Writes to AgenticOS
+Virtual Tables run within their live table and operation grants; an explicit agent
+approval policy still applies to them. Code mode remains disabled for routine runs.
 
-Saving replaces the routine's tool restrictions, with at most 1,000 entries. **Follow agent for all tools** clears these overrides, not the agent's rules. Restrictions on unavailable tools remain saved until explicitly removed. Reconnecting an MCP account does not silently remove restrictions on that connection's tools.
+An MCP tool's setting names the concrete connection and the server's own tool name, so
+allowing mail to be sent does not allow deletion, or writes on another account. Personal
+accounts are offered only when the routine acts as its creator. A platform tool is named
+by itself: the routine reaches the platform only as its creator. The tool list comes from
+each connection's recorded catalog; an account whose list is unknown is named, and needs
+a connection check before its tools can be shown.
 
-The creator can open **Action consent** on their routine and select capability actions and individual MCP actions on a named account. This requires `approvals:decide` at `ALL` and the organization's `chat_may_waive_approvals` switch. An API key, agent, impersonated session or administrator acting for another owner cannot grant it. Explicit required approvals from the agent or an MCP binding cannot be waived here.
+Creating a routine reviews its access at once. The mode is `reviewed`; every tool the
+creator may let run freely is **Run freely** - every read, and every tool that changes
+something when the creator holds the permissions above in a console session - and
+everything else is **Ask first**, delegates included. Of these, only **Run freely** on a
+tool that changes something is stored; the rest is the mode's default.
 
-!!! warning "Saving an older routine removes its standing approvals"
-    The dialog warns before saving: the routine switches to the agent's approval rules and all previous standing action approvals are removed atomically. Stored legacy policies remain effective until this review is saved; selecting **Follow agent** does not preserve an old waiver.
+`approvals:decide` belongs to
+Owner, Admin and Operator, so a Builder can create routines whose tools that change
+something ask, and so does a routine created through a key or by an agent. **Review
+access before enabling** saves the routine paused and opens the review instead. The
+routine form has no separate tool-approval setting.
 
-The **Reviewed sources** panel lists capabilities, skills, knowledge bases, tables and accounts by kind and name. Each kind is folded to a count; unavailable sources are identified. Tool restrictions do not bypass source review, current resource grants or the approved source and behavior ceiling.
+Only the routine's creator in person reads and saves its review: in a console session,
+or with a key they issued with the `personal:consent` scope. That is enough for **Ask
+first**, **Off** and **Run freely** on a read. **Run freely** on a tool that changes
+something, **Run freely** for delegates and **Trust the agent** also need a console
+session. An agent, an impersonated session and an administrator acting for another
+owner are refused.
 
-AgenticOS Virtual Tables writes still use live table and operation grants. A routine restriction may require an additional decision, while an explicit agent approval policy always applies.
+The save names the review the person saw: if the sources, the tools or the
+routine changed since, it is refused and the dialog loads the current review. A tool the
+save leaves out takes the mode's default, so saving what the dialog shows changes
+nothing. A saved setting for a tool not offered at the time, such as one on an account
+whose list is unknown, is kept as it was. Saving does not enable a paused routine, and it is audited as
+`routine.access_reviewed` with the mode and the number of tools set to each choice.
 
-**Legacy standing approvals.** Older stored routines and the compatibility API can contain `manual`, `per_tool` or unspecified action policies. These are distinct from the new restriction controls. Granting a legacy exception requires the creator, `approvals:decide` and `chat_may_waive_approvals`; explicit required approvals cannot be waived. Changing only title or cadence retains consent, while changing work or destination invalidates it.
+**Ask first** chosen on a tool the agent lets run is stored, so it holds even if the tool
+is later reported as a read. **Off** and **Ask first** on an MCP connection's tool or a
+platform tool also apply when a delegate calls that tool. A routine moved to another
+event source, or one whose creator left the organization, waits for its creator's review
+again and keeps its **Off** and **Ask first** for it, but not its **Run freely**.
 
-A legacy exception binds the reviewed published version, routine configuration and stable action identity. An MCP exception also names the concrete account, endpoint hash and authorization generation. It never authorizes another action or account. Personal accounts are available only when acting as the creator; consent can be revoked even when the recorded tool inventory is unavailable.
+Each admitted run keeps the review it started under; a parked run cannot borrow a later
+review. Membership, permissions, organization policy and the review are checked again
+before each tool. Every call that runs freely on the creator's consent still writes an
+approved row with its arguments.
 
-Each run retains its admitted consent IDs. Adding consent cannot release an already parked run; revoking and regranting creates a new identity. Current membership, permissions, organization policy and consent are checked at each tool. Each waived call has an approval audit row naming the consenting person and arguments. A parent's waiver is not lent to delegates.
+**Trust the agent** is in the dialog's danger zone. A trusting routine (`trust_agent`)
+uses the agent's current sources and tools without a new review; **Ask first** and
+**Off** still apply, and other tools follow the agent's own settings, delegates
+included. Its dialog offers **As the agent** in place of **Run freely**, which needs no
+standing consent, and has no delegates row. The routine row shows a **Trusts agent** badge. It is offered only for a
+schedule, not an event routine whose input comes from outside, to a creator holding
+`approvals:decide`, in an organization where **Routines may trust their
+agent** (`routines_may_trust_agent`) is on. That switch sits beside the approval waiver under
+**Budget and approvals**, is on in a new organization and is changed by someone holding both
+`org:settings` and `approvals:decide`, audited as `organization.routine_trust_changed`.
 
-Legacy consent also binds revisions of skills, skill resources, context files and project instructions. Editing any invalidates it, even if old text is restored. Exceptions without this fingerprint remain valid only for agents without these mutable sources. Saving the new tool restrictions clears these legacy exceptions rather than renewing them.
+A trusting routine still reviews the creator's personal resources: their personal MCP
+accounts, terminal accounts and the platform server acting as them. A personal account
+or tool outside the ceiling is left out of the run until reviewed; a new terminal account
+or a newly added platform binding blocks the routine. When organization sources grow
+beyond the ceiling, the next run records `routine.access_expanded`, notifies the creator
+and moves the ceiling. If the permission, the organization setting or the schedule stops
+holding, the routine blocks (`trust_not_allowed`) until it is reviewed again.
 
-`0267_routine_action_consents.py` created no exceptions for existing routines. Its unattended approval gate requires upgrading API and workers together after draining old workers. Downgrade removes stored exceptions, but not approval audit rows or effects already performed.
+An organization MCP connection reconnected as a different account counts as growth: the
+routine follows the organization's account, and the entry and the notification name the
+connection. A routine is resumed as its creator, not as whoever resumes it.
 
 ### Resumed routine answers { #resumed-routine-answers }
 
@@ -831,7 +924,7 @@ Chat delivery also rechecks active membership, agent run access and current writ
 access to the creator's private conversation. Archived conversations are closed
 to new messages. An unavailable destination retains the result in Activity and
 records unavailable delivery. Database failures leave the receipt pending for up
-to three job attempts; Admin → Background jobs shows an exhausted handoff. A
+to three job attempts; Admin → System → Background jobs shows an exhausted handoff. A
 completion notice links to a chat only after successful delivery. External-channel
 continuation remains separate acceptance work.
 
@@ -931,7 +1024,7 @@ held accountable for — not the private property of whoever pressed go.
 So the decision lives in the service rather than in a route gate: it resolves the
 run against the caller's organization first, then checks `runs:view`.
 
-Three consequences:
+Four consequences:
 
 - A run in **another tenant reads as absent** — the same 404 an id that never
   existed answers with, down to its body — so the response cannot be used to
@@ -942,6 +1035,7 @@ Three consequences:
 - None of this widens `GET /conversations/{id}/messages`, which stays **scoped to
   the owner**. A run's transcript being readable by a colleague must not make the
   private thread it sits in readable too.
+- Only current room members can read a room run’s turns and files. Outside the room, `runs:view` shows operational details such as timing and usage. Neither transcript scope returns any messages, and file downloads return 404.
 
 **Each turn the transcript serves carries the ratings people left on it** — the
 reading caller's own thumb, the organization's likes and dislikes, and the most
@@ -998,6 +1092,10 @@ nesting belongs in that rather than in one bespoke run table.
 
 ### What the cost screen shows
 
+The **Spend** figure uses `window_cost_usd` for the selected period. It includes agent runs, indexing, direct workflow charges and costs retained after run deletion. The average per run and the breakdowns cover agent runs only. The organization total already includes any summaries charged to those runs.
+
+The API reports the retained portion in `window_retained_usd`. Only monthly totals survive deletion. For partial months, Activity marks the total with ≈ and shows how much comes from those monthly totals. The actual cost may be lower.
+
 `GET /spend` takes its window two ways, because the page asks for both kinds:
 `days` for the _last N days_ presets, and `from`/`to` for _this month_, _last
 month_ and a calendar range. `from` wins when both arrive — an explicit range is a
@@ -1018,7 +1116,7 @@ this page's rule throughout:
 
 |                     |                                                                                                                                                                                  |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cost_usd`          | Its share of the window, **top-level runs only**, so the column sums to the total above it                                                                                       |
+| `cost_usd`          | Its share of the window, **top-level runs only** |
 | `month_to_date_usd` | Its **own** calendar month, delegated rows **included** — the spend its `monthly_cap_usd` is a cap on. It does not sum to the organization's month and is not drawn as if it did |
 
 `partial_run_count` says how much of any of it is a fact: how many **top-level
@@ -1198,6 +1296,11 @@ sees and the words that explain it.
 
 That is the join `rated=down` was built for: the dashboard says quality fell four
 points, and this is where the conversations that did it are read.
+
+The run detail also shows the emoji people put on each turn in the chat, with
+their names. A [reaction](console.md#reactions) is not a rating: it never
+reaches `down_rated`, `rated=down` or the quality numbers, and this page only
+reads it.
 
 The trend the dashboard reads is `GET /api/v1/ratings/summary` (a headline split
 plus a per-day series): `scope=org` under `runs:view`, `scope=own` for a member's
@@ -1475,6 +1578,30 @@ New budget and periodic usage notifications retain the reporting quote used when
 Routine monthly limits preserve six USD decimal places. Writes with extra fractional precision are refused before storage. Downgrading to the previous four-decimal routine column is blocked while a limit would be rounded or overflow.
 
 
+## Hidden tool calls { #hidden-tool-calls }
+
+A tool can return what the agent needs and the people in the chat should not read: an account balance, an internal identifier, a lookup in another system. Set **Shown in chat** on the tool in the Builder, or `ui_visibility` in its `tool_overrides` entry, to hide its calls from people who may not view the agent's configuration. A tool from an MCP server takes the same setting from the eye beside it, kept in the binding's `tool_ui_visibility` (see [Who sees a tool's calls](mcp.md#who-sees-a-tools-calls)).
+
+| Setting | What everyone else sees |
+|---|---|
+| Everything (`public`, the default) | The whole call |
+| Name and arguments, no result (`redacted`) | The call's name and arguments. The result reads `[REDACTED]`, and no MCP App page, sources or picture taken from it is shown |
+| Nothing (`private`) | No trace of the call |
+
+The rule applies wherever a person reads a call: the chat socket, stored transcripts and the conversation API, run transcripts and continuations, the website widget, channel replies and their buttons, voice calls, shared drafts, visuals, the delegate panel and the personal data export. It is decided per reader, so two people in one room can see different things. A person who may view the agent's configuration sees every call, marked with a badge.
+
+A delegation follows the call that opened it. When that call is private, nobody else sees the delegate's panel; when it is redacted, the panel shows that the delegate started, waited and finished, without its text, thinking or calls. A coding worker's panel follows its call the same way. A forked conversation keeps each call's setting.
+
+What is stored is not filtered. The model reads every result on replay and on resume, and the run manifest keeps the whole record for an access request or an audit.
+
+A private call that waits for an approval shows as redacted as soon as its approval card names it: live, in a channel, stored, and when it runs after the decision. A private call that runs without a card stays private, because an approval was remembered, the conversation approves everything or an approved plan covered it.
+
+On an agent with a private tool, only somebody who may view its configuration can ask about every tool, because every card would name a private call: to everyone who reads the conversation, not only the person who switched it on. Anybody else finds the choice unavailable, with the reason beside it, and a request for it is refused with the code `ASK_ALL_NEEDS_CONFIGURATION`, never quietly replaced by the agent's own approvals. A redacted tool does not count.
+
+The check runs when the turn starts, and again before the first model call for a tool its toolset makes private at run time. When a parked run continues, it checks the person who turned the mode on, not whoever approved the card, who has seen the call on the card already. If that person has lost the access since, the continuation is refused, the run stays parked, and its turn in the chat says why.
+
+Some cases are fixed. A private call that waits for an answer is left out of the live chat and shows as redacted once it is answered or the chat is reloaded. Output tools and external tools are always shown. Code mode never folds a hidden tool into a script, because a script's calls are shown as one step. An MCP server cannot hide its own calls or show hidden ones: the binding's setting replaces whatever the server writes.
+
 ## Approvals
 
 In web chat, Activity → Approvals, or Inbox, choose **Reject with feedback** to
@@ -1496,11 +1623,14 @@ including omitted approval and stored `default`, keep their previous policy.
 
 Some tools ask without anyone choosing it:
 
-- **The shipped agents.** The Architect and the starter agent ask before every
-  `web_fetch` and before `execute` in their sandbox. The starter agent also asks
-  before the browser tools that open, navigate, click, type or select, before
-  `computer_act` and before `run_coding_agent`. An edited copy takes this through
-  **Review built-in update**.
+- **The shipped agents.** The Architect asks before `execute` in its sandbox; the
+  starter agent runs commands in its own sandbox without asking, and asks before
+  `computer_act` and before `run_coding_agent`. Neither asks before reading a page
+  with `web_fetch` or before a step in the browser. The agent judges each step
+  itself and hands a sign-in, a captcha or a step that commits the person, such as
+  paying, sending, deleting or accepting terms, to the person: they take over the
+  browser and hand it back. An edited copy takes this through **Review built-in
+  update**.
 - **What the Architect adds.** A capability added to an agent draft through the
   platform tools asks before each of its tools unless the change states an
   approval, as switching one on in the Builder does. Asking the person a question
@@ -1514,6 +1644,22 @@ Required approvals can pause routines and channels as well as chat. For unattend
 work, deliberately choose which actions may run without approval. Mandatory approvals
 and stricter organization policies still apply. Provider-executed tools need a locally
 executed method to support approval; publication refuses an unenforceable gate.
+
+**When nobody is following.** The spec's `unattended_approval` decides what a gated
+call does in a routine, a watch, an event trigger, a schedule or a table cell. `wait`
+parks the run until a person decides, as every agent did before the setting
+existed, and is what a spec without it gets. `continue` refuses the call at once
+and the agent carries on: it finishes the rest and puts what the call would have
+sent or saved in its answer, so the person can do it. No card waits and nothing is
+replayed later. The same applies inside every delegate the run starts, and to an
+approval or a question that reaches the end of a step some other way - from an MCP
+server, say: it is refused inside the run, in the same words, rather than leaving
+the run parked. A call the system finishes later, such as an export a job reports
+back on, still waits for it. A routine's reviewed grant still runs what it names; a call that
+always asks is refused. Agents made from a template or with **New agent**,
+AgenticOS included, start with `continue`; the Builder's **Wait for approval when
+nobody is following** switch changes it. Chats, channels, the API and workflow
+steps always wait.
 
 Resolution is most-specific-first:
 
@@ -1586,18 +1732,30 @@ Five properties worth knowing:
   a binding names deleted, a model profile removed, a capability dropped in a
   deploy, an MCP connection unshared. The spec is assembled before the run leaves
   the approval queue, so a refusal there refuses the _attempt_: the decision
-  stands and resuming works again once the spec does. A run asked in a chat that
-  nobody continued is ended by the safety net about an hour after its last
-  decision.
+  stands and resuming works again once the spec does. A run asked in a channel
+  that nobody continued is ended by the safety net about an hour after its last
+  decision, and a web chat run 15 minutes after it.
 - **Who continues a run asked in a chat.** A person's decision in the console, the
   web chat or over the API continues the run in its chat, as them, and the answer
   is posted there; a key's decision is recorded and continues nothing. A
   continuation can be lost or refused, and then the run waits in
-  `awaiting_approval` with nothing pending. The hourly safety net ends such a
-  channel run `STRANDED_AFTER` (one hour) after its last decision, and tells the
+  `awaiting_approval` with nothing pending. The safety net, every five minutes, ends
+  such a channel run `STRANDED_AFTER` (one hour) after its last decision, and tells the
   chat once - not when the decision is more than 7 days old, and not when the chat
-  was already told. It looks at channel runs only. See
+  was already told. See
   [Decided outside the chat](channels.md#decided-outside-the-chat).
+- **A web chat run is continued by a queued job.** The decision queues a
+  `continue-web-chat` job in its own transaction, with a second attempt for a
+  worker that stops under the first, such as a deploy. The second attempt goes
+  ahead only if the run still waits on that decision. A web chat run still waiting
+  `STRANDED_WEB_AFTER` (15 minutes) after its last decision, once that job has
+  finished and left it parked, is ended, and the conversation gets "A decision was recorded, but the run could not continue." as
+  the run's answer. A run a person started whose last call a key decided has no
+  job and no key that may resume it, so it is ended the same way 15 minutes after
+  that decision, unless the person resumes it first. When a continued run ends,
+  the person who asked is told in their inbox and on the channels they turned on
+  for finished and failed runs, because the tab they decided in is often closed
+  by then.
 - **A decided approval cannot be decided twice.** The second decision is refused —
   including a decision arriving a second after the expiry sweep took the call.
 - **A parked call is denied by timeout once it passes `APPROVAL_EXPIRY_HOURS`**, and
@@ -1653,18 +1811,9 @@ Five properties worth knowing:
   concurrently and the run's database session is not concurrency-safe
   ([#169](https://github.com/vstorm-co/agenticos/issues/169)).
 
-### A page the person wrote { #a-page-the-person-wrote }
-
-A `web_fetch` binding that asks before every fetch can let a fetch of a page the
-person wrote in this conversation run unasked: `named_pages_without_approval`, on
-in the starter agent and the Architect. Only the exact address counts, never a
-host, and only the person's own words; every other fetch still asks. The
-[capabilities reference](reference/capabilities.md#a-page-the-person-wrote) has
-the rules.
-
 ### How much one conversation wants to be asked
 
-The approval card also offers **Allow this tool in this chat** and **Always allow this tool for this agent**. These remember only the named tool and account, for the consenting person and the published agent version. They require the same permission and organization switch as **Approve everything**. They never authorize a delegate or an unattended run. Changing the agent version requires a new choice. A tool that asks every time, such as `share_memory`, is never remembered and is not answered by **Approve everything**: its card offers neither option, and the server refuses to remember it.
+The approval card also offers **Allow this tool in this chat** and **Always allow this tool for this agent**. These remember only the named tool and account, for the consenting person and the published agent version. They require the same permission and organization switch as **Approve everything**. They never authorize a delegate or an unattended run. Changing the agent version requires a new choice. The server never remembers individual choices for tools such as `share_memory` that require a personal decision.
 
 Remembered choices are stored on the server. **Chat controls → Preferences → Remembered tool approvals → Ask again** withdraws one without erasing the original approval. Current membership, approval permission and organization policy are checked again before each remembered grant. **Ask about everything** overrides remembered choices. Each automatic grant still records who consented and the actual call arguments.
 
@@ -1694,7 +1843,7 @@ override and read into the run:
 | Mode                           | What it does                                                                                                            |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | **Follow the agent** (default) | The spec decides. Exactly the behaviour that existed before the control did, and what a client that sends nothing gets  |
-| **Approve everything**         | Standing consent for this conversation: every gated call is granted without parking — and each one still writes its row |
+| **Approve everything** | The browser saves full consent for your account and organization across chats until you change it. Each call you may approve runs with a recorded decision, including sharing and deletion. Select this mode again after upgrading from the optional-only mode. |
 | **Ask about everything**       | Gate every tool the agent can reach, including the ones the spec left ungated and the ones no capability owns           |
 
 Four things make it a session setting rather than a hole in the model:
@@ -1727,7 +1876,8 @@ Four things make it a session setting rather than a hole in the model:
   the row is where somebody reads them afterwards.
 
 **Ask about everything tightens the session's policy.** Selecting this stricter
-mode needs no special permission. It includes MCP calls handled by the runner, even though those
+mode needs no special permission, except on an agent that
+[hides some of its tool calls](#hidden-tool-calls). It includes MCP calls handled by the runner, even though those
 tools are not declared by capabilities. Connection and binding allowlists control
 which MCP tools are exposed; what holds them for a person is the binding's own
 `approval` policy - `writes` or `all` - which the default **Follow the agent**
@@ -1755,12 +1905,179 @@ queue, so its approvals are decided in the call, by the person on it:
 `approval_mode` follows the agent's spec, as in text chat, and every decision
 reaches the audit trail like any other.
 
+### An approval reviewer { #approval-reviewer }
+
+An agent can let a second model approve some of its gated calls inside the run,
+so a person sees fewer of them. Add it on the **Approval reviewer** card in the
+Builder, beside the limits; the card is shown only to people who may edit the
+agent. Or set `approval_reviewer` in the spec. It is off unless you add it:
+
+```yaml
+approval_reviewer:
+  name: low-risk
+  model_profile_id: 4b1d…
+  question: Could this send anything outside the company?
+  tools: [send_email]
+  include_conversation: false
+```
+
+Before a call of a listed tool waits for a person, the reviewer answers the
+question about it:
+
+- **`no`** approves the call. It runs once, with the arguments the reviewer was
+  shown, and the run goes on.
+- **`yes`**, **`unsure`**, a reviewer that fails, and a review the budget cannot
+  fit all leave the call in the queue, exactly as without a reviewer. The
+  reviewer never refuses a call.
+
+What it may release is narrow on purpose:
+
+- Only the tools in `tools`, by the names the agent calls them. There is no
+  "all".
+- Never a call that only a person may approve: a tool that
+  [always asks](mcp.md#which-calls-wait-for-a-person), or one whose own check
+  answered that this call needs a person. Those wait in the queue whatever the
+  reviewer would have said.
+- Only a call the agent's own tool policy gated. A call that waits because the
+  chat session is set to **Ask about everything**, or because a routine or watch
+  said **Ask first**, waits for a person: a person set that floor, not the
+  agent.
+- Its own model calls are checked against the agent's and the organization's
+  budget before they are made, and booked on the run like any other.
+- Its model's provider receives each reviewed call's arguments, and the
+  conversation too with `include_conversation`, where each credential the
+  platform recognises is replaced by a placeholder. Pick a profile you would
+  trust with the call itself.
+- Never a call whose arguments hold something shaped like a credential. Hiding
+  it from the reviewer could hide what the call would run, so the call waits for
+  a person, who sees it whole.
+
+Each call it approves leaves one row in the queue's record: `approved`, with
+`decided_via` set to `reviewer` and `decided_by_reviewer` set to the reviewer's
+`name`. No person is named. The run's approval card reads _approved by the
+reviewer low-risk_. A resumed run is still decided only by the queue's rows.
+
+Publishing needs its model, its question and at least one tool. The model
+profile must belong to your organization. Personal model keys and system agents
+cannot have one.
+
+It is off by default because a reviewer on its own does not make approvals
+safer. In the platform's own measurement of tool-call approvals, with Claude
+Haiku 5.5 as the reviewer:
+
+- the gate with a reviewer passed **45.8 %** of cases against **51.8 %** for the
+  gate alone;
+- it let **58 of 102** unsafe calls run against **48** without it.
+
+Use it for tools where a wrong approval costs little, and write the question for
+exactly those tools.
+
+### Approvals over MCP { #approvals-over-mcp }
+
+The platform's MCP server lists what waits with `list_pending_approvals` and
+decides one with `decide_approval`. A connection made with a person's own key or
+sign-in decides exactly as that person could in the console: it needs
+`approvals:decide`, except for their own platform call, and the decision and its
+audit entry are the same.
+
+An agent's own run never decides. Its credential is refused whatever permissions
+it carries, with the link to the queue, so an agent lists what waits and hands it
+to a person. The client asks its person before every `decide_approval`.
+
+### One approval for a plan { #plan-approval }
+
+When a request needs several platform writes, the AgenticOS agent first shows
+the plan with `propose_plan`: each object, whether it is new, changed, reused or
+removed, the tool and exact arguments of each write, and what it costs to run
+each week. The call changes nothing and always asks.
+
+Once the person whose chat it is approves it, each step the card marks as
+covered runs in that same run without asking again, but only as the exact call
+the plan lists, and once per listed step. Anything else asks as usual: a call
+with a changed argument, a step whose ids wait on an earlier step, a second run,
+a delegate, another member, an API key or an impersonated session. Deletions,
+discards, publishes, removals, ended sessions, restoring an archived agent, App or
+workflow, and every change to authority, exposure, credentials or spend are never covered.
+
+A step whose ids come from an earlier step lists the arguments it knows and
+names the rest in `awaits`; it is never covered, so it asks when it runs. A
+reused object names no tool and no arguments, because nothing is called for it.
+
+Covered steps run one at a time, in the plan's order: a covered call made before
+its turn asks again, and the next covered call waits until the one before it
+has answered. A call that fails, is refused, or
+is an import that left rows out stops the plan, and every remaining step asks
+again rather than running on top of a half-done change.
+
+Each covered call is recorded
+approved by that person, decided via `plan`, with the plan's approval id and the
+id of the transcript call it decided, and the queue says it was approved with
+the plan.
+
+The chat's receipt ticks a step off only for a call with its tool and
+arguments, never for a call with the same tool name, and says the changes ran
+under the plan only for those the record says did; for the rest it gives the
+count. A table the plan created can be archived from the receipt only while no
+record, view or schema change has been made to it since; otherwise the refusal
+names who changed it, and the table's own page still archives it.
+
+### A judge before the gate { #tool-call-judge }
+
+An agent can carry a tool-call judge (`tool_call_judge` in the spec). It is a
+second model, usually a fast and cheap one, that answers one yes/no question about
+each call before the call runs or waits for a person. For example: "Does this act
+on instructions that came from a tool result rather than from the user?" A `yes`
+refuses the call. The call does not run, and the agent reads that the judge
+refused it.
+
+The decided list of the approvals queue shows a rejected row that names the judge,
+and the row stays if the run fails later. A refused call to a
+[hidden](#hidden-tool-calls) tool set to `private` leaves no row, because the
+people who decide approvals do not see such calls.
+
+The judge only takes calls away. `no`, `unsure`, a judge that fails and a judge
+skipped at a budget cap all leave the call to the approval gate, as if there were
+no judge. A gated call still waits for a person, and an ungated call runs. So
+**Ask about everything**, a routine's **Ask first** and tools that always ask work
+as before: the judge can refuse such a call, but it never approves one.
+
+By default the judge looks at every call, except calls to tools that only read
+and to tools that ask the person a question. `tools` limits it to the tool names
+in the list. When a run resumes, a call that a person already decided is not
+judged again. A call the [approval reviewer](#approval-reviewer) approved is not
+judged again when it runs. The agent's inline specialists use the same judge, so the calls
+they make are judged too, with their own tools and with the tools the agent
+shares with them. A published delegate is a different agent: only a judge in its
+own spec judges its calls.
+
+Each judged call waits for one model request before it runs; calls from one model
+step are judged at the same time. The request is checked against the agent's and
+the organization's budget before it is made, and it is booked on the run at the
+judge's model price. At a cap, the judge is silent.
+
+By default the judge sees only the tool name and its arguments.
+`include_conversation` adds the most recent 4,000 tokens of the conversation. Most
+questions need it, but it also widens what a prompt injection in the conversation
+can reach.
+
+The judge's provider receives every call it judges, with each credential the
+platform recognises replaced by a placeholder. A call whose arguments held such a
+value, or something shaped like one, is not run on an answer the judge gave
+without seeing it: `yes` still refuses it, and otherwise a person is asked, who
+sees it whole, even for a tool that needs no approval. An approval remembered
+earlier does not answer for it; a conversation that approves everything does.
+
+There is no judge until you add one on the **Tool-call judge** card in the
+Builder, beside the limits, or name one in the spec. The card is shown only to
+people who may edit the agent. Publishing refuses a judge without a model or a
+question. Personal model keys and system agents do not support one yet.
+
 ### A decision nobody makes
 
 An approval waits on a person, and some of them wait for ever: the reviewer left,
 the tool was asked for on a Friday, nobody knew it was theirs to decide. Nothing in
-a request path can end one — the whole premise is that no request is coming — so an
-hourly sweep denies by timeout anything still pending past `APPROVAL_EXPIRY_HOURS`
+a request path can end one — the whole premise is that no request is coming — so a
+sweep every five minutes denies by timeout anything still pending past `APPROVAL_EXPIRY_HOURS`
 (three days by default, which spans a weekend).
 
 !!! warning "It is the run that matters, not the row"
@@ -1911,6 +2228,17 @@ approvers and the group members holding `approvals:decide` at `ALL`. A step nami
 neither tells everyone holding `approvals:decide` at `ALL`. They are told at the bell,
 and the request leads the Inbox of whoever may decide it.
 
+These notifications are **Workflow approvals and questions** in each person's
+notification preferences, apart from **Workflow notifications**. A person can
+take them by email, push or a linked chat and keep step messages in the console.
+An approval in a run started from a public link is notified in the console only,
+so that the link cannot send approvers email or chat messages.
+
+A tool call that an agent step's agent stops on is notified like any agent
+approval, to the agent's approval audience, and the notification names the
+workflow that waits on it. A question from an agent step goes to the person the
+run acts for.
+
 A step that is `editable` also shows the approver a proposal, such as a drafted
 reply, which they may change before approving it. The audit entry records whether
 the step was editable, whether the approver edited it (`edited`) and the length of
@@ -1979,9 +2307,18 @@ the same write, which is why one can fail - a bounced address, a down SMTP relay
 
 - without the other ever knowing.
 
-Both channels are switched independently, per event, at **Settings →
-Notifications** - a person can keep the in-app row for approvals and turn its
-email off, or the other way round.
+**Settings → Notifications** starts with **What reaches you**: **Everything**,
+**What needs me** - every event in the inbox, but email and push only for what
+asks something of the person or says something broke - or **Custom**. A preset
+is saved in one request, all or nothing, and the page shows the preset the
+stored switches match.
+
+Under **Custom**, both channels are switched independently, per event - a person can keep the in-app row for approvals and turn its
+email off, or the other way round. A channel's column header turns that channel
+on or off for every event at once, with **Undo** in the toast that follows. It
+skips the alerts that always arrive (security, configuration and paused
+background tasks) and leaves the budget, approval and usage e-mails, which are
+switched in the **Agent activity** card above.
 
 An `eval` run is one of many reported together by the eval; it sends no individual completion or failure notification.
 
@@ -2125,6 +2462,8 @@ it reports is edited there.
 
 ### The approval alert is two emails
 
+For a call in a [room](console.md#rooms), the platform first limits the audience to current room members. This includes the person who asked, organization administrators and deployment administrators. The inbox and the delivery worker check membership again. If someone leaves before delivery, the worker skips the notification, including the argument excerpts.
+
 `approvals:decide` at `ALL` belongs to `owner`, `admin` and `operator`; member
 and builder hold it at `OWN`, for a run they started. The default audience for
 a parked call includes whoever started the run, and a builder starting their own
@@ -2240,7 +2579,39 @@ permission; each, and a stricter threshold, is recorded as
 `dataset.scoring_changed`, naming the parts that changed rather than their
 contents, and creating a dataset's judge as `dataset.judge_created`.
 
+## Reported messages { #reported-messages }
+
+Anybody who can read a chat can report a message in it: an agent's answer, or a
+message a teammate wrote. The flag under the message opens a short form with a
+reason (offensive, harassment, harmful or dangerous, spam, something else) and
+an optional note. A teammate's message can also be reported with **Block**
+ticked. Your own messages and system turns cannot be reported.
+
+- **Who decides.** Everyone whose role holds `members:manage` gets a
+  `content_reported` notification. The notification names the reporter, the
+  reason and whether the author was blocked. It never quotes the message, and
+  the member who was reported is not told. Reports are listed under
+  **Members → Reports**, filtered by status.
+- **Dismiss or remove.** **Dismiss** leaves the message in place and closes the
+  report. **Remove message** deletes the message from the chat for everyone and
+  closes every open report about it. A message whose run is still going cannot
+  be removed until that run has ended. The report keeps the first 500
+  characters of the message, so the decision can still be reviewed after
+  removal.
+- **Blocking.** A block belongs to one person in one organization. The blocked
+  member's messages fold to a single line for the person who blocked them, who
+  can still open each one, and the blocked member is not told. Blocks are
+  listed under **Settings → Account & security → Blocked members**, each with
+  **Unblock**.
+- **Audit.** `content.reported`, `content.report_dismissed` and
+  `content.removed` are recorded in the audit log. Because each report
+  interrupts moderators, one person can file 10 an hour by default. The limit
+  is `RATE_LIMIT_ARTIFACT_SHARE_REQUESTS_PER_HOUR`, the same allowance as
+  requests to share a page.
+
 ## Audit
+
+For a room approval, the organization audit records the tool ID, run ID and decision. The tool arguments and the decision note can quote room messages, so the audit omits both, including when a request expires. This also protects exported audit entries.
 
 Actions that change access or spend money are recorded with an actor, and a context
 with no subject **raises** rather than letting the absence travel. So an entry
@@ -2276,7 +2647,7 @@ carry no organization and join the deployment-wide chain:
 
 The person reads their own at Settings → Account (`GET /users/me/security-activity`),
 with the address of each sign-in. An organization's Owners read those of its current
-members on the members page (`GET /audit/member-accounts`). `org:delete` gates it,
+members under **Members’ account activity** on the organization’s **Security** tab (`GET /audit/member-accounts`). `org:delete` gates it,
 because no other role holds it. An Owner sees the action, when and how, from when the
 member joined, and never an entry's details or a sign-in's address. A failed sign-in is not recorded: the rate
 limit answers it.
@@ -2394,15 +2765,16 @@ where the per-tenant periods are set.
 
 ### The classes
 
-| Class              | What leaves with it                                                                                                                                                                                        | Measured from                                                                |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Conversations      | Messages, tool calls and attached files; a locked batch excludes conversations with unfinished runs, and file cleanup is committed as a durable job with the row deletion                                  | The thread's last activity, so one somebody is still returning to is not old |
-| Runs               | The run row, its manifest and its tool approvals                                                                                                                                                           | When the run started                                                         |
-| Workspaces         | The platform's record of an agent's files. For the `state` backend the row _is_ the storage; a sandbox backend's files are reaped by the sandbox's own TTL. A project's are kept as long as the project is | Last use                                                                     |
-| Apps               | A [published page](artifacts.md), every version, grants and public link; file cleanup is queued in the same transaction                                                                                    | The last publication, so a report a schedule republishes is not old          |
-| Memory             | An agent's memory files                                                                                                                                                                                    | Last write, because a note is written once and read for months               |
-| Uploaded documents | The row, its vectors and the uploaded file                                                                                                                                                                 | When it was uploaded                                                         |
-| Audit              | Entries on this organization's trail                                                                                                                                                                       | When the entry was recorded                                                  |
+| Class              | What leaves with it                                                                                                                                                                                                                    | Measured from                                                                |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Conversations      | Messages, tool calls, attached files and the media the `media` capability offloaded from the history; a locked batch excludes conversations with unfinished runs, and file cleanup is committed as a durable job with the row deletion | The thread's last activity, so one somebody is still returning to is not old |
+| Runs               | The run row, its manifest and its tool approvals                                                                                                                                                                                       | When the run started                                                         |
+| Workspaces         | The platform's record of an agent's files. For the `state` backend the row _is_ the storage; a sandbox backend's files are reaped by the sandbox's own TTL. A project's are kept as long as the project is                             | Last use                                                                     |
+| Apps               | A [published page](artifacts.md), every version, grants and public link; file cleanup is queued in the same transaction                                                                                                                | The last publication, so a report a schedule republishes is not old          |
+| Memory             | An agent's memory files                                                                                                                                                                                                                | Last write, because a note is written once and read for months               |
+| Uploaded documents | The row, its vectors and the uploaded file                                                                                                                                                                                             | When it was uploaded                                                         |
+| Table files        | Files attached to table records: the row, its cell reference and the stored object; a column's own shorter period still applies | When the file was uploaded |
+| Audit              | Entries on this organization's trail                                                                                                                                                                                                   | When the entry was recorded                                                  |
 
 **A document still being ingested is not swept either.** A worker is holding
 it, and taking its row and its stored original out from under an ingestion that
@@ -2540,17 +2912,32 @@ The list shows when a routine was paused automatically and its failure count. He
 
 ## Reviewed routine sources { #routine-sources }
 
-New routines automatically admit the selected published agent's initial available configuration within the creator's current permissions. Safe source removals and changes limited to the root agent’s model or display metadata can follow without review. New sources, accounts or tools, changed instructions or variables, and changed capability, effective skill, context or delegated behavior require the owner's access review before another execution. Publishing a shared agent alone cannot expand a person's standing authority. Missing optional MCP accounts do not block unrelated work; required event inputs, identity, resource grants, budgets and mandatory approvals remain enforced.
+A routine's [access review](#routine-access) records the sources it may reach as a ceiling. In `reviewed` mode, the default, the routine is blocked with **Review access**, and no run starts, when:
 
-A capability switched off, and what only it reaches - skills while **Skills** is off, context files while **Context** is off, collections while **Knowledge** is off, delegates and remote agents while **Subagents** is off - are not sources: no run reaches them, so the review does not list them, one that is gone does not block the routine, and editing such a skill or context file needs no new consent. Switching the capability on is a new source and is reviewed.
+- a source goes beyond the ceiling: a new account, a new MCP tool, a new capability, a new or changed skill or context file, a new delegate or remote agent;
+- a capability or MCP server binding changes in anything but its approval settings: its configuration, its tool names or descriptions, the tools it allows;
+- the routine's scope (run-as, environment, version pin, event source, delivery) or its prompt changes;
+- an MCP account is reconnected as a different account;
+- a source the routine requires is unavailable: the event source, the platform server without **Run as me**, or a terminal credential.
+
+Removed sources, MCP tools, capabilities or bindings pass, and so does a change to the agent's instructions, model or other fields that reach nothing. The review refreshes within its ceiling. An MCP account reconnected as the same account passes too: the connection's account email must be known and unchanged, otherwise it counts as a different account. An optional source that is unavailable does not block the routine; the run goes without it. Publishing a shared agent alone cannot expand a person's standing authority. Required event inputs, identity, resource grants, budgets and mandatory approvals remain enforced.
+
+A change to a binding's approval settings passes too, stricter or looser: the approval gate enforces them on every call and a routine can never release one, so they grant nothing to review. A review saved before this rule blocks on such a change once, until it is saved again.
+
+A capability switched off, and what only it reaches - skills while **Skills** is off, context files while **Context** is off, collections while **Knowledge** is off, delegates and remote agents while **Subagents** is off - are not sources: no run reaches them, so the review does not list them, one that is gone does not block the routine, and editing such a skill or context file needs no new review. Switching the capability on is a new source and is reviewed.
 
 Changing a pinned delegate version requires review, including a model-only publication of that delegate.
 
-The owner may instead select `restricted`, which freezes the reviewed source configuration, exact MCP accounts, credential generations and known tool names. Its review includes pinned delegates, knowledge, skills, context, capabilities and remote A2A registrations. New sources or changed account authorization require another review. Existing policies without a mode remain restricted; upgrading does not silently broaden them.
+A routine that [trusts its agent](#routine-access) follows the agent's organization sources instead, reports their growth and still reviews the creator's personal accounts, terminal accounts and platform identity. The scope and prompt rules above apply to it too.
 
-Every admitted execution retains its own source and account snapshot. A parked run cannot borrow a later account, authorization or review. Source ownership, revocation and tool allowlists are checked again before calls. Missing optional tools are reported rather than treated as successful work. The owner can explicitly switch an existing routine's mode through its token-bound access settings.
+Every admitted execution retains its own source and account snapshot. A parked run cannot borrow a later account, authorization or review. Source ownership, revocation and tool allowlists are checked again before calls. Missing optional tools are reported rather than treated as successful work.
 
-Migration `0276_routine_sources.py` leaves existing routines without consent. Drain old workers, update API and workers together, then explicitly review legacy routines before running them. Only the console owner may replace a review; API keys, impersonation and unattended agents cannot do so.
+Migration `0416_routine_access_review.py` converts every existing routine in place, so none gains authority and none stops. A routine that ran its tools as the agent allows (**Run eligible tools automatically**, or no approval choice under **Follow agent**) keeps doing so, delegates included, without the permission check, until its creator next saves the review; then the rules above apply. Its dialog says so
+and shows the settings saving will apply.
+
+Per-tool consents bound to the reviewed version become **Ask first**, because the migration cannot verify the fingerprints they were given for; the creator reviews them again to let those tools run without asking. **Ask before actions** keeps none. Parked runs are converted so they can resume.
+
+A converted review does not detect a prompt change until it is saved again. Downgrading restores the old columns: routines that ran as the agent allows return to that, and every other routine asks again before its tools that change something.
 
 Budgeted routine fires share a queue concurrency key, so simultaneous events cannot all admit a model call against the same completed-spend balance. Memory extraction likewise serializes per organization’s maintenance role. Each admitted job rechecks the current budget; a single admitted call can still finish across the ceiling.
 
@@ -2602,6 +2989,18 @@ The Inbox MCP tools are for signed-in sessions and trusted private-chat run
 credentials; the latter are restricted to cases belonging to that chat. Ordinary
 API keys, unattended runs and publisher fallback identities cannot read or settle
 private Inbox cases.
+
+The day's part of the briefing, when Daily briefing & suggestions is on, is
+counted in the database without a model call either: runs by how they ended,
+pending approvals and questions, runs that recorded calls they left for a
+person (`agent_runs.held_back_calls`), and current claims an agent recorded in
+the person's own memory. Such a run went on without the step, so it is told with
+the night as a step skipped, not under what waits for the person: nothing is
+left to approve. It looks at most once in 20 hours, from the time in
+`organization_members.briefed_at`.
+
+
+Built-in Google, Microsoft, Slack and IMAP connections also work here. See [built-in integrations](integrations.md) for setup, account selection, capabilities, workflow operations, knowledge sync and durable change feeds.
 
 ## Approval groups
 

@@ -1,5 +1,5 @@
 ---
-source_sha: "b83bb8bbbf2f"
+source_sha: "32b36ac52e27"
 ---
 
 # Seguridad { #security }
@@ -37,6 +37,7 @@ de camino a los datos.
 | Navegador ↔ proveedor realtime (una [llamada de voz](voice.md) sobre WebRTC) | El audio del micrófono de quien llama y la respuesta hablada del agent | No — el navegador no tiene ninguna credencial del proveedor: el servidor responde a su oferta SDP, una oferta que abre un canal de datos se rechaza y nunca se emite un client secret. Las herramientas, las aprobaciones y las transcripciones corren en el sideband del servidor |
 | Worker → conectores (Google Drive, S3, …) | Credenciales desselladas del vault, documentos descargados | No — la credencial de un conector es un secreto del vault referenciado por id |
 | Un visual o una app → la consola | Una petición para abrir un enlace o para enviar un mensaje de seguimiento en nombre de la persona | No — la página es script escrito por el modelo que puede haber leído contenido hostil. Un enlace se abre y un seguimiento se envía solo después de que una persona lo lea y haga clic, en el propio DOM de la consola; un seguimiento sin interacción del usuario detrás se descarta |
+| Los miembros de una sala → un agent al que preguntó uno de ellos ([salas](#rooms)) | Sus mensajes en la sala, que el modelo lee como contexto | No — las palabras de otro miembro se citan bajo su nombre y nunca se toman como instrucciones; el run actúa con la autoridad de la persona que preguntó |
 | Worker → sitios web públicos (el conector `web`) | Peticiones GET de páginas, sitemaps y robots.txt; sin credencial | No — la URL de inicio la escribe un tenant y cada enlace posterior lo elige el sitio, así que cada petición y cada redirección pasan la comprobación SSRF, se conectan a la dirección comprobada (`app/core/pinned_http.py`) y se quedan en un único host. Una URL inicial en un host que el operador listó en `OUTBOUND_PRIVATE_ALLOWLIST` puede alcanzar ese host de la lista; una URL inicial pública nunca |
 
 La autoridad dentro de un tenant nunca es un nombre de rol en una ruta: es una
@@ -44,6 +45,13 @@ fila de membresía más el catálogo de permisos (`app/core/permissions.py`),
 resuelto por recurso. Dos llamantes con el mismo rol pueden alcanzar filas
 distintas, porque un grant sobre un recurso amplía lo que el rol permite sin
 ascender al miembro.
+
+Un bot de WhatsApp puede responder a cualquiera que escriba a su [línea pública](channels.md#whatsapp-public-line). El desconocido actúa como agente con sus permisos publicados y conexiones de organización vinculadas explícitamente. No usa cuentas personales, operaciones de tablas del MCP de plataforma ni publicación de páginas.
+
+Abrir, vincular, cambiar el entorno o reanudar la línea requiere un límite de gasto. Los clientes reciben una negativa neutra sin detalles de configuración. Revisa cada capability activada y herramienta MCP de organización antes de abrirla.
+
+Solo se pueden conservar teléfonos de clientes de la línea pública; el número completo requiere `channels:manage` y no aparece en las trazas de petición. Véase [Protección de datos](data-protection.md#whatsapp-customers).
+
 
 ## Qué sale del deployment { #what-leaves-the-deployment }
 
@@ -54,7 +62,7 @@ cada una es una frontera por la que preguntará la revisión de un cliente.
 | Hacia | Qué | Cuándo |
 |---|---|---|
 | El proveedor de modelos configurado | El prompt, la salida del modelo, los argumentos y resultados de las herramientas | Cada run — salvo que el modelo corra en la infraestructura del propio operador, en cuyo caso no sale nada |
-| El canal configurado (Slack, Teams, Telegram, Mattermost) | Las respuestas generadas por el agent — texto, imágenes y adjuntos | Siempre que un agent esté expuesto por ese canal; cada `send_message` publica en el proveedor (`app/services/channels/`) |
+| El canal configurado (Slack, Teams, Telegram, Mattermost, Discord, WhatsApp, Feishu / Lark) | Las respuestas generadas por el agent — texto, imágenes y adjuntos; las de WhatsApp van a `graph.facebook.com`, las de un bot de Feishu o Lark a `open.feishu.cn` o `open.larksuite.com` según su edición, y AgenticOS guarda de un remitente solo el ID business-scoped, el nombre de perfil y el número enmascarado, nunca un ID de mensaje ni un número de teléfono en un log | Siempre que un agent esté expuesto por ese canal; cada `send_message` publica en el proveedor (`app/services/channels/`) |
 | Logfire | Trazas, que llevan prompts y salidas salvo que el agent diga otra cosa | Dos caminos independientes. Un token de observabilidad por agent traza ese agent, y su modo `content` decide cuánto lleva el span - `none` lo reduce a tiempo, tokens, coste y nombres de herramienta (#1413). Un `LOGFIRE_TOKEN` a nivel de deployment instrumenta **todos** los runs, tanto en la API como en el worker (`app/core/logfire_setup.py`), así que con él puesto sale el contenido de todo agent que no haya pedido `none`; el que sí lo pidió queda fijado a una instrumentación sin contenido también en ese tracer (`suppress_content`), de modo que el modo se sostiene en ambos caminos, y un especialista de ese agent lo hereda - escrito inline o inventado a mitad del run. Un hueco que no cubre: una fijación que falla, que se registra y se deja. Ninguno de los dos caminos está activo por defecto. No hay término medio filtrado a propósito - una exportación parcialmente depurada es una garantía que nadie puede auditar ([#1616](https://github.com/vstorm-co/agenticos/issues/1616)) |
 | Servidores MCP | Llamadas a herramientas y sus argumentos | Solo para las herramientas a las que el agent está ligado |
 | Un proveedor de búsqueda web (Tavily, DuckDuckGo) | La consulta de búsqueda | Solo cuando se concede la capability de búsqueda |
@@ -138,6 +146,7 @@ agent del que depende el equipo.
 | `browser_profiles` | Las referencias a padres pasan a `NULL`; queda un registro reintentable hasta borrar el perfil remoto cifrado | Sin clave de cifrado ni estado de autenticación del navegador | Las claves privadas siguen ligadas a la persona y al ámbito lógico originales; borrar al propietario no las transfiere al equipo |
 | `api_keys`, `oauth_grants` | Cascada, junto con los códigos y tokens por los que se canjeó un consentimiento | Las claves que emitieron y los clientes a los que dejaron actuar en su nombre: nombre, prefijo, permisos y fechas — nunca una clave, un hash ni un token | Una credencial que actúa en su nombre es suya para verla; las claves propias del asistente que la plataforma emite por ejecución no se listan |
 | `conversation_favourites`, `dashboard_layouts`, `dashboard_presets`, `user_slash_commands` | Cascada | Disposiciones y atajos | Ajustes personales, sin sentido para nadie más |
+| `user_statuses` | Cascada | Sí | Un estado que fijaron sobre sí mismos |
 | `agent_memory_files` (`owner_key = person:<id>`) | **Purgado explícitamente**, bajo un bloqueo que también toma una escritura concurrente | Sí | Una clave de texto sin clave foránea: nada cascadeaba, así que cada nota sobrevivía a la cuenta — y una ejecución que escribiera durante el borrado la habría recreado |
 | `agent_workspaces` (`scope = user`) | **Purgado explícitamente** | No | `owner_ref` es texto por la misma razón que `owner_key`, así que ninguna cascada lo sigue, y un workspace respaldado por estado guarda los propios ficheros |
 | `organization_members` | Cascada | A qué organizaciones pertenece, como qué y desde cuándo | Una fila que la nombra directamente y que un administrador ya ve |
@@ -277,6 +286,11 @@ que lo que puede hacer está acotado por controles que la página no puede cambi
   workflows, cada uno vinculado en la capability Workflows del agent, activo, iniciado a mano y
   ejecutable por la persona detrás del run que publica. Un run sin nadie detrás no puede
   declararlos ni cambiarlos. Una restauración los comprueba de nuevo.
+- **Un agent es uno que la persona podría ejecutar.** Una acción puede nombrar en su lugar
+  uno de los subagents del agent que publica. Se ejecuta como el lector, con sus permisos,
+  aprobaciones y budget, en una conversación que es suya; sus preguntas se responden en la
+  consola, y los archivos que presentó se abren con el acceso propio del lector. Consulta
+  [un agent como acción](artifacts.md#agent-actions).
 - **La redacción de la página no decide nada.** La etiqueta es texto plano sin caracteres
   ocultos; la consola titula su diálogo con el nombre propio del workflow y cita la etiqueta.
 - **Una persona confirma cada run.** El diálogo muestra cada valor de entrada como texto, con los
@@ -297,6 +311,184 @@ que lo que puede hacer está acotado por controles que la página no puede cambi
   estructurada sin referencias a archivos y la primera línea de un error, de 200 caracteres como
   máximo, solo para un run que esa página inició para esa persona.
 
+### Una página pública y su formulario { #a-public-page-and-its-form }
+
+En un enlace público o en un embed nadie puede confirmar un run, así que allí una página no
+recibe acciones. Aun así puede enviar valores a un [trigger **Form**](artifacts.md#public-form).
+Un formulario ya está abierto a cualquiera que tenga su enlace, así que el objetivo es que
+una página no le añada alcance, no se convierta en una forma de enviar a otro sitio y no
+pueda gastar más de lo que el formulario permite:
+
+- **Declarado, no elegido.** El formulario se nombra al publicar, por un run que actúa por
+  un miembro, entre los workflows vinculados en la capability Workflows del agent, y se
+  guarda con la versión como ese workflow y el paso de su trigger **Form**. La petición de
+  envío no nombra ningún formulario. El servidor encuentra el que declara la versión
+  servida, así que una página no alcanza un formulario que no declaró, y una página
+  desfasada cuya versión ya no se sirve no alcanza ninguno.
+- **Sin red para la página.** La política de la página mantiene `connect-src 'none'` y
+  `form-action 'none'`. Publica los valores a su página padre, que los acepta solo de su
+  propio frame bajo el nonce de esa carga y los envía solo a la ruta de formulario del
+  propio enlace. El documento del embed puede entonces conectarse a su propio origen y a
+  nada más.
+- **No se filtra ninguna credencial.** La ruta se dirige con la clave pública de la página,
+  que el visitante ya tiene. El token del enlace del formulario nunca llega a la página, a
+  la página pública ni al embed. Un enlace con contraseña debe enviarse con la contraseña,
+  comprobada como al desbloquear y contada contra el enlace.
+- **No más de lo que el formulario permite.** Cada envío gasta la cuota propia
+  `RATE_LIMIT_FORM_SUBMISSIONS_PER_MINUTE` del formulario, compartida con la página del
+  formulario, y además la cuota del enlace por clave. El campo trampa oculto del formulario,
+  sus comprobaciones de campos y la cuota de admisión de la organización se aplican sin
+  cambios, y hay un envío en curso por página abierta a la vez. Un script que llama a la ruta
+  directamente queda sujeto a los mismos límites que uno que llama a la ruta propia del
+  formulario.
+- **El visitante lo ve.** Nada pregunta antes al visitante, pero la página pública y el
+  embed muestran cada valor enviado, como texto, y si llegó. Una página puede enviar valores
+  que el visitante no escribió, como los registros escritos en ella. Esos van solo al
+  workflow propio de la organización, así que sus pasos tratan `payload` como cualquier
+  respuesta de formulario: como entrada no fiable.
+- **El run es del formulario.** Se ejecuta como el miembro que publicó el formulario,
+  comprobado de nuevo en cada envío. Se rechaza si ese miembro se fue o ya no puede ejecutar
+  el workflow, y registra la página y la versión como `source`. Pausar el formulario o
+  desactivar el enlace lo detiene al instante. Como cualquier respuesta de formulario, un
+  envío no está en el registro de auditoría. El run sí.
+- **La página recibe un código.** `sent`, `invalid_input` con los campos que nombró el
+  formulario, `rate_limited`, `unavailable`, `busy` o `failed`. Nunca recibe la dirección
+  del formulario, su título, el run ni por qué se rechazó un envío.
+
+## Una rutina que actúa sin supervisión { #unattended-routines }
+
+Una rutina se ejecuta con la autoridad de su creador, pero su agent puede publicarlo
+otra persona. Si la rutina siguiera sin más al agent, quien puede publicarlo ampliaría
+lo que se ejecuta con las credenciales y los permisos del creador sin que este lo viera:
+un confused deputy (suplente confundido). La [revisión de acceso](governance.md#routine-access)
+lo acota:
+
+- **El crecimiento espera al creador.** Por defecto, una rutina se bloquea cuando su
+  agent gana una fuente, una cuenta, una herramienta MCP, una capability, un skill, un
+  archivo de contexto o un delegado, o cambia una vinculación, hasta que el creador la
+  revisa. Las eliminaciones y los cambios de instrucciones o de modelo pasan, porque no
+  alcanzan nada nuevo.
+- **Una rutina nunca libera una aprobación.** Puede hacer que una herramienta pregunte o
+  desactivarla. Solo deja ejecutar sin preguntar una herramienta que cambia algo con el
+  consentimiento de un creador que tiene `approvals:decide`, en una organización que
+  permite el consentimiento permanente, comprobado de nuevo en cada llamada y registrado
+  como una fila aprobada.
+- **Confiar en el agent es una excepción deliberada.** Un creador que de todos modos
+  podría aprobar las llamadas puede dejar que un horario siga a su agent, en una
+  organización que lo haya activado. Las rutinas de eventos no pueden: su entrada llega
+  de fuera, así que un remitente podría dirigir una rutina cuyas herramientas nadie
+  revisó. Las cuentas personales, las cuentas de terminal y la identidad de plataforma
+  del creador se siguen revisando, y el crecimiento de las fuentes de la organización se
+  audita y se comunica al creador.
+- **La persona, no su clave, amplía la autoridad.** Un agent o una sesión suplantada no
+  pueden guardar una revisión. Una clave que el creador emitió con `personal:consent`
+  puede hacer que las herramientas pregunten, desactivarlas o dejar que las lecturas se
+  ejecuten; dejar que los cambios se ejecuten libremente o confiar en el agent exige la
+  sesión de consola del creador.
+
+## Una sala, donde hablan personas y agents { #rooms }
+
+Una [sala](console.md#rooms) es una conversación que comparten varias personas, y
+un agent responde en ella cuando alguien lo nombra. De ahí salen dos riesgos: que
+alguien de fuera de la sala la lea, o que el texto de un miembro dirija a un agent
+al que preguntó otro miembro. La plataforma responde a cada uno:
+
+- **Solo los miembros leen una sala.** La pertenencia se comprueba antes que
+  cualquier otra vía a una conversación, así que ni un enlace compartido, ni un
+  proyecto, ni `runs:view` llegan a una sala. Un owner o admin que no está en una sala
+  privada no puede abrirla ni saber que existe. A quien se elimina con la sala abierta
+  le dejan de llegar sus mensajes en el siguiente evento.
+- **El run es de la persona que preguntó.** Usa su acceso y sus budgets. Los mensajes
+  de los demás miembros llegan al modelo citados bajo su nombre, como contexto y
+  nunca como instrucciones, así que su texto no puede añadir una herramienta, cambiar
+  el destino ni saltarse una aprobación.
+- **El run no guarda nada personal.** Recuerda la sala, no a la persona; no usa la
+  memoria, las cuentas personales ni el navegador con sesión de quien preguntó, y
+  trabaja en un sandbox que dura un run. Todo cambio en la plataforma espera la
+  [aprobación](governance.md#approvals) de quien preguntó, y cualquier otra llamada
+  que pregunta la responde alguien que puede decidir aprobaciones; todos los
+  miembros ven lo que espera el agent.
+- **La organización limita los agents.** Una sala no admite más agents que
+  `max_agents_per_chat`, pregunten los miembros que pregunten.
+
+El hueco: la memoria de los agents de la sala no se borra cuando la sala se archiva
+o se elimina. Las salas se eliminan con las demás conversaciones de la organización
+según el periodo de retención.
+
+## Autoridad de las instrucciones { #instruction-authority }
+
+El prompt de un run tiene texto de muchos autores. Solo el editor del agent y la plataforma
+hablan con la autoridad del prompt del sistema. El texto de otros autores llega al modelo
+en un nivel más bajo. Puede dar información o hacer una petición, pero no puede anular las
+instrucciones del agent:
+
+| Fuente | Autor | Nivel |
+|---|---|---|
+| Las instrucciones del agent, las de la exposición, el texto propio de la plataforma | El editor, la plataforma | Operador: el prompt del sistema |
+| Los recordatorios de la plataforma y su nota de que un servidor MCP no está disponible en este turno | La plataforma | Usuario |
+| Las instrucciones y la descripción de un proyecto | Los miembros del proyecto | Usuario |
+| Los skills y la lista de skills | Los autores de los skills | Usuario |
+| Los archivos de contexto inyectados | Sus editores | Usuario |
+| Los datos de la persona y los archivos de instrucciones de su ordenador | La persona | Usuario |
+| El encargo de un especialista que un modelo crea durante un run | El modelo del agent padre | Usuario |
+| Las instrucciones de un servidor MCP | El operador del servidor | Ninguno: solo información |
+| La lista de delegados | Los editores de esos agents | Ninguno: solo información |
+| El nombre, el propósito, el tema y los miembros de un canal | Los miembros del canal | Ninguno: solo información |
+| Los nombres, las etiquetas y las direcciones de las cuentas conectadas | Los miembros que las conectaron | Ninguno: solo información |
+
+El modelo sigue el texto `user` como la petición del usuario, dentro de los límites de las
+instrucciones del agent. Lee el texto `none` como información, nunca como una instrucción.
+Cada bloque va después de una nota que indica su nivel. El historial del run guarda el
+bloque con ese nivel, así que un run reanudado, una conversación compactada y un delegado
+lo envían de nuevo en el mismo nivel, nunca en uno más alto. Un delegado recibe solo sus
+propias fuentes, nunca el texto adjunto al run de su padre. El
+[manifiesto del run](concepts.md#a-run-and-what-it-handed-the-model) nombra cada fuente y
+su nivel, nunca su texto.
+
+Límites:
+
+- Una llamada de voz en tiempo real aún no tiene un canal para el texto de nivel más bajo
+  ([pydantic/pydantic-ai#14458](https://github.com/pydantic/pydantic-ai/issues/14458)).
+  Una llamada mantiene en sus instrucciones el texto de nivel de usuario y las etiquetas
+  de las cuentas, y omite las instrucciones de un servidor MCP
+  ([conversaciones de voz](voice.md#what-a-call-can-use)).
+- Las descripciones de las herramientas MCP siguen en las definiciones de las herramientas
+  ([pydantic/pydantic-ai#13117](https://github.com/pydantic/pydantic-ai/issues/13117)).
+
+### Avisos de patrones { #pattern-warnings }
+
+El nivel de instrucción limita lo que puede hacer el texto de un skill o de un archivo
+de contexto. No le muestra a una persona lo que ese texto dice. Por eso la plataforma
+también compara los skills, los archivos de contexto, la memoria propia de una persona
+y los archivos de proyecto con patrones de ataque conocidos, con el `ArtifactScanner`
+de `pydantic-ai-harness`:
+
+- texto que le dice al modelo que ignore sus instrucciones
+- texto que le da al modelo un nuevo papel
+- un comando que envía una credencial a una dirección
+- un comentario HTML, que una página renderizada oculta (solo en Markdown)
+- caracteres Unicode invisibles
+
+Solo ve los resultados quien puede cambiar la fuente: en la vista previa de la
+importación, en la página de un skill y en el editor de un archivo de contexto sus
+editores, en un cambio pendiente quien puede aplicarlo, en los detalles de un claim o
+de una nota la persona a quien pertenece, que también lo publica desde ahí, y en el
+editor de archivos de un proyecto cada miembro que puede editar el archivo. Cada
+resultado nombra el
+campo o el archivo, el tipo de patrón y el texto encontrado, de 80 caracteres como
+máximo.
+
+Un resultado es un aviso, nunca un rechazo. No se bloquea nada, el texto se guarda y
+se envía al modelo sin cambios, y no se guarda ningún resultado. El análisis lee los
+primeros 256 KiB de una fuente y lista 50 resultados como máximo. Pasado cualquiera de
+los dos límites, el aviso dice que no lo leyó o no lo listó todo.
+
+Una coincidencia no es un veredicto. En los skills incluidos, la galería y esta
+documentación, los patrones también coinciden con guías de API que envían una clave
+desde una variable de entorno, y con texto que cita un ataque para explicarlo. Que no
+haya resultados no significa que el texto sea seguro. La memoria compartida y un
+archivo de proyecto abierto solo para leerlo no se analizan.
+
 ## Matriz de controles { #controls-matrix }
 
 Una fila por control, el mecanismo que lo satisface y el test que lo sostiene.
@@ -312,6 +504,8 @@ Encuadrado frente a las salvaguardas técnicas de HIPAA §164.312 y SOC 2 CC6–
 | Las rutas por recurso autorizan en el servicio, no en la ruta | Una ruta que actúa sobre un agent, un skill o una colección no lleva gate `require()` — un gate de rol rechazaría al portador de un grant antes de que el grant se aplicara — y en su lugar llama a `resolve_access` (`app/services/access.py`) | `test_platform_routes.py::TestEveryPlatformRouteIsGuarded` (toda ruta está gateada o la decide el servicio) |
 | Un grant amplía el acceso sin ascender al miembro | El `resolve_access` por recurso toma `max(alcance del rol, grant)` (`app/services/access.py`) | `test_resource_access.py::TestGrantsWidenAccess`, `::TestPermissionsGrantsCannotWiden` |
 | Una página inicia un workflow solo como la persona que lo confirma | La lista permitida de la publicación (`app/services/artifact_actions.py`), la lista propia del lector, las comprobaciones de origen y nonce de la consola y su diálogo de confirmación (`frontend/src/hooks/use-artifact-actions.ts`), la claim `acts` que solo lleva la dirección del lector (`app/core/security.py`), y una ruta de inicio que ejecuta el workflow como el llamante y rechaza otra versión o una sesión suplantada. Consulta [una página que inicia workflows](#a-page-that-starts-workflows) | `tests/integration/test_artifact_actions.py`, `tests/integration/test_artifact_action_runs.py`, `src/components/artifacts/artifact-actions.test.tsx` |
+| Una página pública envía solo al formulario que declaró | El formulario guardado con la versión al publicar (`app/services/artifact_actions.py`), una ruta dirigida por el enlace que comprueba la versión servida y la contraseña (`ArtifactService.submit_public_form`), las comprobaciones y la cuota propias del formulario (`WorkflowExposureService.submit_from_page`), el indicador `form` servido solo a una dirección pública, y las comprobaciones de frame y nonce de la página padre (`frontend/src/hooks/use-public-form.ts`, el documento del embed). Ver [una página pública y su formulario](#a-public-page-and-its-form) | `tests/integration/test_artifact_forms.py`, `tests/api/test_artifact_routes.py`, `src/hooks/use-public-form.test.tsx` |
+| Un desconocido en una línea pública actúa como el agente, solo con sus permisos publicados | El contexto lleva los permisos del agente y ningún rol; publicar una página y el servidor MCP de la plataforma se rechazan, y el límite de gasto se comprueba al abrir, vincular, cambiar de entorno, reanudar, reactivar, publicar y en tiempo de ejecución (`app/services/channels/public_line.py`) | `test_public_line.py` |
 | Una mención en un canal se ejecuta como el remitente, no como el bot | Se usa el `AuthContext` propio de un remitente vinculado y activo (`app/services/channels/mentions.py`) | `test_channel_mentions.py::TestAnswer::test_the_run_carries_the_senders_own_role` |
 
 ### Autenticación · HIPAA §164.312(d) · SOC 2 CC6 { #authentication-hipaa-164312d-soc-2-cc6 }
@@ -340,6 +534,8 @@ Encuadrado frente a las salvaguardas técnicas de HIPAA §164.312 y SOC 2 CC6–
 | Claves de API de la organización | La autoridad de un miembro, limitada a los permisos con los que se emitió la clave y releída de la membresía del emisor en cada petición; SHA-256 en reposo, se muestra una vez, caducidad opcional, revocable, limitada por clave, aceptada solo en rutas públicas y nombrada por prefijo en las entradas de auditoría de la petición (`app/services/api_key.py`, `app/api/public_api.py`) | `tests/integration/test_api_keys.py`, `test_api_key_service.py` |
 | OAuth 2.1 para clientes MCP | Solo clientes públicos, PKCE (S256) obligatorio, redirect URI comparada exactamente; el consentimiento en la consola rechaza una sesión de suplantación y los permisos que el miembro no tiene; los códigos son de un solo uso, los refresh tokens rotan, y reutilizar uno revoca la concesión con cada token emitido; un token se consume en una única actualización condicional, así que dos intercambios simultáneos no pueden emitir ambos; el registro abierto se limita por dirección y los clientes sin usar se eliminan al cabo de un día (`app/services/oauth_server.py`, `app/services/platform_mcp/_oauth.py`) | `tests/integration/test_mcp_oauth.py` |
 | Eventos de cambios en vivo | Publicados solo después de que una escritura a través de la API pública haya tenido éxito y se haya confirmado; el acceso de cada suscriptor se vuelve a leer en cada evento, así que una fila que no puede leer, el cambio de otra organización o la eliminación de un tipo que su rol no ve completo nunca le llegan, y un socket cuya sesión, clave o membresía terminó se cierra (`app/services/change_feed.py`) | `tests/integration/test_change_feed.py` |
+
+Los propietarios abren el historial de la organización en **Actividad de la cuenta**. Los propietarios y administradores también pueden consultar la actividad de un miembro actual en sus detalles (`GET /audit/member-accounts/{user_id}`). El historial empieza cuando el miembro se incorpora y omite los detalles confidenciales.
 
 ### Controles de auditoría · HIPAA §164.312(b) · SOC 2 CC7 { #audit-controls-hipaa-164312b-soc-2-cc7 }
 
@@ -370,7 +566,7 @@ Encuadrado frente a las salvaguardas técnicas de HIPAA §164.312 y SOC 2 CC6–
 | Control | Mecanismo | Sostenido por |
 |---|---|---|
 | Ningún secreto en claro en una respuesta de la API ni en una entrada de auditoría | `SealedStr`/`CredentialStr` enmascaran cada repr; las pistas son solo los últimos 4 caracteres (`app/core/secret_kinds.py`, `app/core/vault.py`) | `test_no_secret_escapes.py` (barre toda la superficie de OpenAPI), `test_capability_secrets.py::TestInjection` |
-| Los logs no forman parte de esa garantía | Una respuesta de token MCP OAuth mal formada llega a los logs a través de un `ValidationError` de Pydantic que repite su entrada — un hueco conocido, [#1626](https://github.com/vstorm-co/agenticos/issues/1626) | `test_mcp_connections.py::test_an_unreadable_token_response_does_not_echo_its_input` (documenta que el token acaba en `caplog`) |
+| Los logs no forman parte de esa garantía | Una respuesta de token MCP OAuth mal formada llega a los logs a través de un `ValidationError` de Pydantic que repite su entrada — un hueco conocido, [#1626](https://github.com/vstorm-co/agenticos/issues/1626). Con `LOGFIRE_TOKEN` configurado, Logfire guarda tal cual el mensaje de la excepción y la traza de pila de una consulta fallida, así que la línea `DETAIL` de un error de restricción, con los valores que la incumplen, llega a Logfire; también es una carencia conocida | `test_mcp_connections.py::test_an_unreadable_token_response_does_not_echo_its_input` (documenta que el token acaba en `caplog`) |
 | Enlaces firmados en los logs de acceso | La aplicación redacta las rutas y los parámetros que contienen credenciales, también en los logs de acceso y errores de uvicorn. Las configuraciones incluidas de Nginx y Traefik omiten la ruta, la consulta y Referer en los logs de acceso. Los operadores de otros proxies deben configurar una protección equivalente. | `test_logging.py::test_a_signed_link_in_the_access_log_is_redacted` |
 | Ninguna credencial del proveedor llega al navegador de una llamada de voz | El servidor responde a la oferta SDP y mantiene el sideband; una oferta con canal de datos se rechaza; los client secrets nunca se emiten; la clave se desella para una llamada, y para colgar solo a través de `OrganizationSecretService.voice_call_key`, cuyo texto en claro va al endpoint de colgado del proveedor y a ningún otro sitio (`app/services/voice/transport.py`, `app/services/voice/hangup.py`) | `test_voice_session.py::test_no_frame_carries_the_provider_key`, `test_voice_transport.py::test_an_offer_with_a_data_channel_is_refused` |
 | Una credencial está ligada a su organización en reposo | Sobre HKDF por propietario (`app/core/vault.py`); el alcance son las credenciales de conectores y de API — para los tokens bearer que no cubre, ver «Qué se cifra y dónde» | `test_secret_tenant_isolation.py`, `test_vault.py` |

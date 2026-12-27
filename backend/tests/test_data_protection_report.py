@@ -45,6 +45,7 @@ from app.commands.data_protection import (
 )
 from app.commands.vault_rotate import SEALED_TABLES
 from app.core.config import settings
+from app.core.retention import RETENTION_CLASSES
 from app.db.base import Base
 from app.db.models.organization_secret import OrganizationSecret
 
@@ -149,7 +150,7 @@ class TestWhatItReports:
                     "openai",
                     "text-embedding-3-small",
                     None,
-                    {"pdf_parser": "docling", "docling_connection_id": str(uuid.uuid4())},
+                    {"pdf_parser": "docling", "parser_connection_id": str(uuid.uuid4())},
                 ),
                 ("bare", "openai", "text-embedding-3-small", None, {"pdf_parser": "docling"}),
             ]
@@ -349,6 +350,53 @@ class TestCapabilityDestinations:
         assert "independently authorized" in row[3]
         assert "sandbox" not in row[3]
 
+    @pytest.mark.parametrize(
+        "allowed",
+        [
+            None,
+            ["read_current_project_file"],
+            ["read_project_file"],
+            ["import_project_files_into_knowledge_base"],
+        ],
+    )
+    async def test_project_files_follow_the_platform_binding(
+        self, allowed: list[str] | None
+    ) -> None:
+        db = _db(
+            [
+                ("retired", 2, {"capabilities": [{"id": "projects"}]}),
+                ("other", 3, {"mcp_servers": [{"account": "personal"}]}),
+                (
+                    "limited",
+                    4,
+                    {
+                        "mcp_servers": [
+                            {
+                                "account": "platform",
+                                "allowed_tools": ["search_projects", "list_projects"],
+                            }
+                        ]
+                    },
+                ),
+            ],
+            [
+                (
+                    "writer",
+                    "prod",
+                    1,
+                    {"mcp_servers": [{"account": "platform", "allowed_tools": allowed}]},
+                )
+            ],
+        )
+        section = await _capability_destinations(db)
+        assert len(section.rows) == 2
+        assert section.rows[0][:3] == [
+            "agent writer",
+            "environment prod v1",
+            "AgenticOS MCP (project tools)",
+        ]
+        assert "workspace service" in section.rows[0][3]
+
     def test_every_registered_capability_is_classified(self) -> None:
         """A new capability fails here rather than leaving the inventory short."""
         capability_registry.load_builtins()
@@ -427,6 +475,34 @@ class TestRetention:
         section = await _retention(db, older_than_days=365)
 
         assert [row[0] for row in section.rows][-2:] == ["embed_visitors", "agent_workspaces"]
+
+    async def test_the_note_names_what_the_scheduled_sweep_removes_per_organization(
+        self,
+    ) -> None:
+        """A note saying nothing is swept reads every old row as one a period would
+        remove, when the sweep may be removing it already."""
+        named = {
+            "conversations": "conversations with their files and offloaded media",
+            "runs": "runs (their spend is kept)",
+            "workspaces": "workspaces",
+            "memory": "agent memory",
+            "knowledge_documents": "uploaded documents",
+            "artifacts": "published pages",
+            "table_files": "table record files",
+            "audit": "audit entries",
+        }
+
+        section = await _retention(_db(counts=[0] * 18), older_than_days=365)
+
+        assert set(named) == set(RETENTION_CLASSES)
+        assert all(phrase in section.note for phrase in named.values())
+        assert "apply-retention" in section.note
+        assert "each organization" in section.note
+        assert "No sweep reaches audit entries, embed_visitors or app_admin_audit_logs" in (
+            section.note
+        )
+        assert "last activity" in section.note
+        assert "Nothing here is swept" not in section.note
 
     async def test_an_empty_store_counts_as_zero_rather_than_none(self) -> None:
         db = _db(counts=[None] * 18)

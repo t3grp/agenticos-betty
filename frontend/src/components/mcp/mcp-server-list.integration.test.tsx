@@ -7,7 +7,8 @@ import { toast } from "sonner";
 
 import { McpServerList } from "./mcp-server-list";
 import { ManualConnections as McpServersPage } from "@/app/[locale]/(dashboard)/connectors/manual-connections";
-import { Perm, type Permission } from "@/types/permissions";
+import CatalogPage from "@/app/[locale]/(dashboard)/mcp-servers/page";
+import { Perm, type Permission, type PermissionScope } from "@/types/permissions";
 import { qk } from "@/lib/query-keys";
 import { apiClient } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-error";
@@ -28,13 +29,27 @@ vi.mock("@/hooks/use-managed-app-connect", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/use-managed-app-connect")>()),
   useManagedAppConnect: () => managedConnect,
 }));
+const builtInNames = vi.hoisted(() => ({ current: [] as string[] }));
+vi.mock("./built-in-integrations", () => ({
+  BUILT_IN_CATEGORIES: [],
+  useBuiltInCatalog: ({ enabled }: { enabled: boolean }) => ({
+    entries: enabled ? builtInNames.current : [],
+    isLoading: false,
+    error: null,
+  }),
+  BuiltInIntegrationCards: ({ catalog }: { catalog: { entries: string[] } }) =>
+    catalog.entries.map((name) => <div key={name} role="group" aria-label={name} />),
+}));
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   client.setQueryData(qk.organizations.permissions("current"), {
-    permissions: permissions.map((permission) => ({ permission, scope: "all" })),
+    permissions: permissions.map((permission) => ({
+      permission,
+      scope: permission === Perm.mcpManage ? mcpScope : "all",
+    })),
     role: "member",
     is_app_admin: false,
   });
@@ -129,12 +144,16 @@ function registryEntry(overrides: Partial<McpCatalogEntry> = {}): McpCatalogEntr
 }
 
 /** Route each GET to the list it is asking for, so the two owners stay distinct. */
+let mcpScope: PermissionScope = "all";
 let permissions: Permission[] = [Perm.mcpManage, Perm.connectionsManage];
 function serve(org: OrgMcpConnectionRecord[], own: McpConnectionRecord[]) {
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
     if (path === "/me/permissions")
       return {
-        permissions: permissions.map((permission) => ({ permission, scope: "all" })),
+        permissions: permissions.map((permission) => ({
+          permission,
+          scope: permission === Perm.mcpManage ? mcpScope : "all",
+        })),
         role: "member",
         is_app_admin: false,
       };
@@ -268,13 +287,73 @@ async function showUnreviewed() {
 // Opening a server writes `?server=` into jsdom's one URL, which every test
 // shares; the next would start with that server's accounts open over the page.
 beforeEach(() => {
+  mcpScope = "all";
   permissions = [Perm.mcpManage, Perm.connectionsManage];
   window.history.replaceState({}, "", "/mcp-servers");
   catalogEntries = CATALOG.items;
   registryResults = [];
+  builtInNames.current = [];
 });
 
 describe("McpServerList", () => {
+  it("keeps the organization template editor out of an own-only connection manager's view", async () => {
+    mcpScope = "own";
+    await mount();
+    expect(screen.queryByTitle("Personal servers")).toBeNull();
+    expect(screen.getByTitle("Add a custom server")).toBeInTheDocument();
+  });
+
+  it("offers shared templates to a Builder with shared MCP scope", async () => {
+    mcpScope = "shared";
+    await mount();
+    expect(screen.getByTitle("Personal servers")).toBeInTheDocument();
+  });
+
+  it("counts built-in cards in the first page without skipping or repeating external servers", async () => {
+    builtInNames.current = ["Google", "Microsoft", "Slack", "IMAP", "Odoo"];
+    catalogEntries = Array.from({ length: 97 }, (_, index) =>
+      registryEntry({
+        key: `external-${index}`,
+        name: `External ${index}`,
+        url: `https://external-${index}.example/mcp`,
+        reviewed: true,
+      }),
+    );
+    serve([], []);
+    const releaseSecondPage = Promise.withResolvers<void>();
+    const get = vi.mocked(apiClient.get).getMockImplementation()!;
+    vi.mocked(apiClient.get).mockImplementation(async (path, options) => {
+      if (path.includes("&skip=43&limit=48")) await releaseSecondPage.promise;
+      return get(path, options);
+    });
+    render(<McpServerList canManageOrganization includeBuiltIn />, { wrapper });
+
+    await screen.findByRole("group", { name: "External 42" });
+    expect(screen.getAllByRole("group")).toHaveLength(48);
+    expect(screen.getByRole("group", { name: "Google" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "External 43" })).toBeNull();
+    expect(listCalls().at(-1)).toContain("&skip=0&limit=43");
+    expect(screen.getByText("1 / 3")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(listCalls().at(-1)).toContain("&skip=43&limit=48"));
+    expect(screen.queryByRole("group", { name: "External 42" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+    releaseSecondPage.resolve();
+    await screen.findByRole("group", { name: "External 43" });
+    expect(screen.getAllByRole("group")).toHaveLength(48);
+    expect(screen.queryByRole("group", { name: "Google" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "External 42" })).toBeNull();
+    expect(listCalls().at(-1)).toContain("&skip=43&limit=48");
+
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByRole("group", { name: "External 91" });
+    expect(screen.getAllByRole("group")).toHaveLength(6);
+    expect(screen.getByRole("group", { name: "External 96" })).toBeVisible();
+    expect(listCalls().at(-1)).toContain("&skip=91&limit=48");
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+  });
+
   it("starts onboarding with curated suggestions and opts into the full searchable catalog", async () => {
     registryResults = [registryEntry()];
     serve([], []);
@@ -405,7 +484,7 @@ describe("McpServerList", () => {
   });
 
   it("uses mcp:manage to retain organization management on the full page", async () => {
-    permissions = [Perm.mcpManage];
+    permissions = [Perm.agentsView, Perm.mcpManage];
     serve([connection({ name: "shared-github" })], []);
     render(<McpServersPage />, { wrapper });
     await screen.findByRole("group", { name: "GitHub" });
@@ -416,7 +495,7 @@ describe("McpServerList", () => {
   });
 
   it("keeps personal accounts editable when an authorized organization read fails", async () => {
-    permissions = [Perm.mcpManage];
+    permissions = [Perm.agentsView, Perm.mcpManage];
     serve([], [connection({ id: "p1", name: "my-github" })]);
     const get = vi.mocked(apiClient.get).getMockImplementation();
     if (!get) throw new Error("Expected the MCP API fixture");
@@ -465,7 +544,7 @@ describe("McpServerList", () => {
   });
 
   it("waits for permissions and organization accounts before opening personal editing", async () => {
-    permissions = [Perm.mcpManage];
+    permissions = [Perm.agentsView, Perm.mcpManage];
     serve([], [connection({ id: "p1", name: "my-github" })]);
     const get = vi.mocked(apiClient.get).getMockImplementation();
     if (!get) throw new Error("Expected the MCP API fixture");
@@ -485,10 +564,11 @@ describe("McpServerList", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <McpServersPage />
+        <CatalogPage />
       </QueryClientProvider>,
     );
-    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/me/mcp-connections"));
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/me/permissions"));
+    expect(apiClient.get).not.toHaveBeenCalledWith("/me/mcp-connections");
     expect(screen.queryByRole("group", { name: "GitHub" })).toBeNull();
     await act(async () => releasePermissions());
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/mcp-connections"));
@@ -1626,6 +1706,73 @@ describe("naming a connection something a person can read", () => {
     expect(body).not.toHaveProperty("label");
   });
 
+  it("keeps a shared bearer account editable after personal fields are added", async () => {
+    catalogEntries = [
+      {
+        ...CATALOG.items[0]!,
+        field_revision: "a".repeat(64),
+        personal_fields: [
+          {
+            name: "KEY",
+            label: "API key",
+            type: "password",
+            sensitive: true,
+            required: true,
+            header: "X-Service-Key",
+            description: "",
+          },
+        ],
+      },
+    ];
+    const shared = connection({ label: "Shared GitHub" });
+    await mount({ org: [shared] });
+    const dialog = await openConnections();
+    await userEvent.click(dialog.getByRole("button", { name: "More for Shared GitHub" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect(screen.queryByLabelText(/API key/)).toBeNull();
+    vi.mocked(apiClient.patch).mockResolvedValue(shared);
+    await userEvent.type(screen.getByLabelText("Access token"), "synthetic-replacement");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(apiClient.patch).toHaveBeenCalledWith(
+        "/mcp-connections/o1",
+        expect.objectContaining({ auth_token: "synthetic-replacement" }),
+      ),
+    );
+  });
+
+  it.each([
+    { enabled: false, moved: false },
+    { enabled: true, moved: false },
+    { enabled: true, moved: true },
+  ])(
+    "saves member identity consent (enabled $enabled, moved $moved)",
+    async ({ enabled, moved }) => {
+      await mount({ org: [connection({ send_identity: enabled })] });
+      const dialog = await openConnections();
+      await userEvent.click(dialog.getByRole("button", { name: /^More for / }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+      const toggle = screen.getByRole("switch", { name: "Tell the server who is asking" });
+      expect(toggle).toHaveAttribute("aria-checked", String(enabled));
+      const url = "https://api.githubcopilot.com/other/mcp/";
+      if (moved) {
+        const field = screen.getByLabelText("Server URL");
+        await userEvent.clear(field);
+        await userEvent.type(field, url);
+        expect(toggle).toHaveAttribute("aria-checked", "false");
+      }
+      await userEvent.click(toggle);
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(apiClient.patch).toHaveBeenCalledWith("/mcp-connections/o1", {
+          ...(moved ? { url } : {}),
+          send_identity: moved || !enabled,
+          send_identity_endpoint: moved ? url : "https://api.githubcopilot.com/mcp/",
+        }),
+      );
+    },
+  );
+
   it("clears a label by emptying the field, rather than leaving it alone", async () => {
     // `""` is what removes one. Treating an emptied field as "nothing to say"
     // would make a label impossible to take back.
@@ -1660,6 +1807,7 @@ describe("naming a connection something a person can read", () => {
 
     const form = within(await screen.findByRole("dialog"));
     expect(form.getByLabelText("Name")).toHaveValue("Marketing workspace");
+    expect(form.queryByRole("switch", { name: "Tell the server who is asking" })).toBeNull();
   });
   it("finds a registry server in the same list as the catalog", async () => {
     // The point of one list: a server the curated hundred has never heard of is
@@ -1753,7 +1901,7 @@ describe("naming a connection something a person can read", () => {
   });
 });
 
-/** Grafana deliberately sits after the first 50 curated entries. */
+/** Grafana deliberately sits beyond the first page of curated entries. */
 function multiPageCatalog(): McpCatalogEntry[] {
   return [
     ...CATALOG.items,
@@ -1828,7 +1976,7 @@ describe("connected servers across catalog pages", () => {
     expect(
       listCalls().every((path) => new URLSearchParams(path.split("?")[1]).get("skip") === "0"),
     ).toBe(true);
-    expect(listCalls().every((path) => path.includes("limit=50"))).toBe(true);
+    expect(listCalls().every((path) => path.includes("limit=48"))).toBe(true);
 
     // Management uses the returned off-page metadata and the real owner account.
     await userEvent.click(
@@ -1879,11 +2027,11 @@ describe("connected servers across catalog pages", () => {
   });
 
   it("paginates connected servers rather than accounts and clamps after the final page is removed", async () => {
-    const org = catalogEntries.slice(0, 51).map((entry) => accountFor(entry));
+    const org = catalogEntries.slice(0, 49).map((entry) => accountFor(entry));
     await mount({ org });
     await filterBy("Connection state", "Connected");
     await userEvent.click(await screen.findByRole("button", { name: "Next page" }));
-    const last = catalogEntries[50]!;
+    const last = catalogEntries[48]!;
     const card = await screen.findByRole("group", { name: last.name });
     expect(screen.getAllByRole("group")).toHaveLength(1);
     expect(screen.getByText("2 / 2")).toBeVisible();
@@ -1902,13 +2050,13 @@ describe("connected servers across catalog pages", () => {
       await screen.findByText(`Disconnect "${last.key}"?`, { exact: false })
     ).closest('[role="dialog"], [role="alertdialog"]') as HTMLElement;
     vi.mocked(apiClient.delete).mockResolvedValue(undefined);
-    serve(org.slice(0, 50), []);
+    serve(org.slice(0, 48), []);
     await userEvent.click(within(confirm).getByRole("button", { name: "Disconnect" }));
     await userEvent.keyboard("{Escape}");
 
     expect(await screen.findByRole("group", { name: "GitHub" })).toBeVisible();
-    expect(screen.getAllByRole("group")).toHaveLength(50);
-    expect(screen.getByText("50 servers")).toBeVisible();
+    expect(screen.getAllByRole("group")).toHaveLength(48);
+    expect(screen.getByText("48 servers")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
     expect(screen.queryByRole("group", { name: last.name })).toBeNull();
   });

@@ -29,6 +29,7 @@ from app.agents.capabilities.mirage import catalog
 from app.agents.prompt_variables import SYSTEM_VARIABLES
 from app.agents.spec import AgentSpec
 from app.api.deps import (
+    AgentPresenceSvc,
     AgentRegistrySvc,
     AgentRunnerSvc,
     ApiRunSvc,
@@ -45,6 +46,7 @@ from app.api.deps import (
     limit_agent_run,
     limit_dictation,
     require,
+    require_any,
 )
 from app.api.public_api import INTERNAL, PUBLIC
 from app.api.routes.v1._stored_bytes import stored_image_response
@@ -57,6 +59,7 @@ from app.db.models.agent_run import RunSurface
 from app.schemas.agent import (
     AgentA2ARequest,
     AgentAvatarColorRequest,
+    AgentCallerList,
     AgentCard,
     AgentCeiling,
     AgentClone,
@@ -68,7 +71,9 @@ from app.schemas.agent import (
     AgentKnowledgeReach,
     AgentList,
     AgentMetadataRequest,
+    AgentPauseRequest,
     AgentPublish,
+    AgentPublished,
     AgentRead,
     AgentRollback,
     AgentRunRequest,
@@ -98,6 +103,7 @@ from app.schemas.agent import (
     TemplateInstallRequest,
     TemplateInstallResult,
 )
+from app.schemas.agent_presence import AgentPinUpdate, AgentPresenceList
 from app.schemas.mention import MentionableList
 from app.schemas.mirage import MirageBackendList, MirageBackendRead
 from app.schemas.ml import DictationRead, DictationStatusRead
@@ -113,7 +119,7 @@ from app.schemas.resource_bundle import (
 from app.services import agent_templates, mcp_listing, transcription
 from app.services.attachments import load_attached_files
 from app.services.capability_contracts import tool_contracts
-from app.services.platform_mcp import platform_tool_catalog
+from app.services.platform_mcp import agent_platform_tool_catalog
 from app.services.shipped_agents import ShippedAgentService
 
 router = APIRouter(dependencies=[PUBLIC])
@@ -122,7 +128,9 @@ router = APIRouter(dependencies=[PUBLIC])
 @router.get(
     "/import-destinations",
     response_model=BundleDestinationList,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[
+        Depends(require_any(Perm.AGENTS_CREATE, Perm.WORKFLOWS_CREATE, Perm.PROJECTS_CREATE))
+    ],
 )
 async def list_import_destinations(
     query: Annotated[BundleDestinationQuery, Query()], service: PortabilitySvc, ctx: Auth
@@ -134,7 +142,7 @@ async def list_import_destinations(
 @router.post(
     "/import-preview",
     response_model=BundlePreview,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def preview_agent_import(
     data: BundleDocumentCreate, service: PortabilitySvc, ctx: Auth
@@ -147,7 +155,7 @@ async def preview_agent_import(
     "/import",
     response_model=BundleImportRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def import_agent_bundle(data: BundleImportCreate, service: PortabilitySvc, ctx: Auth) -> Any:
     """Create the reviewed private drafts; repeat the same operation ID to replay its receipt."""
@@ -155,9 +163,11 @@ async def import_agent_bundle(data: BundleImportCreate, service: PortabilitySvc,
 
 
 @router.get("/{agent_id}/export-preview", response_model=BundlePreview)
-async def preview_agent_export(agent_id: UUID, service: PortabilitySvc, ctx: Auth) -> Any:
-    """List the draft's accessible dependencies before choosing what to download."""
-    return await service.export_agent(ctx, agent_id, metadata_only=True)
+async def preview_agent_export(
+    agent_id: UUID, service: PortabilitySvc, ctx: Auth, published: bool = False
+) -> Any:
+    """List the selected version's accessible dependencies before choosing what to download."""
+    return await service.export_agent(ctx, agent_id, metadata_only=True, published=published)
 
 
 @router.post("/{agent_id}/export", response_class=Response)
@@ -270,7 +280,7 @@ async def list_agent_templates(service: AgentRegistrySvc, ctx: Auth) -> Any:
     "/templates/install",
     response_model=TemplateInstallResult,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def install_agent_template(
     data: TemplateInstallRequest, service: AgentRegistrySvc, ctx: Auth
@@ -331,10 +341,11 @@ async def list_platform_mcp_tools() -> Any:
             writes=tool.writes,
             ungated=tool.ungated,
             always_asks=tool.always_asks,
+            waivable=tool.waivable,
             default_approval_free=tool.default_approval_free,
             conditional_approval=tool.conditional_approval,
         )
-        for tool in platform_tool_catalog()
+        for tool in agent_platform_tool_catalog()
     ]
     return PlatformMcpToolList(items=items, total=len(items))
 
@@ -408,6 +419,35 @@ async def list_mcp_servers(
     )
 
 
+@router.get(
+    "/presence",
+    response_model=AgentPresenceList,
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(require(Perm.AGENTS_VIEW))],
+)
+async def list_agent_presence(service: AgentPresenceSvc, ctx: Auth) -> Any:
+    """The caller's agents and what each is doing for them now.
+
+    Busy, waiting, stopped and unopened-result agents first, then pinned, then
+    recently used. Only the caller's own runs count; an agent they can no longer
+    see is left out.
+    """
+    return await service.for_person(ctx)
+
+
+@router.put(
+    "/{agent_id}/pin",
+    status_code=status.HTTP_204_NO_CONTENT,
+    openapi_extra=INTERNAL,
+    response_model=None,
+)
+async def pin_agent(
+    agent_id: UUID, body: AgentPinUpdate, service: AgentPresenceSvc, ctx: Auth
+) -> None:
+    """Pin or unpin an agent in the caller's own chat sidebar. Idempotent."""
+    await service.set_pin(ctx, agent_id, pinned=body.pinned)
+
+
 @router.get("", response_model=AgentList, dependencies=[Depends(require(Perm.AGENTS_VIEW))])
 async def list_agents(
     service: AgentRegistrySvc,
@@ -462,7 +502,7 @@ async def list_agents(
 @router.get(
     "/ceiling",
     response_model=AgentCeiling,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def get_agent_ceiling(service: AgentRegistrySvc, ctx: Auth) -> Any:
     """The deployment's agents-per-organization limit, and whether a create would hit it.
@@ -481,7 +521,7 @@ async def get_agent_ceiling(service: AgentRegistrySvc, ctx: Auth) -> Any:
     "",
     response_model=AgentRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def create_agent(data: AgentCreate, service: AgentRegistrySvc, ctx: Auth) -> Any:
     """Create an agent in draft. It cannot run until published."""
@@ -501,7 +541,7 @@ async def create_agent(data: AgentCreate, service: AgentRegistrySvc, ctx: Auth) 
     "/system",
     response_model=AgentRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def create_system_agent(data: SystemAgentCreate, service: EvalHelperSvc, ctx: Auth) -> Any:
     """Create a system agent of the organization's own - today, a judge.
@@ -517,7 +557,7 @@ async def create_system_agent(data: SystemAgentCreate, service: EvalHelperSvc, c
     "/promote",
     response_model=AgentRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def promote_specialist(data: SpecialistPromote, service: AgentRegistrySvc, ctx: Auth) -> Any:
     """Promote a specialist into a draft agent the caller owns.
@@ -666,13 +706,34 @@ async def validate_draft(agent_id: UUID, service: AgentRegistrySvc, ctx: Auth) -
 
 @router.post(
     "/{agent_id}/publish",
-    response_model=AgentVersionRead,
+    response_model=AgentPublished,
 )
 async def publish_agent(
     agent_id: UUID, data: AgentPublish, service: AgentRegistrySvc, ctx: Auth
 ) -> Any:
-    """Validate the draft and freeze it as the version that runs."""
-    return await service.publish(ctx, agent_id, note=data.note)
+    """Validate the draft and freeze it as the version that runs.
+
+    `update_callers` moves the named agents that delegate to this one onto the
+    new version in the same transaction; `callers_updated` lists their new
+    versions.
+    """
+    return await service.publish_with_callers(
+        ctx, agent_id, note=data.note, update_callers=data.update_callers
+    )
+
+
+@router.get(
+    "/{agent_id}/callers",
+    response_model=AgentCallerList,
+)
+async def list_agent_callers(agent_id: UUID, service: AgentRegistrySvc, ctx: Auth) -> Any:
+    """The agents whose published version pins this one as a delegate.
+
+    Each says which version it pins, whether that is behind this agent's current
+    version, and whether you may republish it - which is what `update_callers`
+    on publish needs.
+    """
+    return await service.callers(ctx, agent_id)
 
 
 @router.post(
@@ -923,6 +984,31 @@ async def archive_agent(agent_id: UUID, service: AgentRegistrySvc, ctx: Auth) ->
 async def unarchive_agent(agent_id: UUID, service: AgentRegistrySvc, ctx: Auth) -> Any:
     """Bring a retired agent back to draft, or to published if it has a version."""
     return await service.unarchive(ctx, agent_id)
+
+
+@router.post(
+    "/{agent_id}/pause",
+    response_model=AgentRead,
+)
+async def pause_agent(
+    agent_id: UUID, data: AgentPauseRequest, service: AgentRegistrySvc, ctx: Auth
+) -> Any:
+    """Pause an agent: no new runs or triggers, and a running agent stops at
+    its next tool call (#219).
+
+    Per-resource, so no route gate: the service's grant-aware `AGENTS_EDIT`
+    check decides, the same permission as archiving.
+    """
+    return await service.pause(ctx, agent_id, reason=data.reason)
+
+
+@router.post(
+    "/{agent_id}/resume",
+    response_model=AgentRead,
+)
+async def resume_agent(agent_id: UUID, service: AgentRegistrySvc, ctx: Auth) -> Any:
+    """Resume a paused agent, restoring runs, triggers and tool calls."""
+    return await service.resume(ctx, agent_id)
 
 
 @router.delete(

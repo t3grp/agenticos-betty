@@ -50,13 +50,14 @@ describe("BettyFutureAction", () => {
     hook.mockReturnValue({ isPending: false, isError: false, data: emptyAction() });
     const view = render(<BettyFutureAction moduleId="into-the-future" />);
     expect(screen.getByText("producerUnavailable")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "tabs.account" }));
+    fireEvent.click(screen.getByRole("tab", { name: "tabs.account" }));
+    expect(screen.getByRole("tabpanel", { name: "tabs.account" })).toBeInTheDocument();
     expect(screen.getByText("gatedPanel")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(window.location.search).toContain("tab=account");
     state.scope = "country=SG&sector=all&tab=rp";
     view.rerender(<BettyFutureAction moduleId="into-the-future" />);
-    expect(screen.getByRole("button", { name: "tabs.rp" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("tab", { name: "tabs.rp" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("renders the pooled watchlist aggregate beside the gated role rows", () => {
@@ -88,5 +89,19 @@ describe("BettyFutureAction", () => {
     hook.mockReturnValue({ isPending: false, isError: false, data: emptyAction() });
     view.rerender(<BettyFutureAction moduleId="action" />);
     expect(screen.getByText("producerUnavailable")).toBeInTheDocument();
+  });
+
+  it("draws the workforce shape and lists a withheld level by name", () => {
+    state.scope = "country=TH&sector=all&tab=future";
+    const data = emptyAction();
+    data.slices.pyramid = [
+      { key: "MD", withheld: false, values: { label: "MD", count: 1200 } },
+      { key: "Manager", withheld: true, values: { label: "Manager", count: null } },
+    ];
+    hook.mockReturnValue({ isPending: false, isError: false, data });
+    render(<BettyFutureAction moduleId="action" />);
+    const table = screen.getByRole("table", { name: "panels.futurePyramid.title" });
+    expect(table).toHaveTextContent("MD1,200Managerhidden");
+    expect(screen.getByText("withheldList:Manager")).toBeInTheDocument();
   });
 });

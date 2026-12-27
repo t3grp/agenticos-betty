@@ -24,12 +24,13 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from pydantic_ai import Agent
 from pydantic_ai.capabilities import AbstractCapability, CombinedCapability
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai.toolsets import FunctionToolset, WrapperToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_ai.workspaces import (
     CommandResult,
@@ -66,6 +67,7 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.core.permissions import AuthContext, OrgRoleName
+from app.db.models.pending_sandbox_destroy import PendingSandboxDestroy
 from app.db.models.sandbox_connection import SandboxConnection
 from app.repositories import agent_workspace as workspace_repo
 from app.services import sandbox_workspace
@@ -472,7 +474,7 @@ class TestTheStorageCeiling:
     def test_overwriting_a_big_file_with_a_small_one_frees_the_room(self):
         """The move the message recommends, so it had better work - the check is
         on the resulting size, so a write that shrinks the document passes."""
-        document = CappedStateBackend(max_bytes=400)
+        document = CappedStateBackend(max_bytes=500)
         document.write_bytes("/big.txt", b"x" * 200)
 
         document.write_bytes("/big.txt", b"small")
@@ -491,6 +493,21 @@ class TestTheStorageCeiling:
         document.write_bytes("/big.txt", b"small")
 
         assert document_size(document.files) <= 400
+
+    def test_the_digest_stored_for_each_file_counts_toward_the_ceiling(self):
+        """Each file's digest repeats its path, so long paths would grow the row uncounted."""
+        path = "/" + "p" * 2000
+        stored = StateBackend()
+        stored.write_bytes(path, b"")
+        serialised = json.dumps(stored.files, ensure_ascii=False) + json.dumps(
+            sorted(stored.directories), ensure_ascii=False
+        )
+        without_digests = len(serialised.encode("utf-8"))
+        document = CappedStateBackend(max_bytes=without_digests + 100)
+
+        with pytest.raises(OSError, match="workspace is full"):
+            document.write_bytes(path, b"")
+        assert document_size(stored.files, stored.directories) > without_digests + 2000 + 64
 
     def test_the_running_measure_is_the_stored_size(self):
         """`stored_size()` must agree with what the store is charged, byte for byte."""
@@ -628,8 +645,9 @@ def _console_tools(built: list[AbstractCapability[Any]]) -> dict[str, ToolsetToo
     assert isinstance(combined, CombinedCapability)
     (console,) = [c for c in combined.capabilities if isinstance(c, ConsoleCapability)]
     toolset = console.get_toolset()
-    assert isinstance(toolset, FunctionToolset)
-    return toolset.tools
+    assert isinstance(toolset, WrapperToolset)
+    assert isinstance(toolset.wrapped, FunctionToolset)
+    return toolset.wrapped.tools
 
 
 class TestBuildingTheCapability:
@@ -1615,6 +1633,279 @@ class TestServingAFileAsBytes:
         )
 
         assert data.startswith(b"all:")
+
+
+def _hosted(
+    monkeypatch: pytest.MonkeyPatch,
+    listed: list[str],
+    *,
+    truncated: bool = False,
+    holds: dict[str, bytes] | None = None,
+) -> list[str]:
+    """A container host listing `listed`, holding `holds`, and the paths it was read at."""
+    from pydantic_ai_backends import remote as remote_module
+
+    reads: list[str] = []
+    files = holds or {}
+
+    class _Archive(_ClosesItsClient):
+        def __init__(self, url, token="", timeout=None):
+            pass
+
+        def tree(self, session_id, path=".", *, max_depth, max_entries):
+            entries = [
+                cast(FileInfo, {"path": name, "size": 1, "is_dir": False}) for name in listed
+            ]
+            return WorkspaceTree(entries=entries, truncated=truncated)
+
+        def read_bytes(self, session_id, path):
+            reads.append(path)
+            if path not in files:
+                raise WorkspaceArchiveError('{"detail":"No such file"}', 404)
+            return files[path]
+
+    monkeypatch.setattr(remote_module, "WorkspaceArchive", _Archive, raising=False)
+    _serve(monkeypatch, _resolved())
+    return reads
+
+
+class TestReadingAFileUnderAnotherSpelling:
+    """A card names its file as the agent's workspace resolved it, the host lists it
+    relative to its root, and the two must reach the same file.
+
+    `present_file` answers `/workspace/report.pdf` where the host lists
+    `report.pdf`. Compared exactly, Download was refused "No such file" until the
+    console happened to hold a listing that had the file and sent the listing's
+    spelling instead - which is why a page reload fixed it.
+    """
+
+    async def test_a_presented_path_is_read_under_the_listings_spelling(
+        self, monkeypatch, mock_db_session
+    ):
+        reads = _hosted(monkeypatch, ["report.pdf"], holds={"report.pdf": b"%PDF"})
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        data = await SandboxWorkspaceService(mock_db_session).read_bytes_of(
+            _ctx(), row.id, path="/workspace/report.pdf"
+        )
+
+        assert data == b"%PDF"
+        assert reads == ["report.pdf"]
+
+    async def test_a_leading_dot_slash_reaches_the_same_file(self, monkeypatch, mock_db_session):
+        reads = _hosted(monkeypatch, ["out/q3.xlsx"], holds={"out/q3.xlsx": b"PK"})
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        data = await SandboxWorkspaceService(mock_db_session).read_bytes_of(
+            _ctx(), row.id, path="./out/q3.xlsx"
+        )
+
+        assert data == b"PK"
+        assert reads == ["out/q3.xlsx"]
+
+    async def test_an_exact_match_wins_over_one_below_the_mount(self, monkeypatch, mock_db_session):
+        """A folder the agent itself named `workspace` is a different file."""
+        reads = _hosted(
+            monkeypatch,
+            ["q3.xlsx", "workspace/q3.xlsx"],
+            holds={"q3.xlsx": b"root", "workspace/q3.xlsx": b"nested"},
+        )
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        data = await SandboxWorkspaceService(mock_db_session).read_bytes_of(
+            _ctx(), row.id, path="workspace/q3.xlsx"
+        )
+
+        assert data == b"nested"
+        assert reads == ["workspace/q3.xlsx"]
+
+    async def test_a_projects_files_have_no_mount_to_strip(self, monkeypatch, mock_db_session):
+        """A project's paths are relative to the project, as the console matches them:
+        `workspace/q3.xlsx` there is a folder somebody made."""
+        reads = _hosted(monkeypatch, ["q3.xlsx"], holds={"q3.xlsx": b"PK"})
+        row = _row(
+            backend="service",
+            session_id="dc-1",
+            connection_id=uuid4(),
+            scope="project",
+            project_id=uuid4(),
+        )
+        monkeypatch.setattr(workspace_repo, "get_for_project", AsyncMock(return_value=row))
+
+        with pytest.raises(NotFoundError):
+            await SandboxWorkspaceService(mock_db_session).project_bytes(
+                _ctx(), SimpleNamespace(id=row.project_id), path="workspace/q3.xlsx"
+            )
+
+        assert reads == []
+
+    async def test_a_presented_text_file_opens_under_the_listings_spelling(
+        self, monkeypatch, mock_db_session
+    ):
+        """Open reads text through `/file`, which made the same exact comparison."""
+        reads = _hosted(monkeypatch, ["brief.html"], holds={"brief.html": b"<h1>Q3</h1>"})
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        text = await SandboxWorkspaceService(mock_db_session).read_file_of(
+            _ctx(), row.id, path="/workspace/brief.html"
+        )
+
+        assert text == "<h1>Q3</h1>"
+        assert reads == ["brief.html"]
+
+
+class TestReadingPastATruncatedListing:
+    """A listing stops at a depth and a count, and the host's tree marks it truncated
+    when it does - a Playwright cache alone takes a workspace past six levels. A file
+    the listing never reached was refused "No such file" while the host held it."""
+
+    async def test_a_file_past_the_listings_bound_is_read_from_the_host(
+        self, monkeypatch, mock_db_session
+    ):
+        deep = "a/b/c/d/e/f/report.pdf"
+        reads = _hosted(monkeypatch, ["notes.md"], truncated=True, holds={deep: b"%PDF"})
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        data = await SandboxWorkspaceService(mock_db_session).read_bytes_of(
+            _ctx(), row.id, path=deep
+        )
+
+        assert data == b"%PDF"
+        assert reads == [deep]
+
+    async def test_the_hosts_404_is_a_missing_file_rather_than_a_refusal(
+        self, monkeypatch, mock_db_session
+    ):
+        _hosted(monkeypatch, ["notes.md"], truncated=True)
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        with pytest.raises(NotFoundError):
+            await SandboxWorkspaceService(mock_db_session).read_bytes_of(
+                _ctx(), row.id, path="gone.pdf"
+            )
+
+    async def test_the_text_route_answers_none_for_the_hosts_404(
+        self, monkeypatch, mock_db_session
+    ):
+        _hosted(monkeypatch, ["notes.md"], truncated=True)
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        text = await SandboxWorkspaceService(mock_db_session).read_file_of(
+            _ctx(), row.id, path="gone.md"
+        )
+
+        assert text is None
+
+    async def test_a_listed_file_the_host_lost_is_still_a_refusal(
+        self, monkeypatch, mock_db_session
+    ):
+        """Only an unlisted path takes the host's 404 as "missing": for a listed one
+        the listing already said it exists, and the old answer stands."""
+        _hosted(monkeypatch, ["notes.md"], truncated=True)
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        with pytest.raises(BadRequestError):
+            await SandboxWorkspaceService(mock_db_session).read_bytes_of(
+                _ctx(), row.id, path="notes.md"
+            )
+
+
+class TestAListingThatKnowsNothingHidesNothing:
+    """The listing is what keeps the platform's folders out of reach of a read. When
+    it is cut short or empty it cannot say a path is absent, so a hidden path is
+    refused before the host is asked - in every spelling the host resolves to it."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "skills/p/SKILL.md",
+            "./skills/p/SKILL.md",
+            "/workspace/skills/p/SKILL.md",
+            "/workspace/./skills/p/SKILL.md",
+            "//workspace//skills/p/SKILL.md",
+            ".agenticos/coding-agent/t.events",
+            "/workspace/.agenticos/coding-agent/t.events",
+            ".git/config",
+            "app/node_modules/x/index.js",
+        ],
+    )
+    @pytest.mark.parametrize("listed", [["notes.md"], []])
+    async def test_a_hidden_path_is_refused_without_asking_the_host(
+        self, monkeypatch, mock_db_session, path, listed
+    ):
+        reads = _hosted(monkeypatch, listed, truncated=True, holds={path: b"secret"})
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        with pytest.raises(NotFoundError):
+            await SandboxWorkspaceService(mock_db_session).read_bytes_of(_ctx(), row.id, path=path)
+
+        assert reads == []
+
+    async def test_a_projects_hidden_folder_is_refused_too(self, monkeypatch, mock_db_session):
+        reads = _hosted(monkeypatch, ["notes.md"], truncated=True)
+        row = _row(
+            backend="service",
+            session_id="dc-1",
+            connection_id=uuid4(),
+            scope="project",
+            project_id=uuid4(),
+        )
+        monkeypatch.setattr(workspace_repo, "get_for_project", AsyncMock(return_value=row))
+
+        with pytest.raises(NotFoundError):
+            await SandboxWorkspaceService(mock_db_session).project_bytes(
+                _ctx(), SimpleNamespace(id=row.project_id), path="/.agenticos/spill/out.txt"
+            )
+
+        assert reads == []
+
+
+class TestAnAgentsMountPathReadsTheRootFile:
+    """`present_file` stores `/workspace/q3.xlsx`, which the sandbox reads as `q3.xlsx`.
+    A folder the agent named `workspace` holding its own `q3.xlsx` is another file."""
+
+    async def test_the_mount_path_is_the_root_file(self, monkeypatch, mock_db_session):
+        reads = _hosted(
+            monkeypatch,
+            ["workspace/q3.xlsx", "q3.xlsx"],
+            holds={"q3.xlsx": b"root", "workspace/q3.xlsx": b"nested"},
+        )
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        data = await SandboxWorkspaceService(mock_db_session).read_bytes_of(
+            _ctx(), row.id, path="/workspace/q3.xlsx"
+        )
+
+        assert data == b"root"
+        assert reads == ["q3.xlsx"]
+
+    async def test_the_nested_file_is_reached_under_the_mount_twice(
+        self, monkeypatch, mock_db_session
+    ):
+        reads = _hosted(
+            monkeypatch,
+            ["q3.xlsx", "workspace/q3.xlsx"],
+            holds={"q3.xlsx": b"root", "workspace/q3.xlsx": b"nested"},
+        )
+        row = _row(backend="service", session_id="dc-1", connection_id=uuid4())
+        monkeypatch.setattr(workspace_repo, "get", AsyncMock(return_value=row))
+
+        data = await SandboxWorkspaceService(mock_db_session).read_bytes_of(
+            _ctx(), row.id, path="/workspace/workspace/q3.xlsx"
+        )
+
+        assert data == b"nested"
+        assert reads == ["workspace/q3.xlsx"]
 
 
 class TestServingAConversationsFileAsBytes:
@@ -3217,6 +3508,48 @@ class TestContainerBackedWorkspaces:
         await workspace.workspace.write_text("notes.txt", "kept")
         assert (sandboxes.root / "notes.txt").read_text() == "kept"
 
+    @pytest.mark.parametrize(
+        ("zone", "seen"), [("Asia/Ho_Chi_Minh", "Asia/Ho_Chi_Minh"), (None, "")]
+    )
+    async def test_commands_keep_the_run_s_time_zone(
+        self, monkeypatch, mock_db_session, sandboxes, zone: str | None, seen: str
+    ):
+        """The image keeps UTC and `sandboxd` takes no container settings, so the
+        run's zone travels as `TZ` on each command, still recorded as it ran."""
+        _serve(monkeypatch, _resolved())
+        _a_row_is_created(monkeypatch)
+
+        workspace = await SandboxWorkspaceService(mock_db_session).open(
+            _spec(backend="service"), ctx=_ctx(), identity=_identity(), time_zone=zone
+        )
+
+        assert workspace is not None
+        assert isinstance(workspace.workspace, RecordingWorkspace)
+        result = await workspace.workspace.run(["sh", "-c", 'printf %s "$TZ"'])
+        assert result.stdout == seen
+        # Not a setting of the provider: one session serves runs in several zones.
+        assert "env" not in sandboxes.made[0]
+
+    async def test_a_project_container_keeps_the_run_s_time_zone(
+        self, monkeypatch, mock_db_session, sandboxes
+    ):
+        _serve(monkeypatch, _resolved())
+        _a_row_is_created(monkeypatch)
+        project = MagicMock(
+            id=uuid4(),
+            workspace_generation=uuid4(),
+            backend="service",
+            sandbox_connection_id=None,
+            runtime=None,
+        )
+
+        workspace = await SandboxWorkspaceService(mock_db_session).open_project(
+            _ctx(), project, time_zone="Asia/Ho_Chi_Minh"
+        )
+
+        result = await workspace.workspace.run(["sh", "-c", 'printf %s "$TZ"'])
+        assert result.stdout == "Asia/Ho_Chi_Minh"
+
     async def test_moving_an_agent_to_another_host_opens_a_new_workspace(
         self, monkeypatch, mock_db_session, sandboxes
     ):
@@ -4481,10 +4814,16 @@ class TestBrowsingEveryWorkspace:
         assert await SandboxWorkspaceService(mock_db_session).visible_to(_ctx()) == []
         looked_up.assert_not_called()
 
-    async def test_a_user_scoped_workspace_names_its_owner(self, monkeypatch, mock_db_session):
+    @pytest.mark.security
+    @pytest.mark.parametrize("directory", [True, False])
+    async def test_a_user_scoped_workspace_names_its_owner(
+        self, monkeypatch, mock_db_session, directory: bool
+    ):
         """Whose files these are, which `owner_label` does not answer: that one
         says the *scope* - "Your files for this agent" - so a column drawing it
         under an Owner heading names nobody (#137)."""
+        from dataclasses import replace
+
         from app.repositories import agent as agent_repo
         from app.repositories import member as member_repo
 
@@ -4492,16 +4831,17 @@ class TestBrowsingEveryWorkspace:
         row = _row(scope="user", owner_ref=str(owner))
         monkeypatch.setattr(workspace_repo, "list_for_reader", AsyncMock(return_value=[row]))
         monkeypatch.setattr(agent_repo, "get_many", AsyncMock(return_value={}))
-        monkeypatch.setattr(
-            member_repo,
-            "get_emails_for_users",
-            AsyncMock(return_value={owner: "nina@example.com"}),
-        )
+        lookup = AsyncMock(return_value={owner: "nina@example.com"})
+        monkeypatch.setattr(member_repo, "get_emails_for_users", lookup)
         _no_conversations(monkeypatch)
+        ctx = _ctx()
+        if not directory:
+            ctx = replace(ctx, api_key_id=uuid4(), key_scopes=frozenset())
 
-        [overview] = await SandboxWorkspaceService(mock_db_session).visible_to(_ctx())
-
-        assert overview.owner_name == "nina@example.com"
+        [overview] = await SandboxWorkspaceService(mock_db_session).visible_to(ctx)
+        assert overview.owner_name == ("nina@example.com" if directory else None)
+        if not directory:
+            lookup.assert_not_awaited()
 
     async def test_an_owner_with_no_account_here_is_named_by_their_platform_id(
         self, monkeypatch, mock_db_session
@@ -5717,6 +6057,298 @@ class TestAListingCarriesWhatEachTileDraws:
         assert found[1].thumbnails == {"/out/chart.png": "data:image/webp;base64,AA"}
         # A directory is never fetched as an image.
         assert drawn.await_args.args[2] == ["/out/chart.png"]
+
+
+@pytest.mark.parametrize("retry", [False, True], ids=["after_commit", "retry"])
+@pytest.mark.parametrize(
+    ("runtime", "default_runtime", "refused_runtime", "retry_purge_status", "expected_attaches"),
+    [
+        pytest.param("workbench", "workbench", None, None, ["workbench"], id="matching-default"),
+        pytest.param(
+            "desktop", "workbench", None, None, ["workbench", "desktop"], id="different-runtime"
+        ),
+        pytest.param(
+            "retired", "workbench", None, None, ["workbench", "desktop"], id="no-matching-runtime"
+        ),
+        pytest.param("workbench", "workbench", "workbench", None, ["workbench"], id="default-busy"),
+        pytest.param(
+            "desktop", "workbench", "desktop", None, ["workbench", "desktop"], id="alternate-busy"
+        ),
+        pytest.param(
+            "desktop",
+            "retired",
+            None,
+            None,
+            ["retired", "workbench", "desktop"],
+            id="removed-default",
+        ),
+        pytest.param(
+            "desktop",
+            "workbench",
+            None,
+            204,
+            ["workbench", "desktop", "workbench"],
+            id="incomplete-erasure",
+        ),
+        pytest.param(
+            "desktop",
+            "workbench",
+            None,
+            410,
+            ["workbench", "desktop", "workbench"],
+            id="incomplete-erasure-already-gone",
+        ),
+        pytest.param(
+            "desktop",
+            "workbench",
+            None,
+            404,
+            ["workbench", "desktop", "workbench", "workbench"],
+            id="erased-concurrently",
+        ),
+    ],
+)
+async def test_retained_sandbox_files_are_purged(
+    retry: bool,
+    runtime: str,
+    default_runtime: str,
+    refused_runtime: str | None,
+    retry_purge_status: int | None,
+    expected_attaches: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_session: AsyncMock,
+    tombstones: _Tombstones,
+) -> None:
+    resolved = _resolved(default_runtime=default_runtime)
+    _serve(monkeypatch, resolved)
+    organization_id = uuid4()
+    session_id = "retained-session"
+    scope_key = "sc-retained"
+    attached: list[str] = []
+    deletes: list[str] = []
+    purged = False
+    fail_first_purge = retry_purge_status is not None
+    should_purge = runtime in expected_attaches and refused_runtime is None and not fail_first_purge
+    pending = PendingSandboxDestroy(
+        id=uuid4(),
+        organization_id=organization_id,
+        connection_id=resolved.row.id,
+        ref_id=session_id,
+        scope_key=scope_key,
+        attempts=1,
+        next_attempt_at=datetime.now(UTC) - timedelta(minutes=1),
+    )
+    session_path = f"/sessions/{session_id}"
+
+    def host(request: httpx.Request) -> httpx.Response:
+        nonlocal purged
+        assert request.headers["X-Sandbox-Token"] == resolved.token
+        if request.method == "POST" and request.url.path == "/sessions":
+            body = json.loads(request.content)
+            assert body["session_id"] == session_id
+            assert body["attach"] is True
+            assert body.get("reuse", False) is False
+            assert body["tenant"] == str(organization_id)
+            attached.append(body["runtime"])
+            if body["runtime"] == "retired":
+                return httpx.Response(
+                    400, json={"detail": "Unknown runtime 'retired'. Allowed: desktop, workbench"}
+                )
+            if purged:
+                return httpx.Response(404, json={"detail": "Session not found"})
+            if deletes and not purged:
+                return httpx.Response(
+                    409, json={"detail": "Session erasure is incomplete; retry deletion with purge"}
+                )
+            if body["runtime"] == refused_runtime:
+                return httpx.Response(409, json={"detail": "Session is opening"})
+            if body["runtime"] != runtime:
+                return httpx.Response(409, json={"detail": "Retained session scope does not match"})
+            return httpx.Response(
+                201,
+                json={
+                    "session": {
+                        "session_id": session_id,
+                        "runtime": runtime,
+                        "tenant": str(organization_id),
+                        "alive": True,
+                        "created_at": 0,
+                        "last_activity": 0,
+                        "idle_seconds": 0,
+                    },
+                    "token": "session-token",
+                },
+            )
+        if request.method == "GET" and request.url.path == "/policy":
+            return httpx.Response(
+                200,
+                json={
+                    "default_runtime": "workbench",
+                    "runtimes": [
+                        {"alias": "workbench", "image": "workbench-image"},
+                        {"alias": "desktop", "image": "desktop-image"},
+                    ],
+                },
+            )
+        assert request.method == "DELETE"
+        assert request.url.path == session_path
+        assert request.url.params.get("purge") == "true"
+        deletes.append(request.url.path)
+        if fail_first_purge and len(deletes) == 1:
+            return httpx.Response(
+                503,
+                json={"detail": "Retained session erasure could not be confirmed; retry cleanup"},
+            )
+        purged = True
+        return httpx.Response(retry_purge_status or 204)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(host)) as client:
+        monkeypatch.setattr(sandbox_workspace, "_sandboxd_http", lambda: client)
+        if retry:
+            tombstones.due = [pending]
+            destroyed = await retry_pending_destroys()
+            assert destroyed == int(should_purge)
+            assert tombstones.removed == ([pending.id] if should_purge else [])
+            assert [pid for pid, _, _ in tombstones.postponed] == (
+                [] if should_purge else [pending.id]
+            )
+        else:
+            monkeypatch.setattr(
+                sandbox_workspace.pending_destroy_repo, "add", AsyncMock(return_value=pending)
+            )
+            _conversation_holds(
+                monkeypatch,
+                _row(
+                    organization_id=organization_id,
+                    backend="service",
+                    session_id=session_id,
+                    connection_id=resolved.row.id,
+                    scope_key=scope_key,
+                ),
+            )
+            await SandboxWorkspaceService(mock_db_session).purge_for_conversation(
+                _ctx(organization_id), conversation_id=uuid4()
+            )
+            assert attached == deletes == []
+            await _committed(mock_db_session)
+            assert tombstones.removed == ([pending.id] if should_purge else [])
+        assert purged is should_purge
+        assert deletes == ([session_path] if should_purge or fail_first_purge else [])
+        if fail_first_purge:
+            tombstones.due = [pending]
+            assert await retry_pending_destroys() == 1
+            assert purged
+            assert deletes == [session_path, session_path]
+            assert tombstones.removed == [pending.id]
+    assert attached == expected_attaches
+
+
+@pytest.mark.parametrize("retry", [False, True], ids=["after_commit", "retry"])
+async def test_incomplete_erasure_404_after_sandboxd_restart_reattaches_and_purges(
+    retry: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_session: AsyncMock,
+    tombstones: _Tombstones,
+) -> None:
+    resolved = _resolved(default_runtime="workbench")
+    _serve(monkeypatch, resolved)
+    organization_id = uuid4()
+    session_id = "retained-session"
+    scope_key = "sc-retained"
+    attached: list[str] = []
+    deletes: list[str] = []
+    erasure_fenced = True
+    purged = False
+    pending = PendingSandboxDestroy(
+        id=uuid4(),
+        organization_id=organization_id,
+        connection_id=resolved.row.id,
+        ref_id=session_id,
+        scope_key=scope_key,
+        attempts=1,
+        next_attempt_at=datetime.now(UTC) - timedelta(minutes=1),
+    )
+    session_path = f"/sessions/{session_id}"
+
+    def host(request: httpx.Request) -> httpx.Response:
+        nonlocal erasure_fenced, purged
+        assert request.headers["X-Sandbox-Token"] == resolved.token
+        if request.method == "POST" and request.url.path == "/sessions":
+            body = json.loads(request.content)
+            assert body["tenant"] == str(organization_id)
+            attached.append(body["runtime"])
+            if erasure_fenced:
+                return httpx.Response(
+                    409, json={"detail": "Session erasure is incomplete; retry deletion with purge"}
+                )
+            if body["runtime"] != "desktop":
+                return httpx.Response(409, json={"detail": "Retained session scope does not match"})
+            return httpx.Response(
+                201,
+                json={
+                    "session": {
+                        "session_id": session_id,
+                        "runtime": "desktop",
+                        "tenant": str(organization_id),
+                        "alive": True,
+                        "created_at": 0,
+                        "last_activity": 0,
+                        "idle_seconds": 0,
+                    },
+                    "token": "session-token",
+                },
+            )
+        if request.method == "GET" and request.url.path == "/policy":
+            return httpx.Response(
+                200,
+                json={
+                    "default_runtime": "workbench",
+                    "runtimes": [
+                        {"alias": "workbench", "image": "workbench-image"},
+                        {"alias": "desktop", "image": "desktop-image"},
+                    ],
+                },
+            )
+        assert request.method == "DELETE"
+        assert request.url.path == session_path
+        assert request.url.params.get("purge") == "true"
+        deletes.append(request.url.path)
+        if len(deletes) == 1:
+            # Simulate sandboxd restarting before fallback DELETE: in-memory fence is gone,
+            # DELETE returns 404, but retained workspace files are still on disk.
+            erasure_fenced = False
+            return httpx.Response(404, json={"detail": "Session not found"})
+        purged = True
+        return httpx.Response(204)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(host)) as client:
+        monkeypatch.setattr(sandbox_workspace, "_sandboxd_http", lambda: client)
+        if retry:
+            tombstones.due = [pending]
+            assert await retry_pending_destroys() == 1
+        else:
+            monkeypatch.setattr(
+                sandbox_workspace.pending_destroy_repo, "add", AsyncMock(return_value=pending)
+            )
+            _conversation_holds(
+                monkeypatch,
+                _row(
+                    organization_id=organization_id,
+                    backend="service",
+                    session_id=session_id,
+                    connection_id=resolved.row.id,
+                    scope_key=scope_key,
+                ),
+            )
+            await SandboxWorkspaceService(mock_db_session).purge_for_conversation(
+                _ctx(organization_id), conversation_id=uuid4()
+            )
+            await _committed(mock_db_session)
+    assert purged is True
+    assert tombstones.removed == [pending.id]
+    assert tombstones.postponed == []
+    assert attached == ["workbench", "workbench", "desktop"]
+    assert deletes == [session_path, session_path]
 
 
 class TestADestroyThatFailsIsRetried:

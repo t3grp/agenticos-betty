@@ -62,6 +62,16 @@ def test_ingestion_runs_in_child_processes_and_the_rest_on_the_loop() -> None:
     assert ingest.handlers == "app.worker.handlers:ingest"
 
 
+@pytest.mark.parametrize(("seconds", "timeout"), [(0, None), (600, 600)])
+def test_an_idle_ingest_child_is_stopped_only_where_a_timeout_is_set(
+    seconds: int, timeout: int | None
+) -> None:
+    with patch.object(worker_main.settings, "WORKER_INGEST_IDLE_SECONDS", seconds):
+        ingest = worker_main.executors_for([Pool.INGEST])[Pool.INGEST]
+    assert isinstance(ingest, ChildPool)
+    assert ingest.idle_timeout == timeout
+
+
 def test_by_default_eval_runs_have_a_pool_and_a_capacity_of_their_own() -> None:
     """An eval holds its slot for hours; sharing the agent pool's left API runs waiting."""
     from app.core.config import settings
@@ -117,6 +127,13 @@ def test_the_ingest_handlers_are_exactly_the_ingest_pools_kinds() -> None:
     assert set(handlers.ingest()) <= set(handlers.production())
 
 
+def test_every_kind_a_handler_runs_is_one_the_worker_knows() -> None:
+    """A kind missing from `jobs.TASKS` fails permanently the moment it is claimed."""
+    from app.worker import handlers, jobs
+
+    assert set(handlers.production()) <= set(jobs.TASKS)
+
+
 def test_main_sets_redaction_and_tracing_up_before_it_serves() -> None:
     order: list[str] = []
 
@@ -156,6 +173,12 @@ async def test_serve_connects_what_a_fired_run_publishes_on_and_declares_the_sch
         patch("app.services.browse_plans.connect_in_worker", connected["browse_plans"]),
         patch.object(worker_main, "claim_pooled_engines") as claimed,
         patch.object(worker_main, "get_db_context", lambda: _Session()),
+        # The platform's MCP server reads the deployment's name as it starts.
+        patch("app.services.platform_mcp.get_db_context", lambda: _Session()),
+        patch(
+            "app.services.deployment_settings.deployment_settings_repo.get",
+            new=AsyncMock(return_value=None),
+        ),
         patch.object(worker_main.schedules, "declare", declared),
         patch.object(worker_main, "Worker", return_value=worker) as built,
         patch.object(worker_main, "close_db", new=AsyncMock()) as closed,

@@ -1,10 +1,20 @@
 "use client";
 
+import { PhoneResourceIcon } from "@/components/ui/phone-resource-row";
+import { PhoneResourceDetails, PhoneTableDetails } from "@/components/ui/phone-resource-details";
+
 import type { ReactNode } from "react";
-import { RotateCw, Trash2, Users } from "lucide-react";
+import { Lock, Building2, LogIn, RotateCw, Trash2, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ProviderIcon } from "./provider-icon";
-import { Badge, Button, DataTable, EntityAvatar, type Column } from "@/components/ui";
+import {
+  ActionTooltip,
+  Badge,
+  Button,
+  DataTable,
+  EntityAvatar,
+  type Column,
+} from "@/components/ui";
 import type { Secret, SecretPurpose } from "@/types/secrets";
 import { isChatGPTSignInKind } from "@/types/secrets";
 import type { ConnectedAccount } from "@/types/mirage";
@@ -31,8 +41,31 @@ interface VaultTableProps {
   onShare: (secret: Secret) => void;
   onRotate: (secret: Secret) => void;
   onDelete: (secret: Secret) => void;
+  /** Authorize a Dropbox credential again at Dropbox, in place. */
+  onAuthorizeAgain?: (secret: Secret) => void;
   onReconnectAccount?: (account: ConnectedAccount) => void;
   onDisconnectAccount?: (account: ConnectedAccount) => void;
+}
+
+/** An icon-only row action: named on hover, and by its `aria-label` for everyone else. */
+function RowAction({
+  label,
+  onClick,
+  children,
+  variant = "ghost",
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+  variant?: "ghost" | "destructive-ghost";
+}) {
+  return (
+    <ActionTooltip label={label}>
+      <Button variant={variant} size="icon" aria-label={label} onClick={onClick}>
+        {children}
+      </Button>
+    </ActionTooltip>
+  );
 }
 
 /** Keys and OAuth accounts share one inventory; actions still follow each entry's own authority. */
@@ -46,6 +79,7 @@ export function VaultTable({
   onShare,
   onRotate,
   onDelete,
+  onAuthorizeAgain,
   onReconnectAccount,
   onDisconnectAccount,
 }: VaultTableProps) {
@@ -64,10 +98,20 @@ export function VaultTable({
     ...accounts.map((account) => ({
       kind: "account" as const,
       id: `account:${account.owner}:${account.id}`,
-      name: account.email,
+      name: account.label || account.email,
       account,
     })),
   ];
+  const providerIcon = (row: VaultEntry) => (
+    <ProviderIcon
+      provider={row.kind === "key" ? (row.secret.purpose ?? "custom") : row.account.provider}
+      brand={
+        row.kind === "key"
+          ? purposes.find((p) => p.id === row.secret.purpose)?.icon || undefined
+          : row.account.provider
+      }
+    />
+  );
   const access = (row: VaultEntry) =>
     row.kind === "account"
       ? t(row.account.owner === "personal" ? "visibilityPrivate" : "visibilityOrg")
@@ -96,18 +140,16 @@ export function VaultTable({
       sortValue: (row) => row.name,
       cell: (row) => (
         <div className="flex min-w-0 items-center gap-3">
-          <ProviderIcon
-            provider={row.kind === "key" ? (row.secret.purpose ?? "custom") : row.account.provider}
-            brand={
-              row.kind === "key"
-                ? purposes.find((p) => p.id === row.secret.purpose)?.icon || undefined
-                : "google"
-            }
-          />
+          {providerIcon(row)}
           <div className="min-w-0 space-y-0.5">
             <p title={row.name} className="truncate text-sm font-medium">
               {row.name}
             </p>
+            {row.kind === "account" &&
+              row.account.label &&
+              row.account.label !== row.account.email && (
+                <p className="text-muted-foreground truncate text-xs">{row.account.email}</p>
+              )}
             {row.kind === "key" ? (
               isBrowserSecretKind(row.secret.kind) ? (
                 <BrowserCredentialMetadata metadata={row.secret.browser} />
@@ -127,17 +169,18 @@ export function VaultTable({
             ) : (
               <p
                 className={
-                  row.account.needs_reconnect
+                  row.account.needs_reconnect || row.account.polling_failed
                     ? "text-destructive text-xs"
                     : "text-muted-foreground text-xs"
                 }
               >
                 {row.account.needs_reconnect
                   ? ta("needsReconnect")
-                  : ta("scopes", { count: row.account.scopes.length })}
+                  : row.account.polling_failed
+                    ? ta("pollingFailed")
+                    : ta("scopes", { count: row.account.scopes.length })}
               </p>
             )}
-            <span className="text-muted-foreground text-xs sm:hidden">{access(row)}</span>
           </div>
         </div>
       ),
@@ -149,7 +192,7 @@ export function VaultTable({
       cell: (row) => (
         <span className="text-muted-foreground text-sm">
           {row.kind === "account"
-            ? t("googleAccount")
+            ? ta(`setup.provider.${row.account.provider}`)
             : isBrowserSecretKind(row.secret.kind)
               ? tb(row.secret.kind === "browser_login" ? "login" : "profile")
               : !row.secret.purpose || row.secret.purpose === "custom"
@@ -195,7 +238,8 @@ export function VaultTable({
       sortable: true,
       sortValue: (row) => (row.kind === "key" ? (row.secret.created_by_email ?? null) : null),
       cell: (row) =>
-        row.kind === "account" ? (
+        row.kind === "account" ||
+        (!row.secret.created_by_user_id && !row.secret.created_by_email) ? (
           <span className="text-muted-foreground text-xs" aria-label={t("notRecorded")}>
             —
           </span>
@@ -243,10 +287,8 @@ export function VaultTable({
               <div className="flex justify-end gap-1">
                 {canManageKey(row.secret) && (
                   <>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={
+                    <RowAction
+                      label={
                         isBrowserSecretKind(row.secret.kind)
                           ? tb("manageBrowserUse", { name: row.name })
                           : t("manageAccessTo", { name: row.name })
@@ -254,12 +296,20 @@ export function VaultTable({
                       onClick={() => onShare(row.secret)}
                     >
                       <Users className="size-4" />
-                    </Button>
+                    </RowAction>
+                    {row.secret.kind === "dropbox_app" &&
+                      row.secret.can_rotate !== false &&
+                      onAuthorizeAgain && (
+                        <RowAction
+                          label={t("dropboxAuthorizeAgainNamed", { name: row.name })}
+                          onClick={() => onAuthorizeAgain(row.secret)}
+                        >
+                          <LogIn className="size-4" />
+                        </RowAction>
+                      )}
                     {row.secret.can_rotate !== false && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={t(
+                      <RowAction
+                        label={t(
                           isChatGPTSignInKind(row.secret.kind)
                             ? "chatgptReconnectNamed"
                             : "rotateNamed",
@@ -268,41 +318,37 @@ export function VaultTable({
                         onClick={() => onRotate(row.secret)}
                       >
                         <RotateCw className="size-4" />
-                      </Button>
+                      </RowAction>
                     )}
                   </>
                 )}
-                <Button
+                <RowAction
                   variant="destructive-ghost"
-                  size="icon"
-                  aria-label={tc("deleteNamed", { name: row.name })}
+                  label={tc("deleteNamed", { name: row.name })}
                   onClick={() => onDelete(row.secret)}
                 >
                   <Trash2 className="size-4" />
-                </Button>
+                </RowAction>
               </div>
             )
           : canManageAccount?.(row.account) && (
               <div className="flex justify-end gap-1">
-                {row.account.needs_reconnect && onReconnectAccount && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={ta("reconnectNamed", { email: row.account.email })}
-                    onClick={() => onReconnectAccount(row.account)}
-                  >
-                    <RotateCw className="size-4" />
-                  </Button>
-                )}
+                {(row.account.needs_reconnect || row.account.polling_failed) &&
+                  onReconnectAccount && (
+                    <RowAction
+                      label={ta("reconnectNamed", { email: row.account.email })}
+                      onClick={() => onReconnectAccount(row.account)}
+                    >
+                      <RotateCw className="size-4" />
+                    </RowAction>
+                  )}
                 {onDisconnectAccount && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={ta("disconnect", { email: row.account.email })}
+                  <RowAction
+                    label={ta("disconnect", { email: row.account.email })}
                     onClick={() => onDisconnectAccount(row.account)}
                   >
                     <Trash2 className="size-4" />
-                  </Button>
+                  </RowAction>
                 )}
               </div>
             ),
@@ -314,6 +360,57 @@ export function VaultTable({
       clientPagination
       fillHeight
       columns={columns}
+      phoneRow={(row) => (
+        <PhoneResourceDetails
+          name={row.name}
+          // The fork's row actions were visible on a phone before upstream's
+          // details sheet; managing browser use stays a swipe shortcut on the
+          // row itself, not only inside the sheet.
+          actions={
+            row.kind === "key" &&
+            isBrowserSecretKind(row.secret.kind) &&
+            canManageKey(row.secret) ? (
+              <RowAction
+                label={tb("manageBrowserUse", { name: row.name })}
+                onClick={() => onShare(row.secret)}
+              >
+                <Users className="size-4" />
+              </RowAction>
+            ) : undefined
+          }
+          avatar={<PhoneResourceIcon>{providerIcon(row)}</PhoneResourceIcon>}
+          access={{
+            label: access(row),
+            icon:
+              row.kind === "account"
+                ? row.account.owner === "personal"
+                  ? Lock
+                  : Building2
+                : row.secret.visibility === "private"
+                  ? Lock
+                  : row.secret.visibility === "team"
+                    ? Users
+                    : Building2,
+          }}
+          subtitle={
+            row.kind === "key"
+              ? // Browser credentials never render a hint (see the name cell):
+                // the phone summary shows where the login is allowed instead.
+                isBrowserSecretKind(row.secret.kind)
+                ? row.secret.browser?.allowed_origins.join(", ") || undefined
+                : `····${row.secret.hint}`
+              : row.account.needs_reconnect
+                ? ta("needsReconnect")
+                : row.account.polling_failed
+                  ? ta("pollingFailed")
+                  : row.account.label && row.account.label !== row.account.email
+                    ? row.account.email
+                    : undefined
+          }
+        >
+          <PhoneTableDetails row={row} columns={columns} />
+        </PhoneResourceDetails>
+      )}
       rows={rows}
       loading={loading}
       empty={empty}

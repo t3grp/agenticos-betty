@@ -14,7 +14,7 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -82,6 +82,28 @@ class ChannelBot(Base, TimestampMixin):
     # The token Mattermost gives a slash command when it is created, which every
     # `/agent` request carries (#2084). Sealed like the rest; Mattermost bots only.
     command_token_encrypted: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    # A WhatsApp bot's Cloud API registration (#2076): the business phone number
+    # it answers on and the WhatsApp Business Account that owns it. Identifiers,
+    # not credentials - the System User access token is `token_encrypted` and the
+    # Meta app secret every webhook is signed with is `webhook_secret_encrypted`.
+    # The verify token answers Meta's one-off subscription handshake; it is sealed
+    # like the rest, at `secret_key_version`. NULL on other platforms.
+    whatsapp_phone_number_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    whatsapp_account_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    whatsapp_verify_token_encrypted: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    # The utility template a WhatsApp bot answers in once the customer's 24-hour
+    # window has closed: `{name, language, body[, button]}` (`whatsapp_templates.to_stored`).
+    # Read back through `stored_template`, so a malformed value reads as none.
+    whatsapp_late_template: Mapped[dict[str, str] | None] = mapped_column(JSONB, nullable=True)
+    # A Feishu / Lark bot's self-built app: which edition it is registered in (`cn`
+    # is open.feishu.cn, `intl` is open.larksuite.com) and its App ID and tenant key. Identifiers,
+    # not credentials - the App Secret and Verification Token are sealed together in
+    # `token_encrypted` and the Encrypt Key is `webhook_secret_encrypted`. A bot
+    # never moves between editions or apps: a different one is a new bot. NULL on
+    # other platforms, which `ck_channel_bot_feishu_config` holds.
+    feishu_region: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    feishu_app_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    feishu_tenant_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # The emoji the bot reacts to a question with the moment it arrives (#2084),
     # by the platform's own name for it - `eyes`. Null reacts with nothing.
@@ -170,6 +192,12 @@ class ChannelBot(Base, TimestampMixin):
             "speech_to_text_secret_id IS NULL OR speech_to_text_provider IS NOT NULL",
             name="ck_channel_bot_speech_key_needs_pair",
         ),
+        CheckConstraint(
+            "(platform = 'feishu' AND feishu_region IS NOT NULL "
+            "AND feishu_region IN ('cn', 'intl') AND feishu_app_id IS NOT NULL AND feishu_tenant_key IS NOT NULL) "
+            "OR (platform <> 'feishu' AND feishu_region IS NULL AND feishu_app_id IS NULL AND feishu_tenant_key IS NULL)",
+            name="ck_channel_bot_feishu_config",
+        ),
     )
 
     @property
@@ -186,6 +214,11 @@ class ChannelBot(Base, TimestampMixin):
     def has_command_token(self) -> bool:
         """Whether `/agent` requests can be verified - never the token itself."""
         return self.command_token_encrypted is not None
+
+    @property
+    def has_whatsapp_verify_token(self) -> bool:
+        """Whether Meta's subscription handshake can be answered - never the token."""
+        return self.whatsapp_verify_token_encrypted is not None
 
     @property
     def has_slack_app_token(self) -> bool:
