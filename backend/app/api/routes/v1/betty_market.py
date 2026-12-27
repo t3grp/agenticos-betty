@@ -5,10 +5,9 @@ from typing import Any
 from fastapi import APIRouter, Response
 
 from app.api.deps import Auth, VirtualTableSvc
-from app.api.public_api import PUBLIC
 from app.api.routes.v1._betty_market import BettyMarketRead, read_ddss_market
 
-router = APIRouter(dependencies=[PUBLIC])
+router = APIRouter()
 
 
 @router.get("/ddss-sea", response_model=BettyMarketRead)

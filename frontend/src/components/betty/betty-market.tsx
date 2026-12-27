@@ -73,15 +73,11 @@ export function BettyMarket({
     <section className="min-w-0 space-y-6">
       <header>
         <h1 className="text-2xl font-semibold">{t("ddssTitle")}</h1>
-        {query.data.snapshot && (
-          <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
-            {t("ddssSnapshot", { date: query.data.snapshot })}
-          </p>
-        ) : (
-          <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
-            {t("ddssSnapshotUnavailable")}
-          </p>
-        )}
+        <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
+          {query.data.snapshot
+            ? t("ddssSnapshot", { date: query.data.snapshot })
+            : t("ddssSnapshotUnavailable")}
+        </p>
       </header>
       <div className="flex gap-2 overflow-x-auto pb-2">
         {DDSS_TABS.map((tab) => (
