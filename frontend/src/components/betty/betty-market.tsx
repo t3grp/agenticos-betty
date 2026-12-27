@@ -102,21 +102,21 @@ export function BettyMarket({
         {t("ddssBreakdownsDeferred")}
       </p>
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        {DDSS_PANELS.filter(
-          (panel) => panel.id === "totals" && panel.tabs.includes(active),
-        ).map((panel) => (
-          <BettyMarketPanel
-            key={panel.id}
-            panel={{
-              ...panel,
-              metrics: panel.metrics.filter((metric) => metric.field === "demand_roles"),
-            }}
-            withheld={
-              panel.imported !== false && !isReleasedBettySlice("agg_ddss_native", panel.slice)
-            }
-            rows={query.data.slices[panel.slice] ?? []}
-          />
-        ))}
+        {DDSS_PANELS.filter((panel) => panel.id === "totals" && panel.tabs.includes(active)).map(
+          (panel) => (
+            <BettyMarketPanel
+              key={panel.id}
+              panel={{
+                ...panel,
+                metrics: panel.metrics.filter((metric) => metric.field === "demand_roles"),
+              }}
+              withheld={
+                panel.imported !== false && !isReleasedBettySlice("agg_ddss_native", panel.slice)
+              }
+              rows={query.data.slices[panel.slice] ?? []}
+            />
+          ),
+        )}
       </div>
       {children}
       <p className="text-xs text-[var(--betty-text-muted)]">{t("ddssExcluded")}</p>
