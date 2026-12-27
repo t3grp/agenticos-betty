@@ -390,7 +390,10 @@ function PlanComparison({
                       : t("months", { value: scenario.leadTimeMonths })
                   }
                 />
-                <Assumption label={t("internalMoves")} value={value(scenario.transferredEmployees)} />
+                <Assumption
+                  label={t("internalMoves")}
+                  value={value(scenario.transferredEmployees)}
+                />
               </dl>
               <p className="text-xs text-[var(--betty-text-muted)]">
                 {scenario.countsWithheld

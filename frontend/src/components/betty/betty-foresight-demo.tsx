@@ -108,11 +108,7 @@ export function BettyForesightDemo() {
           ))}
         </div>
       </section>
-      <BettyForesightPanels
-        scenarios={scenarios}
-        selectedPlan={plan}
-        onPlanChange={setPlan}
-      />
+      <BettyForesightPanels scenarios={scenarios} selectedPlan={plan} onPlanChange={setPlan} />
       <BettyForesightActions
         actions={actions}
         setActions={setActions}
