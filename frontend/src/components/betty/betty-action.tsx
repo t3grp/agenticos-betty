@@ -4,13 +4,7 @@ import { LEVERS } from "@/lib/betty/planning";
 import { approvedInputsStatus } from "@/lib/betty/future-action";
 import { BettyFutureAction } from "./betty-future-action";
 
-/**
- * Action planning — scenarios + recommended interventions (source
- * `action-planning.tsx`, 5 tabs). Interventions-by-level aggregates exist for
- * SG only; the approved-inputs pipeline below the panels is pending — the
- * source loader (`fetchApprovedCountryPlanningInputs`) has no Tables producer
- * — and there is no action-registry execution in BettyOS.
- */
+/** Action planning: readiness, watchlist, owners, interventions and the workforce shape. */
 export function BettyAction() {
   return (
     <BettyFutureAction moduleId="action">

@@ -98,6 +98,7 @@ def production() -> Handlers:
         network_tasks,
         notification_tasks,
         portability_tasks,
+        presence_tasks,
         proactive_tasks,
         rag_tasks,
         report_tasks,
@@ -105,6 +106,9 @@ def production() -> Handlers:
         run_tasks,
         session_tasks,
         skill_check_tasks,
+        skill_github_tasks,
+        table_fill_tasks,
+        table_import_tasks,
         task_tasks,
         teardown_tasks,
         trigger_tasks,
@@ -141,6 +145,9 @@ def production() -> Handlers:
                 _each_tick(event_source_tasks.cleanup_source_deliveries),
             ),
             Handler(jobs.WAKE_TASK, task_tasks.wake_task),
+            Handler(jobs.SEND_ROOM_POST, room_tasks.send_room_post),
+            Handler(jobs.TELL_ROOM, room_tasks.tell_room),
+            Handler(jobs.END_ABANDONED_CALLS, _each_tick(room_tasks.end_abandoned_calls)),
             Handler(jobs.DELIVER_ROUTINE_ANSWER, trigger_tasks.deliver_routine_answer),
             Handler(
                 jobs.PROVISION_CONVERSATION_ENVIRONMENT,
@@ -159,6 +166,9 @@ def production() -> Handlers:
                 _each_tick(conversation_environment_tasks.sweep_environments),
             ),
             Handler(jobs.RUN_AGENT, run_tasks.run_agent),
+            Handler(jobs.FILL_COLUMN, table_fill_tasks.fill_column),
+            Handler(jobs.IMPORT_TABLE_FILE, table_import_tasks.import_table_file),
+            Handler(jobs.SWEEP_TABLE_IMPORTS, _each_tick(table_import_tasks.sweep_table_imports)),
             Handler(jobs.CONTINUE_WEB_CHAT, run_tasks.continue_web_chat),
             Handler(jobs.NOTIFY_WEB_CHAT_COMPLETION, run_tasks.notify_web_chat_completion),
             Handler(jobs.REVERT_CODING_TASK, coding_tasks.revert_coding_task),
@@ -183,6 +193,8 @@ def production() -> Handlers:
             ),
             Handler(jobs.ADVANCE_SKILL_CHECK, skill_check_tasks.advance_skill_check),
             Handler(jobs.SWEEP_SKILL_CHECKS, _each_tick(skill_check_tasks.sweep_skill_checks)),
+            Handler(jobs.SWEEP_GITHUB_SKILLS, _each_tick(skill_github_tasks.sweep_github_skills)),
+            Handler(jobs.CHECK_GITHUB_SKILLS, skill_github_tasks.check_github_skills),
             Handler(jobs.CLASSIFY_GAPS, knowledge_gap_tasks.classify_knowledge_gaps),
             Handler(jobs.DRAFT_TOPIC, knowledge_gap_tasks.draft_knowledge_gap),
             Handler(jobs.GENERATE_CASES, case_generation_tasks.generate_cases),
@@ -198,6 +210,7 @@ def production() -> Handlers:
             ),
             Handler(jobs.WORKFLOW_DISPATCH_NODE, workflow_tasks.dispatch_node),
             Handler(jobs.THINK_FOR_PERSON, proactive_tasks.think_for_person),
+            Handler(jobs.LOOK_AT_OVERVIEW, proactive_tasks.look_at_overview),
             Handler(jobs.LOOK_THROUGH_WATCH, proactive_tasks.look_through_watch),
             Handler(jobs.BRIEF_PERSON, proactive_tasks.brief_person),
             Handler(jobs.INSTALL_ROLE_PACK, proactive_tasks.install_role_pack),
@@ -217,6 +230,7 @@ def production() -> Handlers:
                 jobs.SWEEP_SANDBOX_OPERATIONS, _each_tick(trigger_tasks.sweep_sandbox_operations)
             ),
             Handler(jobs.SWEEP_MCP_CONNECTIONS, _each_tick(mcp_tasks.sweep_mcp_connections)),
+            Handler(jobs.READ_CALENDAR_PRESENCE, _each_tick(presence_tasks.read_calendar_presence)),
             Handler(jobs.SYNC_DISCORD_ROLES, _each_tick(channel_tasks.sync_discord_roles)),
             Handler(jobs.EXPIRE_APPROVALS, _each_tick(approval_tasks.expire_approvals)),
             Handler(jobs.WHATSAPP_NUDGES, _each_tick(channel_tasks.send_whatsapp_nudges)),
@@ -229,6 +243,7 @@ def production() -> Handlers:
                 jobs.SWEEP_TEARDOWN_RESERVATIONS,
                 _each_tick(teardown_tasks.sweep_teardown_reservations),
             ),
+            Handler(jobs.SWEEP_PAGE_UPLOADS, _each_tick(teardown_tasks.sweep_page_uploads)),
             Handler(jobs.SWEEP_RAG_SCRATCH, _each_tick(teardown_tasks.sweep_rag_scratch)),
             Handler(jobs.APPLY_RETENTION, _each_tick(rag_tasks.apply_retention)),
             Handler(jobs.SWEEP_NOTIFICATIONS, _each_tick(notification_tasks.sweep_notifications)),
@@ -239,6 +254,10 @@ def production() -> Handlers:
             Handler(jobs.SWEEP_WEBHOOK_RECEIPTS, _each_tick(sweep_webhook_receipts)),
             Handler(jobs.CONSOLIDATE_MEMORY, _each_tick(memory_tasks.consolidate_memory)),
             Handler(jobs.EXTRACT_MEMORY, memory_tasks.extract_memory),
+            Handler(jobs.LEARN_FROM_CORRECTION, memory_tasks.learn_from_correction),
+            Handler(jobs.DELIVER_MEMORY_INBOX, memory_tasks.notify_memory_change),
+            Handler(jobs.SHADOW_MEMORY_INBOX, memory_tasks.shadow_memory_change),
+            Handler(jobs.BACKFILL_MEMORY_OBJECTS, memory_tasks.backfill_memory_objects),
             Handler(jobs.DIAL_PHONE, voice_tasks.dial_phone),
             Handler(jobs.END_PHONE, voice_tasks.end_phone),
             Handler(jobs.REAP_VOICE_CALLS, _each_tick(voice_tasks.reap_voice_calls)),
@@ -269,6 +288,7 @@ def production() -> Handlers:
             Handler(jobs.CHANNEL_OBSERVATION_SWEEP, channel_observation_tasks.sweep_channels),
             Handler(jobs.ANALYZE_CHANNEL, channel_observation_tasks.analyze_channel),
             Handler(jobs.WATCH_SWEEP, proactive_tasks.watch_sweep),
+            Handler(jobs.OVERVIEW_SWEEP, proactive_tasks.overview_sweep),
             Handler(jobs.WEEKLY_USAGE_REPORT, report_tasks.weekly_usage_report),
             Handler(jobs.MONTHLY_USAGE_REPORT, report_tasks.monthly_usage_report),
             Handler(jobs.FAILURE_LEDGER_DIGEST, failure_learning_tasks.failure_ledger_digest),
@@ -306,6 +326,7 @@ def _settlers() -> dict[str, Settler]:
         rag_tasks,
         room_tasks,
         run_tasks,
+        table_fill_tasks,
     )
 
     return {
@@ -362,6 +383,7 @@ def _settlers() -> dict[str, Settler]:
             jobs.COLLECT_APP_TASK_RUN, app_task_tasks.settle_lost_collect
         ),
         jobs.RUN_AGENT.kind: _settler(jobs.RUN_AGENT, run_tasks.settle_lost_run),
+        jobs.FILL_COLUMN.kind: _settler(jobs.FILL_COLUMN, table_fill_tasks.settle_lost_fill),
     }
 
 

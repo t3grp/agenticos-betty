@@ -330,6 +330,26 @@ describe("the tool approval dialog", () => {
     expect(screen.getByText(/needs a permission you do not hold/)).toBeVisible();
   });
 
+  it("names the one person a call waits for, to somebody else who reads it in a room", () => {
+    held.permissions = [];
+
+    mount([
+      action("a-1", {
+        tool_name: "agenticos_publish_agent",
+        always_asks: true,
+        platform_call: true,
+        may_decide: false,
+        may_approve: false,
+        waits_for: { user_id: "u-1", name: "Ada", has_avatar: false, avatar_color: null },
+      }),
+    ]);
+
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(screen.getByText("Waiting for Ada to answer this.")).toBeVisible();
+    expect(screen.queryByText(/needs a permission you do not hold/)).toBeNull();
+  });
+
   it("still shows what the run is waiting for, to somebody who cannot decide", () => {
     // A panel that goes quiet leaves a stopped conversation unexplained.
     held.permissions = [];
@@ -369,6 +389,29 @@ describe("the tool approval dialog", () => {
     // Arguments that are not a draft are asked about as any call is.
     expect(screen.getByText("Allow Create agent draft in AgenticOS?")).toBeVisible();
   });
+});
+
+it("shows an operator's plan as its steps, with what the server says it covers (#3904)", () => {
+  const step = { kind: "routine", name: "Digest", operation: "new" };
+  mount([
+    action("a-1", {
+      tool_name: "agenticos_propose_plan",
+      args: {
+        plan: {
+          title: "Vendor review",
+          steps: [
+            { ...step, tool: "create_routine", arguments: { prompt: "d" } },
+            { ...step, name: "Scout", tool: "publish_agent", arguments: { agent_id: "a" } },
+          ],
+        },
+      },
+      context: { title: "Vendor review", steps: "2", covered_count: "1", covered: "1" },
+    }),
+  ]);
+
+  expect(screen.getByText("1 of 2 steps then run without asking again")).toBeVisible();
+  expect(screen.getByText("Vendor review")).toBeVisible();
+  expect(screen.getByText("Asks again when it runs")).toBeVisible();
 });
 
 it("keeps platform approvals compact while showing the task title", () => {

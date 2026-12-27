@@ -1,5 +1,5 @@
 ---
-source_sha: "95f4a9123a2e"
+source_sha: "633f04ab94f4"
 title: "Lagunas de conocimiento"
 description: "Las lagunas de conocimiento muestran las preguntas para las que un agent no encontró nada relevante en su base de conocimiento, o respondió sin saber, agrupadas por tema, para saber qué documento falta."
 ---
@@ -49,6 +49,8 @@ solo para preguntas que hicieron personas: una búsqueda a través de
 una búsqueda de un run de eval y una de la prueba de un borrador en el builder no
 se registran. Se guardan los primeros 1.000
 caracteres de una consulta.
+
+Los lectores de la base de conocimiento pueden no pertenecer a la sala. Por eso, los informes de lagunas excluyen las búsquedas y conversaciones de las salas y las respuestas de evaluaciones basadas en casos copiados de ellas.
 
 ## Respuestas y comentarios { #answers-and-comments }
 
@@ -102,7 +104,7 @@ comentario. Una revisión se detiene en un run que termina sin respuesta, como
 uno que deniega un presupuesto agotado, y conserva lo que leyó.
 
 Cada base de conocimiento tiene una sola revisión a la vez, como un job en
-segundo plano en Admin → Background jobs: un worker que se detiene durante ella
+segundo plano en Admin → System → Background jobs: un worker que se detiene durante ella
 deja el job terminado ahí, nunca perdido sin rastro, y lo que la revisión leyó
 queda leído.
 

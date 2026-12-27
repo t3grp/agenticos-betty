@@ -19,7 +19,8 @@ class ContentGate(enum.Enum):
     """How a reader's *current* standing re-gates a row at read time (Decision 7).
 
     `NONE` needs no recheck beyond the tenant/recipient scoping every row gets.
-    `DEGRADE` is `approval_requested`'s own shape - the row is always returned,
+    `DEGRADE` applies to `approval_requested` after room and project checks.
+    An eligible recipient sees the notification,
     but its `context_url` is withheld from a reader who no longer holds
     `approvals:decide`, the same "here is the fact, without the link only a
     decider can use" the existing approval email already sends a non-decider.
@@ -39,9 +40,11 @@ class ContentGate(enum.Enum):
     ANNOUNCEMENT_AUDIENCE = "announcement_audience"
     ARTIFACTS_VIEW = "artifacts_view"
     WORKFLOWS_VIEW = "workflows_view"
+    SHARED_MEMORY = "shared_memory"
     SHARED_CONVERSATION = "shared_conversation"
     CHANNELS_MANAGE = "channels_manage"
     MEMBERS_MANAGE = "members_manage"
+    TABLES_VIEW = "tables_view"
     IMPROVEMENT_CRITERIA = "improvement_criteria"
 
 
@@ -86,6 +89,10 @@ CONTENT_GATE: dict[NotificationEventType, ContentGate] = {
     # Names who reported what kind of message, never the message: only someone who may
     # still decide reports is shown the row.
     NotificationEventType.CONTENT_REPORTED: ContentGate.MEMBERS_MANAGE,
+    # Names a table and a column, never a cell: only someone who may still open the
+    # table is shown the row.
+    NotificationEventType.TABLE_CELLS_REVIEW: ContentGate.TABLES_VIEW,
+    NotificationEventType.MEMORY_DEADLINE_CHANGE: ContentGate.SHARED_MEMORY,
 }
 
 # `security_event`, `configuration_changed` and `background_task_paused` bypass

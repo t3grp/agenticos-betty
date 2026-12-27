@@ -1,90 +1,60 @@
 import { render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactElement } from "react";
+import { expect, it } from "vitest";
 
-import { GATED_ISSUE_URL, type AggregateTable } from "@/lib/betty/native-aggregate";
+import type { AggregateCell, AggregateTable } from "@/lib/betty/native-aggregate";
+import messages from "../../../messages/en.json";
 
-import {
-  AggregatePanel,
-  AggregateTableView,
-  CellText,
-  GatedNotice,
-  MetricCard,
-  PanelStatusBadge,
-} from "./betty-aggregate-parts";
+import { AggregatePanel, AggregateTableView, CellText } from "./betty-aggregate-parts";
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+const show = (node: ReactElement) =>
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Singapore">
+      {node}
+    </NextIntlClientProvider>,
+  );
 
 const table: AggregateTable = {
-  columns: ["level", "headcount"],
+  columns: ["family", "sourceFiles"],
   rows: [
-    { label: "MD", cells: [{ kind: "value", text: "7" }] },
-    { label: "Analyst", cells: [{ kind: "withheld" }] },
+    { label: "alpha", cells: [{ kind: "value", text: "7" }] },
+    { label: "beta", cells: [{ kind: "withheld" }] },
   ],
 };
 
-it("shows a status badge with its catalog key", () => {
-  render(<PanelStatusBadge status="partial" />);
-  expect(screen.getByText("status.partial")).toBeTruthy();
-});
-
-it("renders a panel title, its status, and a reason only when one is given", () => {
-  const { rerender } = render(
-    <AggregatePanel title="panels.chapter.governance" status="ported" reason={null}>
+it("marks a panel whose figures cover every country", () => {
+  show(
+    <AggregatePanel title="Quality" allCountries>
       <p>body</p>
     </AggregatePanel>,
   );
-  expect(screen.getByRole("heading", { name: "panels.chapter.governance" })).toBeTruthy();
-  expect(screen.getByText("body")).toBeTruthy();
-  expect(screen.queryByText(/^reason\./)).toBeNull();
-  rerender(
-    <AggregatePanel title="panels.hero.readiness" status="gap" reason="producer">
-      <p>body</p>
-    </AggregatePanel>,
-  );
-  expect(screen.getByText("reason.producer")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /^Quality\s*All countries$/ })).toBeInTheDocument();
+  expect(screen.getByText("body")).toBeInTheDocument();
 });
 
-it("links a held view to the parity decision that gates it", () => {
-  render(<GatedNotice />);
-  const link = screen.getByRole("link", { name: "gated.link" });
-  expect(link.getAttribute("href")).toBe(GATED_ISSUE_URL);
-  expect(link.getAttribute("rel")).toContain("noreferrer");
-});
-
-it("shows each cell kind as its text, catalog entry, or withheld and not-recorded marker", () => {
-  const { container } = render(
-    <>
-      <CellText cell={{ kind: "value", text: "12" }} />
-      <CellText cell={{ kind: "key", key: "warn" }} />
-      <CellText cell={{ kind: "withheld" }} />
-      <CellText cell={{ kind: "notRecorded" }} />
-    </>,
-  );
-  expect(container.textContent).toBe("12status.warnwithheldnotRecorded");
-});
-
-it("renders a metric value only when the metric has a cell", () => {
-  const { rerender } = render(
-    <MetricCard title="panels.hero.readiness" status="gap" reason="producer" cell={null} />,
-  );
-  expect(screen.queryByText(/^\d/)).toBeNull();
-  rerender(
-    <MetricCard
-      title="panels.hero.includedWorkforce"
-      status="ported"
-      reason={null}
-      cell={{ kind: "value", text: "6" }}
-    />,
-  );
-  expect(screen.getByText("6")).toBeTruthy();
+it.each<[string, AggregateCell, string]>([
+  ["a value", { kind: "value", text: "12" }, "12"],
+  ["a catalog key", { kind: "key", key: "warn" }, "Warning"],
+  ["a withheld count", { kind: "withheld" }, "Withheld"],
+  ["a missing date", { kind: "notRecorded" }, "Not recorded"],
+  ["a date", { kind: "date", iso: "2026-11-01" }, "Nov 1, 2026"],
+  [
+    "a timestamp with its time",
+    { kind: "date", iso: "2026-11-01T20:30:00Z" },
+    "Nov 1, 2026, 8:30 PM",
+  ],
+  ["text that is no date", { kind: "date", iso: "unknown" }, "unknown"],
+])("shows %s", (_name, cell, text) => {
+  const { container } = show(<CellText cell={cell} />);
+  expect(container.textContent).toContain(text);
 });
 
 it("renders a table with translated column headers, row labels, and cells", () => {
-  render(<AggregateTableView table={table} caption="panels.chapter.headcountMix" />);
-  expect(screen.getByRole("table", { name: "panels.chapter.headcountMix" })).toBeTruthy();
-  expect(screen.getByRole("columnheader", { name: "columns.level" })).toBeTruthy();
-  expect(screen.getByRole("columnheader", { name: "columns.headcount" })).toBeTruthy();
-  expect(screen.getByRole("rowheader", { name: "MD" })).toBeTruthy();
-  expect(screen.getByText("7")).toBeTruthy();
-  expect(screen.getByText("withheld")).toBeTruthy();
+  show(<AggregateTableView table={table} caption="Files" />);
+  expect(screen.getByRole("table", { name: "Files" })).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "Source family" })).toBeInTheDocument();
+  expect(screen.getByRole("rowheader", { name: "alpha" })).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "7" })).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "Withheld" })).toBeInTheDocument();
 });

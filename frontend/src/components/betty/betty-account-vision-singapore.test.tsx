@@ -16,7 +16,6 @@ import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
 const copy = messages.betty.accountVisionSingapore.snapshot;
 const demand = messages.betty.accountVisionSingapore.demand;
 const positioning = messages.betty.accountVisionSingapore.positioning;
-const gated = messages.betty.accountVision.figures.gated;
 const SNAPSHOT = "betty-account-vision-singapore-snapshot";
 const DEMAND = "betty-account-vision-singapore-demand";
 const POSITIONING = "betty-account-vision-singapore-positioning";
@@ -106,7 +105,7 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
     renderView({ mode: "rows", rows });
     const section = screen.getByTestId(SNAPSHOT);
     const h2 = within(section).getByRole("heading", { level: 2, name: copy.heading });
-    expect(h2.textContent).toBe(copy.heading);
+    expect(h2.textContent).toContain(copy.heading);
   });
 
   it.each([copy.table.clusters.hps, copy.table.clusters.big, copy.table.clusters.mnc])(
@@ -120,9 +119,9 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
 
   it("renders the client asks and the bolded lead of each ask", () => {
     renderView({ mode: "rows", rows });
-    const section = screen.getByTestId(SNAPSHOT);
-    expect(within(section).getByText(rows.snapshot.asks.hps.lead).tagName).toBe("STRONG");
-    expect(within(section).getByText(rows.snapshot.asks.mnc.lead).tagName).toBe("STRONG");
+    const table = screen.getByRole("table", { name: copy.table.title });
+    expect(within(table).getByText(rows.snapshot.asks.hps.lead).tagName).toBe("STRONG");
+    expect(within(table).getByText(rows.snapshot.asks.mnc.lead).tagName).toBe("STRONG");
   });
 
   it.each([
@@ -140,7 +139,7 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
     renderView({ mode: "rows", rows });
     const section = screen.getByTestId(DEMAND);
     const h2 = within(section).getByRole("heading", { level: 2, name: demand.title });
-    expect(h2.textContent).toBe(demand.title);
+    expect(h2.textContent).toContain(demand.title);
   });
 
   it.each(rowNames)("renders the %s row label", (name) => {
@@ -155,7 +154,8 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
   it("tags the four aspirational skill families", () => {
     renderView({ mode: "rows", rows });
     const section = screen.getByTestId(DEMAND);
-    expect(within(section).getAllByText(demand.families.aspirational)).toHaveLength(4);
+    const table = within(section).getByRole("table", { name: demand.families.title });
+    expect(within(table).getAllByText(demand.families.aspirational)).toHaveLength(4);
   });
 
   it("keeps quantities out of the demand cells", () => {
@@ -167,24 +167,36 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
     expect(cells.filter((text) => /\d/.test(text))).toEqual([]);
   });
 
-  it("notes the gated figures in all three panels", () => {
+  it("reads coverage with clusters down and capabilities across", () => {
     renderView({ mode: "rows", rows });
-    expect(screen.getAllByText(gated)).toHaveLength(3);
+    const table = screen.getByRole("table", { name: copy.coverage.heading });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .slice(1)
+        .map((th) => th.textContent),
+    ).toEqual(Object.values(copy.coverage.rows));
+    expect(
+      within(table)
+        .getAllByRole("rowheader")
+        .map((th) => th.textContent),
+    ).toEqual(Object.values(copy.table.clusters));
   });
 
   it("renders the positioning heading as an h2", () => {
     renderView({ mode: "rows", rows });
     const section = screen.getByTestId(POSITIONING);
     const h2 = within(section).getByRole("heading", { level: 2, name: positioning.title });
-    expect(h2.textContent).toBe(positioning.title);
+    expect(h2.textContent).toContain(positioning.title);
   });
 
   it("renders the 14 rivals rows, with their named firms", () => {
     renderView({ mode: "rows", rows });
     const section = screen.getByTestId(POSITIONING);
     expect(within(section).getAllByRole("rowheader")).toHaveLength(14);
-    expect(within(section).getByText("Singapore Power")).toBeTruthy();
-    expect(within(section).getByText("Deloitte, McKinsey, BCG")).toBeTruthy();
+    const [first] = rows.positioning.rivals;
+    const cells = within(section).getByRole("rowheader", { name: first!.account }).closest("tr");
+    expect(cells?.textContent).toContain(first!.advisory ?? first!.globalIt);
   });
 
   it.each([
@@ -243,6 +255,9 @@ function familyCells(view: SingaporeView, demandData: SingaporeDemand | null, na
   return Array.from(row?.querySelectorAll("td") ?? [], (td) => td.textContent);
 }
 
+/** What a cell without a published value reads: a dash, and its meaning for a screen reader. */
+const DASH = "—Not available";
+
 describe.each([
   ["flag on", () => ({ mode: "rows", rows: rowsOf() }) as SingaporeView],
   ["flag off", offView],
@@ -250,24 +265,24 @@ describe.each([
   const software = demand.families.rows.software.name;
   const cloud = demand.families.rows.cloud.name;
 
-  it("leaves every count cell blank without data", () => {
+  it("shows a dash in every count cell without data", () => {
     const cells = familyCells(view(), null, software);
-    expect(cells.slice(0, 6)).toEqual(["", "", "", "", "", ""]);
+    expect(cells.slice(0, 6)).toEqual([DASH, DASH, DASH, DASH, DASH, DASH]);
   });
 
-  it("prints the published counts and leaves level and contractor blank", () => {
+  it("prints the published counts and a dash for level and contractor", () => {
     const cells = familyCells(view(), DEMAND_DATA, software);
-    expect(cells.slice(0, 6)).toEqual(["25%", "1,234", "", "56", "78", ""]);
+    expect(cells.slice(0, 6)).toEqual(["25%", "1,234", DASH, "56", "78", DASH]);
   });
 
-  it("leaves a withheld metric blank beside a published one", () => {
+  it("shows a dash for a withheld metric beside a published one", () => {
     const cells = familyCells(view(), DEMAND_DATA, cloud);
-    expect(cells.slice(0, 6)).toEqual(["", "10", "", "", "", ""]);
+    expect(cells.slice(0, 6)).toEqual([DASH, "10", DASH, DASH, DASH, DASH]);
   });
 
-  it("leaves a family the table does not hold blank", () => {
+  it("shows dashes for a family the table does not hold", () => {
     const cells = familyCells(view(), DEMAND_DATA, demand.families.rows.core.name);
-    expect(cells.slice(0, 6)).toEqual(["", "", "", "", "", ""]);
+    expect(cells.slice(0, 6)).toEqual([DASH, DASH, DASH, DASH, DASH, DASH]);
   });
 
   it("dates the caption from the data", () => {
@@ -297,9 +312,8 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
     expect(mentionsHeldName(bundle)).toBeUndefined();
   });
 
-  it("shows the held note and the masked counts", () => {
+  it("shows the masked counts", () => {
     renderView(offView());
-    expect(screen.getByText(messages.betty.accountVisionSingapore.rowsHeld)).toBeTruthy();
     expect(screen.getAllByText("<5").length).toBeGreaterThan(0);
   });
 
@@ -331,9 +345,13 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
   it("shows the demand counts in place of the named account rows", () => {
     renderView(offView());
     const section = screen.getByTestId(DEMAND);
-    expect(within(section).getAllByText("<5")).toHaveLength(2);
-    expect(within(section).getByText(demand.accounts.aggregate.total)).toBeTruthy();
-    expect(within(section).getByText(demand.accounts.aggregate.withAmbition)).toBeTruthy();
+    const table = within(section).getByRole("table", { name: demand.accounts.aggregate.title });
+    expect(within(table).getAllByRole("cell", { name: "<5" })).toHaveLength(2);
+    expect(
+      within(table)
+        .getAllByRole("rowheader")
+        .map((th) => th.textContent),
+    ).toEqual([demand.accounts.aggregate.total, demand.accounts.aggregate.withAmbition]);
     expect(screen.queryByText(demand.accounts.title)).toBeNull();
     expect(screen.queryByText(demand.tools.title)).toBeNull();
   });
@@ -345,11 +363,10 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
     expect(screen.queryByText(positioning.cards.advisory.group)).toBeNull();
   });
 
-  it("keeps the snapshot and families headings and the gated note", () => {
+  it("keeps the snapshot and families headings", () => {
     renderView(offView());
     const section = screen.getByTestId(SNAPSHOT);
     expect(within(section).getByRole("heading", { level: 2, name: copy.heading })).toBeTruthy();
-    expect(screen.getAllByText(gated)).toHaveLength(3);
-    expect(screen.getAllByText(demand.families.aspirational)).toHaveLength(4);
+    expect(screen.getByRole("table", { name: demand.families.title })).toBeTruthy();
   });
 });

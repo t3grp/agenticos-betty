@@ -86,15 +86,11 @@ async def test_migrated_codes_sunset_without_disabling_current_codes(
 async def test_status_marks_only_unprefixed_recovery_hashes_for_rotation(
     versioned: bool, monkeypatch: pytest.MonkeyPatch, mock_db_session: AsyncSession
 ) -> None:
-    monkeypatch.setattr(
-        mfa, "_LEGACY_RECOVERY_CODES_SUNSET", datetime.now(UTC) + timedelta(days=1)
-    )
+    monkeypatch.setattr(mfa, "_LEGACY_RECOVERY_CODES_SUNSET", datetime.now(UTC) + timedelta(days=1))
     code = "c0ffee1234567890" * 2
     current_hash = mfa._recovery_hash(code)
     stored_hash = (
-        current_hash
-        if versioned
-        else current_hash.removeprefix(mfa._RECOVERY_HASH_V2_PREFIX)
+        current_hash if versioned else current_hash.removeprefix(mfa._RECOVERY_HASH_V2_PREFIX)
     )
     user = User(
         id=uuid4(),
@@ -114,9 +110,7 @@ async def test_unprefixed_current_recovery_hash_remains_accepted_after_sunset(
     monkeypatch: pytest.MonkeyPatch, mock_db_session: AsyncSession
 ) -> None:
     current_code = "c0ffee1234567890" * 2
-    current_hash = mfa._recovery_hash(current_code).removeprefix(
-        mfa._RECOVERY_HASH_V2_PREFIX
-    )
+    current_hash = mfa._recovery_hash(current_code).removeprefix(mfa._RECOVERY_HASH_V2_PREFIX)
     user = User(id=uuid4(), email="mfa@example.com", hashed_password=None)
     user.totp_recovery_hashes = [current_hash]
     monkeypatch.setattr(
@@ -141,9 +135,7 @@ async def test_short_unprefixed_recovery_hash_is_rejected_after_sunset(
     monkeypatch: pytest.MonkeyPatch, mock_db_session: AsyncSession
 ) -> None:
     short_code = "12345678"
-    unprefixed_hash = mfa._recovery_hash(short_code).removeprefix(
-        mfa._RECOVERY_HASH_V2_PREFIX
-    )
+    unprefixed_hash = mfa._recovery_hash(short_code).removeprefix(mfa._RECOVERY_HASH_V2_PREFIX)
     user = User(id=uuid4(), email="mfa@example.com", hashed_password=None)
     user.totp_recovery_hashes = [unprefixed_hash]
     monkeypatch.setattr(

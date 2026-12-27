@@ -324,8 +324,76 @@ async def test_an_object_that_breaks_the_steps_schema_fails_before_the_next_step
     result, _scope = await _call(config={"structured_output_schema": schema})
 
     assert isinstance(result, Failed) and result.error.code == "STRUCTURED_OUTPUT_MISMATCH"
-    # Where and which rule, never the value: the value is the agent's answer.
-    assert result.error.details == {"path": "score", "rule": "type"}
+    # Never the value: the value is the agent's answer.
+    assert result.error.message == "The answer does not match the schema"
+    assert "high" not in str(result.error.details)
+
+
+def test_a_step_published_with_a_lookahead_pattern_still_checks_the_rest():
+    """A stored step's schema the validator cannot take runs with that pattern relaxed."""
+    schema = {
+        "type": "object",
+        "properties": {"code": {"type": "string", "pattern": "^(?=A)[A-Z]+$"}},
+        "required": ["code"],
+    }
+
+    assert agent_node._structured({"code": "lowercase"}, schema) == {"code": "lowercase"}
+    missing = agent_node._structured({}, schema)
+    assert isinstance(missing, Failed) and missing.error.code == "STRUCTURED_OUTPUT_MISMATCH"
+
+
+_LOOKAHEAD_OVERRIDE = {
+    "type": "object",
+    "properties": {"code": {"type": "string", "pattern": "(a)\\1"}},
+}
+
+
+def test_publishing_refuses_a_step_schema_the_validator_cannot_take():
+    config = AgentRunConfig.model_validate(
+        {"agent": _AGENT, "structured_output_schema": _LOOKAHEAD_OVERRIDE}
+    )
+
+    problems = agent_node.check_config(config)
+
+    assert [field for field, _ in problems] == ["structured_output_schema"]
+    assert "/properties/code" in problems[0][1]
+
+
+def test_publishing_refuses_an_inline_agents_answer_format_on_the_inline_field():
+    config = AgentRunConfig.model_validate(
+        {
+            "inline": {**_SPEC, "output_schema": _LOOKAHEAD_OVERRIDE},
+            "structured_output_schema": {
+                "type": "object",
+                "properties": {"x": {"$schema": "http://json-schema.org/draft-07/schema#"}},
+            },
+        }
+    )
+
+    problems = agent_node.check_config(config)
+
+    assert [field for field, _ in problems] == ["structured_output_schema", "inline"]
+
+
+def test_a_step_with_a_schema_the_validator_takes_has_no_config_problems():
+    assert agent_node.check_config(AgentRunConfig.model_validate({"agent": _AGENT})) == []
+    assert agent_node.check_config(MagicMock()) == []
+
+
+async def test_a_stored_override_the_validator_cannot_take_still_passes_the_run_time_check(
+    monkeypatch,
+):
+    """The dispatcher re-runs `check_resources` for a script call; the schema is not its subject."""
+    registry = _registry(
+        monkeypatch, get_pinned_spec=AsyncMock(return_value=(MagicMock(), MagicMock()))
+    )
+    ctx = AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role="owner")
+    config = AgentRunConfig.model_validate(
+        {"agent": _AGENT, "structured_output_schema": _LOOKAHEAD_OVERRIDE}
+    )
+
+    assert await agent_node.check_resources(MagicMock(), ctx, config) == []
+    registry.get_pinned_spec.assert_awaited_once()
 
 
 _SPEC = {"name": "Lead scorer", "instructions": "Score the lead from 0 to 10."}
@@ -441,10 +509,190 @@ async def test_attachment_list_has_one_byte_budget_even_for_repeated_refs(monkey
     loader = AsyncMock(side_effect=load)
     monkeypatch.setattr(files, "load", loader)
     ref = FileRef(file_id=uuid.uuid4(), content_type="image/png", byte_size=1)
-    result = await agent_node._images((ref, ref))
+    result = await agent_node._attachments((ref, ref))
     assert isinstance(result, Failed) and result.error.code == "FILE_TOO_LARGE"
     assert reads == [6]
     assert [call.kwargs["max_bytes"] for call in loader.call_args_list] == [6, 2]
+
+
+def _attachment(monkeypatch, stored):
+    from app.workflows import files
+    from app.workflows.contracts.io import FileRef
+
+    monkeypatch.setattr(files, "load", AsyncMock(return_value=stored))
+    return FileRef(
+        file_id=uuid.uuid4(), content_type=stored.content_type, byte_size=len(stored.data)
+    )
+
+
+async def test_an_unreadable_attachment_type_fails(monkeypatch):
+    from app.workflows import files
+
+    ref = _attachment(
+        monkeypatch, files.StoredFile(data=b"x", content_type="text/plain", filename="a.txt")
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == "UNSUPPORTED_ATTACHMENT_TYPE"
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        ("DocumentTextTooLong", "TEXT_TOO_LONG"),
+        ("DocumentTooLarge", "DOCUMENT_TOO_LARGE"),
+        ("DocumentEncrypted", "DOCUMENT_ENCRYPTED"),
+        ("DocumentCorrupt", "DOCUMENT_CORRUPT"),
+    ],
+)
+async def test_a_pdf_that_cannot_be_read_fails_with_its_reason(monkeypatch, error, code):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    def unreadable(data, *, max_chars):
+        raise getattr(_documents, error)("no")
+
+    monkeypatch.setattr(_documents, "pdf_text", unreadable)
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename="a.pdf"),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == code
+
+
+async def test_a_pdf_text_layer_reaches_the_documents(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("Invoice 42", ""), scanned_pages=()),
+    )
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename="inv.pdf"),
+    )
+    images, documents = await agent_node._attachments((ref,))
+    assert images == []
+    assert documents == ("Attached document inv.pdf (PDF):\nInvoice 42",)
+
+
+async def test_too_many_scanned_pages_fail(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(
+            pages=("",) * 11, scanned_pages=tuple(range(1, 12))
+        ),
+    )
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == "TOO_MANY_SCANNED_PAGES"
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        ("DocumentTooLarge", "DOCUMENT_TOO_LARGE"),
+        ("DocumentEncrypted", "DOCUMENT_ENCRYPTED"),
+        ("DocumentCorrupt", "DOCUMENT_CORRUPT"),
+    ],
+)
+async def test_a_scanned_pdf_that_cannot_be_measured_fails(monkeypatch, error, code):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("",), scanned_pages=(1,)),
+    )
+
+    def unmeasurable(data):
+        raise getattr(_documents, error)("no")
+
+    monkeypatch.setattr(_documents, "pdf_page_sizes", unmeasurable)
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == code
+
+
+async def test_a_scanned_page_too_large_to_show_fails(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("",), scanned_pages=(1,)),
+    )
+    monkeypatch.setattr(_documents, "pdf_page_sizes", lambda data: ((100_000.0, 100_000.0),))
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == "IMAGE_TOO_LARGE"
+
+
+async def test_a_scanned_page_is_shown_as_a_picture(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("",), scanned_pages=(1,)),
+    )
+    monkeypatch.setattr(_documents, "pdf_page_sizes", lambda data: ((612.0, 792.0),))
+    monkeypatch.setattr(
+        _documents,
+        "pdf_page_png",
+        lambda data, *, page_number, dpi: (b"png-bytes", 1224, 1584),
+    )
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    images, documents = await agent_node._attachments((ref,))
+    assert [image.data for image in images] == [b"png-bytes"]
+    assert documents == (
+        "Attached document document.pdf (PDF):\n(no text layer; its pages are shown as pictures)",
+    )
+
+
+async def test_rendered_pages_share_the_attachment_byte_limit(monkeypatch):
+    from app.workflows import files
+    from app.workflows.nodes import _documents
+
+    monkeypatch.setattr(agent_node, "MAX_ATTACHMENT_BYTES", 10)
+    monkeypatch.setattr(
+        _documents,
+        "pdf_text",
+        lambda data, *, max_chars: _documents.PdfText(pages=("",), scanned_pages=(1,)),
+    )
+    monkeypatch.setattr(_documents, "pdf_page_sizes", lambda data: ((612.0, 792.0),))
+    monkeypatch.setattr(
+        _documents,
+        "pdf_page_png",
+        lambda data, *, page_number, dpi: (b"x" * 20, 1224, 1584),
+    )
+    ref = _attachment(
+        monkeypatch,
+        files.StoredFile(data=b"%PDF", content_type="application/pdf", filename=None),
+    )
+    result = await agent_node._attachments((ref,))
+    assert isinstance(result, Failed) and result.error.code == "FILE_TOO_LARGE"
 
 
 @pytest.mark.security

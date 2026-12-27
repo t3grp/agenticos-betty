@@ -23,8 +23,8 @@ from app.core.exceptions import AuthorizationError
 from app.core.permissions import AuthContext, Perm, Scope
 from app.db.session import get_db_context
 from app.repositories import agent_run_repo
-from app.services.access import member_context
 from app.services.approvals import ApprovalService, answers_for, runs_as_its_person
+from app.services.authz import PrincipalService
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,7 +53,9 @@ async def _decider(
     admits only a privileged decider, or the run's own person on their own
     platform call that always asks.
     """
-    ctx = await member_context(db, organization_id=channel.organization_id, user_id=user_id)
+    ctx = await PrincipalService(db).for_member(
+        organization_id=channel.organization_id, user_id=user_id
+    )
     if ctx is not None and ctx.has_at(Perm.APPROVALS_DECIDE, Scope.ALL):
         return ctx
     if ctx is not None and runs_as_its_person(
@@ -103,6 +105,7 @@ async def decide_live(
                 agent_id=channel.agent_id,
                 tool_id=parked.tool_name,
                 tool_args=parked.tool_args,
+                tool_call_id=parked.tool_call_id,
                 capability_tool_id=parked.capability_tool_id,
                 context=parked.context,
                 account=parked.account,

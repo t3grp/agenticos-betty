@@ -220,6 +220,7 @@ async def test_a_listing_by_creation_time_is_read_off_its_index_without_sorting(
     connection = await db.connection()
     await connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
     await connection.exec_driver_sql("SET LOCAL enable_bitmapscan = off")
+    await connection.exec_driver_sql("SET LOCAL enable_sort = off")
     plan = "\n".join(
         row[0] for row in await connection.exec_driver_sql(f"EXPLAIN {statement}", parameters)
     )

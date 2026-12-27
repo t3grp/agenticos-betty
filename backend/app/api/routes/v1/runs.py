@@ -17,8 +17,10 @@ from app.api.deps import (
     ChatCostVisibilitySvc,
     ConversationSvc,
     EvalRunSvc,
+    KnowledgeBaseSvc,
     ParkedRunSvc,
     RunExportSvc,
+    RunOutcomeSvc,
     SkillSvc,
     require,
 )
@@ -36,6 +38,7 @@ from app.db.models.agent_run import (
     RunStatus,
     RunSurface,
 )
+from app.db.models.rag_model_call import RagOperation
 from app.repositories.agent_run import ApprovalFilters, RunFilters
 from app.schemas.agent import (
     AgentRunResult,
@@ -62,8 +65,9 @@ from app.schemas.agent_run import (
     ToolConsentRead,
 )
 from app.schemas.conversation import MessageList, MessageRead
+from app.schemas.rag_activity import RagCallDetail, RagCallList
 from app.schemas.run_manifest import RunManifestRead
-from app.services.approval_authority import may_decide_approval
+from app.schemas.run_outcome import RunOutcomeCreate, RunOutcomeList, RunOutcomeRead
 from app.services.approvals import withhold
 from app.services.channels.handback import continues_in_chat
 from app.services.parked_runs import waiting_update
@@ -212,6 +216,7 @@ async def list_runs(
     links = await evals.case_links(ctx, evaluated)
     origins = await service.origins(ctx, evaluated)
     previews = await service.previews(
+        ctx,
         [run.id for run in items],
         questions={run_id: link.case_input for run_id, link in links.items()},
     )
@@ -310,9 +315,67 @@ async def export_runs(
     return csv_response(result)
 
 
+@router.get(
+    "/runs/rag",
+    response_model=RagCallList,
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(require(Perm.RUNS_VIEW))],
+)
+async def list_rag_calls(
+    service: KnowledgeBaseSvc,
+    ctx: Auth,
+    started_from: datetime | None = None,
+    started_to: datetime | None = None,
+    operation: RagOperation | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+) -> Any:
+    """List retrieval and summary model calls in Activity without loading prompts, pictures or vectors."""
+    return await service.list_model_calls(
+        ctx, since=started_from, until=started_to, operation=operation, skip=skip, limit=limit
+    )
+
+
+@router.get(
+    "/runs/rag/export",
+    response_model=None,
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(require(Perm.RUNS_VIEW))],
+)
+async def export_model_calls(
+    service: KnowledgeBaseSvc,
+    ctx: Auth,
+    started_from: datetime | None = None,
+    started_to: datetime | None = None,
+    operation: RagOperation | None = None,
+) -> Any:
+    """Download model call metadata as CSV within a required date range."""
+    return csv_response(
+        await service.export_model_calls(
+            ctx, since=started_from, until=started_to, operation=operation
+        )
+    )
+
+
+@router.get(
+    "/runs/rag/{call_id}",
+    response_model=RagCallDetail,
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(require(Perm.RUNS_VIEW))],
+)
+async def get_rag_call(call_id: UUID, service: KnowledgeBaseSvc, ctx: Auth) -> Any:
+    """Read the recorded exchange under current organization and collection access."""
+    return await service.model_call(ctx, call_id)
+
+
 @router.get("/runs/{run_id}", response_model=AgentRunRead)
 async def get_run(
-    run_id: UUID, service: AgentRunnerSvc, evals: EvalRunSvc, skills: SkillSvc, ctx: Auth
+    run_id: UUID,
+    service: AgentRunnerSvc,
+    evals: EvalRunSvc,
+    skills: SkillSvc,
+    outcomes: RunOutcomeSvc,
+    ctx: Auth,
 ) -> Any:
     """One run, its trace link, and its neighbours in its conversation.
 
@@ -323,7 +386,8 @@ async def get_run(
     walks to its neighbours, a list already is the neighbours. `eval_case` names
     the eval run and the case an eval run's answer belongs to, which is where its
     answer and grade are read - such a run keeps no conversation. `skills_used`
-    names the skills it opened or read, at the version each was served.
+    names the skills it opened or read, at the version each was served, and
+    `outcomes` what was reported of it after it ended.
 
     No `require(...)` gate, on purpose: `runs:view` opens any run, and the person
     who started a run opens that one without it - the link in an expired-approval
@@ -354,9 +418,47 @@ async def get_run(
             "eval_case": eval_case,
             "origin": origin,
             "skills_used": await skills.used_in_run(ctx, run.id),
+            "outcomes": [
+                RunOutcomeRead.model_validate(outcome)
+                for outcome in await outcomes.list_for_run(ctx, run.id)
+            ],
             "continues_in_chat": continues_in_chat(run, ctx),
             **waiting_update(run),
         }
+    )
+
+
+@router.post(
+    "/runs/{run_id}/outcomes",
+    response_model=RunOutcomeRead,
+    dependencies=[Depends(require(Perm.RUNS_VIEW, Perm.AGENTS_RUN))],
+)
+async def report_run_outcome(
+    run_id: UUID, data: RunOutcomeCreate, service: RunOutcomeSvc, ctx: Auth
+) -> Any:
+    """Report what came of a run after it ended: a reply, a sale, a complaint.
+
+    One outcome per run and `label`: reporting the label again replaces it, so a
+    system that retries does not count twice. `bad` counts against the run as a
+    down-rating does - Improve reads it as evidence, with the label and the note
+    as its comment, and a case kept from the answer takes that as its note -
+    and `good` counts for it. Needs `agents:run` beside `runs:view`, so a
+    read-only key cannot write evidence. 400 for a run that has not ended, or
+    for a new label on a run that already holds `MAX_OUTCOMES_PER_RUN` (20).
+    """
+    return await service.report(ctx, run_id, data)
+
+
+@router.get(
+    "/runs/{run_id}/outcomes",
+    response_model=RunOutcomeList,
+    dependencies=[Depends(require(Perm.RUNS_VIEW))],
+)
+async def list_run_outcomes(run_id: UUID, service: RunOutcomeSvc, ctx: Auth) -> Any:
+    """The outcomes reported for a run, the latest observed first."""
+    items = await service.list_for_run(ctx, run_id)
+    return RunOutcomeList(
+        items=[RunOutcomeRead.model_validate(item) for item in items], total=len(items)
     )
 
 
@@ -387,7 +489,8 @@ async def get_run_transcript(
     a member appended by hand through `POST /conversations/{id}/messages`, which
     carries `run_id: null`. That reach is deliberate: the run's model read those
     turns as its context, so a reviewer of the run must be able to read them too,
-    and `runs:view` is the wider lens that authorizes it.
+    and `runs:view` is the wider lens that authorizes it. In a room both
+    scopes return an empty page to anyone outside its current membership.
 
     No `require(...)` gate, on purpose: reading a run is authorized rather than
     owned, so the decision belongs to the service, which resolves the run against
@@ -485,8 +588,8 @@ async def get_run_attachment(
     No `require(...)` gate, for the reason the transcript route has none: the
     decision belongs to the service, which resolves the run against the caller's
     organization, checks `runs:view`, and then admits the file only where it hangs
-    on a turn of the run's own conversation - the same reach the transcript
-    grants, and no wider.
+    on a turn of the run's own conversation. Room files, including those
+    produced by the run, return 404 outside the room's current membership.
     """
     chat_file = await service.get_run_attachment(ctx, run_id, file_id)
     return await chat_file_response(chat_file, disposition=disposition)
@@ -537,17 +640,21 @@ async def get_parked_calls(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> 
     exists only for whoever was watching: reloading the conversation lost the
     panel, and the only way to finish the run was the approvals queue on another
     page (#601). Empty for a run that is not parked - including one whose calls
-    were all decided and which is now waiting to be resumed.
+    were all decided and which is now waiting to be resumed. A room run
+    also returns an empty list to anyone outside that room, including approvers.
 
     Gated on `approvals:decide` like the resume and the queue, because the rows
     are offered here to be decided - and narrowed to what the caller may
     decide: a privileged decider reads any run's calls, anybody else only
-    their own run's, from a signed-in session. A colleague's parked run reads
-    as a refusal, not as an empty list. Each row says whether the caller may
-    decide it (`may_decide`) and approve it (`may_approve`).
+    their own run's, from a signed-in session, or a current member of the
+    room the run answers in, who reads without deciding. A colleague's
+    parked run outside that reads as a refusal, not as an empty list. Each
+    row says whether the caller may decide it (`may_decide`) and approve it
+    (`may_approve`), and names the one person it waits for when only their
+    answer will do (`waits_for`).
     """
     run = await service.get_run(ctx, run_id)
-    if not may_decide_approval(ctx, run):
+    if not await service.may_read_parked(ctx, run):
         raise AuthorizationError(
             message="Only the person who started this run, or somebody who may decide approvals, may read its parked calls",
             details={"run_id": str(run_id)},
@@ -603,9 +710,10 @@ async def can_stop_parked_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) 
 async def cancel_parked_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
     """Stop a run waiting for a question or approval, without resuming it.
 
-    Console sessions only. The initiating person can stop their run; an approval
-    decider can stop one waiting on approval. Completed and running runs are
-    refused. Spend is preserved, pending calls are closed and the stop is audited.
+    Console sessions only. The initiating person can stop their run. An approval
+    decider can also stop a run awaiting approval. In a room, the decider must
+    still be a member. Completed and running runs are refused. Spend is preserved,
+    pending calls are closed and the stop is audited.
     Returns the persisted tool result, or null if the run was already cancelled.
     """
     return await service.cancel_parked(ctx, run_id)
@@ -912,12 +1020,15 @@ async def get_spend(
     """
     since = from_date if from_date is not None else datetime.now(UTC) - timedelta(days=days)
     agents = await service.spend_by_agent(ctx, since=since, until=to_date)
+    window = await service.window_spend(ctx, since=since, until=to_date)
     return CostSummary(
         # Null once a range is explicit: "30 days" beside a `from`/`to` that says
         # otherwise is a second answer to a question already answered.
         period_days=None if from_date is not None else days,
         from_date=since,
         to_date=to_date,
+        window_cost_usd=window.total,
+        window_retained_usd=window.retained,
         month_to_date_usd=await service.monthly_spend(ctx),
         # How much of everything below is a fact. Summed from the per-agent rows
         # rather than queried again, so this figure and `by_agent` cannot

@@ -47,3 +47,31 @@ async def create(
     await db.flush()
     await db.refresh(row)
     return row
+
+
+async def update(
+    db: AsyncSession,
+    row: SolutionInstallation,
+    *,
+    manifest_hash: str,
+    resources: dict[str, dict[str, str]],
+) -> SolutionInstallation:
+    row.manifest_hash = manifest_hash
+    row.resources = resources
+    await db.flush()
+    await db.refresh(row)
+    return row
+
+
+async def delete(db: AsyncSession, row: SolutionInstallation) -> None:
+    await db.delete(row)
+    await db.flush()
+
+
+async def list_for_organization(
+    db: AsyncSession, *, organization_id: UUID
+) -> list[SolutionInstallation]:
+    rows = await db.scalars(
+        select(SolutionInstallation).where(SolutionInstallation.organization_id == organization_id)
+    )
+    return list(rows)

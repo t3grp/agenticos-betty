@@ -11,13 +11,17 @@ a refusal, and an unauthenticated caller could make the server log a traceback o
 path.
 
 Two things are pinned here: the shim's own behaviour, and that the upstream defect is
-still there - when it is fixed, the last test in this file fails and the module goes
-away. What a client actually receives is `tests/api/test_method_not_allowed.py`.
+still there - when it is fixed, `TestTheRouteObjectThatHasNoPath` fails and the module
+goes away. What a client actually receives is `tests/api/test_method_not_allowed.py`.
 """
 
+from contextlib import AsyncExitStack
 from typing import Any
 
+import fastapi.routing
 import pytest
+from fastapi.dependencies.models import Dependant
+from logfire._internal.integrations.fastapi import patch_fastapi
 
 from app.core import otel_compat
 
@@ -159,3 +163,38 @@ class TestTheRouteObjectThatHasNoPath:
         ]
 
         assert partial_without_path, "nothing matches PARTIAL without a path any more"
+
+
+class TestLifespanDependenciesWithLogfire:
+    @pytest.mark.anyio
+    async def test_the_startup_call_without_a_request_reaches_fastapi(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """FastAPI 0.166+ resolves the app's dependencies at startup with no request, and
+        Logfire before 6.3.0 read `request.scope` from it, so no instrumented app
+        started (#4038). A release that brings that back fails here.
+
+        `__wrapped__` installs a fresh copy of Logfire's patch without touching the
+        cached one the rest of the suite runs on; monkeypatch puts both globals back.
+        """
+        seen: list[object] = []
+
+        async def fastapi_solve(*, request: object, **_kwargs: object) -> str:
+            seen.append(request)
+            return "fastapi"
+
+        monkeypatch.setattr(fastapi.routing, "solve_dependencies", fastapi_solve)
+        monkeypatch.setattr(
+            fastapi.routing, "run_endpoint_function", fastapi.routing.run_endpoint_function
+        )
+        patch_fastapi.__wrapped__()
+
+        async with AsyncExitStack() as stack:
+            solved: object = await fastapi.routing.solve_dependencies(
+                request=None,
+                dependant=Dependant(),
+                async_exit_stack=stack,
+                embed_body_fields=False,
+            )
+        assert solved == "fastapi"
+        assert seen == [None]

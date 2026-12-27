@@ -23,12 +23,17 @@ from app.db.models.authoring import (
     SpecProposalHunk,
 )
 from app.db.models.conversation import Message
+from app.db.models.conversation_member import ConversationMember
 from app.db.models.message_rating import MessageRating
+from app.db.models.run_outcome import RunOutcomeReport
 from app.db.models.skill import Skill
 from app.db.models.skill_proposal import ProposalStatus, SkillProposal
 from app.db.models.skill_usage import RunSkillUse
+from app.repositories import run_outcome as run_outcome_repo
 from app.repositories import skill_usage as skill_usage_repo
 from app.repositories.agent_run import served_runs
+from app.repositories.conversation_member import sources_visible
+from app.repositories.dataset import room_sources_visible
 
 if TYPE_CHECKING:
     from app.db.models.case_score import CaseScore
@@ -117,13 +122,17 @@ async def list_requests(
     context_id: UUID | None = None,
     limit: int = 10,
     sessions: bool = True,
+    reader_id: UUID | None = None,
 ) -> list[AuthoringRequest]:
     """The latest requests on one agent, skill or context file, newest first.
 
     `sessions=False` leaves out the steps of a skill's Improve sessions, which are
     read through the session.
     """
-    statement = select(AuthoringRequest).where(AuthoringRequest.organization_id == organization_id)
+    statement = select(AuthoringRequest).where(
+        AuthoringRequest.organization_id == organization_id,
+        sources_visible(AuthoringRequest.source_room_ids, organization_id, reader_id),
+    )
     if not sessions:
         statement = statement.where(AuthoringRequest.skill_improvement_run_id.is_(None))
     if agent_id is not None:
@@ -293,6 +302,7 @@ async def create_batch(
     source_started_at: datetime,
     expected_effect: str,
     evidence_conversation_ids: Sequence[UUID],
+    source_room_ids: Sequence[UUID | None] | None = None,
     improvement_run_id: UUID | None = None,
 ) -> SpecProposalBatch:
     batch = SpecProposalBatch(
@@ -304,6 +314,7 @@ async def create_batch(
         improvement_run_id=improvement_run_id,
         expected_effect=expected_effect,
         evidence_conversation_ids=list(evidence_conversation_ids),
+        source_room_ids=list(source_room_ids) if source_room_ids else None,
     )
     db.add(batch)
     await db.flush()
@@ -323,6 +334,7 @@ async def create_skill_batch(
     source_started_at: datetime,
     expected_effect: str,
     evidence_conversation_ids: Sequence[UUID],
+    source_room_ids: Sequence[UUID | None] | None = None,
 ) -> SpecProposalBatch:
     """A skill session's candidate: edits to one line's text, never an agent's open batch."""
     batch = SpecProposalBatch(
@@ -336,6 +348,7 @@ async def create_skill_batch(
         status=BatchStatus.CANDIDATE.value,
         expected_effect=expected_effect,
         evidence_conversation_ids=list(evidence_conversation_ids),
+        source_room_ids=list(source_room_ids) if source_room_ids else None,
     )
     db.add(batch)
     await db.flush()
@@ -496,7 +509,7 @@ async def pending_counts(
 
 
 async def agents_with_pending(
-    db: AsyncSession, *, organization_id: UUID
+    db: AsyncSession, *, organization_id: UUID, reader_id: UUID | None = None
 ) -> list[tuple[Agent, dict[str, int]]]:
     """Every agent whose open batch still has pending hunks, with the count by kind."""
     result = await db.execute(
@@ -505,6 +518,7 @@ async def agents_with_pending(
         .join(SpecProposalHunk, SpecProposalHunk.batch_id == SpecProposalBatch.id)
         .where(
             SpecProposalBatch.organization_id == organization_id,
+            sources_visible(SpecProposalBatch.source_room_ids, organization_id, reader_id),
             SpecProposalBatch.status == BatchStatus.OPEN.value,
             SpecProposalHunk.status == HunkStatus.PENDING.value,
         )
@@ -517,34 +531,37 @@ async def agents_with_pending(
     return list(rows.values())
 
 
-def _assistant_pending(organization_id: UUID) -> list[ColumnElement[bool]]:
+def _assistant_pending(organization_id: UUID, reader_id: UUID | None) -> list[ColumnElement[bool]]:
     return [
         SkillProposal.organization_id == organization_id,
         SkillProposal.status == ProposalStatus.PENDING.value,
         SkillProposal.authoring_request_id.is_not(None),
+        sources_visible(SkillProposal.source_room_ids, organization_id, reader_id),
     ]
 
 
 async def skills_with_pending(
-    db: AsyncSession, *, organization_id: UUID
+    db: AsyncSession, *, organization_id: UUID, reader_id: UUID | None = None
 ) -> list[tuple[Skill, int]]:
     """Every skill with changes the assistant proposed and nobody decided, and how many."""
     result = await db.execute(
         select(Skill, func.count())
         .join(SkillProposal, SkillProposal.skill_id == Skill.id)
-        .where(*_assistant_pending(organization_id))
+        .where(*_assistant_pending(organization_id, reader_id))
         .group_by(Skill.id)
         .order_by(Skill.name)
     )
     return [(skill, int(count)) for skill, count in result.all()]
 
 
-async def count_pending_new_skills(db: AsyncSession, *, organization_id: UUID) -> int:
+async def count_pending_new_skills(
+    db: AsyncSession, *, organization_id: UUID, reader_id: UUID | None = None
+) -> int:
     """Skills the assistant proposed writing from nothing that nobody has decided yet."""
     result = await db.execute(
         select(func.count())
         .select_from(SkillProposal)
-        .where(*_assistant_pending(organization_id), SkillProposal.skill_id.is_(None))
+        .where(*_assistant_pending(organization_id, reader_id), SkillProposal.skill_id.is_(None))
     )
     return int(result.scalar_one())
 
@@ -555,10 +572,11 @@ class EvidenceRun:
 
     Attributes:
         run: The run.
-        rating: -1 when any answer of the run was rated down, 1 when rated up
-            and never down, 0 when nobody rated it.
-        comments: The comments left with its down-ratings.
-        commenters: Who left them.
+        rating: -1 when any answer of the run was rated down or a `bad` outcome
+            was reported for it, 1 when rated up or reported `good` and never
+            either down, 0 otherwise.
+        comments: The comments left with its down-ratings, and its `bad` outcomes.
+        commenters: Who left them, and who reported an outcome note.
     """
 
     run: AgentRun
@@ -571,6 +589,7 @@ async def evidence_runs(
     db: AsyncSession,
     *,
     organization_id: UUID,
+    reader_id: UUID | None = None,
     agent_id: UUID | None = None,
     agent_ids: Sequence[UUID] | None = None,
     skill_id: UUID | None = None,
@@ -594,7 +613,45 @@ async def evidence_runs(
     agents, and `skill_agent_ids` to runs in which no other agent used it. A run that only named the skill's workspace
     folder counts here too, and its reader says it is probable.
     `excluded_message_ids` leaves out the runs that gave those answers.
+
+    An outcome reported after the run counts as a rating would: `bad` as a
+    down-rating whose comment names the outcome, `good` as an up-rating.
     """
+    verdict = case(
+        (RunOutcomeReport.verdict == "bad", -1), (RunOutcomeReport.verdict == "good", 1), else_=0
+    )
+    has_note = func.coalesce(RunOutcomeReport.note, "") != ""
+    outcome = (
+        select(
+            RunOutcomeReport.run_id.label("run_id"),
+            func.min(verdict).label("worst"),
+            func.max(verdict).label("best"),
+            func.array_remove(
+                func.array_agg(
+                    case(
+                        (RunOutcomeReport.verdict == "bad", run_outcome_repo.bad_comment()),
+                        else_=None,
+                    )
+                ),
+                None,
+            ).label("comments"),
+            func.array_remove(
+                func.array_agg(
+                    case(
+                        (
+                            and_(RunOutcomeReport.verdict == "bad", has_note),
+                            RunOutcomeReport.reported_by_user_id,
+                        ),
+                        else_=None,
+                    )
+                ),
+                None,
+            ).label("commenters"),
+        )
+        .where(RunOutcomeReport.organization_id == organization_id)
+        .group_by(RunOutcomeReport.run_id)
+        .subquery()
+    )
     rating = (
         select(
             Message.run_id.label("run_id"),
@@ -630,22 +687,38 @@ async def evidence_runs(
         .group_by(Message.run_id)
         .subquery()
     )
-    worst = func.coalesce(rating.c.worst, 0)
+    worst = func.least(func.coalesce(rating.c.worst, 0), func.coalesce(outcome.c.worst, 0))
+    best = func.greatest(func.coalesce(rating.c.best, 0), func.coalesce(outcome.c.best, 0))
+    # array_cat keeps the other side when one is NULL.
+    comments = func.array_cat(rating.c.comments, outcome.c.comments)
+    commenters = func.array_cat(rating.c.commenters, outcome.c.commenters)
     failed = AgentRun.status.in_(
         (RunStatus.FAILED.value, RunStatus.BUDGET_EXCEEDED.value, RunStatus.GUARDRAIL_BLOCKED.value)
     )
     rank = case(
-        (and_(worst < 0, func.cardinality(rating.c.comments) > 0), 0),
+        (and_(worst < 0, func.cardinality(comments) > 0), 0),
         (worst < 0, 1),
         (failed, 2),
-        (rating.c.best > 0, 3),
+        (best > 0, 3),
         else_=4,
     )
     statement = (
-        select(AgentRun, rating.c.worst, rating.c.best, rating.c.comments, rating.c.commenters)
+        select(AgentRun, worst, best, comments, commenters)
         .outerjoin(rating, rating.c.run_id == AgentRun.id)
+        .outerjoin(outcome, outcome.c.run_id == AgentRun.id)
         .where(*served_runs(organization_id=organization_id, since=since))
-        .where(or_(worst < 0, failed, rating.c.best > 0))
+        .where(
+            or_(
+                AgentRun.was_in_room.is_(False),
+                exists().where(
+                    ConversationMember.organization_id == organization_id,
+                    ConversationMember.conversation_id == AgentRun.conversation_id,
+                    ConversationMember.user_id == reader_id,
+                ),
+            )
+        )
+        .where(sources_visible(AgentRun.source_room_ids, organization_id, reader_id))
+        .where(or_(worst < 0, failed, best > 0))
     )
     if agent_id is not None:
         statement = statement.where(AgentRun.agent_id == agent_id)
@@ -681,7 +754,7 @@ async def evidence_runs(
     result = await db.execute(statement.order_by(rank, AgentRun.started_at.desc()).limit(limit))
     rows: list[EvidenceRun] = []
     for run, worst_value, best_value, comments, commenters in result.all():
-        value = -1 if (worst_value or 0) < 0 else (1 if (best_value or 0) > 0 else 0)
+        value = -1 if worst_value < 0 else (1 if best_value > 0 else 0)
         rows.append(
             EvidenceRun(
                 run=run,
@@ -725,6 +798,7 @@ async def split_candidate(
         source_started_at=batch.source_started_at,
         expected_effect=batch.expected_effect,
         evidence_conversation_ids=batch.evidence_conversation_ids,
+        source_room_ids=batch.source_room_ids,
         improvement_run_id=batch.improvement_run_id,
     )
     for position, hunk in enumerate(hunks):
@@ -836,6 +910,7 @@ async def train_answers(
     db: AsyncSession,
     *,
     organization_id: UUID,
+    reader_id: UUID | None = None,
     agent_id: UUID,
     dataset_ids: Sequence[UUID],
     since: datetime,
@@ -874,6 +949,7 @@ async def train_answers(
             EvalRun.organization_id == organization_id,
             DatasetCase.organization_id == organization_id,
             DatasetCase.dataset_id.in_(dataset_ids),
+            room_sources_visible(organization_id, reader_id),
             DatasetCase.improvement_partition == "train"
             if case_ids is None
             else DatasetCase.case_id.in_(case_ids),

@@ -82,7 +82,7 @@ export function executiveAiFixtureRows(): BettyRow[] {
       row_kind: "column",
       row_key: "0001",
       group_key: "literacy",
-      label: "AI literacy",
+      label: "AI literacy", // i18n-exempt: synthetic source label used only in tests and captures.
       text_value: "What the literacy data says",
     }),
     row({
@@ -134,8 +134,6 @@ export function executiveAiFixtureRows(): BettyRow[] {
   ];
 }
 
-export function executiveAiFixtureData(
-  names?: MaturityDimensionNames,
-): ExecutiveAiData {
+export function executiveAiFixtureData(names?: MaturityDimensionNames): ExecutiveAiData {
   return buildExecutiveAiData(executiveAiFixtureRows(), names);
 }

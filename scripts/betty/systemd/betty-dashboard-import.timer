@@ -1,0 +1,13 @@
+[Unit]
+Description=Run Betty dashboard-table ingestion at 06:45 and 18:45 SGT
+
+[Timer]
+# Fifteen minutes after each BEE intake tick (06:30/18:30 Asia/Singapore).
+OnCalendar=*-*-* 06:45:00 Asia/Singapore
+OnCalendar=*-*-* 18:45:00 Asia/Singapore
+# A missed tick does not catch up in a burst; the next tick re-ingests idempotently.
+Persistent=false
+Unit=betty-dashboard-import.service
+
+[Install]
+WantedBy=timers.target

@@ -27,7 +27,7 @@ from app.services import memory as memory_store
 __all__ = ["MemoryFiles"]
 
 _NOTE_INDEX_LIMIT = 12
-"""How many notes the overview lists."""
+"""How many notes the overview lists, unless the binding says otherwise."""
 _NOTE_NAME_SHOWN = 128
 """How much of a note's name the overview shows."""
 _NOTE_DESCRIPTION_SHOWN = 150
@@ -51,8 +51,9 @@ def _preamble(*, allow_personal: bool) -> str:
         "and `read_memory` for a relevant note. Use `list_memory` to find additional notes."
     )
     writing = (
-        "Record short, durable facts, preferences and decisions with `remember`. Use "
-        "`write_memory` for longer context, checklists or material worth opening separately. "
+        "Use `write_memory` for a requested note or a useful handoff, checklist or reference "
+        "for another conversation, even when the note is short. Use `remember` for durable "
+        "facts, preferences and decisions in the claim ledger. "
         f"The overview lists notes automatically. `{INDEX_NAME}` is the person's own note: "
         "read it like any other, and never write it. Do not save secrets or material the "
         "person would not expect you to keep."
@@ -70,8 +71,11 @@ def _preamble(*, allow_personal: bool) -> str:
         )
     claims = (
         "Separately from notes, `remember` records one durable fact, preference or "
-        "decision with where it came from, and `recall` finds recorded claims by "
-        "topic without reading them all. For a case-specific decision, remember an episode "
+        "decision with where it came from. Use `recall` for relevant claims and set "
+        "`include_notes` if you need a working note whose name you do not know. "
+        "Open a matching note with `read_memory`. If a memory tool is deferred in this run, "
+        "discover it via `search_tools` before calling it. For a case-specific decision, "
+        "remember an episode "
         "with its situation, choice, alternatives and observed outcomes; never invent success "
         "or promote one episode into a general instruction. When a person corrects something, use "
         "`correct_memory` so the history is kept. Share a claim beyond this "
@@ -99,6 +103,7 @@ class MemoryFiles(AbstractCapability[AgentDepsT]):
 
     allow_personal: bool = True
     inject_context: bool = True
+    index_limit: int = _NOTE_INDEX_LIMIT
 
     _toolset: AbstractToolset[Any] | None = field(
         default=None, init=False, repr=False, compare=False
@@ -183,7 +188,7 @@ class MemoryFiles(AbstractCapability[AgentDepsT]):
             organization_id=deps.organization_id,
             agent_id=deps.agent_id,
             owner_key=owner_key,
-            limit=_NOTE_INDEX_LIMIT + 1,
+            limit=self.index_limit + 1,
         )
         lines = [
             f"- {' '.join(entry.name.split())[:_NOTE_NAME_SHOWN]}"
@@ -194,7 +199,7 @@ class MemoryFiles(AbstractCapability[AgentDepsT]):
             )
             for entry in entries
             if entry.name != INDEX_NAME
-        ][:_NOTE_INDEX_LIMIT]
+        ][: self.index_limit]
         if not lines:
             return None
         return (

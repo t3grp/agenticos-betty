@@ -15,5 +15,7 @@
     "lint-staged",
     // Reached from CSS (`@import "tailwindcss"`) and from postcss, neither parsed.
     "tailwindcss",
+    // Next.js server-only marker package, provided by the framework runtime.
+    "server-only",
   ],
 }

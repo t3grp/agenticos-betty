@@ -17,17 +17,29 @@ export function navItemId(item: NavItem): string {
   return item.labelKey;
 }
 
-// Marks lists saved by the new client. Lists saved before the marker came from the old pin-to-show model, so they reset to showing every section.
-const FORMAT_MARKER = "navPinsFormatV2";
+// Everything shows by default; only an explicit unpin hides an entry. The
+// current format therefore stores the unpinned ids, so an entry added after
+// a person saved their list shows for them too instead of waiting for a pin.
+// The V2 format stored the shown ids; it is read as-is, preserving its
+// unpins, and rewritten as V3 on the next toggle. Lists saved before V2 came
+// from the old pin-to-show model, so they reset to showing every section.
+const FORMAT_MARKER_V2 = "navPinsFormatV2";
+const FORMAT_MARKER = "navPinsFormatV3";
 export const defaultPinIds = (): string[] =>
   NAV_GROUPS.flatMap((group) => group.items.map(navItemId));
 export function effectivePins(ids: readonly string[], hasPreferences?: boolean): string[] {
   if (hasPreferences === false) return defaultPinIds();
-  if (ids.includes(FORMAT_MARKER)) return ids.filter((id) => id !== FORMAT_MARKER);
+  if (ids.includes(FORMAT_MARKER)) {
+    const unpinned = new Set(ids.filter((id) => id !== FORMAT_MARKER));
+    return defaultPinIds().filter((id) => !unpinned.has(id));
+  }
+  if (ids.includes(FORMAT_MARKER_V2)) return ids.filter((id) => id !== FORMAT_MARKER_V2);
   return defaultPinIds();
 }
+/** The stored form of the shown ids: the marker plus everything not shown. */
 export function storedPins(ids: readonly string[]): string[] {
-  return [FORMAT_MARKER, ...ids];
+  const shown = new Set(ids);
+  return [FORMAT_MARKER, ...defaultPinIds().filter((id) => !shown.has(id))];
 }
 
 const PINNABLE: ReadonlyMap<string, NavItem> = new Map(

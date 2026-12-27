@@ -49,6 +49,7 @@ export const PAGES = [
   "/betty",
   "/betty/monthly-perspective",
   "/betty/account-vision",
+  "/betty/jobs-research",
 ] as const;
 
 const DASHBOARD_ROUTE_ROOTS = new Set([
@@ -78,9 +79,9 @@ export function allowedNamespacesFor(path: string): readonly string[] {
   const parts = path.split("/").filter(Boolean);
   const first = parts[0];
   if (first === "login") return ROOT_NAMESPACES;
-  if (first === "desktop")
-    return [...ROOT_NAMESPACES, ...SIGNED_OUT_CONSOLE_NAMESPACES.desktop];
-  const layout = first === "oauth" || (first === "apps" && parts.length > 1) ? "viewer" : "dashboard";
+  if (first === "desktop") return [...ROOT_NAMESPACES, ...SIGNED_OUT_CONSOLE_NAMESPACES.desktop];
+  const layout =
+    first === "oauth" || (first === "apps" && parts.length > 1) ? "viewer" : "dashboard";
   return [...ROOT_NAMESPACES, ...SIGNED_OUT_CONSOLE_NAMESPACES[layout]];
 }
 
@@ -94,8 +95,14 @@ export function needlesForPath(
   // Gated Betty copy can leak without its namespace key. For other refused
   // namespaces, exact serialized keys catch the transfer without matching shared labels.
   const gated = new Set<string>(GATED_NAMESPACES);
-  const gatedNeedles = needlesFor(catalog, namespaceNames.filter((name) => gated.has(name)));
-  const markers = needlesFor({}, namespaceNames.filter((name) => !allowed.has(name))).markers;
+  const gatedNeedles = needlesFor(
+    catalog,
+    namespaceNames.filter((name) => gated.has(name)),
+  );
+  const markers = needlesFor(
+    {},
+    namespaceNames.filter((name) => !allowed.has(name)),
+  ).markers;
   return {
     texts: gatedNeedles.texts,
     quotedTexts: gatedNeedles.quotedTexts,
@@ -145,12 +152,7 @@ export function stateTree(locale: string, path: string): string {
   const tree = [
     "",
     {
-      children: [
-        ["locale", locale, "d", null],
-        { children: route },
-        null,
-        null,
-      ],
+      children: [["locale", locale, "d", null], { children: route }, null, null],
     },
     null,
     null,
@@ -219,7 +221,9 @@ export async function scanResponses(
         for (const hit of leakIn(body, pageNeedles)) report.leaks.push(`${label}: ${hit}`);
       }
       if (pageRead < requests.length)
-        report.problems.push(`${locale} ${path}: read ${pageRead} responses, need ${requests.length}`);
+        report.problems.push(
+          `${locale} ${path}: read ${pageRead} responses, need ${requests.length}`,
+        );
       // The refusal itself: asked without following, so the first answer is the one read.
       const first = await doFetch(new URL(path, baseUrl).toString(), {
         headers: {},

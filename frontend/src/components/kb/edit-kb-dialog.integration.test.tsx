@@ -94,6 +94,7 @@ const KB = {
   name: "Handbook",
   description: "Everything HR keeps",
   scope: "org",
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-small",
   embedding_dim: 1536,
@@ -293,10 +294,13 @@ describe("what this dialog will and will not change", () => {
     expect(screen.queryByLabelText("Key")).toBeNull();
     expect(screen.queryByLabelText("Server")).toBeNull();
     expect(screen.getByText(/server's own AWS credentials/)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await testThenSave();
 
     await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(save.mock.calls[0]?.[0]).toEqual({ embedding_provider: "bedrock" });
+    expect(save.mock.calls[0]?.[0]).toEqual({
+      embedding_provider: "bedrock",
+      probe_token: "tok",
+    });
   });
 
   it("sends the key chosen for the new provider", async () => {
@@ -331,6 +335,15 @@ describe("what this dialog will and will not change", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(save).toHaveBeenCalledWith({ name: "Handbook 2027" }));
+  });
+
+  it("switches document versions off, and sends nothing else", async () => {
+    show();
+    const versions = await screen.findByRole("switch", { name: "Document versions" });
+    expect(versions).toBeChecked();
+    await userEvent.click(versions);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ editions_enabled: false }));
   });
 
   it("saves nothing while nothing has moved", async () => {

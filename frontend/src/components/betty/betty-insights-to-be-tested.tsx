@@ -2,30 +2,44 @@ import { useTranslations } from "next-intl";
 
 import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
 
-const EYEBROW = "text-xs font-semibold uppercase tracking-wide text-[var(--betty-text-muted)]";
-const MUTED = "text-sm text-[var(--betty-text-muted)]";
-const BODY = "text-sm text-[var(--betty-text)]";
-const PANEL =
-  "grid min-w-0 content-start gap-4 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4";
+const PURPLE = "text-[var(--betty-accent-700)] dark:text-[var(--betty-accent-300)]";
+const EYEBROW =
+  "text-xs font-semibold text-[var(--betty-accent-700)] dark:text-[var(--betty-accent-300)]";
+const QUOTE =
+  "text-[18px] leading-[26px] font-medium text-[var(--betty-accent-700)] dark:text-[var(--betty-accent-300)] italic 2xl:text-[20px]";
+const SMALL = "text-[13px] leading-[18px]";
+const MUTED = "text-[13px] leading-[18px] text-[var(--betty-text-muted)]";
 
-function SectionHead({ number, title, chip }: { number: string; title: string; chip: string }) {
+function SectionHead({
+  number,
+  title,
+  chip,
+  tone,
+}: {
+  number: string;
+  title: string;
+  chip: string;
+  tone: "brand" | "info";
+}) {
   return (
-    <header className="flex flex-wrap items-center gap-3">
+    <span className="flex flex-wrap items-center gap-3">
       <span className={EYEBROW}>{number}</span>
       <h2 className="text-base font-semibold text-[var(--betty-text)]">{title}</h2>
-      <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs text-[var(--betty-text-muted)]">
+      <span className="betty-chip" data-tone={tone}>
         {chip}
       </span>
-    </header>
+    </span>
   );
 }
 
 const ROWS_KEY = "betty.insightsToBeTested.findings.rows";
 const CARDS_KEY = "betty.insightsToBeTested.open.cards";
 
-function FindingRows({ heldCopy }: { heldCopy: HeldCopy | null }) {
+type Finding = { number: string; short: string; lead: string; text: string };
+
+function useFindings(heldCopy: HeldCopy | null): Finding[] {
   const t = useTranslations("betty.insightsToBeTested.findings.rows");
-  const rows = [
+  return [
     { number: "01", short: t("f1.short"), lead: t("f1.lead"), text: t("f1.text") },
     { number: "02", short: t("f2.short"), lead: t("f2.lead"), text: t("f2.text") },
     { number: "03", short: t("f3.short"), lead: t("f3.lead"), text: t("f3.text") },
@@ -47,15 +61,37 @@ function FindingRows({ heldCopy }: { heldCopy: HeldCopy | null }) {
     { number: "09", short: t("f9.short"), lead: t("f9.lead"), text: t("f9.text") },
     { number: "10", short: t("f10.short"), lead: t("f10.lead"), text: t("f10.text") },
   ];
+}
+
+const findingId = (row: Finding) => `finding-${row.number}`;
+
+function FindingLinks({ rows, label }: { rows: Finding[]; label: string }) {
+  return (
+    <nav aria-label={label} className="flex flex-wrap gap-x-2 gap-y-3">
+      {rows.map((row) => (
+        <a
+          key={row.number}
+          href={`#${findingId(row)}`}
+          className={`inline-flex items-center rounded-full border border-[var(--betty-accent-300)] px-3 py-1 text-xs font-semibold hover:bg-[var(--betty-accent-100)] dark:hover:bg-[var(--betty-accent-900)] pointer-coarse:min-h-11 ${PURPLE}`}
+        >
+          {row.number} {row.short}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+function FindingRows({ rows }: { rows: Finding[] }) {
   return (
     <ol className="grid divide-y divide-[var(--betty-border)]">
       {rows.map((row) => (
-        <li key={row.number} className="grid gap-1 py-3">
-          <p className="flex flex-wrap items-baseline gap-3 text-sm font-semibold text-[var(--betty-text)]">
-            <span className="text-xs text-[var(--betty-text-muted)]">{row.number}</span>
-            <span>{row.short}</span>
-          </p>
-          <p className={BODY}>
+        <li
+          key={row.number}
+          id={findingId(row)}
+          className="flex scroll-mt-24 gap-4 py-4 target:bg-[var(--betty-accent-100)] dark:target:bg-[var(--betty-accent-900)]"
+        >
+          <span className={`w-8 shrink-0 pt-1 ${EYEBROW}`}>{row.number}</span>
+          <p className="min-w-0 flex-1 text-sm text-[var(--betty-text)] 2xl:text-base">
             <span className="font-semibold">{row.lead}</span> {row.text}
           </p>
         </li>
@@ -82,10 +118,10 @@ function OpenCards({ heldCopy }: { heldCopy: HeldCopy | null }) {
       {cards.map((card) => (
         <div
           key={card.id}
-          className="grid content-start gap-2 rounded-md border border-[var(--betty-border)] p-3"
+          className="grid min-w-0 content-start gap-2 rounded-[16px] bg-[var(--betty-page)] p-4"
         >
           <p className={EYEBROW}>{card.label}</p>
-          <h3 className="font-semibold text-[var(--betty-text)]">{card.title}</h3>
+          <h3 className="text-base font-semibold text-[var(--betty-text)]">{card.title}</h3>
           <p className={MUTED}>{card.text}</p>
         </div>
       ))}
@@ -95,6 +131,7 @@ function OpenCards({ heldCopy }: { heldCopy: HeldCopy | null }) {
 
 export function BettyInsightsToBeTested({ heldCopy }: { heldCopy: HeldCopy | null }) {
   const t = useTranslations("betty.insightsToBeTested");
+  const rows = useFindings(heldCopy);
   return (
     <article className="grid min-w-0 gap-4">
       <header className="grid min-w-0 gap-3">
@@ -103,51 +140,68 @@ export function BettyInsightsToBeTested({ heldCopy }: { heldCopy: HeldCopy | nul
           data-tour="betty-insights-to-be-tested"
           className="text-2xl font-semibold text-[var(--betty-text)]"
         >
-          {t("title")} <span className="text-[var(--betty-text-muted)]">{t("titleAccent")}</span>
+          {t("title")} <span className={PURPLE}>{t("titleAccent")}</span>
         </h1>
-        <p className="max-w-3xl text-sm text-[var(--betty-text-muted)]">
+        <p className="max-w-3xl text-sm text-[var(--betty-text-muted)] 2xl:text-base">
           {t.rich("lede", {
             strong: (chunks) => (
               <strong className="font-semibold text-[var(--betty-text)]">{chunks}</strong>
             ),
           })}
         </p>
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-[var(--betty-text-muted)]">
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-[18px] font-medium text-[var(--betty-text-muted)]">
           <li className="font-semibold text-[var(--betty-text)]">{t("meta.place")}</li>
           <li>{t("meta.cycle")}</li>
           <li>{t("meta.refresh")}</li>
           <li>{t("meta.audience")}</li>
         </ul>
         <p className={MUTED}>{t("figures.gated")}</p>
-        <p className={MUTED}>{t("note")}</p>
       </header>
+      <FindingLinks rows={rows} label={t("findings.jump")} />
+      <p className={`font-medium ${MUTED}`}>{t("note")}</p>
 
-      <section className={PANEL}>
-        <SectionHead
-          number={t("findings.number")}
-          title={t("findings.title")}
-          chip={t("findings.chip")}
-        />
-        <blockquote className="border-l-4 border-[var(--betty-border)] pl-4 text-[var(--betty-text)] italic">
+      <section className="betty-panel">
+        <header>
+          <SectionHead
+            number={t("findings.number")}
+            title={t("findings.title")}
+            chip={t("findings.chip")}
+            tone="brand"
+          />
+        </header>
+        <blockquote
+          className={`mb-4 max-w-4xl border-l-4 border-[var(--betty-accent-700)] pl-4 dark:border-[var(--betty-accent-300)] ${QUOTE}`}
+        >
           {t("findings.verdict")}
         </blockquote>
-        <FindingRows heldCopy={heldCopy} />
+        <FindingRows rows={rows} />
       </section>
 
-      <section className={PANEL}>
-        <SectionHead number={t("open.number")} title={t("open.title")} chip={t("open.chip")} />
-        <p className={MUTED}>{t("open.subtitle")}</p>
+      <section className="betty-panel">
+        <header>
+          <div>
+            <SectionHead
+              number={t("open.number")}
+              title={t("open.title")}
+              chip={t("open.chip")}
+              tone="info"
+            />
+            <p className="betty-panel-description">{t("open.subtitle")}</p>
+          </div>
+        </header>
         <OpenCards heldCopy={heldCopy} />
       </section>
 
-      <section className={PANEL}>
-        <h2 className="text-base font-semibold text-[var(--betty-text)]">{t("usage.label")}</h2>
-        <p className="text-[var(--betty-text)] italic">{t("usage.quote")}</p>
-        <ul className="grid list-disc gap-2 pl-5 text-sm text-[var(--betty-text)]">
-          <li>{t("usage.points.own")}</li>
-          <li>{t("usage.points.noRecommendation")}</li>
-          <li>{t("usage.points.headline")}</li>
-        </ul>
+      <section className="betty-panel">
+        <h2>{t("usage.label")}</h2>
+        <div className="grid gap-4 lg:grid-cols-2 lg:items-center">
+          <p className={QUOTE}>{t("usage.quote")}</p>
+          <ul className={`grid list-disc gap-2 pl-4 text-[var(--betty-text)] 2xl:text-sm ${SMALL}`}>
+            <li>{t("usage.points.own")}</li>
+            <li>{t("usage.points.noRecommendation")}</li>
+            <li>{t("usage.points.headline")}</li>
+          </ul>
+        </div>
       </section>
 
       <footer className="flex flex-wrap justify-between gap-2 text-xs text-[var(--betty-text-muted)]">

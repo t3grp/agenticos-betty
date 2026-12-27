@@ -24,7 +24,7 @@ vouching for them.
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func
@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext
 from app.db.models.user import User
+from app.db.models.virtual_table_trigger import VirtualTableTrigger
 from app.db.session import get_table_maintenance_context
 from app.db.table_rls import TableRlsConfigurationError, bind_table_access, table_rls_state
 from app.repositories import organization_repo, user_repo
@@ -49,9 +50,9 @@ from app.schemas.pre_confirmation import (
 from app.schemas.virtual_table_trigger import TableTriggerUpdate
 from app.schemas.watch import WatchUpdate
 from app.schemas.workflow_exposure import WorkflowExposureUpdate
-from app.services.access import member_context
 from app.services.agent_registry import AgentRegistryService
 from app.services.agent_trigger import AgentTriggerService
+from app.services.authz import PrincipalService
 from app.services.mcp_connection import McpConnectionService
 from app.services.virtual_tables.triggers import TableTriggerService
 from app.services.watches import WatchService
@@ -138,10 +139,8 @@ class PreConfirmationService:
             rls_active_at_start = (await table_rls_state(self.db)).active
             if rls_active_at_start:
                 async with get_table_maintenance_context(self.db) as maintenance_db:
-                    organization_ids = (
-                        await trigger_repo.fenced_organizations_for_preconfirmation(
-                            maintenance_db, user_id=user_id, cutoff=cutoff
-                        )
+                    organization_ids = await trigger_repo.fenced_organizations_for_preconfirmation(
+                        maintenance_db, user_id=user_id, cutoff=cutoff
                     )
                 # Membership may be gone, so discover only currently fenced rows
                 # through the checked maintenance session. Pause and audit one org
@@ -194,8 +193,8 @@ class PreConfirmationService:
 
     async def _context(self, organization_id: UUID, user_id: UUID) -> AuthContext | None:
         if organization_id not in self._contexts:
-            self._contexts[organization_id] = await member_context(
-                self.db, organization_id=organization_id, user_id=user_id
+            self._contexts[organization_id] = await PrincipalService(self.db).for_member(
+                organization_id=organization_id, user_id=user_id
             )
         return self._contexts[organization_id]
 
@@ -345,8 +344,8 @@ class PreConfirmationService:
         )
         for organization, _role in organizations:
             if tenant_sessions is None:
-                ctx = await member_context(
-                    self.db, organization_id=organization.id, user_id=user_id
+                ctx = await PrincipalService(self.db).for_member(
+                    organization_id=organization.id, user_id=user_id
                 )
                 if ctx is None:
                     continue
@@ -360,8 +359,8 @@ class PreConfirmationService:
                 )
             else:
                 async with tenant_sessions.begin() as tenant_db:
-                    ctx = await member_context(
-                        tenant_db, organization_id=organization.id, user_id=user_id
+                    ctx = await PrincipalService(tenant_db).for_member(
+                        organization_id=organization.id, user_id=user_id
                     )
                     if ctx is None:
                         continue
@@ -383,8 +382,8 @@ class PreConfirmationService:
                 fenced = self._table_trigger_fenced(trigger, before)
                 acts: dict[PreConfirmationAction, Act] = {}
                 if fenced:
-                    acts["resume"] = (
-                        lambda ctx=ctx, t=trigger, cutoff=before: self._resume_table_trigger(
+                    acts["resume"] = lambda ctx=ctx, t=trigger, cutoff=before: (
+                        self._resume_table_trigger(
                             tenant_sessions,
                             ctx,
                             table_id=t.table_id,
@@ -393,14 +392,12 @@ class PreConfirmationService:
                         )
                     )
                 elif not trigger.is_active:
-                    acts["resume"] = (
-                        lambda ctx=ctx, t=trigger: self._resume_table_trigger(
-                            tenant_sessions,
-                            ctx,
-                            table_id=t.table_id,
-                            trigger_id=t.id,
-                            cutoff=None,
-                        )
+                    acts["resume"] = lambda ctx=ctx, t=trigger: self._resume_table_trigger(
+                        tenant_sessions,
+                        ctx,
+                        table_id=t.table_id,
+                        trigger_id=t.id,
+                        cutoff=None,
                     )
                 entries.append(
                     await self._item(

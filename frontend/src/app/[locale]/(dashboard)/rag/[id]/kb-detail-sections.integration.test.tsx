@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import KBDetailPage from "./page";
 import { apiClient } from "@/lib/api-client";
+import { NO_EDITIONS } from "@/test-utils/editions";
 import { DEFAULT_INGESTION_CONFIG } from "@/lib/ingestion-config";
 import { useOrgStore } from "@/stores";
 import type { KBDocument, KnowledgeBase } from "@/types";
@@ -61,6 +62,7 @@ const KB: KnowledgeBase = {
   organization_id: ORG_ID,
   owner_user_id: null,
   is_default: false,
+  editions_enabled: true,
   ingestion_config: DEFAULT_INGESTION_CONFIG,
   embedding_model: "text-embedding-3-large",
   embedding_provider: "openrouter",
@@ -116,6 +118,7 @@ function mockApi({
   connectors?: Record<string, unknown>[];
 } = {}) {
   vi.mocked(apiClient.get).mockImplementation((endpoint: string) => {
+    if (endpoint.includes("/editions")) return Promise.resolve(NO_EDITIONS);
     if (endpoint === `/kb/${KB_ID}`) return Promise.resolve({ ...KB, can_edit: canEdit });
     if (endpoint.startsWith(`/kb/${KB_ID}/documents`)) {
       return failing === "documents"
@@ -300,16 +303,12 @@ describe("the three sections are tabs (#939)", () => {
     expect(screen.queryByText("pages.kb.noSourcesConnected")).not.toBeInTheDocument();
   });
 
-  it("keeps the stats strip above them, because it describes the collection", async () => {
-    // Not a tab's content: the document count and the scope are about the
-    // collection, so they stay put whichever section is chosen.
+  it("keeps the count on the Documents tab across sections", async () => {
     mockApi({ documents: [DOC] });
-
     await renderPage();
-    const strip = await screen.findByText("pages.kb.scopeOrg");
     await openTab("pages.kb.syncSources");
-
-    expect(strip).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "pages.kb.documents" })).toHaveTextContent("1");
+    expect(screen.queryByText("pages.kb.scopeOrg")).toBeNull();
   });
 
   it("shows one section at a time", async () => {

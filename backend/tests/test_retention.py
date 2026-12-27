@@ -306,7 +306,7 @@ class TestTheSweep:
         """Stub every delete, each answering how many rows one pass took."""
         mocks = {
             "delete_conversations": AsyncMock(return_value=counts.get("conversations", 0)),
-            "lock_expiring_conversations": AsyncMock(return_value=[uuid.uuid4()]),
+            "lock_expiring_conversations": AsyncMock(return_value={uuid.uuid4(): "chat"}),
             "delete_finished_device_waits": AsyncMock(return_value=0),
             "delete_runs_keeping_their_spend": AsyncMock(return_value=(counts.get("runs", 0), [])),
             "delete_workspaces": AsyncMock(return_value=counts.get("workspaces", 0)),
@@ -327,8 +327,26 @@ class TestTheSweep:
         mocks["picture_paths"] = AsyncMock(return_value=[])
         monkeypatch.setattr(f"{MODULE}.document_picture_repo.storage_paths", mocks["picture_paths"])
         monkeypatch.setattr(f"{MODULE}.SandboxWorkspaceService.purge_for_conversation", AsyncMock())
+        monkeypatch.setattr(f"{MODULE}.TaskService.purge_scope", AsyncMock())
+        monkeypatch.setattr(f"{MODULE}.room_repo.global_room", AsyncMock(return_value=None))
         # One active member, matching the budget the table-sweep tests below already assume.
         monkeypatch.setattr(f"{MODULE}.member_repo.count_active_for_org", AsyncMock(return_value=1))
+        mocks["delete_expired_bee_stage"] = AsyncMock(return_value=counts.get("bee_stage", 0))
+        monkeypatch.setattr(
+            f"{MODULE}.bee_stage_repo.delete_expired", mocks["delete_expired_bee_stage"]
+        )
+        # Record files ride the same sweep; their delete answers storage paths.
+        mocks["delete_expired_record_files"] = AsyncMock(
+            return_value=["table-attachments/x"] * counts.get("table_files", 0)
+        )
+        monkeypatch.setattr(
+            "app.repositories.virtual_table_repo.delete_expired_record_files",
+            mocks["delete_expired_record_files"],
+        )
+        # Every locked thread queues its media prefix, so a cleanup is queued on every pass.
+        monkeypatch.setattr(
+            "app.worker.tasks.teardown_tasks.queue_external_state_cleanup", AsyncMock()
+        )
         return mocks
 
     @staticmethod
@@ -455,6 +473,28 @@ class TestTheSweep:
 
         assert queued.await_args.kwargs["required_paths"] == ["chat/a.pdf"]
         assert queued.await_args.args == (service.db, [], [])
+
+    async def test_a_conversations_offloaded_media_go_by_its_prefix(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """What the `media` capability offloaded is content-addressed and named by no
+        row, so a thread with no attachment still has bytes only its prefix can find."""
+        service = _service()
+        organization_id = self._one_organization(monkeypatch, {"conversations": 30})
+        monkeypatch.setattr(f"{MODULE}.deployment_settings_repo.get", AsyncMock(return_value=None))
+        repo = self._repo(monkeypatch, conversations=2)
+        expiring = [uuid.uuid4(), uuid.uuid4()]
+        repo["lock_expiring_conversations"].return_value = dict.fromkeys(expiring, "chat")
+        queued = self._cleanup(monkeypatch)
+        monkeypatch.setattr(f"{MODULE}.record_audit", AsyncMock())
+
+        await service.sweep(now=NOW)
+
+        assert queued.await_args.kwargs["prefixes"] == [
+            f"media/{organization_id}/{conversation_id}" for conversation_id in expiring
+        ]
+        assert queued.await_args.kwargs["required_paths"] == []
+        assert queued.await_args.kwargs["organization_id"] == organization_id
 
     async def test_generated_media_unlinked_with_a_conversation_stops_counting(
         self, monkeypatch: pytest.MonkeyPatch
@@ -780,7 +820,7 @@ class TestTheDeploymentsOwnBounds:
 async def test_retention_empty_locked_batch_never_reads_paths_or_deletes() -> None:
     service = _service()
     with (
-        patch(f"{MODULE}.retention_repo.lock_expiring_conversations", AsyncMock(return_value=[])),
+        patch(f"{MODULE}.retention_repo.lock_expiring_conversations", AsyncMock(return_value={})),
         patch(
             f"{MODULE}.retention_repo.stored_paths_for_expiring_conversations", AsyncMock()
         ) as paths,
@@ -789,3 +829,66 @@ async def test_retention_empty_locked_batch_never_reads_paths_or_deletes() -> No
         assert await service._purge_batch("conversations", organization_id=TENANT, cutoff=NOW) == 0
     paths.assert_not_awaited()
     delete.assert_not_awaited()
+
+
+async def test_table_files_sweep_reads_the_organization_period_by_age(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The org's `table_files` period reaches files by age, not only by stamp."""
+    service = _service()
+    TestTheSweep._one_organization(monkeypatch, {"table_files": 30})
+    monkeypatch.setattr(f"{MODULE}.deployment_settings_repo.get", AsyncMock(return_value=None))
+    repo = TestTheSweep._repo(monkeypatch, table_files=1)
+    monkeypatch.setattr(f"{MODULE}.record_audit", AsyncMock())
+    monkeypatch.setattr("app.worker.tasks.teardown_tasks.queue_external_state_cleanup", AsyncMock())
+
+    results = await service.sweep(now=NOW)
+
+    call = repo["delete_expired_record_files"].await_args
+    assert call.kwargs["created_before"] == NOW - timedelta(days=30)
+    assert results[0].removed["table_files"] == 1
+
+
+async def test_table_files_sweep_stops_at_the_batch_cap_and_counts_every_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A backlog larger than the cap is worked off over later sweeps, and the
+    batches that did land are still counted and queued for object cleanup."""
+    from app.services.retention import SweepResult
+
+    service = _service()
+    organization_id = uuid.uuid4()
+    result = SweepResult(organization_id=organization_id)
+    delete = AsyncMock(return_value=["table-attachments/x"] * BATCH)
+    monkeypatch.setattr("app.repositories.virtual_table_repo.delete_expired_record_files", delete)
+    queue = AsyncMock()
+    monkeypatch.setattr("app.worker.tasks.teardown_tasks.queue_external_state_cleanup", queue)
+
+    await service._sweep_expired_record_files(organization_id, NOW, result, 2, None)
+
+    assert delete.await_count == 2
+    assert delete.await_args.kwargs["created_before"] is None
+    assert queue.await_count == 2
+    assert result.removed == {"table_files": 2 * BATCH}
+    assert result.failed == []
+
+
+async def test_a_failing_table_files_sweep_is_named_not_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One class failing must not stop the organization's other classes."""
+    from app.services.retention import SweepResult
+
+    service = _service()
+    organization_id = uuid.uuid4()
+    result = SweepResult(organization_id=organization_id)
+    monkeypatch.setattr(
+        "app.repositories.virtual_table_repo.delete_expired_record_files",
+        AsyncMock(side_effect=RuntimeError("database went away")),
+    )
+    monkeypatch.setattr("app.worker.tasks.teardown_tasks.queue_external_state_cleanup", AsyncMock())
+
+    await service._sweep_expired_record_files(organization_id, NOW, result, 2, 30)
+
+    assert result.failed == ["table_files"]
+    assert result.removed == {}

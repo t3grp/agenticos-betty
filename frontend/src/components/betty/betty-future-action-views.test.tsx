@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyAction } from "@/lib/betty/future-action";
 import { BettyIntoTheFuture } from "./betty-into-the-future";
@@ -13,32 +14,66 @@ beforeEach(() => {
   hook.mockReturnValue({ isPending: false, isError: false, data: emptyAction() });
 });
 describe("dedicated future and action views", () => {
-  it("renders Into the Future with 5 tabs, 4 lenses, and the unenforced SEA gate note", () => {
+  it("renders Into the Future as one panel per tab, with the lens filter inside it", async () => {
+    const user = userEvent.setup();
     render(<BettyIntoTheFuture />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("titles.into-the-future");
-    expect(screen.getByRole("group", { name: "tabsLabel.into-the-future" })).toBeInTheDocument();
-    for (const tab of ["country", "rp", "cluster", "account", "navigate"])
-      expect(screen.getByRole("button", { name: `tabs.${tab}` })).toBeInTheDocument();
-    expect(screen.getByText("seaGate.title")).toBeInTheDocument();
-    expect(screen.getByText("seaGate.note")).toBeInTheDocument();
-    expect(screen.getByText("lenses.label")).toBeInTheDocument();
-    for (const lens of ["lead", "ap27", "pipe", "soft"])
-      expect(screen.getByRole("button", { name: `lenses.${lens}` })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "lenses.ap27" }));
-    expect(screen.getByRole("button", { name: "lenses.ap27" })).toHaveAttribute(
-      "aria-pressed",
+    expect(screen.getByRole("tablist", { name: "tabsLabel.into-the-future" })).toBeInTheDocument();
+    for (const [tab, panel] of [
+      ["country", "marketMatrix"],
+      ["rp", "rpMatrix"],
+      ["cluster", "clusterMatrix"],
+    ]) {
+      fireEvent.click(screen.getByRole("tab", { name: `tabs.${tab}` }));
+      expect(screen.getAllByRole("article")).toHaveLength(1);
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(`panels.${panel}.title`);
+      expect(screen.getByRole("status")).toHaveTextContent("skills.notAvailable");
+    }
+    expect(window.location.search).toContain("tab=cluster");
+    await user.click(screen.getByRole("button", { name: "skills.filter" }));
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(5);
+    await user.click(screen.getByRole("menuitemradio", { name: "lenses.ap27" }));
+    expect(screen.getByRole("button", { name: "lenses.ap27" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("skills.emptyLens");
+  });
+  it("keeps the named-account tabs withheld, without a lens filter", () => {
+    state.scope = "country=SG&sector=all&tab=account";
+    const view = render(<BettyIntoTheFuture />);
+    expect(screen.getByRole("status")).toHaveTextContent("skills.held");
+    expect(screen.queryByRole("button", { name: "skills.filter" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "tabs.country" }));
+    state.scope = "country=SG&sector=all&tab=navigate";
+    view.rerender(<BettyIntoTheFuture />);
+    expect(screen.getByRole("tab", { name: "tabs.navigate" })).toHaveAttribute(
+      "aria-selected",
       "true",
     );
-    expect(screen.getByText("lenses.pending")).toBeInTheDocument();
-    expect(hook).toHaveBeenCalledWith("into-the-future", { country: "SG", sector: "all" });
   });
-  it("renders Action with its tabs and the pending approved-inputs pipeline", () => {
+  it("keeps the page when a sector is chosen, and falls back from an unknown tab", () => {
+    state.scope = "country=SG&sector=hps&tab=nope";
+    render(<BettyIntoTheFuture />);
+    expect(screen.getAllByRole("tab")).toHaveLength(5);
+    expect(screen.getByRole("tab", { name: "tabs.country" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  it("shows a skeleton while pending and a retry after a failed read", () => {
+    const refetch = vi.fn();
+    hook.mockReturnValue({ isPending: true, isError: false });
+    const view = render(<BettyIntoTheFuture />);
+    expect(screen.getByRole("status", { name: "loading.into-the-future" })).toBeInTheDocument();
+    hook.mockReturnValue({ isPending: false, isError: true, refetch });
+    view.rerender(<BettyIntoTheFuture />);
+    expect(screen.getByRole("alert")).toHaveTextContent("loadError.into-the-future");
+    fireEvent.click(screen.getByRole("button", { name: "retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+  it("renders Action with its five tabs", () => {
     render(<BettyAction />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("titles.action");
     for (const tab of ["readiness", "watchlist", "owners", "interventions", "future"])
-      expect(screen.getByRole("button", { name: `tabs.${tab}` })).toBeInTheDocument();
-    expect(screen.getByText("approvedInputs.title")).toBeInTheDocument();
-    expect(screen.getByText("approvedInputs.pending")).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: `tabs.${tab}` })).toBeInTheDocument();
     expect(hook).toHaveBeenCalledWith("action", { country: "SG", sector: "all" });
   });
 });

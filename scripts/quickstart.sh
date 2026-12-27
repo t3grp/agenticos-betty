@@ -327,7 +327,7 @@ wizard() {
   if [ -z "$PROVIDER" ]; then
     say ""
     say "  Which model should the first agent use?"
-    say "    1) OpenAI          ${DIM}gpt-4.1${RESET}"
+    say "    1) OpenAI          ${DIM}gpt-6-luna${RESET}"
     say "    2) Anthropic       ${DIM}claude-sonnet-4-6${RESET}"
     say "    3) Google          ${DIM}gemini-2.5-pro${RESET}"
     say "    4) OpenRouter      ${DIM}one key, many models${RESET}"
@@ -380,7 +380,7 @@ ENV_FILE_CREATED=0
 # append a token to its `.env`, and `exec` into a service that is not ours. The
 # old script died here (`does not look like an AgenticOS clone`); this one moves
 # on to `$INSTALL_DIR` instead.
-ours() { grep -qE 'ghcr.io/(vstorm-co|t3grp)/agenticos(-betty)?-' "${1:-.}/docker-compose.yml" 2>/dev/null; }
+ours() { grep -qE 'ghcr.io/(vstorm-co|t3grp)/agenticos(-betty)?\}?-(backend|frontend|browser)' "${1:-.}/docker-compose.yml" 2>/dev/null; }
 
 # The compose file at the latest release, so that the file and the `latest`
 # images it pulls by default are the same release - the one on `main` can be

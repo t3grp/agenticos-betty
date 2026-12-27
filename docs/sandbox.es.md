@@ -1,5 +1,5 @@
 ---
-source_sha: "be720216b670"
+source_sha: "416abf973d1e"
 ---
 
 # La sandbox { #the-sandbox }
@@ -116,6 +116,19 @@ El pin vive en el checkout, no en `AGENTICOS_VERSION`, así que un host que fija
 o revierte el backend a mano hace también checkout de la etiqueta de esa release ([Fija una release](deploy.md#the-images)).
 Una instalación sin checkout, como la que prepara `scripts/quickstart.sh`, descarga
 en su lugar el `docker-compose.yml` de esa release ([Instalación](install.md)).
+
+El actualizador del host lleva la nueva versión fijada junto con su release.
+Rechaza una imagen distinta de la del lock de la release, una release que cambia
+los volúmenes, los puertos o el usuario del servicio, y un exportador de archivos
+de proyecto en vivo que se queda en otra versión
+([guía del operador](https://github.com/vstorm-co/agenticos/tree/main/deploy/updater#sandbox-service-versions)).
+
+El estado conservado se queda en el host: pasar entre
+0.3.0 y 0.4.0 con contenedores conservados mantuvo los archivos de un workspace
+con nombre, su directorio personal persistente y un perfil de Browser conservado
+en ambas direcciones. Los tokens de sesión emitidos antes de recrear el servicio
+se rechazan después; la plataforma solo guarda identificadores de sesión y se
+vuelve a conectar con el token propio de la conexión.
 
 Una etiqueta móvil ya lo rompió una vez (#2484). Un `sandboxd:0.2` en caché
 servía una API más antigua que la que hablaba el cliente, y cada comando fallaba
@@ -250,6 +263,31 @@ Lo que separa un tenant de otro:
   pool de `SANDBOXD_MAX_SESSIONS` (20), así que una organización no puede
   quedarse con la instalación. Por encima del techo el servicio rechaza con
   `already holds 10 of 10`.
+
+### Su reloj es el de la persona { #its-clock-is-the-persons }
+
+Una imagen de sandbox mantiene UTC. Para que `date`, el `datetime.now()` de un script
+y la hora de modificación de un archivo marquen la hora de la persona para la que es
+un run, cada comando que ejecutan allí las herramientas del agent - la shell, la
+ejecución de código, el coding agent, el escritorio de computer use - recibe `TZ`
+con una zona IANA, elegida al empezar el run:
+
+1. el `time_zone` propio del agent, cuando nombra una zona y no `system` ni `user`;
+2. la zona de la persona: la que su navegador informó para este chat, o la guardada
+   en su cuenta;
+3. el [`TIMEZONE`](configuration.md) del despliegue, `UTC` mientras un operador no lo
+   configure.
+
+La zona viaja con cada comando, no con el contenedor: `sandboxd` no acepta ajustes de
+contenedor de un cliente, y una sesión puede atender runs de personas en zonas
+distintas. Un comando que fija `TZ` por sí mismo conserva el suyo. Solo se usa un
+nombre escrito como lo escribe la base de datos tz, porque los archivos de zona del
+contenedor distinguen mayúsculas y un `TZ` desconocido se lee como UTC sin aviso. El
+propio ordenador de la persona no se toca; ya mantiene su hora.
+
+El [navegador web](reference/capabilities.md#browser-automation) informa la misma zona
+cuando su propio `timezone` está vacío. Un navegador o escritorio que sigue abierto
+con un chat privado no lo abre el run, así que conserva su propio reloj.
 
 ## Qué entornos puede pedir un agent { #which-environments-an-agent-may-ask-for }
 
@@ -600,7 +638,7 @@ Lo que se sostiene:
   se distribuyen la piden;
 - 2 CPUs, 512 procesos y un `tmpfs` de 64 MiB en `/tmp` por sandbox, más
   `SANDBOXD_EXECUTE_TIMEOUT` (300 s) en cada comando y `SANDBOXD_MAX_READ_BYTES`
-  (8 MiB) en cada lectura;
+  (100 MiB en Compose) en cada lectura;
 - `SANDBOXD_SANDBOX_UID: 10001` — una sandbox corre como un usuario sin
   privilegios y no como root, y cada archivo que un agent escribe pertenece a ese
   uid en el host. **Tiene que ser el uid del propio servicio**: abrir una sesión
@@ -747,7 +785,7 @@ Un archivo que no se puede leer una vez empezada la descarga se deja fuera y se
 nombra, con el motivo que da el host, en un `NOT-INCLUDED.txt` en la carpeta
 superior del zip (`_NOT-INCLUDED.txt` si la carpeta tiene un archivo con ese
 nombre). Es un archivo borrado después del listado, o uno mayor que el propio límite
-de lectura del host (`SANDBOXD_MAX_READ_BYTES`, 8 MiB por defecto). Si el host deja
+de lectura del host (`SANDBOXD_MAX_READ_BYTES`, 100 MiB en Compose por defecto). Si el host deja
 de responder, o los archivos crecen por encima del límite de bytes después del
 listado, la transmisión se detiene, y la descarga queda incompleta y no se abre.
 
@@ -903,7 +941,9 @@ sesión que limpiar.
 - **E2B y el ordenador propio de la persona** también son sandboxes: una con la
   clave propia de la organización, el otro sujeto a lo que la persona concedió en él.
 
-El backend `state` incluye archivos y directorios vacíos en el límite de almacenamiento, también al fusionar cambios simultáneos. Si los documentos aceptados por separado no caben juntos, el documento compartido no cambia y el estado posterior se confirma como copia de recuperación en **Documents**. La ejecución registra un error con el identificador de la copia; una modificación del proyecto devuelve un conflicto en lugar de éxito. Las copias de proyectos requieren permisos de visualización y uso. Una clave foránea elimina la copia junto con su origen, incluso durante una eliminación de datos simultánea. Reducir el límite por debajo del tamaño de un documento existente permite seguir reduciendo ese documento.
+El backend `state` incluye en el límite de almacenamiento sus archivos, directorios y el hash SHA-256 que se guarda de cada archivo, también al fusionar cambios simultáneos. Reducir el límite por debajo del tamaño de un documento existente permite seguir reduciendo ese documento.
+
+Si los documentos aceptados por separado no caben juntos, el documento compartido no cambia y el estado posterior se confirma como copia de recuperación en **Documents**. La ejecución registra un error con el identificador de la copia; una modificación del proyecto devuelve un conflicto en lugar de éxito. Las copias de proyectos requieren permisos de visualización y uso. Una clave foránea elimina la copia junto con su origen, incluso durante una eliminación de datos simultánea.
 
 Las instrucciones de workbench explican que los comandos usan POSIX `/bin/sh`, no Bash. Por ejemplo, `mkdir -p sources inbox notes` crea tres carpetas; esta shell no expande `{sources,inbox,notes}`. El ejecutor activo conserva su carpeta de trabajo. Con acceso en vivo, `PROJECT_DIR` apunta a `/project/<UUID de concesión>`; usa esa ruta para archivos compartidos. El directorio personal (`~`) queda fuera. Cada comando inicia un proceso nuevo: las variables y los cambios de directorio no pasan a la siguiente llamada. Se indica al agente que revise los fallos y verifique los archivos antes de anunciar el éxito.
 
@@ -925,11 +965,11 @@ Un observador autorizado del navegador adapta una página inactiva al ancho, alt
 
 Un escritorio de sandbox conservado requiere un ejecutor en contenedor con ámbito de conversación, usuario, agente o proyecto. Los escritorios existentes con duración por ejecución que usan ejecutores efímeros run/channel conservan su fábrica original por ejecución y no pueden abrirse manualmente entre ejecuciones. End y el vencimiento por inactividad cierran la vista propia y la sesión de control; no destruyen un daemon compartido ni el contenedor del espacio de trabajo, cuyo ciclo de vida depende de su propia configuración. Los contextos de navegador propios y los escritorios E2B separados se eliminan.
 
-Un escritorio Docker privado conservado puede mantener una [ruta de archivos del
-proyecto](projects.es.md#what-an-agent-gets-in-a-project) después de terminar la
-ejecución del agente. La primera herramienta real del proyecto puede preparar el
-escritorio. El acceso a archivos no amplía la inactividad; terminar el entorno revoca la
-ruta.
+Un escritorio privado de Docker puede conservar su [ruta de archivos del proyecto](projects.es.md#what-an-agent-gets-in-a-project)
+al terminar la ejecución del agente. Un comando en el espacio del agente puede preparar
+el escritorio. Las herramientas de archivos del proyecto funcionan sin abrirlo.
+El acceso a archivos no amplía el plazo de inactividad. Al terminar la sesión del
+escritorio se revoca el acceso a la ruta.
 
 ## Estado tras suspender el navegador y el escritorio { #state-after-browser-and-desktop-sleep }
 

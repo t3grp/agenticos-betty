@@ -1332,6 +1332,19 @@ describe("authenticator settings transport", () => {
     expect(backendFetch).toHaveBeenCalledOnce();
   });
 
+  it("passes a tokenless confirmation through without issuing a session", async () => {
+    const pending = { recovery_codes: ["example-recovery-code"] };
+    vi.mocked(backendFetch).mockResolvedValueOnce(pending);
+
+    const response = await postMfa(
+      request(session, { enrollment: "challenge", code: "012345" }, json),
+      confirm,
+    );
+
+    await expect(response.json()).resolves.toEqual(pending);
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+
   it("passes rotated recovery codes through without changing session cookies", async () => {
     const rotated = { recovery_codes: ["replacement-one", "replacement-two"] };
     vi.mocked(backendFetch).mockResolvedValueOnce(rotated);
@@ -1341,14 +1354,11 @@ describe("authenticator settings transport", () => {
       rotate,
     );
 
-    expect(backendFetch).toHaveBeenCalledWith(
-      "/api/v1/auth/mfa/totp/recovery-codes/rotate",
-      {
-        method: "POST",
-        headers: { Authorization: "Bearer current-session" },
-        body: JSON.stringify({ password: "example", code: "654321" }),
-      },
-    );
+    expect(backendFetch).toHaveBeenCalledWith("/api/v1/auth/mfa/totp/recovery-codes/rotate", {
+      method: "POST",
+      headers: { Authorization: "Bearer current-session" },
+      body: JSON.stringify({ password: "example", code: "654321" }),
+    });
     await expect(response.json()).resolves.toEqual(rotated);
     expect(response.headers.get("cache-control")).toEqual("no-store");
     expect(response.headers.getSetCookie()).toEqual([]);

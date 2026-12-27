@@ -1,9 +1,18 @@
 """The BEE intake, promote and write graph: one definition, used by the export and the installer.
 
-Run input: a payload ref, a clock and a run id, never the payload. Chain: core.input, bee.intake, bee.promote, one bee.write_table per data table, bee.write_pointer
-(the pointer and run log, last), core.output. Every write step is gated on the promote status, so a
-refused plan fails the run before any write. Table pins are org-specific, so the export carries
-nil ids and the installer supplies the real ones.
+The graph starts from `trigger.schedule`, twice a day at 06:30 and 18:30 in the workflow's
+timezone (the installer and the rollout set `Asia/Singapore`; a workflow with no timezone
+setting reads its cron in UTC, so provisioning must set it before publishing). A tick carries
+no payload: the intake claims the newest unexpired payload staged through the org-authorized
+ingress (`POST /bee/payloads`, one-hour TTL) and fails closed when none is staged, so the
+source producer stages a fresh payload before each tick and a missed staging is a failed run,
+never a silent re-ingest. Chain: trigger.schedule, bee.read_pointer (snapshot), bee.intake,
+bee.read_pointer (current), bee.promote, one bee.write_table per data table, bee.write_pointer
+(the pointer and run log, last), core.output. Every write step is gated on the promote status,
+so a refused plan fails the run before any write, and the pointer moves only in the last step,
+after every table write. Table pins are org-specific, so the export carries nil ids and the
+installer supplies the real ones. Node and edge ids are deterministic, so reinstalling the
+same graph is a no-op rather than a new version.
 """
 
 import uuid
@@ -11,7 +20,7 @@ from collections.abc import Mapping
 from itertools import pairwise
 from typing import Any
 
-from app.workflows.contracts.io import Binding, NodeOutputRef, TableIORef
+from app.workflows.contracts.io import Binding, LiteralValue, NodeOutputRef, TableIORef
 from app.workflows.graph.model import Edge, NodeInstance, NodePosition, WorkflowGraph
 
 SLUG = "bee-intake-promote"
@@ -20,10 +29,23 @@ DATA_TABLES = ("bee_sources", "bee_observations", "bee_inventory")
 SYNC_TABLE = "bee_sync_runs"
 NIL = uuid.UUID(int=0)
 
+# Twice daily, read in the workflow's timezone. Provisioning sets TIMEZONE on the workflow
+# before publishing; without it the platform reads this cron in UTC.
+SCHEDULE_CRON = "30 6,18 * * *"
+TIMEZONE = "Asia/Singapore"
+# The intake input naming "the newest staged payload" instead of one staged ref.
+LATEST_PAYLOAD_REF = "latest"
 
-def _node(definition_id: str, config: dict[str, Any] | None = None) -> NodeInstance:
+_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "bee-intake-promote.agenticos")
+
+
+def _id(role: str) -> uuid.UUID:
+    return uuid.uuid5(_NAMESPACE, role)
+
+
+def _node(role: str, definition_id: str, config: dict[str, Any] | None = None) -> NodeInstance:
     return NodeInstance(
-        id=uuid.uuid4(),
+        id=_id(role),
         definition_id=definition_id,
         definition_version=1,
         config=config or {},
@@ -41,21 +63,34 @@ def _pin(table_id: uuid.UUID, schema_version: int) -> dict[str, Any]:
 
 def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
     """The graph for the given tables: name to (table id, schema version), for each spec table."""
-    entry = _node("core.input")
-    snapshot = _node("bee.read_pointer", _pin(*tables[SYNC_TABLE]))
-    intake = _node("bee.intake", {})
-    current = _node("bee.read_pointer", _pin(*tables[SYNC_TABLE]))
-    promote = _node("bee.promote", {})
+    entry = _node(
+        "entry",
+        "trigger.schedule",
+        {
+            "schedule_kind": "cron",
+            "interval_seconds": None,
+            "cron_expression": SCHEDULE_CRON,
+            "input": {},
+        },
+    )
+    snapshot = _node("snapshot", "bee.read_pointer", _pin(*tables[SYNC_TABLE]))
+    intake = _node("intake", "bee.intake", {})
+    current = _node("current", "bee.read_pointer", _pin(*tables[SYNC_TABLE]))
+    promote = _node("promote", "bee.promote", {})
     writers = {
-        name: _node("bee.write_table", {**_pin(*tables[name]), "spec_table": name})
+        name: _node(
+            f"write:{name}",
+            "bee.write_table",
+            {**_pin(*tables[name]), "spec_table": name},
+        )
         for name in DATA_TABLES
     }
-    pointer = _node("bee.write_pointer", _pin(*tables[SYNC_TABLE]))
-    out = _node("core.output")
+    pointer = _node("pointer", "bee.write_pointer", _pin(*tables[SYNC_TABLE]))
+    out = _node("output", "core.output")
     chain = (entry, snapshot, intake, current, promote, *writers.values(), pointer, out)
     edges = tuple(
         Edge(
-            id=uuid.uuid4(),
+            id=_id(f"edge:{a.id}->{b.id}"),
             source_node_id=a.id,
             source_port="out",
             target_node_id=b.id,
@@ -71,31 +106,30 @@ def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
         return Binding(target_node_id=target.id, target_field=field, source=source)
 
     bindings: list[Binding] = [
-        bind(snapshot, "after", ref(entry, "payload", "payload_ref")),
-        bind(intake, "payload_ref", ref(entry, "payload", "payload_ref")),
-        bind(intake, "checked_at", ref(entry, "payload", "checked_at")),
+        bind(snapshot, "after", LiteralValue(value="schedule")),
+        # A tick names no payload: the intake claims the newest staged one, or fails closed.
+        bind(intake, "payload_ref", LiteralValue(value=LATEST_PAYLOAD_REF)),
+        bind(intake, "checked_at", ref(entry, "fired_at")),
         bind(current, "after", ref(intake, "revision")),
         bind(promote, "intake", ref(intake)),
         # The snapshot is what the run was planned against; the current read is what it finds
         # just before promoting. A difference refuses the promotion and writes nothing.
         bind(promote, "planned_against", ref(snapshot, "revision")),
         bind(promote, "active_revision", ref(current, "revision")),
-        bind(promote, "run_id", ref(entry, "payload", "run_id")),
-        bind(promote, "now", ref(entry, "payload", "checked_at")),
+        bind(promote, "now", ref(entry, "fired_at")),
     ]
     for name, node in writers.items():
         bindings += [
             bind(node, "plan_status", ref(promote, "status")),
             bind(node, "stage_ref", ref(intake, "stage_refs", name)),
             bind(node, "revision", ref(intake, "revision")),
-            bind(node, "checked_at", ref(entry, "payload", "checked_at")),
+            bind(node, "checked_at", ref(entry, "fired_at")),
         ]
     bindings += [
         bind(pointer, "plan_status", ref(promote, "status")),
         bind(pointer, "planned_against", ref(snapshot, "revision")),
         bind(pointer, "intake", ref(intake)),
-        bind(pointer, "run_id", ref(entry, "payload", "run_id")),
-        bind(pointer, "now", ref(entry, "payload", "checked_at")),
+        bind(pointer, "now", ref(entry, "fired_at")),
         bind(out, "structured", ref(pointer)),
     ]
     return WorkflowGraph(entry_node_id=entry.id, nodes=chain, edges=edges, bindings=tuple(bindings))

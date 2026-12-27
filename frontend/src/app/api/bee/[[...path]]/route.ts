@@ -33,7 +33,7 @@ export async function POST(request: NextRequest): Promise<Response> {
             size += chunk.byteLength;
             if (size > MAX_PAYLOAD_BYTES) {
               exceededLimit = true;
-              controller.error(new Error("BEE request body exceeds 8 MiB"));
+              controller.error(new Error("BEE request body exceeds 8 MiB")); // i18n-exempt: internal stream error, never rendered.
               return;
             }
             controller.enqueue(chunk);

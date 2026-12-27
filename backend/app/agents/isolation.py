@@ -64,7 +64,7 @@ from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.tools import ToolDefinition
 from pydantic_core import to_jsonable_python
 
-from app.agents.approval import refusal
+from app.agents.approval import NOBODY_IN_AN_EVAL, refusal
 from app.agents.capabilities import LOAD_CAPABILITY, CapabilityBinding
 from app.agents.capabilities import get as get_capability
 from app.agents.capabilities.approval import ApprovalGate
@@ -99,6 +99,8 @@ LIVE_IN_ISOLATION: frozenset[str] = frozenset(
         "capability:conversation_search.read_conversation",
         "capability:conversation_search.search_conversations",
         "capability:harness.harness_sessions",
+        "capability:history_shelf.recall_tool_call",
+        "capability:knowledge.read_document",
         "capability:knowledge.search_documents",
         "capability:knowledge.view_picture",
         "capability:memory_files.list_memory",
@@ -113,12 +115,7 @@ LIVE_IN_ISOLATION: frozenset[str] = frozenset(
         "capability:planning.update_task_status",
         "capability:planning.update_task_statuses",
         "capability:planning.write_plan",
-        "capability:projects.search_projects",
-        "capability:projects.select_project_context",
-        "capability:projects.list_project_files",
         "capability:proof_scenario.proof_scenario_verdict",
-        "capability:projects.read_project_file",
-        "capability:projects.present_project_file",
         "capability:sandbox.select_project_workspace",
         "capability:sandbox.select_execution_target",
         "capability:sandbox.glob",
@@ -395,6 +392,7 @@ class RunIsolation:
     improvement_run_id: UUID | None = None
     knowledge_overlay: KnowledgeOverlay | None = None
     knowledge: RunKnowledge | None = None
+    source_room_ids: tuple[UUID | None, ...] = ()
 
 
 @dataclass
@@ -506,7 +504,7 @@ class IsolationGuard(AbstractCapability[AgentDeps]):
                 InterceptionOutcome.BLOCKED,
                 InterceptionReason.NEEDS_APPROVAL,
             )
-            return refusal(tool_def.name, "an evaluation run cannot ask anyone to approve it")
+            return refusal(tool_def.name, NOBODY_IN_AN_EVAL)
         return await handler(args)
 
     def _intercept(

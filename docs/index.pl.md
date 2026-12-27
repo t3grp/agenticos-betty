@@ -1,12 +1,11 @@
 ---
-source_sha: "52e60e446cad"
+source_sha: "540f6186415d"
 ---
 
 <div class="agenticos-hero" markdown>
 
-![AgenticOS](assets/logo-animated.svg){ .agenticos-hero__mark }
-
-<p class="agenticos-hero__name">AgenticOS</p>
+![AgenticOS](assets/logo-light.svg#only-light){ .agenticos-hero__mark }
+![AgenticOS](assets/logo-dark.svg#only-dark){ .agenticos-hero__mark }
 
 <p class="agenticos-hero__tagline">
 Otwarta platforma agentów AI na własnej infrastrukturze — dla współpracowników AI w Twojej firmie. Twórz, uruchamiaj i nadzoruj agentów na własnych serwerach i modelach: wspólny czat, RAG, skills, prawdziwa przeglądarka, MCP, budżety, zatwierdzenia i ślad audytowy.
@@ -194,7 +193,7 @@ wersję i to ta wersja odpowiada.
 | **Profil modelu** | Który model odpowiada, z jakimi parametrami i na co przechodzi podczas awarii |
 | **Capabilities** | Co w ogóle wolno mu robić: przeszukać Twoją wiedzę, przeczytać stronę, uruchomić Pythona, narysować wykres |
 | **Wiedza** | Które kolekcje może przeszukiwać i nic poza nimi |
-| **Approval** | Które z tych akcji czekają na człowieka, zanim dotkną świata zewnętrznego |
+| **Zatwierdzenie** (Approval) | Które z tych akcji czekają na człowieka, zanim dotkną świata zewnętrznego |
 | **Budżet** | Ile może wydać w miesiącu, sprawdzane *przed* każdym żądaniem, a nie liczone po fakcie |
 
 Zmień którąkolwiek z nich, a nic nie ruszy, dopóki nie opublikujesz. Wersja,

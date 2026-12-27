@@ -1,5 +1,5 @@
 ---
-source_sha: "bfdb0d73d51f"
+source_sha: "6f1c1db1925f"
 ---
 
 # MCP — las herramientas que aquí nadie tiene que escribir { #mcp-the-tools-nobody-here-has-to-write }
@@ -91,7 +91,7 @@ Atlassian funciona junto a uno de HTTP en streaming sin nada que configurar.
 | `auth_token` | Sellado en el [vault](secrets.md), nunca devuelto por ningún endpoint |
 | `allowed_tools` | Una lista de permitidos, o null para «todo lo que ofrezca el servidor». Una vinculación estrecha dentro de ella — ver más abajo |
 | `is_enabled` | Apagarla sin perder la credencial |
-| `include_instructions` | Añade las instrucciones propias del servidor en `initialize` a las del agent. Apagado por defecto - es texto del operador del servidor, leído como instrucciones del agent - y se enciende en el diálogo Edit de la conexión |
+| `include_instructions` | Envía al modelo las instrucciones propias del servidor en `initialize`. Llegan como información, en el nivel `none`, nunca como instrucciones ([autoridad de las instrucciones](security.md#instruction-authority)). Una [llamada de voz](voice.md#what-a-call-can-use) las omite. Apagado por defecto - es texto del operador del servidor - y se enciende en el diálogo Edit de la conexión |
 | `mcp_apps` | Muestra la página que trae una herramienta ([MCP Apps](#pages-a-tool-comes-with)) bajo la respuesta en el chat web, y le deja llamar a las herramientas de este servidor. Apagado por defecto - la página es código del operador del servidor - y se enciende en el diálogo Edit de la conexión |
 | `last_status` | Qué encontró el último sondeo, y cuándo |
 
@@ -326,13 +326,13 @@ valores seleccionen expresamente Person o un estado final/de espera, porque pued
 recrear un registro eliminado simultáneamente. Una escritura normal de tabla no
 vuelve a preguntar solo porque la observe una automatización ya aprobada.
 
-Cada cambio de esquema, eliminación, publicación, cambio de versión activa,
+Cada cambio de esquema, eliminación, publicación, restauración de un agente, una App o
+un workflow archivados, cambio de versión activa,
 promoción, enlace público de App, resolución de Inbox, ejecución u operación de
 pago exige una respuesta nueva. Incluye pruebas, evaluaciones y pasos de mejora,
 ingestión/sync, pruebas de conexión, definiciones de automatización y ejecuciones
 inmediatas de rutinas, entornos de agents, cambios de perfil/modelos/embeddings,
-invitaciones y ajustes administrativos/de proactividad. Aprobar todo, decisiones
-recordadas y el ajuste **Run freely** de una rutina no eliminan estos requisitos.
+invitaciones y ajustes administrativos/de proactividad. En el chat web, **Aprobar todo** autoriza cada llamada que puedes aprobar, incluida la importación de archivos del proyecto. Las decisiones recordadas y los permisos de rutinas no lo permiten.
 El idioma propio y las preferencias de interfaz siguen sin necesitar aprobación.
 
 En el Builder, usa el escudo de una herramienta o el control del grupo para exigir
@@ -348,6 +348,35 @@ Las reglas también se aplican a canales y acciones de rutinas. No otorgan ident
 vinculada, conexión, acceso a recursos ni ámbitos OAuth adicionales. Solo el catálogo
 interno de confianza de la plataforma proporciona excepciones; un servidor remoto
 no puede obtenerlas anunciando los mismos metadatos.
+
+### Quién ve las llamadas de una herramienta { #who-sees-a-tools-calls }
+
+Una herramienta de un servidor puede devolver lo que el agent necesita y las
+personas que lo usan no deberían leer. Su vinculación oculta esas llamadas como
+lo hace [**Visible en el chat**](governance.md#hidden-tool-calls) en una
+herramienta de una capability. En el Builder, el ojo junto al escudo de la
+herramienta elige **Todo**, **Nombre y argumentos, sin resultado** o **Nada**. La
+spec guarda la elección en `tool_ui_visibility` de la vinculación, con el nombre
+que el servidor da a la herramienta, y solo almacena las herramientas ocultas:
+
+```yaml
+mcp_servers:
+  - account: organization
+    connection_id: 7b1e…
+    tool_ui_visibility:
+      get_balance: redacted
+      lookup_customer: private
+```
+
+Una herramienta que el mapa no nombra es pública. Quien puede ver la
+configuración del agent sigue viendo cada llamada. El ajuste es de la
+vinculación, no del servidor: lo que un servidor escriba en su propia definición
+de la herramienta se sustituye, así que un servidor no puede ocultar sus propias
+llamadas ni mostrar las que un autor ocultó. Solo la lleva
+una vinculación de la organización. Una vinculación personal y el servidor
+propio de la plataforma no, porque sus llamadas actúan con la cuenta de la
+persona que pregunta, que debería ver lo que se hizo en su nombre. Una
+propuesta de mejora nunca lo cambia.
 
 ### A través de qué cuenta habla una vinculación { #whose-account-a-binding-speaks-through }
 
@@ -478,6 +507,37 @@ Tres modos, que es lo único que varía de verdad entre servidores.
     configuración de un token.
 
     `PATCH` con `auth_token: ""` lo borra.
+
+    Si administras MCP para la organización, elige **Personal servers** en la
+    lista de servidores. Introduce el nombre, el prefijo de herramientas y la
+    dirección HTTPS. Añade cada variable con su cabecera y etiqueta, y elige
+    **Publish**. Los miembros se conectan desde la galería. Introduce aquí solo
+    definiciones de campos. Editar o retirar una definición revoca los permisos
+    anteriores, aunque vuelvas a publicar la misma definición.
+
+    Para servidores que requieren varias cabeceras, el administrador de la
+    instalación puede añadir `personal_fields` a una entrada de token en
+    `backend/app/core/catalog/mcp_servers.json`. Indica una URL HTTPS fija para
+    Streamable HTTP. Cada elemento define una variable y una cabecera. También
+    admite `description`, `type` (`text` o `password`), `required` y `sensitive`.
+    Por defecto son campos de contraseña obligatorios y enmascarados. Define
+    hasta doce campos únicos, al menos uno obligatorio.
+
+    Para Atlassian, asigna `JIRA_PAT` a `X-Atlassian-Jira-Personal-Token` y
+    `CONFLUENCE_PAT` a `X-Atlassian-Confluence-Personal-Token`. Usa nombres de
+    cabecera con el formato `X-<espacio de nombres>-<nombre>`, con letras ASCII o
+    dígitos en cada segmento, un solo guion entre segmentos y un máximo de 80
+    caracteres. Los nombres se comparan sin distinguir mayúsculas de minúsculas.
+    Se reservan `X-Forwarded-*`, `X-Real-IP`, `X-Original-*`, `X-Rewrite-*`,
+    `X-HTTP-Method*`, `X-Method-Override`, `X-Accel-*`, `X-Envoy-*` y
+    `X-AgenticOS-*`. Tampoco se admiten
+    cabeceras estándar como `Authorization`, `Host` y `Cookie`.
+
+    Cada miembro introduce sus propios valores. La consola envía `auth_fields`
+    y `field_revision` del catálogo. La bóveda cifra todos los campos, incluidos
+    los de texto. Al sustituirlos, vuelve a rellenar los obligatorios.
+    Un cambio de URL o de asignación invalida el permiso anterior. Una
+    redirección no puede enviar las cabeceras a otra ruta u otro servidor.
 
 === "OAuth 2.1"
 
@@ -669,6 +729,138 @@ OAuth ve esa misma fila reautorizada en su sitio — encontrada por su clave de
 catálogo, se llamara como se llamara — en lugar de rechazada o duplicada, y el
 bearer token sigue funcionando hasta que llega el nuevo consentimiento.
 
+### Verificar la identidad del miembro { #verify-member-identity }
+
+En los ajustes de la conexión de la organización, activa la opción para
+indicar al servidor quién hace la solicitud. Esta opción envía la cabecera
+`X-AgenticOS-Identity`. Está desactivada por defecto y se aplica a la URL
+HTTPS exacta configurada con
+Streamable HTTP o SSE. Cambiar la URL requiere un
+nuevo consentimiento. La cabecera acompaña a la autenticación habitual de
+la conexión y contiene un JWT ES256 nuevo en cada solicitud.
+
+La afirmación contiene el identificador estable del miembro (`sub`), su
+correo verificado (`email`), el nombre visible opcional (`name`), el
+identificador de organización (`org`), el identificador y nombre del agente
+(`agent`), el identificador de la ejecución raíz (`run`) y `surface`
+(`dashboard`, `channel`, `api` o `page`). Un canal vinculado usa el autor
+del mensaje. Los runs de API usan al miembro que inició sesión o al emisor
+de una clave de API con delegación `mcp:personal:use`. MCP Apps usa al lector actual.
+Las llamadas de un agente en una [sala](console.md#rooms) no nombran a nadie,
+porque la respuesta llega a todos sus participantes. Si no hay una identidad de
+miembro apta, la solicitud incluye solo la autenticación habitual.
+
+Autentica la credencial de conexión en cada solicitud. Verifica el JWT contra
+el JWKS público de
+`<PUBLIC_BASE_URL>/.well-known/agenticos/identity-jwks.json`. Configura el
+emisor de confianza (`PUBLIC_BASE_URL`), la URL exacta del endpoint como
+audiencia y la organización de la conexión autenticada. Acepta solo ES256,
+exige `typ=agenticos-identity+jwt`, elige la clave por `kid` y valida
+`iat`, `nbf` y `exp`.
+
+Permite hasta 30 segundos de desfase de reloj y
+rechaza vigencias superiores a cinco minutos. Tras validar, reserva
+`(iss, jti)` de forma atómica en un almacén compartido hasta la caducidad
+más el desfase. Rechaza las repeticiones y los fallos de verificación o del
+almacén. Vincula las cuentas locales por `(iss, org, sub)` y aplica los
+permisos del servidor. Si una herramienta requiere la identidad del miembro,
+rechaza solicitudes sin afirmación.
+
+Los ejemplos usan PyJWT con el extra de criptografía o jose, y una instancia
+compartida de Redis. Implementa `authenticate_connection` /
+`authenticateConnection` para verificar la credencial Bearer u OAuth del
+servidor y vincular a ella el emisor y la organización configurados.
+
+```python
+import time
+import jwt
+ISSUER = "https://agenticos.example.com"
+AUDIENCE = "https://mcp.example.com/mcp"
+ORG = "27d291dd-b5ab-489d-be27-f72eba90aac0"
+SKEW = 30
+jwks = jwt.PyJWKClient(
+    f"{ISSUER}/.well-known/agenticos/identity-jwks.json", lifespan=3600, timeout=5
+)
+def verify_identity(headers, redis):
+    authenticate_connection(headers)  # Application code. Raises on failure.
+    token = headers["X-AgenticOS-Identity"]
+    header = jwt.get_unverified_header(token)
+    if header.get("typ") != "agenticos-identity+jwt" or header.get("alg") != "ES256":
+        raise ValueError("Unexpected assertion type or algorithm")
+    if not isinstance(header.get("kid"), str) or not header["kid"]:
+        raise ValueError("Missing key ID")
+    claims = jwt.decode(
+        token,
+        jwks.get_signing_key(header["kid"]),
+        algorithms=["ES256"],
+        issuer=ISSUER,
+        audience=AUDIENCE,
+        leeway=SKEW,
+        options={
+            "strict_aud": True,
+            "require": ["iss", "aud", "sub", "org", "iat", "nbf", "exp", "jti"],
+        },
+    )
+    if (
+        claims["org"] != ORG
+        or not claims["sub"]
+        or not claims["jti"]
+        or not all(type(claims[k]) is int for k in ("iat", "nbf", "exp"))
+        or not claims["iat"] <= claims["nbf"] < claims["exp"] <= claims["iat"] + 300
+    ):
+        raise ValueError("Invalid member assertion")
+    ttl = max(1, claims["exp"] + SKEW - int(time.time()) + 1)
+    if not redis.set(f"mcp:identity:{ISSUER}:{claims['jti']}", "1", nx=True, ex=ttl):
+        raise ValueError("Replayed member assertion")
+    return claims
+```
+
+```typescript
+import { createRemoteJWKSet, jwtVerify } from "jose";
+import type { RedisClientType } from "redis";
+const issuer = "https://agenticos.example.com";
+const audience = "https://mcp.example.com/mcp";
+const org = "27d291dd-b5ab-489d-be27-f72eba90aac0";
+const skew = 30;
+const jwks = createRemoteJWKSet(
+  new URL(`${issuer.replace(/\/+$/, "")}/.well-known/agenticos/identity-jwks.json`),
+  { cacheMaxAge: 3_600_000, timeoutDuration: 5_000 },
+);
+async function verifyIdentity(headers: Headers, redis: RedisClientType) {
+  await authenticateConnection(headers); // Application code. Throws on failure.
+  const token = headers.get("X-AgenticOS-Identity");
+  if (!token) throw new Error("Missing member assertion");
+  const { payload, protectedHeader } = await jwtVerify(token, jwks, {
+    algorithms: ["ES256"],
+    typ: "agenticos-identity+jwt",
+    issuer,
+    audience,
+    clockTolerance: skew,
+    maxTokenAge: 300,
+    requiredClaims: ["sub", "org", "iat", "nbf", "exp", "jti"],
+  });
+  const { aud, sub, iat, nbf, exp, jti } = payload;
+  if (
+    !protectedHeader.kid || aud !== audience || payload.org !== org ||
+    typeof sub !== "string" || !sub || typeof jti !== "string" || !jti ||
+    typeof iat !== "number" || typeof nbf !== "number" || typeof exp !== "number" ||
+    ![iat, nbf, exp].every(Number.isInteger) || iat > nbf || nbf >= exp || exp - iat > 300
+  ) {
+    throw new Error("Invalid member assertion");
+  }
+  const ttl = Math.max(1, exp + skew - Math.floor(Date.now() / 1000) + 1);
+  if (!(await redis.set(`mcp:identity:${issuer}:${jti}`, "1", { NX: true, EX: ttl }))) {
+    throw new Error("Replayed member assertion");
+  }
+  return payload;
+}
+```
+
+Para rotar la clave de firma, ejecuta `agenticos keys rotate-identity` en el
+despliegue. La primera clave se activa de inmediato. Las siguientes se
+publican una hora antes de activarse. Conserva el JWKS en caché durante una
+hora como máximo. La clave anterior sigue publicada durante la transición.
+
 ## Qué pasa en un turno { #what-happens-on-a-turn }
 
 Cada servidor se sondea con un intercambio corto de `tools/list` antes de que
@@ -697,13 +889,19 @@ siendo dos herramientas. Al servidor se le sigue llamando por su nombre real.
     conexión tumbaría todos los agents que la nombran, incluidos los que nunca la
     necesitaron.
 
-    El modelo responde entonces **sin** esas herramientas, y lo sabe: las
-    instrucciones del turno nombran el servidor, dicen que no respondió o rechazó
-    la conexión, y piden al modelo que diga que no se pudo contactar en vez de
-    informar de un resultado vacío. Vale también para un servidor que respondió
-    hace un momento y falla cuando el turno se conecta. Lo correcto para un turno
-    de chat, lo incorrecto si dabas por hecho que una herramienta siempre estaba
-    ahí.
+    El modelo responde entonces **sin** esas herramientas, y lo sabe: una nota de
+    la plataforma junto al mensaje de la persona nombra el servidor, dice que no
+    respondió o rechazó la conexión, y pide al modelo que diga que no se pudo
+    contactar en vez de informar de un resultado vacío. Vale también para un
+    servidor que respondió hace un momento y falla cuando el turno se conecta. Lo
+    correcto para un turno de chat, lo incorrecto si dabas por hecho que una
+    herramienta siempre estaba ahí.
+
+    La nota no entra ni en el prompt de sistema ni en la conversación guardada, así
+    que una comprobación fallida deja el prompt de sistema como estaba. Las
+    herramientas del servidor sí salen de la petición en ese turno, por lo que la
+    caché de prompts del proveedor aún puede fallar. Una llamada recibe la nota en
+    sus instrucciones.
 
 Es un intercambio deliberado. El endpoint `/test` y `last_status` son cómo te
 enteras, y el [rastro de auditoría](governance.md#audit) registra lo que se
@@ -756,6 +954,12 @@ En una conexión con `mcp_apps` encendido:
 - La página se lee del servidor cada vez que se muestra, a través de una dirección
   firmada que dura cinco minutos, con la credencial de la conexión. Aquí no se
   guarda nada de la página.
+
+- Una página es el resultado de su llamada. Cuando el autor del agent oculta la
+  llamada, como `redacted` o `private`, solo quien puede ver la configuración
+  del agent recibe la página, sus llamadas de herramientas y sus recursos; a
+  los demás se les dice que ya no está. Vea
+  [Quién ve las llamadas de una herramienta](#who-sees-a-tools-calls).
 
 - Una página corresponde al mensaje y a la llamada de herramienta exactos que
   se guardaron: si un provider reutiliza un ID de llamada en otro turno, no
@@ -1150,6 +1354,26 @@ Un servidor que no está en ninguna de las dos listas sigue siendo alcanzable:
     tipo, no miles de servidores que alguien revisó. Las dos formas son útiles, y no
     son la misma afirmación.
 
+### Aplicar restricciones de acceso a servidores { #enforce-server-access }
+
+Las preferencias de la galería controlan la visibilidad. Para limitar el uso, configure `MCP_SERVER_POLICY_FILE` en cada proceso de API y de trabajo. Monte el mismo directorio en modo de solo lectura y reemplace el archivo JSON de forma atómica. La siguiente comprobación leerá las reglas nuevas incluso en chats abiertos. Si falta el archivo, no es válido o supera 1 MiB, se bloquea el acceso. Sin esta opción se conserva el comportamiento actual.
+
+```json
+{
+  "deployment": {"mode": "allow-list", "keys": ["notion", "linear"]},
+  "personal": {"mode": "allow-list", "keys": []},
+  "organizations": {
+    "5faca47a-18d2-4856-a476-07359600fa43": {"mode": "allow-list", "keys": ["notion"]}
+  }
+}
+```
+
+Cada conexión debe cumplir `deployment`. La regla del UUID de la organización puede restringirla más. Los espacios personales sin regla propia y las solicitudes sin organización usan `personal` cuando existe. Aquí la organización indicada solo puede usar Notion. Otras organizaciones compartidas también pueden usar Linear. Los espacios personales no pueden usar ninguno.
+
+Cada regla admite `mode` con `all` (predeterminado) o `allow-list` con claves del catálogo en `keys`. Las direcciones propias requieren una coincidencia exacta en `custom_urls` o `allow_custom: true`. Esta opción con `all` permite todos los servidores. Con restricciones, la URL debe coincidir con la del catálogo. Para entradas variables o privadas, asigne a cada clave su URL exacta en `endpoints` en el nivel superior. Omita las credenciales.
+
+La comprobación cubre creación, inicio de sesión, pruebas, publicación de agentes, llamadas de flujos, MCP Apps y herramientas de agentes en chat y API. Las conexiones bloqueadas conservan sus credenciales y se pueden eliminar. Los permisos y controles de red siguen vigentes. El servidor interno de la plataforma y las cuentas nativas conectadas funcionan por separado.
+
 ### Cómo se mantiene el catálogo { #how-the-catalog-is-kept }
 
 La promesa se degrada. El servidor de referencia oficial de Postgres se archivó
@@ -1199,6 +1423,7 @@ el proveedor emite un endpoint por cuenta.
 | --- | --- | --- |
 | GitHub | token | `https://api.githubcopilot.com/mcp/` |
 | Cloudflare docs | none | `https://docs.mcp.cloudflare.com/mcp` |
+| battle.training | none | `https://api.battle.training/mcp` |
 | GitLab | token | self-hosted |
 | Postman | token | `https://mcp.postman.com/mcp` |
 | Vercel | oauth | `https://mcp.vercel.com/` |
@@ -1263,6 +1488,7 @@ el proveedor emite un endpoint por cuenta.
 | GitBook | token | `https://mcp.gitbook.com/mcp` |
 | Sanity | token | `https://mcp.sanity.io/mcp` |
 | DeepWiki | none | `https://mcp.deepwiki.com/mcp` |
+| Health Vietnam | none | `https://healthvietnam.com/mcp` |
 | Supermemory | token | `https://mcp.supermemory.ai/mcp` |
 | Contentful | token | `https://mcp.contentful.com/mcp` |
 | Storyblok | token | `https://mcp.storyblok.com/mcp` |
@@ -1286,6 +1512,7 @@ el proveedor emite un endpoint por cuenta.
 | Servidor | Auth | URL |
 | --- | --- | --- |
 | Sentry | oauth | `https://mcp.sentry.dev/mcp` |
+| [LogBrew](https://docs.logbrew.co/guides/mcp) | oauth | `https://logbrew.co/mcp` |
 | Grafana | token | `https://mcp.grafana.com/mcp` |
 | PagerDuty | oauth | `https://mcp.pagerduty.com/mcp` |
 | Datadog | token | `https://mcp.datadoghq.com/api/unstable/mcp-server/mcp` |
@@ -1312,6 +1539,7 @@ el proveedor emite un endpoint por cuenta.
 | Lucid | oauth | `https://mcp.lucid.app/mcp` |
 | Excalidraw | none | `https://mcp.excalidraw.com/mcp` |
 | Canva | oauth | `https://mcp.canva.com/mcp` |
+| Mint | oauth | `https://mcp.mint.gg/mcp` |
 | Klaviyo | oauth | `https://mcp.klaviyo.com/mcp` |
 
 ### Automatización, almacenamiento, productividad, medios { #automation-storage-productivity-media }
@@ -1326,8 +1554,10 @@ el proveedor emite un endpoint por cuenta.
 | Calendly | oauth | `https://mcp.calendly.com/` |
 | Typeform | oauth | `https://api.typeform.com/mcp` |
 | SurveyMonkey | oauth | `https://mcp.surveymonkey.com/mcp` |
+| QuestionPunk | oauth | `https://app.questionpunk.com/api/v1` |
 | DeepL | oauth | `https://mcp.deepl.com/v1/mcp` |
 | ElevenLabs | oauth | `https://api.elevenlabs.io/v1/mcp` |
+| Magic Hour | token | `https://mcp.magichour.ai/?profile=core` |
 | Fireflies | token | `https://mcp.fireflies.ai/mcp` |
 | Egnyte | oauth | `https://mcp-server.egnyte.com/mcp` |
 | Apify | token | `https://mcp.apify.com` |
@@ -1592,7 +1822,8 @@ Las comprobaciones de conexión actualizan las herramientas descubiertas y el es
 | --- | --- |
 | `whoami` | — |
 | `list_agents`, `get_agent`, `list_capabilities`, `get_capability`, `list_models`, `search_mcp_servers` | `agents:view` |
-| `create_agent_draft`, `update_agent_draft`, `test_agent_draft` | `agents:edit` |
+| `create_agent_draft` | `agents:create` |
+| `update_agent_draft`, `test_agent_draft` | `agents:edit` |
 | `list_sandbox_connections`, `list_sandbox_runtimes`, `get_sandbox_policy` | `connections:view` |
 | `list_org_connections` | `mcp:manage` |
 | `list_mcp_connection_tools`, `get_mcp_connection_tool` | `mcp:manage` (organización); conexiones personales propias (clave: `agents:run`) |
@@ -1603,13 +1834,17 @@ Las comprobaciones de conexión actualizan las herramientas descubiertas y el es
 | `create_routine`, `run_routine_now` | `agents:run` sobre el agent; en la propia ejecución de un agent, `create_routine` puede omitir `agent_id` y entonces se refiere a ese agent |
 | `update_routine`, `delete_routine` | quien creó la rutina, o `agents:edit` sobre su agent |
 | `list_runs`, `get_run`, `read_run_transcript`, `read_run_tool_call`, `read_conversation`, `read_conversation_tool_call`, `list_conversations`, `get_spend` | `runs:view` |
+| `report_run_outcome` | `runs:view`, `agents:run`; se ejecuta sin preguntar solo en una conversación con la persona para la que trabaja el agente, y en cualquier otro lugar, incluido un chat de proyecto o compartido, pregunta en cada llamada, porque una etiqueta se convierte en evidencia de evaluación |
 | `create_conversation` | `agents:run` |
 | `update_proactivity_settings` | `org:settings`, `budgets:manage` |
 | `list_knowledge_bases`, `search_knowledge` | `collections:view` |
 | `list_embedding_models` | — |
-| `create_knowledge_base`, `add_document` | `collections:edit` |
+| `create_knowledge_base` | `collections:create` Para crear una base de conocimiento o un agente privados, pasa `visibility="private"` a `create_knowledge_base` o `create_agent_draft`. Por defecto, ambos recursos son visibles para la organización. |
+| `import_project_files_into_knowledge_base` | Lectura del proyecto y edición de la base. Hasta 25 rutas por llamada para copiar originales. Revisa `get_knowledge_ingestion` y el estado de cada documento para detectar fallos. |
+| `inspect_project_csv`, `import_project_csv_batch` | Usa `inspect_project_csv` en un chat privado y la herramienta de Projects `inspect_current_project_csv` en un chat del proyecto. Comprueba cabecera y huella, asigna columnas y crea hasta 200 registros por llamada con permiso de edición de la tabla. El modelo recibe recuentos y números de registros rechazados. Continúa hasta que `next_offset` sea null. La inspección detecta el punto y coma como separador. Para usar una columna obligatoria también como clave del registro, asigna su ID y pasa el mismo ID en `external_id_from`. |
+| `add_document` | `collections:edit` |
 | `list_skills` | `skills:view` |
-| `create_skill` | `skills:edit` |
+| `create_skill` | `skills:create` |
 | `get_skill`, `list_skill_versions`, `get_skill_version` | `skills:view`; los agents que quien llama no puede ver solo se cuentan |
 | `update_skill`, `add_skill_resource` | `skills:edit` |
 | `list_skill_improvements`, `get_skill_improvement` | `skills:view` y `runs:view` |
@@ -1619,12 +1854,47 @@ Las comprobaciones de conexión actualizan las herramientas descubiertas y el es
 | `estimate_skill_update_check`, `start_skill_update_check`, `estimate_skill_catch_up`, `start_skill_catch_up` | acceso de edición al skill y `runs:view`; una comprobación de actualización también acceso al agent |
 | `return_skill_fork_to_main` | acceso de edición a cada agent; publicar en vivo también `agents:publish` |
 | `list_context_files`, `get_context_file` | `context:view` |
-| `create_context_file`, `update_context_file` | `context:edit` |
+| `create_context_file` | `context:create` |
+| `update_context_file` | `context:edit` |
 | `list_projects` | `projects:view` |
 | `get_project` | acceso al proyecto |
-| `create_project` | `projects:edit` |
+| `create_project` | `projects:create` |
 | `list_members` | `members:view` |
 | `invite_member` | `members:manage` y `roles:manage` |
+| `list_pending_approvals` | — (las llamadas propias a la plataforma); la cola de la organización con `approvals:decide`. No se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `propose_plan` | — (muestra un plan y no cambia nada; siempre pregunta y su aprobación cubre las llamadas listadas en el plan, ver [gobernanza](governance.md#plan-approval)) |
+| `decide_approval` | `approvals:decide`, en una conexión iniciada como una persona; nunca en la ejecución propia de un agent |
+| `create_virtual_table_view`, `update_virtual_table_view`, `delete_virtual_table_view` | `tables:edit` sobre la tabla; la vista de otro miembro, además `tables:edit` para todas las tablas |
+| `set_default_virtual_table_view`, `archive_virtual_table`, `restore_virtual_table`, `import_virtual_table_records` | `tables:edit` sobre la tabla |
+| `estimate_column_fill`, `get_column_fill`, `list_cells_to_review` | `tables:view` sobre la tabla; una estimación necesita permiso de edición sobre la tabla de la columna. `get_column_fill` indica quién inició el relleno, cuánto costó y por qué se detuvo, así que no se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `start_column_fill` | permiso de edición sobre la tabla y `agents:run` sobre el agente de la columna; siempre pregunta, y ningún plan aprobado lo cubre, porque cada celda es una ejecución de pago del agente |
+| `stop_column_fill`, `keep_filled_cell` | permiso de edición sobre la tabla |
+| `list_record_revisions` | `tables:view` sobre la tabla. Indica quién cambió un registro y a qué, así que no se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `restore_record_revision` | permiso de edición sobre la tabla y la revisión leída; siempre pregunta |
+| `preview_column_type_change` | permiso de edición sobre las columnas de la tabla; no cambia nada, y su `losses` vuelve con `update_virtual_table_schema` para vaciar lo que no se convierte |
+| `import_project_file_into_table`, `get_table_import`, `stop_table_import` | acceso al archivo del proyecto y `tables:edit` sobre la tabla; la importación siempre pregunta y se ejecuta en segundo plano. `get_table_import` cita las filas que el archivo rechazó, así que no se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `get_sprint`, `read_calendar_view`, `read_timeline_view` | `tables:view` sobre la tabla; cada capa y enlace se lee con el acceso propio de quien llama. Las capas de un calendario contienen las tareas y ejecuciones de agentes propias de quien llama, así que `read_calendar_view` no se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `complete_sprint` | permiso de edición sobre la tabla; siempre pregunta, y cada registro se mueve contra la revisión leída |
+| `list_record_comments`, `comment_on_record` | `tables:view` sobre la tabla; las menciones de un comentario solo notifican a quien puede abrirla. `list_record_comments` no se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `delete_task` | acceso de edición al tablero de la tarea |
+| `repeat_task` | acceso a la tarea y `agents:run` sobre el agente cuya rutina crea cada copia; siempre pregunta. La rutina nombra la tarea solo por su id y llama a `copy_task`, así que el texto de la tarea nunca se convierte en su prompt. Cada ocurrencia crea una copia, también cada hora, y una ocurrencia reintentada encuentra la copia que hizo |
+| `copy_task` | acceso de edición al tablero de la tarea; el servidor copia la tarea y devuelve solo el id de la copia; pregunta cuando la copia entrega trabajo a un agente |
+| `list_project_files`, `read_project_file` | acceso al proyecto. No se ofrecen en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `list_project_resources` | acceso al proyecto. No se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro, porque no todos los lectores ven los mismos recursos vinculados. |
+| `update_project`, `write_project_file`, `link_project_resources`, `unlink_project_resource` | acceso de edición al proyecto |
+| `get_sharing`, `share_resource`, `unshare_resource`, `set_resource_visibility` | el derecho a compartir el recurso; nunca un secreto, una conexión MCP ni una fuente de eventos. `get_sharing` nombra quién tiene acceso, así que no se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `list_apps`, `get_app`, `list_app_versions` | acceso a la app. `list_apps` y `get_app` responden con el enlace público de una app y `list_app_versions` con sus ejecuciones y consentimientos, así que ninguna se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `archive_app`, `restore_app` | acceso de edición a la app. La respuesta omite el enlace público. |
+| `archive_agent`, `restore_agent`, `set_agent_budget` | `agents:edit` sobre el agent |
+| `archive_workflow`, `restore_workflow` | `workflows:edit` sobre el workflow |
+| `remove_knowledge_document`, `remove_knowledge_source` | acceso de edición a la base de conocimiento |
+| `list_groups` | `members:view` |
+| `create_group` | `members:manage` |
+| `add_group_member`, `remove_group_member` | `members:manage`, o dirigir ese grupo |
+| `change_member_role` | `roles:manage`; nunca a propietario |
+| `start_mcp_connection` | `agents:view`; el inicio de sesión ocurre en la propia sesión de consola de la persona |
+| `list_chat_apps` | `channels:manage`. No se ofrece en un chat de grupo, un chat de proyecto, un chat compartido ni un hilo de registro. |
+| `list_my_chat_accounts`, `get_my_agenda` | — (lo propio de quien llama; no se ofrece en un chat de grupo, un chat de proyecto ni un chat compartido, ni a una ejecución iniciada con una clave de API o para el visitante de un chat publicado, donde no escucha ninguna persona) |
 | `list_my_connections`, `test_my_connection`, `set_my_language`, `set_my_profile` | — (los de quien llama; una clave necesita `agents:run` para `test_my_connection`) |
 | `list_improvements`, `get_improvement` | `runs:view` y acceso de lectura al agente |
 | `estimate_improvement`, `start_improvement`, `use_attempt`, `accept_improvement`, `estimate_next_improvement_step`, `run_next_improvement_step`, `estimate_improve_again`, `improve_again`, `end_improvement` | acceso de edición al agente y `runs:view`; iniciar también `datasets:run`, publicar `agents:publish` |
@@ -1667,9 +1937,11 @@ a cada agent.
 `create_skill` guarda como [skill](skills.md) un procedimiento que funcionó,
 para «haz un skill de esto».
 
-A propósito no hay: tocar credenciales ni borrar nada salvo un borrador de agent
-que quien llama creó y nunca publicó - deshacer un borrador creado por error - o
-una rutina. Las aplicaciones conectadas
+A propósito no hay: tocar credenciales ni borrar un agent, una tabla o un proyecto.
+Se puede borrar un borrador de agent que quien llama creó y nunca publicó - deshacer
+un borrador creado por error -, una rutina, una vista guardada, una tarea y un
+documento o una fuente de una base de conocimiento; los agents, workflows, tablas y
+apps se archivan y se restauran. Las aplicaciones conectadas
 aparecen en **Settings → MCP clients**, donde desconectar una termina su acceso y
 el de cada token que tiene. Las llamadas que cambian
 algo esperan aprobación, como explica [la sección de arriba](#which-calls-wait-for-a-person).
@@ -1729,11 +2001,23 @@ con los propios registros de la plataforma. En el Builder es la primera tarjeta 
   y se ejecutan con la autoridad de la persona para la que trabaja el agent, no
   de su autor - así que un agent publicado por un Builder no puede invitar a un
   Admin sin preguntar en el run de un Owner. Su escudo no se puede desactivar, y
-  publicar rechaza `never` en cualquiera de las dos. Cada llamada espera su
-  propia respuesta: ni **Aprobar todo** ni una decisión recordada la dejan
-  ejecutarse.
+  publicar rechaza `never` en cualquiera de las dos. **Aprobar todo** permite autorizarlas en el chat web. Una decisión recordada no basta.
+- **Algunas de ellas pueden ejecutarse libremente en una conversación.** Una
+  herramienta que la persona ve y puede deshacer - sus propias rutinas y watches,
+  pruebas, archivos de proyecto, importaciones, sincronizaciones, un cambio en un
+  skill o un archivo Context, ejecutar un agent o un workflow - se puede configurar
+  para ejecutarse libremente, y publicar acepta `never` en ella. Entonces se
+  ejecuta sin preguntar solo en una conversación con la persona para la que
+  trabaja el agent: su propio chat o un mensaje directo. Una rutina, un
+  disparador, un paso de workflow, un chat de grupo, un chat de proyecto, un chat
+  compartido para editar, una clave de API y un delegado siguen preguntando cada
+  vez. Borrar una rutina se ejecuta sin preguntar
+  solo para una rutina propia de la persona; la de otro pregunta. Publicar,
+  compartir, la visibilidad, los roles, la organización, las evaluaciones y la
+  mejora nunca están entre ellas.
 
-La plantilla **AgenticOS** lo enlaza así, igual que cada agent creado desde cero,
+La plantilla **AgenticOS** lo enlaza así, con esas herramientas configuradas para
+ejecutarse libremente, igual que cada agent creado desde cero,
 de modo que un agent consulta la plataforma desde el principio - y configura una
 rutina o cambia el idioma de la consola cuando se lo piden.
 
@@ -1805,7 +2089,9 @@ parcial. Consulta contratos mayores por HTTP fuera del contexto del modelo.
 
 Para registros operativos usa `list_virtual_tables`, `get_virtual_table`, `create_virtual_table`, `update_virtual_table_schema`, `query_virtual_table`, `add_virtual_table_record` y `update_virtual_table_record`. Las modificaciones de esquemas y registros conservan la comprobación de revisiones. Todas las herramientas utilizan la organización, permisos y concesiones del solicitante; los cambios normales de borradores y registros siguen los valores de confianza; los cambios de esquema, ejecución y publicación siempre preguntan. Los skills de Architect workflow-builder y virtual-tables explican la selección de triggers, cómo envolver una API HTTP documentada cuando falta la integración en la galería MCP y cómo ofrecer un workflow publicado e invocable como herramienta de un agente. Las credenciales se configuran en la bóveda, nunca en grafos o respuestas al modelo.
 
-Workflows y Tables usan el servidor AgenticOS MCP como interfaz común de herramientas. Permite al agente solo las herramientas necesarias. `run_workflow` inicia un workflow publicado y devuelve la ejecución admitida; consulta el resultado con `get_workflow_execution`. Las tablas ofrecen `get_virtual_table_record`, `virtual_table_record_exists`, `upsert_virtual_table_record`, `delete_virtual_table_record` y `list_virtual_table_views`. Actualizaciones y eliminaciones usan la revisión leída, y los registros normales se escriben libremente por defecto; eliminar siempre pregunta y el trabajo del agent conserva su requisito condicional.
+Workflows y Tables usan el servidor AgenticOS MCP como interfaz común de herramientas. Permite al agente solo las herramientas necesarias.
+
+`run_workflow` inicia un workflow publicado y devuelve la ejecución admitida; consulta el resultado con `get_workflow_execution` o déjalo: por defecto quien llama recibe una notificación cuando termina. Las tablas ofrecen `get_virtual_table_record`, `virtual_table_record_exists`, `upsert_virtual_table_record`, `delete_virtual_table_record` y `list_virtual_table_views`. Actualizaciones y eliminaciones usan la revisión leída, y los registros normales se escriben libremente por defecto; eliminar siempre pregunta y el trabajo del agent conserva su requisito condicional.
 
 Las vistas guardadas usan la misma API pública autenticada y los controles de acceso a tablas. Los bindings de Workflows existentes siguen siendo editables. Se elimina la capacidad Tables: los permisos de aplicaciones pasan a `table_bindings`, y operar con tablas requiere una conexión MCP explícita de la plataforma.
 
@@ -1827,8 +2113,7 @@ aprobaciones de escritura.
 
 `update_skill`, `add_skill_resource` y
 `update_context_file` cambian lo que leen los agents en uso en su siguiente run,
-así que cada llamada pregunta antes a la persona, también con consentimiento
-permanente; crear un skill o un archivo Context nuevo se ejecuta por defecto.
+así que cada llamada exige tu aprobación salvo que elijas **Aprobar todo**. Crear un skill o un archivo Context nuevo se ejecuta por defecto.
 
 ### Autoridad de origen de las cuentas conectadas { #connected-account-source-authority }
 

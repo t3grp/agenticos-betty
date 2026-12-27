@@ -7,6 +7,7 @@ const tablesApi = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/tables-api", () => tablesApi);
+vi.mock("./people-disclosure", () => import("@/test-utils/people-disclosure-lifted"));
 
 const SCOPE_TABLE = {
   id: "t-scope",

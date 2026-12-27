@@ -1,5 +1,5 @@
 ---
-source_sha: "95f4a9123a2e"
+source_sha: "633f04ab94f4"
 title: "Wissenslücken"
 description: "Wissenslücken zeigen die Fragen, zu denen ein Agent in seiner Wissensbasis nichts Passendes gefunden oder ohne Wissen geantwortet hat, nach Thema gruppiert, damit klar ist, welches Dokument fehlt."
 ---
@@ -49,6 +49,8 @@ zu Fragen, die Menschen gestellt haben: Eine Suche über `/rag/search` der HTTP
 API, eine Vorschau auf der Seite der Wissensdatenbank, eine Suche eines Eval-Runs
 und eine aus dem Test eines Entwurfs im Builder werden nicht gespeichert. Von einer Anfrage werden die ersten 1.000 Zeichen
 behalten.
+
+Wer die Wissensdatenbank lesen darf, gehört unter Umständen nicht zum Raum. Berichte über Wissenslücken lassen daher Suchanfragen und Gespräche aus Räumen sowie Antworten auf Evaluationsfälle aus diesen Räumen aus.
 
 ## Antworten und Kommentare { #answers-and-comments }
 
@@ -102,7 +104,7 @@ hält bei einem Run an, der ohne Antwort endet, etwa einem, den ein
 aufgebrauchtes Budget verweigert, und behält, was sie gelesen hat.
 
 Für eine Wissensbasis läuft immer nur eine Prüfung, als Hintergrund-Job unter
-Admin → Background jobs: Ein Worker, der darunter stehen bleibt, hinterlässt den
+Admin → System → Background jobs: Ein Worker, der darunter stehen bleibt, hinterlässt den
 Job dort beendet, nie spurlos verloren, und was die Prüfung gelesen hat, bleibt
 gelesen.
 

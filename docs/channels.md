@@ -16,6 +16,7 @@ checks — the surface changes, the agent does not.
 | **Telegram** | a bot token | a Telegram account, optionally linked |
 | **Mattermost** | a bot token and your server URL | a Mattermost account, optionally linked |
 | **WhatsApp** | a Meta app, a business number and an access token | a WhatsApp account, linked by a code sent from the chat |
+| **Feishu / Lark** | a self-built app with outbound WebSocket or a public HTTPS webhook | a Feishu or Lark account, linked by a link sent from the chat |
 
 The dashboard also opens as a [desktop app](desktop.md): a window around the same
 console, loaded from the same server, with nothing bundled.
@@ -308,6 +309,7 @@ Every frame carries `{ "type": …, "data": { … } }`.
 | `call_tools_start` | — | The agent is about to use tools. |
 | `tool_call` | `tool_call_id`, `tool_name`, `args` | A step. `args` only when the operator shows results. |
 | `tool_call_delta` | `index`, `args_delta` | A call's arguments as they stream. |
+| `response_replaced` | `attempt` | A later attempt replaced the response being streamed, for example a guardrail that stopped it and answered instead. Discard everything this request streamed since `model_request_start`; the replacement streams next. Always sent: it carries no content. |
 | `tool_result` | `tool_call_id`, `content` | What the step returned. |
 | `sources` | `names` | The documents a knowledge search returned, by name. **Only on a widget whose operator turned sources on**, and never the passages. |
 | `final_result_start` | `tool_name` | The answer is being produced by an output tool. |
@@ -332,8 +334,8 @@ who can open it and here they are a stranger holding a link. `ask_user` does
 on to answer without the input — a degraded answer, not a parked run.
 
 **A client ignores what it does not draw**, and `widget.js` is the worked example:
-it reads `model_request_start`, `text_delta`, `final_result`, `complete` and
-`error` for the answer, `tool_call` and `tool_result` to show each step as a chip
+it reads `model_request_start`, `text_delta`, `response_replaced`, `final_result`,
+`complete` and `error` for the answer, `tool_call` and `tool_result` to show each step as a chip
 (*Searching the knowledge base*), and `sources` for the documents an answer named.
 It ignores the reasoning on purpose. It wears the agent's face, renders the answer
 as Markdown into nodes rather than HTML, follows the visitor's light or dark
@@ -363,8 +365,11 @@ A minimal client:
 ```js
 const socket = new WebSocket(`${BASE}/api/v1/embed/${KEY}/ws`);
 let answer = "";
+let mark = 0;
 socket.onmessage = (event) => {
   const { type, data } = JSON.parse(event.data);
+  if (type === "model_request_start") mark = answer.length;
+  if (type === "response_replaced") render((answer = answer.slice(0, mark)));
   if (type === "text_delta") render((answer += data.content));
   if (type === "final_result" && data.output) render((answer = data.output));
   if (type === "complete") answer = "";
@@ -392,6 +397,8 @@ The last column is Teams (#1985), standing for the chat platforms beside them.
 WhatsApp (#2076) reads and sends files and voice notes, answers in one message and
 offers approvals and questions as buttons: see [WhatsApp](#whatsapp).
 
+Every surface applies the same rule to a tool call its agent hides, deciding it for each reader: see [Hidden tool calls](governance.md#hidden-tool-calls). On the socket, a hidden call's frames also carry `ui_visibility` and `agent_id`.
+
 | | `/chat` (dashboard) | Raw WebSocket | The public API | Teams |
 |---|---|---|---|---|
 | Streaming | yes | yes, filtered by what the operator shows | **no** — the POST is the non-streaming path; an SSE variant is a separate question | a message rewritten as the answer arrives |
@@ -400,7 +407,7 @@ offers approvals and questions as buttons: see [WhatsApp](#whatsapp).
 | `environment_id` | yes | **no, deliberately** — see below | yes | **no** — the binding decides, as on every chat platform |
 | Model override | yes | **no, deliberately**: a public surface must not let its visitor choose what they are spending | **no**: the request carries no `model_profile_id`. Which version runs is still the caller's through `environment_id`, and an environment can pin one that was never the default | **no**, as on every chat platform |
 | `ask_user` | yes | **no, not yet** — see below | **no, correctly**: nobody is waiting on an HTTP request to answer a question | yes, as an Adaptive Card |
-| Compaction notice | yes | yes | n/a — nothing is streaming to tell | no — the answer arrives when it is done |
+| Summary in progress | animated above the composer | live events | unavailable for synchronous requests | live status in editable replies and a step in Slack streams |
 | Delegation frames | yes | **no, deliberately**: attaching a sink makes the library open a *streamed* request per child, so a delegate whose provider cannot stream breaks the moment somebody watches it | n/a — nothing is streaming to draw them in | **no** — the answer arrives when it is done, its steps undrawn |
 | Approvals: parks the run | yes | yes | yes | yes |
 | Approvals: a path to the decision | yes (`/runs`) | one sentence, deliberately: a stranger holding a link is not shown a URL into somebody's console | yes — the result carries `parked`, naming what is waiting and the approval to post to | yes — an Adaptive Card, decided by the member who presses it |
@@ -563,13 +570,12 @@ stating exactly what a visitor can put where.
 
 **They can store a file**, and only if the operator ticked the switch. The bytes
 go through the same path a member's upload does — the MIME allowlist,
-`CHAT_MAX_UPLOAD_SIZE_MB` (10MB by default — the chat surface's own ceiling,
-not the knowledge base's larger `MAX_UPLOAD_SIZE_MB`), the parser, the storage
+`CHAT_MAX_UPLOAD_SIZE_MB` (100 MiB), the parser, the storage
 backend, a `ChatFile` row — with three narrowings in front of it:
 
 | | |
 |---|---|
-| **A cap of this surface's own** | `EMBED_MAX_UPLOAD_SIZE_MB`, 5MB by default. A member uploading a fifty-megabyte export is somebody the organization employs; the same allowance on a public link is a way to fill a disk from an address nobody knows. It is a ceiling *on top of* `CHAT_MAX_UPLOAD_SIZE_MB`, never a way past it |
+| **A cap of this surface's own** | `EMBED_MAX_UPLOAD_SIZE_MB`. Hosted pages accept files up to 5 MiB by default, subject to the chat limit. Each page can have up to 100 pending files and 100 MiB of pending uploads across all visitors. An hourly job queues deletion of files that remain unattached for more than 24 hours. |
 | **A limit per address and per visitor** | `RATE_LIMIT_EMBED_UPLOAD_PER_MINUTE`, in the shared Redis, and **both** have to allow it. Counting only the continuity key bounds nothing: the browser mints it and any 32 hex characters is a valid one, so a script varies it per file. Counting only the address lets one browser on a shared one spend everybody's |
 | **Three files to a message** | Which bounds how much of one turn's prompt is somebody else's document |
 
@@ -1176,7 +1182,7 @@ seen before is ignored, so a relay's retry runs the agent once.
 
 Inbound attachments share a live cache limit of 64 MiB of encoded data and 1,024 files per bot. Each delivery is stored atomically; exhaustion returns 429 with Retry-After before any file or thread is cached. Reading or discarding files releases their capacity immediately. Unread files expire after 15 minutes, and the next cache operation reclaims their capacity. Processing failures also discard unused attachments. Replies and prompts retain the thread of their own inbound message even when another message arrives meanwhile.
 
-The webhook commits a `process-email-delivery` job before returning 200. The job retains the validated message body, including attachments, so an API restart or an expired cache cannot erase accepted work. Message-ID deduplication commits with that job; a rolled-back request remains retriable. Workers recheck the bot and organization, serialize deliveries to the same correspondent, and record failed attempts in Admin → Background jobs. Finished job payloads follow `BACKGROUND_JOB_RETENTION_DAYS`; deployment administrators can inspect them.
+The webhook commits a `process-email-delivery` job before returning 200. The job retains the validated message body, including attachments, so an API restart or an expired cache cannot erase accepted work. Message-ID deduplication commits with that job; a rolled-back request remains retriable. Workers recheck the bot and organization, serialize deliveries to the same correspondent, and record failed attempts in Admin → System → Background jobs. Finished job payloads follow `BACKGROUND_JOB_RETENTION_DAYS`; deployment administrators can inspect them.
 
 SMS and iMessage webhooks commit a `process-channel-delivery` job before acknowledging a valid message. The payload and Message-ID receipt share one database transaction, so rollback permits retry and API restarts preserve accepted work. Workers recheck the bot’s organization, platform and active state, then resolve numbered replies against current prompts; expired SMS identities cannot approve old requests. Delivery payloads follow the background-job retention policy and are visible to deployment administrators.
 
@@ -2354,10 +2360,94 @@ entry records the counts. What it does not reach is listed in
     stays parked, and the customer receives no message about it. Decide or cancel it
     from the console.
 
+## Feishu and Lark { #feishu }
+
+A Feishu or Lark bot is one **self-built app** in one **edition**: **Feishu**
+(`cn`, `open.feishu.cn`) or **Lark** (`intl`, `open.larksuite.com`). The two run
+the same API from different hosts and never share an app, so the edition is chosen
+when the bot is registered and cannot be changed afterwards: a bot for the other
+edition is a new bot. Every call goes to the host of the bot's own edition and is
+never retried on the other one. Replies always use the Open API. New bots default to
+an outbound **WebSocket**. Existing webhook bots keep their settings.
+
+1. In the developer console of your edition ([Feishu](https://open.feishu.cn/app) or
+   [Lark](https://open.larksuite.com/app)), create a **custom app** and enable its
+   **bot** capability. Copy the **App ID** and **App Secret** from *Credentials &
+   Basic Info*.
+2. In **Channels → Add channel**, choose `feishu`, the edition and the connection
+   method. Enter App ID, App Secret and the enterprise **tenant key**. A new app,
+   edition or tenant needs a new bot and binding. The [CLI](commands.md) hides secrets.
+3. **WebSocket:** save the bot and allow outbound HTTPS and WSS on port 443. Once
+   connected, select persistent connection separately for events and callbacks in
+   *Events & Callbacks*. No public callback address is needed.
+   **Webhook:** before saving, also enter the **Encrypt Key** and **Verification Token**
+   from *Encryption Strategy*. Use the same public HTTPS URL
+   (`/api/v1/feishu/{bot_id}/events`) for both subscriptions.
+4. Subscribe to **Receive message** (`im.message.receive_v1`) under events and
+   **Card interaction** (`card.action.trigger`) under callbacks.
+5. Grant the scopes below, then **publish** a version of the app. A change takes
+   effect only after it is published.
+
+| Scope | Why |
+|---|---|
+| `im:message.p2p_msg:readonly` | Receive messages sent to the bot in a private chat |
+| `im:message.group_at_msg:readonly` | Receive group messages that mention the bot |
+| `im:message:send_as_bot` | Send and reply to messages, and update the answer card |
+| `im:message:readonly` | Download an image or file somebody sent |
+| `im:resource` | Upload an image or file the agent sends |
+
+The last two permissions are optional for text. Switching to WebSocket removes the
+webhook secrets. Switching back requires both again. Update both subscriptions and
+publish the changes. A switch invalidates pending work and old approval buttons.
+WebSocket authenticates the connection and checks the current bot, app and tenant
+before accepting events. For webhooks only, both encrypted address checks verify the
+token and return only the challenge. For events the service checks the signature over
+the original bytes and a five-minute timestamp window, then decrypts and verifies the
+token, App ID and tenant. Plaintext and unsigned events cannot start work.
+
+**Check the connection.** Bind one published agent. `channel-feishu-check --bot-id UUID`
+checks local configuration without sending or proving connectivity. Verify both
+subscriptions in the developer console. Send `/link` privately and complete the account
+link. Test a private message, an explicit group mention, a reply in the same thread, an
+approval and a file. Repeat separately for each edition.
+
+A live socket confirms the connection, not delivery. If messages do not arrive,
+look for `feishu_socket_event_refused` in the API logs. Check the bot's edition,
+App ID and tenant for a subscription mismatch, or the event format for an invalid
+payload. An account linked to another app does not count for this bot.
+
+**Whose permissions apply?** Linked members run as themselves. A private chat
+requires linking. With the default `open` policy, an unlinked sender can mention
+the bot in a group. The run uses the role of the person who bound the agent to
+the bot and records the sender's chat account separately. To require a linked
+member in groups too, enable `require_link` or select `jwt_linked` in the bot's
+access policy.
+
+Only human senders are accepted. Identity combines organization, edition, app, tenant
+and `open_id`, never a display name. Each private chat and group thread is separate. A
+group message must mention this bot, not just everyone. Replies, attachments and
+continuations target the original thread root. If the root is missing or thread delivery
+fails, nothing is redirected to the main chat.
+
+**Cards and files.** The bot reads text, rich text, images, files, video and voice
+notes. Replies update a card; long answers continue in the same conversation. Images
+above 10 MB go as files; files above 30 MB are omitted and named. The bot cannot read
+history, list members or react.
+
+Messages are deduplicated by native message ID and clicks by event ID. A click needs the
+current card receipt and is processed with the linked member's permissions. A replaced
+card or one without a confirmed receipt cannot decide a prompt. Use the console if
+delivery was uncertain.
+
+**Rotate or stop.** Edit only the changed App Secret, Encrypt Key or Verification Token
+and update the corresponding app setting. Old queued work and old cards lose
+authorization. Ask the sender to retry and check pending approvals in the console. To
+stop, pause the bot and remove both subscriptions.
+
 ## A bot that cannot start stops, rather than retrying
 
 Telegram polling, Slack Socket Mode, the Mattermost event stream, the Discord
-Gateway and the Matrix sync all run under one supervisor that reconnects a dropped session. A missing or rejected
+Gateway, the Feishu / Lark WebSocket and the Matrix sync all run under one supervisor that reconnects a dropped session. A missing or rejected
 configuration value is not a dropped session, and the supervisor treats it
 differently: it records the bot as down with the reason, logs once and stops.
 Nothing it does would change the row — an operator has to add the Slack `xapp-`
@@ -2484,7 +2574,7 @@ The bot, chat session and access policy are checked again before sending. A
 revoked destination receives nothing. Platforms without send idempotency can
 show a duplicate if a send succeeded but its acknowledgement was lost; this is
 at-least-once delivery, not a promise of exactly-once messages. Exhausted attempts
-are visible in **Admin → Background jobs** (`deliver-channel-handback`).
+are visible in **Admin → System → Background jobs** (`deliver-channel-handback`).
 
 ### Routine answers in a private chat { #routine-answers-in-a-private-chat }
 
@@ -2897,7 +2987,7 @@ Personal-service diagnostics include both MCP bindings and native products such 
   deployment or a script with the same token, and only its owner can stop it.
 - **Channel context is supplied automatically on every run.** Mattermost, Slack, Teams and Telegram runs receive the channel's name, purpose, topic, visibility, reported member count and a bounded visible roster, including on existing or cleared binding prompts. `{channel_members}` is the readable name for the roster; `{member_list}` remains an alias. The other placeholders are `{channel_name}`, `{channel_purpose}`, `{channel_topic}`, `{channel_visibility}` and `{member_count}`.
 
-    Context is resolved once per source per run, not cached between turns: at most 50 visible members and 2000 characters per value. Telegram returns administrators, not the whole membership. Each source has a five-second timeout; unavailable values stay unknown. Values are flattened and delivered as untrusted conversation data, outside system instructions. Slack supplies native member IDs without per-person profile requests. The binding's editable text adds guidance alongside this runtime context.
+    Context is resolved once per source per run, not cached between turns: at most 50 visible members and 2000 characters per value. Telegram returns administrators, not the whole membership. Each source has a five-second timeout; unavailable values stay unknown. Values are flattened and sent as information with no authority, outside system instructions; a placeholder in the binding's text stays as written and refers to that value ([instruction authority](security.md#instruction-authority)). Slack supplies native member IDs without per-person profile requests. The binding's editable text adds guidance alongside this runtime context.
 
 - **Choose whether group mentions start a run.** In the bot's create or edit dialog, *Respond to group mentions* is off by default. Direct invocations continue to work. Enabling it also admits Mattermost `@all`, `@here` and `@channel`, Slack's native room mentions, and structured Teams channel/team mentions. Sender identity, access checks and rate limits still apply. Quoted code and unrelated users' mentions do not count.
 
@@ -3031,11 +3121,16 @@ Which tools count as that kind is `opensOnSight` in `lib/tool-catalog.ts`, the s
 row the step reads to decide whether to open itself, so the rail and the step cannot
 disagree. Nothing marks a step that simply worked, so a marker means what it says.
 
-Once the turn has answered, **the work above the answer folds into one line** —
-*Worked for 12s · 3 steps* — with the thinking, the calls and the short narration
-between them behind it, one click away. The length is the run's, from its start to its
-end, so it includes any wait for an approval. While the turn is still working, the
-same place reads *Working for 5s…* with a light passing over it.
+Once the turn has answered, **the work above the answer folds into one line**, with
+the thinking, the calls and the short narration between them behind it, one click
+away. The line says what the work left behind: *Published Bill splitter in 35s · 4
+steps* for an App, *Wrote notes.md* for a file, *Made an image* for a picture. Work
+that left nothing says how long it took: *Worked for 12s · 3 steps*. The length is
+the run's, from its start to its end, so it includes any wait for an approval.
+
+While the turn is still working, the same place is one live line: the step happening
+now in plain words, such as *Reading notes.md*, with a light passing over it and the
+seconds beside it. It changes at each step instead of growing a list.
 
 What is never folded stays on the page: the three kinds of run above, a question the agent asked,
 what the person added mid-turn, and a passage long enough to be an answer of its own.
@@ -3515,7 +3610,7 @@ the message came from. See
 flowchart TD
     A{a site of your own?} -->|no| L{a link will do?}
     L -->|yes| H[a hosted page]
-    L -->|no| T[Slack, Teams, Telegram, Mattermost, Discord or WhatsApp]
+    L -->|no| T[Slack, Teams, Telegram, Mattermost, Discord, WhatsApp or Feishu]
     A -->|yes| U{your own interface?}
     U -->|yes| WS[the raw WebSocket]
     U -->|no| P{visitors signed in to your product?}
@@ -3528,7 +3623,7 @@ flowchart TD
 - Inside your product, per-user → **widget, `jwt` mode**.
 - Your own interface entirely → **WebSocket**.
 - No site of your own, and a link will do → **a hosted page**.
-- Where the team already talks → **Slack, Teams, Telegram, Mattermost, Discord or WhatsApp**.
+- Where the team already talks → **Slack, Teams, Telegram, Mattermost, Discord, WhatsApp or Feishu / Lark**.
 - Another system entirely → the REST API (`POST /api/v1/agents/{id}/run`).
 
 !!! success "The first four are one object"
@@ -3541,10 +3636,10 @@ flowchart TD
 ## Recap
 
 - **One runner behind every surface.** Web chat, a hosted page, a widget, the API,
-  Slack, Teams, Telegram, Mattermost, Discord and WhatsApp all reach the same code, so governance is
+  Slack, Teams, Telegram, Mattermost, Discord, WhatsApp and Feishu / Lark all reach the same code, so governance is
   not something a caller can route around.
-- A bot answers as **one agent**, and a mention runs as **the sender** — never as
-  the bot.
+- A bot answers as **one agent**. A group mention runs as the linked member or,
+  for an admitted unlinked sender, under the binding creator's role.
 - What a **stranger** may do, they may do at a rate: the public surfaces carry
   per-caller and per-address limits counted in Redis.
 - What is recorded is **what the person wrote**, not the prompt assembled around it.

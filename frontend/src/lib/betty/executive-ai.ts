@@ -229,10 +229,7 @@ function buildMaturity(rows: BettyRow[]): ExecutiveAiData["maturity"] {
   return { dimensions, posture: buildMaturityPosture(dimensions) };
 }
 
-function buildAiFirst(
-  rows: BettyRow[],
-  names: MaturityDimensionNames,
-): ExecutiveAiData["aiFirst"] {
+function buildAiFirst(rows: BettyRow[], names: MaturityDimensionNames): ExecutiveAiData["aiFirst"] {
   // The questions are region-wide (SEA): prefer the SEA rows, and only fall
   // back to whatever scope the import holds when there are no SEA rows.
   const sea = rows.filter((row) => text(row.country_code) === "SEA");

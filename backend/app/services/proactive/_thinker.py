@@ -85,15 +85,16 @@ _LIMITS = UsageLimits(request_limit=2)
 # A watch reads through a connection's tools first: a few lookups, then the answer.
 _WITH_TOOLS = UsageLimits(request_limit=8)
 
-ProactiveFeature = Literal["nightly", "watches", "maintenance"]
-"""Which switch the work answers to. The first two share the organization's proactivity model
+ProactiveFeature = Literal["nightly", "watches", "overview", "maintenance"]
+"""Which switch the work answers to. All but the last share the organization's proactivity model
 and per-person limit; `maintenance` answers to its own system-agent profile and budget."""
 
 _ROLE_OF: dict[str, str] = {
     "nightly": DAILY_BRIEFING,
     "maintenance": MEMORY_MAINTENANCE,
 }
-"""The system role a feature's runs are attributed to; watches are a person's own routine."""
+"""The system role a feature's runs are attributed to; watches are a person's own routine,
+and grouping their Overview is not the nightly look, whose last run decides when the next is due."""
 
 
 class ProactiveThinker:
@@ -195,6 +196,7 @@ class ProactiveThinker:
         erased_since: datetime | None = None,
         erased_snapshot: str | None = None,
         validate_output: Callable[[RunContext[object], OutputT], OutputT] | None = None,
+        keep_messages: bool = True,
     ) -> OutputT | None:
         """Ask the configured model using platform instructions and role attribution.
 
@@ -205,7 +207,9 @@ class ProactiveThinker:
         an erased person's words out of the manifest: an erasure committed after it
         trims the manifest even when it was recorded before `started_at`.
         `erased_snapshot` is the transactions committed when that material was read,
-        so an erasure still committing then trims it too.
+        so an erasure still committing then trims it too. Without `keep_messages`
+        the manifest keeps only what an erased one does - the settings and what each
+        request cost - for material that must not outlive its job.
 
         Maintenance records its originating agent and needs no starter agent.
         Returns `None` - having spent nothing - without its attribution agent or past a
@@ -319,6 +323,7 @@ class ProactiveThinker:
                     transcript,
                     erased_since=erased_since,
                     erased_snapshot=erased_snapshot,
+                    keep_messages=keep_messages,
                 )
             )
             cancelled = False
@@ -453,6 +458,7 @@ class ProactiveThinker:
         *,
         erased_since: datetime | None = None,
         erased_snapshot: str | None = None,
+        keep_messages: bool = True,
     ) -> None:
         # Before the run row is locked: account deletion holds the erasure lock while
         # its SET NULL waits for that row, so the other order deadlocks.
@@ -472,7 +478,7 @@ class ProactiveThinker:
             ended_at=datetime.now(UTC),
             error=error,
         )
-        await self._record(run, recorder, transcript, erased=erased)
+        await self._record(run, recorder, transcript, erased=erased or not keep_messages)
         await self.db.commit()
 
     async def _erased_during(

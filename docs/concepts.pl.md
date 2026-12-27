@@ -1,5 +1,5 @@
 ---
-source_sha: "927faafdcf24"
+source_sha: "57e1e8a06c52"
 ---
 
 # Koncepcje { #concepts }
@@ -60,7 +60,7 @@ Spec trzyma się dwóch reguł i to właśnie one czynią go użytecznym.
 
 !!! info "Odpowiedź może być danymi"
 
-    Domyślnie agent odpowiada tekstem. Ustaw **Answer format** na dane
+    Domyślnie agent odpowiada tekstem. Ustaw **Format odpowiedzi** (Answer format) na dane
     strukturalne albo `output_schema` w specu, a odpowie obiektem z nazwanymi
     polami: model dostaje prośbę o ten kształt, a odpowiedź, która go łamie, wraca
     do poprawki, zanim run się skończy. API zwraca obiekt jako `structured`, czat i
@@ -353,7 +353,7 @@ jej agentów, przefiltrowane do tych, które wolno ci uruchamiać — to samo
 
 !!! tip "W produkcie nazywają się Routines"
 
-    Obie rodziny razem to **Routines**: jedna parasolowa nazwa, której używają
+    Obie rodziny razem to **Rutyny** (Routines): jedna parasolowa nazwa, której używają
     nawigacja, boczny pasek czatu, onboarding i polskie tłumaczenie (*Rutyny*),
     więc człowiek spotyka jedno słowo, gdziekolwiek ta funkcja wychodzi na
     wierzch.
@@ -395,7 +395,7 @@ odpowiedź nie jest tym, o co prosiono. Powody, w kolejności pierwszeństwa:
 | `goal_unmet` | [kontrola ukończenia](reference/capabilities.md#completion-check) nigdy nie przyjęła odpowiedzi |
 | `unverified` | odpowiedź jest niesprawdzona: edycje nie zostały przetestowane albo sędzia nie mógł działać |
 
-Konsola pokazuje to jako plakietkę **Partial**. To oznaczenie ukończonego runa,
+Konsola pokazuje to jako plakietkę **Częściowy** (Partial). To oznaczenie ukończonego runa,
 nie osobny status.
 
 Run, który parkuje _wewnątrz delegacji_, zapisuje po jednym poziomie na agenta,
@@ -524,6 +524,14 @@ inny, strumieniowane czy nie. Niesie klasę wyjątku i nigdy jego komunikat, bo 
 providera wstawia w ten ciąg URL, który zawiódł — a więc i klucz w jego query
 stringu.
 
+Odpowiedź, której strumień **skończył się przed końcowym zdarzeniem providera**,
+jest oznaczona `incomplete`. Run działa na niej tak, jakby była cała, a jego status
+mówi „zakończony”, więc to oznaczenie jest miejscem, gdzie widać uciętą odpowiedź.
+Każdy wpis podaje też krok żądania, na który odpowiadał, i którą był próbą. Gdy
+fallback albo ponowienie próbowały tego kroku wcześniej, wpis wymienia te próby —
+model, czy rzuciła wyjątek, czy jej odpowiedź odrzucono, i klasę wyjątku — a
+odpowiedź zastąpioną przez późniejszą próbę oznacza `replaced`.
+
 ---
 
 ## Jeszcze trzy, bo łatwo je pomylić { #three-more-because-they-are-easy-to-confuse }
@@ -617,6 +625,10 @@ Pod tym inline siedzi trzeci rodzaj: **specjalista dynamiczny**, wymyślony prze
 model w czasie uruchomienia pod
 [`allow_dynamic`](reference/capabilities.md#delegation).
 
+Zadanie, które pisze dla niego model, trafia do specjalisty jako prośba użytkownika,
+poniżej własnych instrukcji platformy, nigdy jako jego prompt systemowy
+([uprawnienia instrukcji](security.md#instruction-authority)).
+
 To specjalista, który nie jest nawet zapisany w specu rodzica i nie jest nigdzie
 utrwalany — zachowanie go oznaczałoby opublikowanie agenta, a publikacja jest
 czynnością człowieka.
@@ -689,7 +701,7 @@ dowiedzieć się, kto komu może delegować.
 
 Ocenianie, generowanie przypadków i proponowanie ulepszeń korzystają z pomocników zdefiniowanych w kodzie. Konfiguruje się ich na datasecie; nie występują w katalogu jako agenci do tworzenia i edycji. Architect i asystenci AgenticOS pozostają zwykłymi agentami produktu.
 
-Zakładka **Ocenianie** datasetu wybiera model oceniający, instrukcje, kryteria i próg. **Ustawienia** wybierają model i instrukcje generowania przypadków oraz ulepszania agenta, używając tego samego selektora modeli i edytora Markdown co Agent Builder. Początkowe instrukcje pochodzą z kodu. Zmiany wymagają `datasets:edit`, a dodanie modelu także `connections:manage`.
+Zakładka **Ocenianie** datasetu wybiera model oceniający, instrukcje, kryteria i próg. **Ustawienia** wybierają model i instrukcje generowania przypadków oraz ulepszania agenta, używając tego samego selektora modeli i edytora Markdown co Agent Builder. Początkowe instrukcje pochodzą z kodu. Zmiany wymagają `datasets:edit`, a dodanie modelu także `models:manage`.
 
 Zadania generowania, żądania asystenta i sesje ulepszania zachowują model i instrukcje z chwili startu. Zmiana ustawień dotyczy kolejnych zadań. Historyczne identyfikatory pomocników i opublikowane wersje pozostają w bazie dla historii runów, budżetów i starych przypięć; nie zajmują limitu agentów użytkownika.
 

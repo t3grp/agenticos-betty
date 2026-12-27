@@ -6,7 +6,6 @@ import os
 import subprocess
 import sys
 import tarfile
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -126,25 +125,19 @@ def test_arch_build_retains_package_manager_ownership_and_real_render_check() ->
 
 
 def test_runtime_validation_uses_a_fresh_base_without_build_dependencies() -> None:
-    workflow = (ROOT / ".github/workflows/arch-package.yml").read_text()
-    build, runtime = workflow.split("  validate:\n", 1)
-    assert "archlinux:base-devel@sha256:" in build
-    assert "archlinux:base@sha256:" in runtime
-    assert "needs: build" in runtime
-    assert 'pacman -Q "$PACKAGE"' in runtime
-    assert "rust clang base-devel" in runtime
-    assert "actions/download-artifact@" in runtime
-    assert runtime.index("check_arch_package.sh") < runtime.index("gh release upload")
+    # The upstream Arch workflow is parked in this fork (workflows-disabled/):
+    # no Arch job runs here, and the check script is the runtime contract a
+    # restored workflow would call inside a fresh base container.
+    assert not (ROOT / ".github/workflows/arch-package.yml").exists()
     check = (ROOT / "scripts/check_arch_package.sh").read_text()
     assert "makepkg" not in check
     assert 'pacman -U --noconfirm "$PACKAGE"' in check
     assert 'pacman -U --noconfirm "$UPGRADE"' in check
+    assert "pacman -Q agenticos" in check
 
 
 def test_release_asset_upload_replaces_existing_assets_on_a_rerun(tmp_path: Path) -> None:
-    workflow = (ROOT / ".github/workflows/arch-package.yml").read_text()
-    step = workflow.split("      - name: Upload the verified pacman package to the release\n", 1)[1]
-    script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+    script = str(ROOT / "scripts/upload_arch_package.sh")
     source, published, fake_bin = (tmp_path / name for name in ("packages", "published", "bin"))
     for folder in (source, published, fake_bin):
         folder.mkdir()
@@ -174,7 +167,7 @@ def test_release_asset_upload_replaces_existing_assets_on_a_rerun(tmp_path: Path
         package.write_bytes(f"{revision} package".encode())
         manifest.write_text(f"{revision} checksum")
         result = subprocess.run(
-            ["/bin/bash", "-c", script],
+            ["/bin/bash", script],
             env=env,
             capture_output=True,
             text=True,

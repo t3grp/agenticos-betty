@@ -17,7 +17,7 @@ limits.
 ## Pinned toolchain
 
 The tailscale.com dependency is pinned to v1.104.7 and the module requires Go
-1.27.4. Docker pins its build-stage toolchain to Go 1.27.4.
+1.27.5. Docker pins its build-stage toolchain to Go 1.27.5.
 
 ## Protocol
 
@@ -62,6 +62,32 @@ identity, or after 10 minutes. Status polls for 20 seconds. Logout attempts loca
 logout, but a successful local logout is not evidence that the remote device
 was deleted from the tailnet. The product must retain manual/provider-side
 cleanup state where removal is required.
+
+## HTTP mode
+
+`mode` `http` restores an enrolled node and calls one pinned HTTP/HTTPS
+service for a shared network target (#485). The start frame adds `http` with
+`peer_id`, `scheme` (`http` or `https`), `port` and `path_prefix`, fixed for
+the life of the process. The broker dials that port on a Tailscale address
+the live netmap gives that peer - rechecked before every request - and no
+frame can name another destination, scheme or port. HTTPS verifies against
+the system roots with the peer's netmap DNS name as `ServerName`; there is
+no insecure fallback.
+
+After `http_ready` the parent sends one request at a time:
+
+~~~json
+{"type":"http_request","id":1,"method":"POST","path":"/api/items","headers":{"Content-Type":"application/json"},"body_b64":"e30=","max_bytes":262144}
+~~~
+
+The path must stay under `path_prefix` (no absolute URL, protocol-relative
+path, backslash or dot segment); the method is `GET` or `POST`; caller
+headers pass through except hop-by-hop, `Host` and `Content-Length`; the
+body is capped at 256 KiB and the answer at 1 MiB. Answers are one
+`http_response` frame (status and bounded headers, `Set-Cookie` dropped),
+`data` frames, then `done` - `truncated` when the cap cut the body - or one
+`failed` frame with `unreachable`, `tls_failed`, `timeout` or `io_failed`.
+Redirects are returned, never followed.
 
 ## SMB mode
 

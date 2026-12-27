@@ -38,8 +38,10 @@ class BeePromoteInput(BaseModel):
     active_revision: str = Field(
         description="The active revision read just before promotion; must equal planned_against"
     )
-    run_id: str = Field(min_length=1, max_length=64)
-    now: str = Field(min_length=1, description="ISO time with a timezone, for the run log")
+    run_id: str = Field(
+        default="", max_length=64, description="Empty: the engine's own run id names the run"
+    )
+    now: datetime | str = Field(description="ISO time with a timezone, for the run log")
 
 
 class BeeWrite(BaseModel):
@@ -75,7 +77,9 @@ def _refused(code: str) -> Completed[BeePromoteOutput]:
     return Completed[BeePromoteOutput](output=BeePromoteOutput(status="refused", code=code))
 
 
-def _clock(value: str) -> datetime | None:
+def _clock(value: datetime | str) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else None
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:
@@ -98,6 +102,10 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         return _refused("intake_incomplete")
     if node_input.planned_against != node_input.active_revision:
         return _refused("active_revision_changed")
+    if intake.revision == node_input.planned_against:
+        # The staged payload is the revision already active: a stale or repeated
+        # staging is refused, never silently re-ingested over the same tables.
+        return _refused("already_active")
     now = _clock(node_input.now)
     if now is None:
         return Failed(
@@ -131,7 +139,8 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         ),
         tables=tables,
     )
-    outcome = core.publish(cand, cfg, _Recorder(), now, node_input.run_id)
+    run_id = node_input.run_id or str(context.current().workflow_run_id)
+    outcome = core.publish(cand, cfg, _Recorder(), now, run_id)
     if outcome.status != "promoted" or not outcome.log_written:
         return _refused(outcome.code or "write_plan_failed")
     writes = [

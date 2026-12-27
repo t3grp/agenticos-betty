@@ -23,9 +23,25 @@ from app.services.rag_document import RAGDocumentService
 from app.services.virtual_tables._base import Operations
 from app.services.virtual_tables.exceptions import InvalidRecordError
 from app.services.virtual_tables.quotas import enforce_storage, lock_storage
+from app.services.virtual_tables.row_policy import parse_policy, view_expression
 
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_BYTES = 100 * 1024 * 1024
 IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+VIDEO_TYPES = frozenset({"video/mp4", "video/webm"})
+MEDIA_TYPES = IMAGE_TYPES | VIDEO_TYPES
+
+
+def sniff_media_header(data: bytes) -> str | None:
+    """The image or video type the bytes say they are, by magic number."""
+    image = sniff_image_header(data)
+    if image is not None:
+        return image
+    if len(data) >= 12 and data[4:8] == b"ftyp":
+        return "video/mp4"
+    if data.startswith(b"\x1a\x45\xdf\xa3"):
+        return "video/webm"
+    return None
+
 
 # `![caption](picture:<id>)`: the id a picture's `<image_description>` tag names.
 PICTURE_REFERENCE = re.compile(
@@ -152,10 +168,10 @@ class MediaOperations(Operations):
         await lock_storage(self.db, ctx)
         table = await self._load_table(ctx, table_id, Perm.TABLES_EDIT, share=True)
         self._ensure_live(table)
-        mime = sniff_image_header(data)
-        if not data or len(data) > MAX_IMAGE_BYTES or mime not in IMAGE_TYPES:
+        mime = sniff_media_header(data)
+        if not data or len(data) > MAX_IMAGE_BYTES or mime not in MEDIA_TYPES:
             raise BadRequestError(
-                message="Paste a PNG, JPEG, GIF or WebP image up to 5 MiB",
+                message="Paste a PNG, JPEG, GIF or WebP image, or an MP4 or WebM video, up to 100 MiB",
                 details={"max_bytes": MAX_IMAGE_BYTES},
             )
         async with self.db.begin_nested():
@@ -172,8 +188,19 @@ class MediaOperations(Operations):
     async def read_image(
         self, ctx: AuthContext, table_id: UUID, media_id: UUID
     ) -> VirtualTableMedia:
-        """Recheck table access on every read, including archived tables."""
-        await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        """Read table media only with current, unrestricted row visibility.
+
+        Images have no trusted record association. Editable Markdown references
+        cannot establish ownership, and an absent reference may belong to deleted
+        or historical content. Until that association is stored, row-restricted
+        callers cannot read image bytes, including unreferenced uploads.
+        """
+        table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        if (
+            parse_policy(table.row_policy) is not None
+            and await view_expression(self.db, ctx, table, await self._columns(table)) is not None
+        ):
+            raise NotFoundError(message="Table image not found", details={"media_id": media_id})
         media = await virtual_table_repo.get_media(
             self.db, organization_id=ctx.organization_id, table_id=table_id, media_id=media_id
         )

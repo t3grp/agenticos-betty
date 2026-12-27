@@ -1,5 +1,5 @@
 ---
-source_sha: "70757a4397a7"
+source_sha: "1fa58c568cd5"
 ---
 
 # Sync-Quellen einrichten { #configure-sync-sources }
@@ -142,7 +142,7 @@ in der Auflistung von `rag-sources` steht.
 
 ## Schnelleinstieg -- Oberfläche { #quick-start-ui }
 
-1. Öffnen Sie **Knowledge Base** und dort den Tab **Sync**.
+1. Öffnen Sie **Wissensdatenbank** (Knowledge Base) und dort den Tab **Sync**.
 2. Klicken Sie auf **"+ Add Source"**.
 3. Wählen Sie einen Connector-Typ (Google Drive, S3, Website, Git
    repository, SharePoint & OneDrive, Dropbox). Die Formularfelder
@@ -151,8 +151,7 @@ in der Auflistung von `rag-sources` steht.
 4. Füllen Sie die connector-spezifischen Konfigurationsfelder aus (etwa Folder-ID,
    Bucket-Name). Ein Listenfeld, etwa die Ordner von Dropbox, nimmt einen Eintrag
    pro Zeile.
-5. Wählen Sie das Credential. Bei SharePoint und Dropbox klicken Sie auf **Test
-   connection**, um vor dem Speichern zu prüfen, ob das Credential die
+5. Wählen Sie das Credential. Bei SharePoint und Dropbox klicken Sie auf **Verbindung testen** (Test connection), um vor dem Speichern zu prüfen, ob das Credential die
    konfigurierten Ordner erreicht. Der Test speichert nichts und gibt nach 20
    Sekunden auf.
 6. Wählen Sie eine Ziel-Collection, einen Sync-Modus und ein Zeitintervall.
@@ -525,7 +524,7 @@ Dokumentation, nicht seinen Quellbaum.
 
 Bevor der Klon etwas auf die Festplatte des Workers schreibt, misst der Connector
 jede Datei, die er schreiben würde. Eine Datei über der Dokumentgrenze der
-Wissensbasis (`MAX_UPLOAD_SIZE_MB`, standardmäßig 50 MB) oder insgesamt mehr als
+Wissensbasis (`MAX_UPLOAD_SIZE_MB`, standardmäßig 100 MiB) oder insgesamt mehr als
 512 MB an Dateien werden abgelehnt, und nichts wird geschrieben.
 
 Symbolischen Links und Submodulen wird nicht gefolgt, und ein Link wird nicht als
@@ -655,7 +654,7 @@ heruntergeladen (dem `contentStream` des Elements), mit dem Token der App. Die
 vorab authentifizierte SharePoint-Downloadadresse wird nicht verwendet: Ein Tenant
 kann sie bereits ablehnen, und Microsoft schaltet sie am 1. April 2027 ab. Eine
 Datei über der Dokumentgrenze der
-Wissensbasis (`MAX_UPLOAD_SIZE_MB`, standardmäßig 50 MB) wird nicht
+Wissensbasis (`MAX_UPLOAD_SIZE_MB`, standardmäßig 100 MiB) wird nicht
 heruntergeladen und zählt als fehlgeschlagene Datei.
 
 Graph bremst einen Client, der schnell liest. Eine Anfrage, die Graph drosselt
@@ -765,7 +764,7 @@ beschreibt, was **Abbrechen**, ein geschlossener Tab und eine fehlgeschlagene
 Autorisierung bewirken und wie Sie ein Credential erneut autorisieren.
 
 Legen Sie dann die Quelle an und wählen Sie dieses Credential in ihrem
-Credential-Schritt. Klicken Sie auf **Test connection**, um die Ordner vor dem
+Credential-Schritt. Klicken Sie auf **Verbindung testen**, um die Ordner vor dem
 Speichern zu prüfen.
 
 ### 6. Konfigurationsfelder des Dropbox-Connectors { #6-dropbox-connector-config-fields }
@@ -902,7 +901,7 @@ Außerdem:
 
 - Symbolischen Links wird nicht gefolgt.
 - Eine Datei über der Dokumentgrenze der Wissensbasis (`MAX_UPLOAD_SIZE_MB`,
-  standardmäßig 50 MB) wird nicht heruntergeladen und zählt als fehlgeschlagene
+  standardmäßig 100 MiB) wird nicht heruntergeladen und zählt als fehlgeschlagene
   Datei.
 - Eine Datei, deren Name länger als 255 Bytes ist, scheitert für sich allein. Ein
   Buchstabe außerhalb von ASCII belegt zwei bis vier Bytes, daher kann ein solcher

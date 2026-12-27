@@ -72,6 +72,9 @@ class EmbeddingProviderEntry:
     # Custom connections can serve a model whose width is measured by a test.
     any_model: bool = False
     secret_kind: SecretKind = SecretKind.API_KEY
+    # Authenticated by the backend process itself (Bedrock ambient credentials):
+    # the form offers neither a vault key nor a service connection.
+    env_credentials: bool = False
 
     @property
     def via_connection(self) -> bool:

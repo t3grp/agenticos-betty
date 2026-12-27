@@ -11,18 +11,19 @@ import {
 } from "./executive-ai";
 import { executiveAiFixtureData, executiveAiFixtureRows } from "./executive-ai-fixtures";
 
-const rubricNames = buildMaturityRubricNames((key) =>
-  ({
-    literacy: "AI literacy",
-    fluency: "AI fluency depth",
-    adoption: "AI adoption",
-    trust: "Employee trust in AI transformation",
-    teaming: "Human + AI teaming",
-    learning: "Learning velocity",
-    reinvention: "Workforce reinvention",
-    evp: "EVP and talent attraction",
-    culture: "Culture and leadership behaviours",
-  })[key],
+const rubricNames = buildMaturityRubricNames(
+  (key) =>
+    ({
+      literacy: "AI literacy",
+      fluency: "AI fluency depth",
+      adoption: "AI adoption",
+      trust: "Employee trust in AI transformation",
+      teaming: "Human + AI teaming",
+      learning: "Learning velocity",
+      reinvention: "Workforce reinvention",
+      evp: "EVP and talent attraction",
+      culture: "Culture and leadership behaviours",
+    })[key],
 );
 
 vi.mock("./tables-source", () => ({
@@ -213,6 +214,8 @@ describe("fetchBettyExecutiveAi", () => {
       mocked.mockResolvedValueOnce(fullPage() as never);
     }
     mocked.mockResolvedValueOnce([fullPage()[0]] as never);
-    await expect(fetchBettyExecutiveAi(rubricNames)).rejects.toThrow("exceeds the Tables paging bound");
+    await expect(fetchBettyExecutiveAi(rubricNames)).rejects.toThrow(
+      "exceeds the Tables paging bound",
+    );
   });
 });
