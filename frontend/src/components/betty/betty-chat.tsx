@@ -111,7 +111,7 @@ export function BettyChat() {
         ? t("chat.seeds.scopeAll", { country })
         : t("chat.seeds.scopeSector", { country, sector });
     return {
-      path: "/betty/chat",
+      path: "/apps/betty/chat",
       title: t("chat.pageContextTitle"),
       captured_at: new Date().toISOString(),
       view: "chat",

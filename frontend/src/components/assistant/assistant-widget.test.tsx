@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "sonner";
@@ -7,8 +7,7 @@ import { AgentAvatar } from "@/components/agents/agent-avatar";
 import type { ChatPrompt } from "@/components/chat/chat-container";
 import type { IncomingFiles } from "@/components/chat/chat-input";
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
-import { useAuthStore, useOrgStore } from "@/stores";
-import { useArchitectAskStore } from "@/stores/architect-ask-store";
+import { useArchitectAskStore, useAuthStore, useOrgStore } from "@/stores";
 import type { AssistantState } from "@/types/assistant";
 import { Perm } from "@/types/permissions";
 
@@ -453,6 +452,23 @@ describe("the Architect widget", () => {
     expect(useArchitectAskStore.getState().request).toBeNull();
   });
 
+  it("speaks as a small card: who speaks and the ×, the sentence, then its two answers", () => {
+    render(<AssistantWidget />);
+    lookAtThePage();
+    const bubble = screen.getByRole("status", { name: "Architect" });
+
+    const [name, sentence, answers] = Array.from(bubble.children);
+    expect(name).toHaveTextContent("Architect");
+    expect(
+      within(name as HTMLElement).getByRole("button", { name: "Don't show tips on this page" }),
+    ).toBeVisible();
+    expect(sentence).toHaveTextContent(/Want a new agent/);
+    // The sentence is not clipped to a line between the controls.
+    expect(sentence).not.toHaveClass("line-clamp-2");
+    const buttons = within(answers as HTMLElement).getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual(["Not now", expect.any(String)]);
+  });
+
   it("lets a bubble fade when nobody answers it, and holds it while the pointer rests on it", () => {
     render(<AssistantWidget />);
     lookAtThePage();
@@ -592,9 +608,9 @@ describe("the Architect widget", () => {
     expect(screen.getByText(/waiting for your approval/)).toBeInTheDocument();
   });
 
-  it("keeps quiet in the chat, where the composer has its corner and no launcher shows", () => {
+  it.each(["/chat", "/overview"])("keeps quiet on %s, where a composer has its corner", (path) => {
     state.signals.pendingApprovals = 2;
-    state.pathname = "/chat";
+    state.pathname = path;
     render(<AssistantWidget />);
     lookAtThePage();
 
@@ -937,6 +953,13 @@ describe("the Architect widget", () => {
     const { unmount } = render(<AssistantWidget />);
     expect(screen.getByRole("button", { name: "Open Architect" })).toHaveClass("hidden");
     unmount();
+
+    // English only in this fork: /pl is a retired prefix middleware redirects
+    // away, so the locale-prefixed room is /en/room.
+    state.pathname = "/en/room";
+    const room = render(<AssistantWidget />);
+    expect(screen.getByRole("button", { name: "Open Architect" })).toHaveClass("hidden");
+    room.unmount();
 
     state.pathname = "/agents";
     render(<AssistantWidget />);

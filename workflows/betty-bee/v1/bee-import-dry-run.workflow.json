@@ -22,7 +22,35 @@
         "id": "5b9f4389-3ca1-537a-8292-c2f674eee784",
         "definition_id": "trigger.manual",
         "definition_version": 1,
-        "config": {},
+        "config": {
+          "input_schema": {
+            "type": "object",
+            "required": [
+              "importer_summary",
+              "target_snapshot"
+            ],
+            "properties": {
+              "importer_summary": {
+                "type": "object",
+                "required": [
+                  "mode",
+                  "counts"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "dry_run"
+                  },
+                  "counts": {
+                    "type": "object"
+                  }
+                }
+              },
+              "target_snapshot": {
+                "type": "object"
+              }
+            }
+          }
+        },
         "policy": null,
         "layout": {
           "x": 0,
@@ -34,33 +62,80 @@
         "pinned_output": null
       },
       {
-        "id": "ef89e233-6d1e-5bda-9060-e0a927428574",
-        "definition_id": "core.output",
+        "id": "991f933e-bead-5c19-9995-016b38739c73",
+        "definition_id": "code.python.simple",
         "definition_version": 1,
         "config": {
-          "text": "Dry run only. Run: python scripts/betty/bee_import.py --fixtures DIR (synthetic). A live write is refused without BEE_IMPORT_ALLOW_LIVE=1, BEE_IMPORT_ALLOW_WRITE=1 and --bee-222-suppression-live, and is gated on Betty-BEE #40."
+          "code": "summary = args['importer_summary']\ncounts = summary['counts']\ntarget = args['target_snapshot']\ntables = {}\nerrors = []\nfor name in counts:\n    count = counts[name]\n    if count['records'] != count['rows'] + count['filtered'] + count['type_filtered']:\n        errors.append('importer_summary.counts.' + name + '.records')\n    planned = count['rows']\n    target_rows = target[name]['rows']\n    delta = planned - target_rows\n    tables[name] = {\n        'planned_rows': planned,\n        'target_rows': target_rows,\n        'delta': delta,\n        'matches': delta == 0,\n    }\nif errors:\n    status = 'rejected'\nelif all(table['matches'] for table in tables.values()):\n    status = 'matched'\nelse:\n    status = 'count_mismatch'\n{\n    'status': status,\n    'tables': tables,\n    'network_requests': 0,\n    'table_writes': 0,\n    'validation_errors': errors,\n}\n"
         },
         "policy": null,
         "layout": {
           "x": 240,
           "y": 0
         },
+        "label": "Reconcile dry-run counts",
+        "notes": "Pure reconciliation: no network, no table writes.",
+        "disabled": false,
+        "pinned_output": null
+      },
+      {
+        "id": "ef89e233-6d1e-5bda-9060-e0a927428574",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 480,
+          "y": 0
+        },
         "label": "Plan summary",
-        "notes": null,
+        "notes": "Structured dry-run report from the reconciliation step. No table writes.",
         "disabled": false,
         "pinned_output": null
       }
     ],
     "edges": [
       {
-        "id": "92f16eae-5e29-592c-8f15-535121d936fc",
+        "id": "91d4ecd6-4ca8-5cdf-9243-36bbbf3c54e1",
         "source_node_id": "5b9f4389-3ca1-537a-8292-c2f674eee784",
+        "source_port": "out",
+        "target_node_id": "991f933e-bead-5c19-9995-016b38739c73",
+        "target_port": "in"
+      },
+      {
+        "id": "58456be0-860d-5330-b5b9-f4d21fd84ede",
+        "source_node_id": "991f933e-bead-5c19-9995-016b38739c73",
         "source_port": "out",
         "target_node_id": "ef89e233-6d1e-5bda-9060-e0a927428574",
         "target_port": "in"
       }
     ],
-    "bindings": [],
+    "bindings": [
+      {
+        "target_node_id": "991f933e-bead-5c19-9995-016b38739c73",
+        "target_field": "args",
+        "source": {
+          "kind": "node_output",
+          "node_id": "5b9f4389-3ca1-537a-8292-c2f674eee784",
+          "port": "out",
+          "field_path": [
+            "payload"
+          ]
+        }
+      },
+      {
+        "target_node_id": "ef89e233-6d1e-5bda-9060-e0a927428574",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "991f933e-bead-5c19-9995-016b38739c73",
+          "port": "out",
+          "field_path": [
+            "result"
+          ]
+        }
+      }
+    ],
     "scopes": [],
     "notes": [
       {

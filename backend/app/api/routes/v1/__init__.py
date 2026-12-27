@@ -16,6 +16,7 @@ from app.api.routes.v1 import (
     health,
     mcp_oauth,
     network_connections,
+    network_targets,
     public_openapi,
 )
 from app.api.routes.v1 import admin_users, auth, mfa, users
@@ -29,6 +30,7 @@ from app.api.routes.v1 import accepted_queued_messages
 from app.api.routes.v1 import room_thread_context
 from app.api.routes.v1 import conversation_message_pins
 from app.api.routes.v1 import admin_conversations
+from app.api.routes.v1 import me_agenda
 from app.api.routes.v1 import me_channel_link
 from app.api.routes.v1 import me_whatsapp_personal
 from app.api.routes.v1 import me_connected_accounts
@@ -37,6 +39,7 @@ from app.api.routes.v1 import me_app_connections
 from app.api.routes.v1 import org_connected_accounts
 from app.api.routes.v1 import me_onboarding
 from app.api.routes.v1 import me_suggestions
+from app.api.routes.v1 import me_overview
 from app.api.routes.v1 import me_watches
 from app.api.routes.v1 import org_mcp_connections
 from app.api.routes.v1 import service_connections
@@ -62,10 +65,10 @@ from app.api.routes.v1 import stats
 from app.api.routes.v1 import skill_changes
 from app.api.routes.v1 import browser_teaching
 from app.api.routes.v1 import auto_skill_learning
-from app.api.routes.v1 import context_changes, skill_checks
+from app.api.routes.v1 import context_changes, skill_checks, skill_github
 from app.api.routes.v1 import workspaces as agent_workspaces
 from app.api.routes.v1 import skills as agent_skills
-from app.api.routes.v1 import artifacts
+from app.api.routes.v1 import artifact_documents, artifact_slides, artifact_workspace, artifacts
 from app.api.routes.v1 import visuals
 from app.api.routes.v1 import context as context_files
 from app.api.routes.v1 import datasets
@@ -74,6 +77,7 @@ from app.api.routes.v1 import agent_test_sets, eval_runs, eval_suites
 from app.api.routes.v1 import knowledge_gaps
 from app.api.routes.v1 import authoring, improvements, skill_improvements
 from app.api.routes.v1 import virtual_tables, tasks
+from app.api.routes.v1 import rooms
 from app.api.routes.v1 import (
     failure_learning,
     workflow_approvals,
@@ -101,6 +105,7 @@ from app.api.routes.v1 import (
     a2a,
     agent_messages,
     external_agents,
+    feishu_webhook,
     google_chat_webhook,
     mattermost_webhook,
     portability,
@@ -110,7 +115,7 @@ from app.api.routes.v1 import teams_webhook
 from app.api.routes.v1 import whatsapp_webhook
 from app.api.routes.v1 import embed as embed_widget
 from app.api.routes.v1 import embed_generated_media
-from app.api.routes.v1 import members, organizations
+from app.api.routes.v1 import members, organizations, people
 from app.api.routes.v1 import groups, directory_mappings, directory_auth
 from app.api.routes.v1.invitations import (
     org_router as invitations_org_router,
@@ -121,6 +126,8 @@ from app.api.routes.v1 import sync_source_gdrive
 from app.api.routes.v1 import me_slash_commands
 from app.api.routes.v1 import me_dashboard_layout
 from app.api.routes.v1 import me_nav_pins
+from app.api.routes.v1 import me_status
+from app.api.routes.v1 import presence
 from app.api.routes.v1 import me_personal_data
 from app.api.routes.v1 import admin_stats
 from app.api.routes.v1 import admin_deployment_settings
@@ -180,6 +187,7 @@ v1_router.include_router(browser_credentials.router, tags=["browser-credentials"
 v1_router.include_router(browser_procedure_teaching.router, tags=["browser-procedure-teaching"])
 v1_router.include_router(stats.router, tags=["stats"])
 v1_router.include_router(agent_skills.router, prefix="/skills", tags=["skills"])
+v1_router.include_router(skill_github.router, prefix="/skills", tags=["skills:github"])
 v1_router.include_router(skill_checks.router, prefix="/skills", tags=["skills:checks"])
 v1_router.include_router(skill_checks.awaiting, tags=["skills:checks"])
 v1_router.include_router(context_files.router, prefix="/context", tags=["context"])
@@ -199,6 +207,7 @@ v1_router.include_router(skill_improvements.sessions, tags=["skill-improvements"
 v1_router.include_router(skill_improvements.merges, tags=["skill-improvements"])
 v1_router.include_router(virtual_tables.router, prefix="/tables", tags=["tables"])
 v1_router.include_router(tasks.router, prefix="/tasks", tags=["tasks"])
+v1_router.include_router(rooms.router, prefix="/rooms", tags=["rooms"])
 v1_router.include_router(workflows.router, prefix="/workflows", tags=["workflows"])
 v1_router.include_router(workflow_runs.router, prefix="/workflow-runs", tags=["workflow-runs"])
 v1_router.include_router(workflow_runs.logs_router, prefix="/workflows", tags=["workflows:logs"])
@@ -238,6 +247,9 @@ v1_router.include_router(virtual_table_triggers.router, prefix="/tables", tags=[
 # Apps were called artifacts until #2071. The old paths stay as deprecated
 # aliases for the v1 policy's 90 days (docs/api.md), so a script written against
 # them keeps working while it is moved.
+v1_router.include_router(artifact_documents.router, prefix="/apps", tags=["apps"])
+v1_router.include_router(artifact_slides.router, prefix="/apps", tags=["apps"])
+v1_router.include_router(artifact_workspace.router, prefix="/apps", tags=["apps"])
 v1_router.include_router(artifacts.router, prefix="/apps", tags=["apps"])
 v1_router.include_router(app_tasks.router, tags=["apps:tasks"])
 v1_router.include_router(artifacts.public_router, prefix="/public/apps", tags=["apps:public"])
@@ -335,8 +347,10 @@ v1_router.include_router(
     prefix="/me/connected-accounts",
     tags=["me:connected-accounts"],
 )
+v1_router.include_router(me_overview.router, prefix="/me/overview", tags=["me:overview"])
 v1_router.include_router(me_suggestions.router, prefix="/me/suggestions", tags=["me:suggestions"])
 v1_router.include_router(me_watches.router, prefix="/me/watches", tags=["me:watches"])
+v1_router.include_router(me_agenda.router, prefix="/me/agenda", tags=["me:agenda"])
 
 v1_router.include_router(
     me_channel_link.router, prefix="/me/channel-link", tags=["me:channel-link"]
@@ -400,9 +414,11 @@ v1_router.include_router(
 v1_router.include_router(teams_webhook.router, prefix="/teams", tags=["teams"])
 v1_router.include_router(whatsapp_webhook.router, prefix="/whatsapp", tags=["whatsapp"])
 v1_router.include_router(google_chat_webhook.router, prefix="/google-chat", tags=["google-chat"])
+v1_router.include_router(feishu_webhook.router, prefix="/feishu", tags=["feishu"])
 
 v1_router.include_router(organizations.router, prefix="/orgs", tags=["organizations"])
 v1_router.include_router(members.router, prefix="/orgs", tags=["members"])
+v1_router.include_router(people.router, prefix="/people", tags=["people"])
 v1_router.include_router(groups.router, prefix="/orgs", tags=["groups"])
 v1_router.include_router(directory_mappings.router, prefix="/orgs", tags=["directory"])
 v1_router.include_router(invitations_org_router, prefix="/orgs", tags=["invitations"])
@@ -418,6 +434,8 @@ v1_router.include_router(
     me_dashboard_layout.router, prefix="/me/dashboard-layout", tags=["me:dashboard-layout"]
 )
 v1_router.include_router(me_nav_pins.router, prefix="/me/nav-pins", tags=["me:nav-pins"])
+v1_router.include_router(presence.router, prefix="/presence", tags=["presence"])
+v1_router.include_router(me_status.router, prefix="/me/status", tags=["presence"])
 v1_router.include_router(admin_stats.router, prefix="/admin", tags=["admin:stats"])
 v1_router.include_router(branding.router, prefix="/branding", tags=["branding"])
 v1_router.include_router(
@@ -447,6 +465,24 @@ from app.api.routes.v1 import personal_model_keys
 v1_router.include_router(
     network_connections.router, prefix="/network-connections", tags=["network-connections"]
 )
+v1_router.include_router(
+    network_targets.connection_router,
+    prefix="/network-connections",
+    tags=["network-targets"],
+)
+v1_router.include_router(
+    sharing.network_connection_sharing_router,
+    prefix="/network-connections",
+    tags=["network-connections:sharing"],
+)
+v1_router.include_router(
+    network_targets.router, prefix="/network-targets", tags=["network-targets"]
+)
+v1_router.include_router(
+    sharing.network_target_sharing_router,
+    prefix="/network-targets",
+    tags=["network-targets:sharing"],
+)
 
 v1_router.include_router(
     personal_model_keys.router, prefix="/personal-model-keys", tags=["personal-model-keys"]
@@ -460,3 +496,10 @@ v1_router.include_router(solutions.router, prefix="/solutions", tags=["solutions
 from app.api.routes.v1 import marketplace
 
 v1_router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])
+
+from app.api.routes.v1 import betty_phase3
+
+# Betty Phase 3 synthetic API (issue #387): console-only, betty:view-gated,
+# default-off behind BETTY_PHASE3_SYNTHETIC_ENABLED=1. No PUBLIC/ASSISTANT
+# marker, so organization API keys are refused before lookup.
+v1_router.include_router(betty_phase3.router, prefix="/betty/phase3", tags=["betty:phase3"])

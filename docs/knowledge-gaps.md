@@ -46,6 +46,8 @@ preview on the knowledge base's page, a search made by an eval run, and one
 made by a builder testing a draft are not. The first 1,000 characters of a
 query are kept.
 
+Room members and knowledge base readers can be different people. To keep room content private, gap reports exclude room searches, conversations in rooms and evaluation answers based on cases copied from rooms.
+
 ## Answers and comments { #answers-and-comments }
 
 Checking recent answers and drafting missing content require explicit user actions, resource access, a runnable model and budget. Calls are metered in Activity. Grouping questions without a model call remains available.
@@ -96,7 +98,7 @@ ends without an answer, such as one a spent budget refuses, and keeps what it
 read.
 
 One check of a knowledge base runs at a time, as a background job on Admin ->
-Background jobs: a worker that stops under it leaves the job ended there, never
+System -> Background jobs: a worker that stops under it leaves the job ended there, never
 lost without a trace, and what it read stays read.
 
 An improvement session - [Improve](authoring.md#background-improvement-sessions),

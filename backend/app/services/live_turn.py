@@ -44,13 +44,14 @@ import contextlib
 import json
 import logging
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
 from app.clients.redis import RedisClient
 from app.services import redis_view
+from app.services.tool_visibility import shown_as
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ NOT_KEPT = frozenset(
         "conversation_created",
         "steer_unapplied",
         "session_ready",
+        "skills_unavailable",
     }
 )
 """Frames meant for the socket that sent the message, not for someone watching.
@@ -81,7 +83,8 @@ NOT_KEPT = frozenset(
 A live question, a connection request or a request for the computer waits on
 its original session. A parked question belongs to the person who started the
 run and is recovered from its saved transcript; the prompt is already there;
-`conversation_created` names a chat the follower already has open."""
+`conversation_created` names a chat the follower already has open. Which skills
+did not load names only those the person who asked may see, not every reader."""
 
 LIVE_ONLY = frozenset({"browser_frame", "browser_pointer"})
 """Frames sent to whoever is following now and never kept in the trace.
@@ -112,6 +115,9 @@ ALIVE_EVERY_SECONDS = 15
 STOP_POLL_SECONDS = 1.0
 """How often a controllable writer looks for a stop without blocking a Redis connection."""
 
+NOTES_PER_LOOK = 20
+"""How many notes from others in a room a writer takes in at once."""
+
 QUIET_SECONDS = 5.0
 """How long a follower hears nothing before it asks whether the writer is still there."""
 
@@ -129,13 +135,17 @@ def configure(redis: RedisClient | None) -> None:
 
 @dataclass(frozen=True)
 class TurnOwner:
-    """The signed-in principal that started a controllable WebSocket turn."""
+    """Who controls a running WebSocket turn: the principal that started it.
+
+    A turn in a room is the room's (#3902), so its marker names nobody: any member
+    may stop it or add to it. Whether somebody is a member is the caller's check.
+    """
 
     organization_id: UUID
-    user_id: UUID
+    user_id: UUID | None
 
     def marker(self) -> str:
-        return f"{self.organization_id}:{self.user_id}"
+        return f"{self.organization_id}:{self.user_id or 'room'}"
 
 
 @dataclass(eq=False)
@@ -150,6 +160,10 @@ class Turn:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     # The writer's renewal of `alive`, from `begin` to `end`.
     beat: asyncio.Task[None] | None = field(default=None, repr=False)
+    run_id: UUID | None = None
+    announced: set[str] = field(default_factory=set, repr=False)
+    hear: Callable[[str], None] | None = field(default=None, repr=False)
+    """Told each note somebody else in the room adds to this turn, in the writer's process."""
 
     def key(self, part: str) -> str:
         return f"turn:{self.conversation_id}:{self.token}:{part}"
@@ -209,6 +223,7 @@ async def _keep_alive(turn: Turn, marker: str, writer: asyncio.Task[object] | No
                     if not writer.cancelling():
                         writer.cancel()
                     return
+            await _hear_notes(turn)
             if loop.time() < renew_at:
                 continue
         renew_at = loop.time() + ALIVE_EVERY_SECONDS
@@ -248,6 +263,42 @@ async def request_stop(conversation_id: str, token: str, owner: TurnOwner) -> bo
     return True
 
 
+async def add_note(conversation_id: str, token: str, owner: TurnOwner, text: str) -> bool:
+    """Leave a note for the turn's writer to hand to its agent. Never raises.
+
+    `False` when the turn is over or not this caller's to add to.
+    """
+    if not await may_stop(conversation_id, token, owner):
+        return False
+    assert _redis is not None
+    notes = Turn(conversation_id, token).key("notes")
+    try:
+        async with asyncio.timeout(redis_view.TIMEOUT_SECONDS):
+            pipe = _redis.raw.pipeline()
+            pipe.rpush(notes, text)
+            pipe.expire(notes, ALIVE_TTL_SECONDS)
+            await pipe.execute()
+    except Exception as error:
+        redis_view.failed(logger, "live_turn_note_failed", error)
+        return False
+    return True
+
+
+async def _hear_notes(turn: Turn) -> None:
+    """Hand the writer what others in the room added since the last look."""
+    if turn.hear is None:
+        return
+    assert _redis is not None
+    try:
+        async with asyncio.timeout(redis_view.TIMEOUT_SECONDS):
+            notes = await _redis.raw.lpop(turn.key("notes"), NOTES_PER_LOOK)
+    except Exception as error:
+        redis_view.failed(logger, "live_turn_notes_read_failed", error)
+        return
+    for note in notes or []:
+        turn.hear(str(note))
+
+
 async def publish(turn: Turn, kind: str, data: Any) -> None:
     """Keep and announce one frame of the running turn. Never raises."""
     if _redis is None or kind in NOT_KEPT:
@@ -282,7 +333,7 @@ async def end(
     await _append(turn, END, data, ttl=ENDED_TTL_SECONDS)
     with contextlib.suppress(Exception):
         async with asyncio.timeout(redis_view.TIMEOUT_SECONDS):
-            await _redis.raw.delete(turn.key("alive"), turn.key("stop"))
+            await _redis.raw.delete(turn.key("alive"), turn.key("stop"), turn.key("notes"))
 
 
 async def _forget(turn: Turn) -> None:
@@ -335,8 +386,57 @@ async def _numbered_append(turn: Turn, kind: str, data: Any, *, ttl: int) -> Non
     # hour, which nobody returning could then follow.
     if kind != END:
         pipe.expire(_live_key(turn.conversation_id), ttl)
+    # An abrupt process exit skips the transcript writer. Leave the last step
+    # names discoverable by run after its heartbeat expires, without arguments or results.
+    if turn.run_id is not None:
+        steps = _step_key(turn.conversation_id, turn.run_id)
+        if (name := _step_name(turn, kind, data)) is not None:
+            pipe.rpush(steps, name[:128])
+            pipe.ltrim(steps, -64, -1)
+            pipe.expire(steps, ttl)
+        elif kind == END:
+            pipe.expire(steps, ttl)
     pipe.publish(turn.key("events"), body)
     await pipe.execute()
+
+
+def _step_name(turn: Turn, kind: str, data: object) -> str | None:
+    """A long argument stream may stop before the full tool call arrives.
+
+    A private call leaves no name: these are read back by every reader of the
+    transcript, whoever the turn was hidden from.
+    """
+    if kind not in {"part_start", "tool_call"} or not isinstance(data, dict):
+        return None
+    if shown_as(data.get("ui_visibility")) == "private":
+        return None
+    name = data.get("tool_name")
+    if not isinstance(name, str) or not name:
+        return None
+    call_id = data.get("tool_call_id")
+    if isinstance(call_id, str):
+        if kind == "part_start":
+            turn.announced.add(call_id)
+        elif call_id in turn.announced:
+            turn.announced.remove(call_id)
+            return None
+    return name
+
+
+def _step_key(conversation_id: str, run_id: UUID) -> str:
+    return f"turn:{conversation_id}:run:{run_id}:steps"
+
+
+async def recent_steps(conversation_id: UUID, run_id: UUID) -> list[str]:
+    """Recent tool names only, for an authorized transcript missing its answer."""
+    if _redis is None:
+        return []
+    try:
+        async with asyncio.timeout(redis_view.TIMEOUT_SECONDS):
+            return await _redis.list_range(_step_key(str(conversation_id), run_id))
+    except Exception as error:
+        redis_view.failed(logger, "live_turn_steps_failed", error)
+        return []
 
 
 async def live_token(conversation_id: str) -> str | None:
@@ -355,6 +455,32 @@ async def live_token(conversation_id: str) -> str | None:
         redis_view.failed(logger, "live_turn_is_live_failed", error)
         return None
     return None
+
+
+def _replay(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Batch adjacent text for late readers. The live cursor is the last included sequence."""
+    replay: list[dict[str, Any]] = []
+    for frame in frames:
+        data = frame.get("data")
+        if (
+            replay
+            and frame["type"] in ("text_delta", "thinking_delta")
+            and replay[-1]["type"] == frame["type"]
+            and isinstance(data, dict)
+            and isinstance(previous := replay[-1].get("data"), dict)
+            and data.keys() == previous.keys() == {"index", "content"}
+            and data["index"] == previous["index"]
+            and isinstance(previous["content"], str)
+            and isinstance(data["content"], str)
+            and len(previous["content"]) + len(data["content"]) <= 8192
+        ):
+            replay[-1] = {
+                **frame,
+                "data": {**data, "content": previous["content"] + data["content"]},
+            }
+        else:
+            replay.append(frame)
+    return replay
 
 
 async def follow(conversation_id: str, token: str) -> AsyncGenerator[dict[str, Any]]:
@@ -402,7 +528,7 @@ async def follow(conversation_id: str, token: str) -> AsyncGenerator[dict[str, A
             }
             return
         last = 0
-        for frame in frames:
+        for frame in _replay(frames):
             last = frame["seq"]
             yield frame
             if frame["type"] == END:

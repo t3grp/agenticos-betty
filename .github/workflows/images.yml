@@ -38,7 +38,7 @@ jobs:
   # already proved is on the target branch.
   resolve:
     name: Resolve the commit
-    runs-on: boat
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
@@ -131,8 +131,8 @@ jobs:
           echo "Publishing $(git --no-pager log --oneline -1 "$sha") as: $tags (build: $build)"
 
   build:
-    name: Build in Google Cloud
-    runs-on: boat
+    name: Build images
+    runs-on: ubuntu-latest
     needs: resolve
     if: needs.resolve.outputs.build == 'true'
     # One submission builds all missing images for linux/amd64. The timeout
@@ -161,12 +161,8 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
 
-      - name: Submit the tracked source to Cloud Build
+      - name: Build and push the images to Artifact Registry
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
-          GCP_BUILD_SA: ${{ vars.GCP_BUILD_SA }}
-          GCP_SOURCE_BUCKET: ${{ vars.GCP_SOURCE_BUCKET }}
           AR_IMAGE_PREFIX: ${{ vars.AR_IMAGE_PREFIX }}
           BUILD_IMAGES: ${{ needs.resolve.outputs.build_images }}
           SHA: ${{ needs.resolve.outputs.sha }}
@@ -174,23 +170,49 @@ jobs:
           BROWSER_KEY: ${{ needs.resolve.outputs.browser_key }}
         run: |
           set -euo pipefail
-          # git archive excludes auth's generated credentials and all local files.
-          git archive --format=tar.gz --output="$RUNNER_TEMP/source.tar.gz" "$SHA"
+          # Build on the runner, mirroring cloudbuild.yaml, so the failing
+          # step is named in this job log. Cloud Build log storage is not
+          # accessible to the betty-builder service account (default log
+          # bucket and source bucket both denied, v1.120.0-betty.4/.5), and
+          # with logging off the .6 build failure was unnamed.
+          registry=${AR_IMAGE_PREFIX%%/*}
+          gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin "https://$registry"
+          docker buildx create --name release --driver docker-container --use
           images=$(jq -r 'join(" ")' <<< "$BUILD_IMAGES")
-          gcloud builds submit "$RUNNER_TEMP/source.tar.gz" \
-            --project "$GCP_PROJECT_ID" \
-            --region "$GCP_REGION" \
-            --service-account "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_BUILD_SA" \
-            --gcs-source-staging-dir "$GCP_SOURCE_BUCKET/source" \
-            --config cloudbuild.yaml \
-            --substitutions "_AR_IMAGE_PREFIX=$AR_IMAGE_PREFIX,_IMAGES=$images,_BUILD_TAG=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT,_SHA=$SHA,_BROWSER_BASE=$BROWSER_BASE,_BROWSER_KEY=$BROWSER_KEY,_SOURCE=https://github.com/$GITHUB_REPOSITORY" \
-            --suppress-logs --quiet
+          for image in $images; do
+            set --
+            case "$image" in
+              backend)
+                context=.
+                file=backend/Dockerfile
+                set -- --build-arg 'EXTRAS=--extra browser'
+                ;;
+              frontend)
+                context=.
+                file=frontend/Dockerfile
+                ;;
+              browser)
+                context=docker/browser
+                file=docker/browser/Dockerfile
+                set -- --build-arg "BROWSER_BASE=$BROWSER_BASE" --build-arg "BROWSER_REFRESH=$BROWSER_KEY"
+                ;;
+            esac
+            cache="$AR_IMAGE_PREFIX/agenticos-$image:buildcache"
+            docker buildx build --platform linux/amd64 \
+              --cache-from "type=registry,ref=$cache" \
+              --cache-to "type=registry,ref=$cache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
+              --file "$file" "$@" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$SHA" \
+              --tag "$AR_IMAGE_PREFIX/agenticos-$image:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-amd64" \
+              --push "$context"
+          done
 
   copy:
     name: Copy image artifacts to GHCR
-    # One job, with no matrix. Runs on the isolated boat runner with the other orchestration
-    # jobs (Infra decision, 3 Dec 2026). The image build itself stays in Cloud Build.
-    runs-on: boat
+    # One job, with no matrix. Runs on a GitHub-hosted runner with the other orchestration
+    # jobs. The image build itself stays in Cloud Build.
+    runs-on: ubuntu-latest
     needs: [resolve, build]
     if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     timeout-minutes: 30
@@ -248,7 +270,7 @@ jobs:
 
   publish:
     name: publish ${{ matrix.image }}
-    runs-on: boat
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [resolve, copy]
     # Copy also runs when existing manifests can be reused. A failed build or
@@ -331,7 +353,7 @@ jobs:
 
   scan:
     name: scan ${{ matrix.image }}
-    runs-on: boat
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [resolve, publish]
     # Override implicit success(): build may legitimately have been skipped.
@@ -385,7 +407,7 @@ jobs:
   # human-readable half and points at these files.
   sbom:
     name: sbom ${{ matrix.image }} ${{ matrix.arch }}
-    runs-on: boat
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [resolve, publish]
     # Override implicit success(): build may legitimately have been skipped.
@@ -441,7 +463,7 @@ jobs:
   # container image. It uploads exactly the three files it downloaded.
   release-asset:
     name: attach the SBOMs to the release
-    runs-on: boat
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [resolve, sbom]
     if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.sbom.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}

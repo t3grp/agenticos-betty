@@ -87,6 +87,7 @@ describe("asking a build as a signed-out visitor", () => {
       "/betty",
       "/betty/monthly-perspective",
       "/betty/account-vision",
+      "/betty/jobs-research",
     ]);
   });
 

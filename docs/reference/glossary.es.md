@@ -1,5 +1,5 @@
 ---
-source_sha: "cf5d8760c592"
+source_sha: "94841257d909"
 ---
 
 # Glosario { #glossary }
@@ -33,9 +33,10 @@ tal como se ven en pantalla.
 | Ponerse al día | Llevar un agent fijado o un fork a la versión más nueva de main; solo a petición y tras comprobarlo | `/skills/behind-main` |
 | Context file | Conocimiento fijo que un agent siempre tiene, como un glosario o una política | `context` |
 | Knowledge base | Documentos que un agent busca y cita | `collection` |
+| Version (de un documento) | Uno de varios archivos que son el mismo documento en momentos distintos. Una búsqueda lee la actual | `edition`, `document_group` |
 | Knowledge gap | Un tema de preguntas que una knowledge base no pudo responder, agrupadas por significado; Improve las cuenta como **Missing from the knowledge base** | `knowledge_gap_topic` |
 | App | Una página que publica un agent, como un informe o un pequeño panel | `artifact` |
-| Architect | El asistente en la esquina de cada página, que puede construir agents contigo | `platform-assistant` |
+| Architect | El asistente opcional en la esquina de cada página, desactivado por defecto, que puede construir agents contigo | `platform-assistant` |
 | System agent | Un agent que ejecuta la propia plataforma, como un juez, el gap drafter o el gap classifier; aparece aparte en **System agents** | `kind` distinto de `agent` |
 | Asistente de autoría | Sugiere cambios a un agent, un skill o un archivo de contexto a partir de respuestas valoradas negativamente; una persona decide cada uno | `authoring` |
 | Sugerencia | Un cambio propuesto al draft, que se acepta, edita o descarta por separado | `spec_proposal_hunk` |
@@ -49,6 +50,8 @@ tal como se ven en pantalla.
 |---|---|---|
 | Chat | La conversación web con un agent | `conversation` |
 | Channel | Slack, Telegram, Mattermost, Teams, Discord, Matrix o WhatsApp, donde las personas hablan con un agent | `channel_bot` |
+| Sala | Una conversación que las personas comparten por pertenencia, abierta o privada; un agent responde en ella cuando alguien lo nombra con `@`. No es un channel: un channel es otro producto donde las personas hablan con un agent | `conversation` con `kind: room`, `/rooms` |
+| Hilo | Las respuestas a un mensaje de una sala, leídas en una columna junto a ella | `reply_to_message_id` |
 | Routine | Un agent que se ejecuta solo, con un horario o un evento | `trigger` |
 | Suite de evals | Un dataset con el que se mide un agent, ejecutado con un horario, al publicar o promocionar, o tras un cambio | `eval_suite` |
 | Run | Una vez que un agent respondió, con su coste y sus pasos | `agent_run` |
@@ -163,6 +166,7 @@ se describe en [Capabilities](capabilities.md).
 | Coding agent | `coding_agent` |
 | Agente ACP externo | `external_acp` |
 | Long conversations | `compaction` |
+| History shelf | `history_shelf` |
 | Computer use | `computer_use` |
 | Consejo | `council` |
 | Context | `context` |
@@ -176,7 +180,6 @@ se describe en [Capabilities](capabilities.md).
 | Memory | `memory_files` |
 | Mirage (terminal virtual) | `mirage` |
 | Planning | `planning` |
-| Proyectos | `projects` |
 | Work while tools run | `background_tools` |
 | Temas en segundo plano | `background_tasks` |
 | Mensajes de agentes | `agent_messages` |
@@ -203,3 +206,4 @@ se describe en [Capabilities](capabilities.md).
 | Web search | `web_research` |
 | Tables | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflows | `workflows` |
+| Destinos de red | `network_targets` |

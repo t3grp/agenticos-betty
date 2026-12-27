@@ -36,8 +36,10 @@ def _conversation(
         project_id=project_id,
         room_visibility=None,
         title="Source",
+        kind="chat",
         origin=None,
         plan_items=None,
+        source_room_ids=None,
         forked_from_conversation_id=forked_from,
         forked_from_message_id=uuid4() if forked_from else None,
     )
@@ -47,7 +49,12 @@ def _message(
     conversation: SimpleNamespace, *, role: str = "assistant", run_id: UUID | None = None
 ) -> SimpleNamespace:
     return SimpleNamespace(
-        id=uuid4(), conversation_id=conversation.id, role=role, run_id=run_id, ordinal=7
+        id=uuid4(),
+        conversation_id=conversation.id,
+        role=role,
+        run_id=run_id,
+        ordinal=7,
+        role_perms=None,
     )
 
 

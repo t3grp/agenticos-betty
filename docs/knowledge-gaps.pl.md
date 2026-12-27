@@ -1,5 +1,5 @@
 ---
-source_sha: "95f4a9123a2e"
+source_sha: "633f04ab94f4"
 title: "Luki w wiedzy"
 description: "Luki w wiedzy pokazują pytania, dla których agent nie znalazł w bazie wiedzy nic trafnego albo odpowiedział, że nie wie, pogrupowane w tematy, żeby było widać, jakiego dokumentu brakuje."
 ---
@@ -46,6 +46,8 @@ Zapisywane są tylko wyszukiwania, które agent wykonuje w trakcie runa, i tylko
 dla pytań zadanych przez ludzi: wyszukiwanie przez `/rag/search` w HTTP API,
 podgląd na stronie bazy wiedzy, wyszukiwanie wykonane przez run ewaluacji ani
 wyszukiwanie z testu wersji roboczej w Builderze nie są zapisywane. Z zapytania zachowywane jest pierwsze 1000 znaków.
+
+Osoby z dostępem do bazy wiedzy mogą nie należeć do pokoju. Dlatego raporty luk pomijają wyszukiwania i rozmowy z pokoi oraz wyniki ewaluacji przypadków skopiowanych z pokoi.
 
 ## Odpowiedzi i komentarze { #answers-and-comments }
 
@@ -98,7 +100,7 @@ runie, który kończy się bez odpowiedzi, na przykład odrzuconym przez
 wyczerpany budżet, i zachowuje to, co przeczytało.
 
 Jedna baza wiedzy ma naraz tylko jedno sprawdzenie, uruchamiane jako zadanie w
-tle w Admin → Background jobs: gdy worker przestanie działać w jego trakcie,
+tle w Admin → System → Background jobs: gdy worker przestanie działać w jego trakcie,
 zadanie kończy się w tym miejscu, zamiast zniknąć bez śladu, a to, co
 sprawdzenie przeczytało, pozostaje przeczytane.
 

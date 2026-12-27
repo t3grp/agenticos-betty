@@ -6,6 +6,7 @@ import type { BettyRow } from "./tables-source";
 
 const api = vi.hoisted(() => ({ listTables: vi.fn(), getTable: vi.fn(), queryRecords: vi.fn() }));
 vi.mock("@/lib/tables-api", () => api);
+vi.mock("./people-disclosure", () => import("@/test-utils/people-disclosure-lifted"));
 let tables: Record<string, BettyRow[]>;
 
 beforeEach(() => {
@@ -66,6 +67,34 @@ describe("Landscape table reads", () => {
     expect(data.panels.partner?.[0]?.count).toBe(60);
     expect(data.panels.timeAtLevel?.[0]?.count).toBe(55);
     expect(data.structure.partial).toBe(true);
+  });
+
+  it("keeps another country's demographic mixes and withholds Singapore's empty snapshot", async () => {
+    tables.dashboard_demographic_mix_rollup = ["SG", "TH"].map((country_code) => ({
+      country_code,
+      mix_type: "tenure",
+      label: "0-2 years",
+      count: 30,
+      percent: 100,
+      sort_order: 1,
+    }));
+    tables.agg_sg_landscape_career = [];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const thailand = await fetchBettyLandscapeFromTables({ country: "TH", sector: "all" });
+    expect(thailand.panels.tenure).toEqual([{ label: "0-2 years", count: 30, percent: 100 }]);
+    const singapore = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(singapore.panels.tenure).toEqual([]);
+  });
+
+  it("does not show the country's employee type mix as a picked cluster's", async () => {
+    const workbook = tables.headcount_workbook_diagnostics![0]!;
+    tables.headcount_workbook_diagnostics!.push({ ...workbook, scope: "TH" });
+    tables.agg_sg_landscape_career = [];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const read = (sector: "all" | "hps") =>
+      fetchBettyLandscapeFromTables({ country: "TH", sector });
+    expect((await read("all")).panels.employeeType).toHaveLength(2);
+    expect((await read("hps")).panels.employeeType).toEqual([]);
   });
 
   it("reads beyond one page rather than truncating a matrix", async () => {

@@ -8,14 +8,14 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, JsonValue, ValidationInfo, field_validator
+from pydantic import ConfigDict, Field, JsonValue, ValidationInfo, field_validator, model_validator
 
 from app.db.models.agent_run import PartialReason
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.mcp_app import McpAppRead
 from app.schemas.mention import MentionKind
+from app.schemas.message_reaction import ReactionGroup
 from app.schemas.room_participant import RoomMentionRead
-from app.schemas.room_reaction import RoomMessageReactionRead
 from app.schemas.room_thread import RoomThreadMovedStubRead, RoomThreadSummary
 
 if TYPE_CHECKING:
@@ -218,6 +218,7 @@ class MessagePart(BaseSchema):
         "mention",
         "phone_call",
         "model_setup",
+        "room_event",
     ] = Field(description="What this entry is.")
     text: str | None = Field(
         default=None,
@@ -271,7 +272,11 @@ class MessagePart(BaseSchema):
         description="What that workflow was called when it answered, for a `workflow_run` entry.",
     )
     status: str | None = Field(
-        default=None, description="How the run ended, for a `workflow_run` entry."
+        default=None,
+        description=(
+            "How the run ended, for a `workflow_run` entry; `joined` or `left`, for a "
+            "`room_event` about the message's sender."
+        ),
     )
     error: str | None = Field(
         default=None, description="Why the run failed, for a failed `workflow_run` entry."
@@ -309,6 +314,14 @@ class ToolCallComplete(BaseSchema):
 class ToolCallRead(ToolCallBase):
     tool_id: str | None = None
     presentation_kind: Literal["draft", "generic", "platform"] | None = None
+    ui_visibility: Literal["redacted", "private"] | None = Field(
+        default=None,
+        description=(
+            "How the agent's author hid this call from the people using it. Null for a "
+            "public call. A reader who may not view the agent's configuration never "
+            "receives a private call, and receives a redacted one without its result"
+        ),
+    )
     """Schema for reading a tool call (API response)."""
 
     id: UUID
@@ -326,6 +339,20 @@ class ToolCallRead(ToolCallBase):
     mcp_app: McpAppRead | None = Field(
         default=None,
         description="The page the call's MCP server shows with it, where its connection shows pages.",
+    )
+    approval_id: UUID | None = Field(
+        default=None, description="The approval that let this gated call run, if one did."
+    )
+    decided_via: Literal["click", "standing", "plan", "reviewer"] | None = Field(
+        default=None,
+        description=(
+            "How that approval was given: a person's click on the call, a conversation's "
+            "standing consent, a click on a plan listing it, or the agent's approval "
+            "reviewer. Null for an ungated call"
+        ),
+    )
+    plan_approval_id: UUID | None = Field(
+        default=None, description="The plan's own approval, when `decided_via` is `plan`."
     )
 
 
@@ -495,10 +522,51 @@ class MessageReplyRef(BaseSchema):
     agent_id: UUID | None = Field(
         default=None, description="The agent that wrote it, where it is an answer"
     )
+    quoted: MessageReplyRef | None = Field(
+        default=None,
+        description="In a room's thread, the reply this turn answers rather than the whole thread",
+    )
+
+
+class MessageReactionRead(ReactionGroup):
+    """One emoji on a message, from either reaction store, as the reader sees it.
+
+    Room reactions and chat reactions are stored apart (the fork's rooms and
+    upstream's chat), but a transcript reads one list: `reacted_by_me` is the
+    room spelling of `mine`, kept in step so both readers see their own mark.
+    """
+
+    reacted_by_me: bool = False
+
+    @model_validator(mode="after")
+    def _own_mark_agrees(self) -> MessageReactionRead:
+        own = self.mine or self.reacted_by_me
+        self.mine = own
+        self.reacted_by_me = own
+        return self
 
 
 class MessageRead(MessageBase, TimestampSchema):
     """Schema for reading a message (API response)."""
+
+    room_removed: bool = Field(default=False, exclude_if=lambda value: not value)
+    room_hidden: bool = Field(default=False, exclude=True)
+
+    @field_validator("room_removed", mode="before")
+    @classmethod
+    def _new_message_removal(cls, value: object) -> object:
+        """A newly built voice turn has no SQLAlchemy column defaults until flush."""
+        return False if value is None else value
+
+    def model_post_init(self, context: object) -> None:
+        """Retain the thread address without disclosing a dismissed message."""
+        if self.room_hidden or self.room_removed:
+            self.room_removed = True
+            self.content = ""
+            self.thinking = self.parts = None
+            self.tool_calls = []
+            self.files = []
+            self.reactions = []
 
     id: UUID
     conversation_id: UUID
@@ -506,7 +574,7 @@ class MessageRead(MessageBase, TimestampSchema):
         default=None, description="Stable transcript order for persisted messages"
     )
     room_mentions: list[RoomMentionRead] = Field(default_factory=list)
-    reactions: list[RoomMessageReactionRead] = Field(
+    reactions: list[MessageReactionRead] = Field(
         default_factory=list,
         description="Aggregated human emoji reactions for the current signed-in reader",
     )
@@ -611,6 +679,10 @@ class MessageRead(MessageBase, TimestampSchema):
         default=None,
         description="The version number behind agent_version_id - a UUID names nothing to a reader",
     )
+    run_step_names: list[str] = Field(
+        default_factory=list,
+        description="Up to 64 recent tool calls for a question missing its reply. Names do not imply success.",
+    )
     run_status: str | None = Field(
         default=None,
         description=(
@@ -623,6 +695,15 @@ class MessageRead(MessageBase, TimestampSchema):
     run_error: str | None = Field(
         default=None,
         description="The safe failure explanation for a failed run, never a raw provider exception",
+    )
+    run_waiting_reason: str | None = Field(
+        default=None,
+        description=(
+            "Why a run waiting for approval did not continue once its calls were decided, "
+            "as a code: `ask_all_owner_lost_configuration` when the person who turned on "
+            "asking about every tool may no longer view the agent's configuration. A plain "
+            "string, so a value added later never breaks an older reader"
+        ),
     )
     run_started_at: datetime | None = Field(
         default=None, description="The parent run start shared by transcript and sidebar timers"
@@ -797,6 +878,10 @@ class ConversationRead(ConversationBase, TimestampSchema):
         default=None,
         description="`api` for organization-key runs, `workflow` for private agent-step threads, `routine` for read-only shared routine histories; null otherwise",
     )
+    kind: Literal["chat", "room", "direct"] = Field(
+        default="chat",
+        description="`chat` for a person's conversation with agents, `room` for one people share by membership (`/rooms`), `direct` for a direct message",
+    )
     is_favourite: bool = Field(
         default=False,
         description=(
@@ -909,6 +994,17 @@ class ConversationReadWithMessages(ConversationRead):
     messages: list[MessageRead] = Field(default_factory=list)
 
 
+class ConversationSeen(BaseSchema):
+    """What a reader was shown when they marked a conversation read."""
+
+    through: list[UUID] = Field(
+        default_factory=list,
+        max_length=100,
+        description="The last messages shown. Any newer than all of them stays unread; "
+        "without any, the whole conversation is read.",
+    )
+
+
 class ConversationList(BaseSchema):
     """Schema for listing conversations."""
 
@@ -924,6 +1020,12 @@ class WaitingChatQuestion(BaseSchema):
     conversation_title: str | None
     agent_name: str
     expires_at: datetime
+
+
+class UnreadChats(BaseSchema):
+    """The reader's own chats holding an answer they have not seen."""
+
+    count: int
 
 
 class WaitingChatQuestionList(BaseSchema):

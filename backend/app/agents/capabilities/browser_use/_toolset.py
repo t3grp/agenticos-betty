@@ -97,6 +97,8 @@ from app.agents.capabilities.browser_use._teaching_capture import BrowserTeachin
 from app.agents.capabilities.browser_use._teaching_page import BrowserProcedureTeachingPage
 from app.agents.capabilities.skills._log import SkillUseLog
 from app.agents.deps import AgentDeps
+from app.agents.model_fallback import inherited_model
+from app.agents.observability import inherited_instrumentation
 from app.core.browser_continuation import (
     BrowserContinuationReason,
     BrowserContinuationRefused,
@@ -230,6 +232,7 @@ async def _live(
                 organization_id=deps.organization_id,
                 agent_id=deps.agent_id,
                 user_id=deps.user_id,
+                source_room_ids=deps.source_room_ids,
                 remembers=signed_in,
                 # A browse carrying its person's kept sign-ins is theirs to watch
                 # and drive alone, whoever else may see runs or edit the agent.
@@ -636,7 +639,7 @@ def build_toolset(
         # `Model`, which `MeteredModel` (a `WrapperModel`) needs. Either way it is
         # metered against the run's budget.
         browser_model = MeteredModel(
-            step_model if step_model is not None else cast(Model, ctx.model)
+            step_model if step_model is not None else cast(Model, inherited_model(ctx))
         )
         # Three tries at a well-formed step: a small model sometimes leaves out a
         # field (a click with no element number), and reading the refusal is
@@ -644,6 +647,7 @@ def build_toolset(
         stepper: Agent[None, Step] = Agent(
             browser_model, output_type=Step, instructions=INSTRUCTIONS, retries={"output": 3}
         )
+        stepper.instrument = inherited_instrumentation(ctx.agent)
 
         async def decide(
             goal: str,

@@ -134,9 +134,9 @@ describe("business data flow copy", () => {
   it("links module details to Betty pages and keeps the frozen page introduction", () => {
     mount();
     fireEvent.click(screen.getByRole("button", { name: "Executive Summary" }));
-    expect(screen.getByRole("link", { name: "/betty" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "/apps/betty" })).toHaveAttribute(
       "href",
-      "/betty?country=SG&sector=all",
+      "/apps/betty?country=SG&sector=all",
     );
     expect(messages.betty.dataFlow.page.intro).toBe(
       "Where Betty's data comes from and which pages it feeds. Drag to move; scroll or pinch to zoom.",
@@ -204,10 +204,7 @@ describe("technical data flow copy", () => {
       screen.queryByRole("tab", { name: messages.betty.dataFlow.views.technicalLabel }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.heading }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.steps.source.title }),
+      screen.getByRole("heading", { name: messages.betty.dataFlow.tour.steps.arrive.title }),
     ).toBeInTheDocument();
   });
 

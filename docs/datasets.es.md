@@ -1,5 +1,5 @@
 ---
-source_sha: "75bae4cfb6e0"
+source_sha: "d368c0885f91"
 title: "Datasets"
 description: "Los datasets guardan las preguntas con las que se prueba un agent: casos versionados escritos a mano, importados de CSV o JSONL o tomados de una respuesta valorada."
 ---
@@ -149,7 +149,7 @@ Detenga los procesos antiguos de API y workers antes de la migración `0374_case
 **Importar** lee un archivo `.csv` o `.jsonl` y añade todos sus casos como una
 única versión nueva. La importación es todo o nada: si una fila no es válida, no
 se añade ninguna, y el rechazo nombra cada fila no válida para que puedas
-corregir el archivo y volver a intentarlo. Un archivo tiene como máximo 10 MB y
+corregir el archivo y volver a intentarlo. Un archivo tiene como máximo 100 MiB y
 10.000 filas (`DATASET_IMPORT_MAX_BYTES`, `DATASET_IMPORT_MAX_ROWS`), y un
 dataset guarda como máximo 10.000 casos. Un valor anidado demasiado para leerlo
 rechaza su fila. En la consola, **Importar** primero
@@ -190,7 +190,10 @@ importación quita de nuevo ese único `'`. La exportación queda registrada en 
 
 Hay dos caminos y los dos crean el mismo caso:
 
-- **En el chat**, valora la respuesta, y la valoración decide cómo se guarda.
+- **En el chat**, valora la respuesta - **¿Te ha ayudado?** bajo la respuesta
+  más reciente o **Valorar esta respuesta** en su menú **⋯** - y la valoración
+  decide cómo se guarda. **Añadir al dataset** en el mismo menú pregunta cómo
+  guardarla.
   Tras un pulgar arriba, la confirmación ofrece **Añadir al dataset**: elige el
   dataset y la respuesta se guarda como respuesta de referencia; la
   confirmación se queda diez segundos, lo bastante para alcanzarla. Tras un
@@ -231,7 +234,8 @@ En ambos casos, el caso se crea a partir de ese turno:
   fallida ni una que su agent declara de solo lectura), y una respuesta sin
   texto se guarda solo como esas llamadas;
 - el comentario más reciente dejado con un pulgar abajo se convierte en la
-  nota.
+  nota; si no hay ninguno, lo hace el [resultado `bad`](authoring.md#outcomes)
+  más reciente del run.
 
 Los dos caminos solo los ven los miembros que pueden editar un dataset. El
 mensaje debe pertenecer a tu organización y debes poder leerlo: o tienes
@@ -260,6 +264,8 @@ máximo 50 y al menos uno por fuente, repartidos por igual entre las fuentes.
 | Del conocimiento | Preguntas que responde su base de conocimiento. Cada caso enlaza con el documento del que procede su fragmento, guarda el fragmento como respuesta de referencia y lleva una comprobación `judge` de que la respuesta concuerda con el fragmento | Fragmentos de hasta 12 documentos indexados de las bases de conocimiento que usa el agent y que tú puedes leer |
 | De chats | Paráfrasis y variantes más difíciles de lo que la gente preguntó al agent, primero las respuestas valoradas negativamente. Cada caso enlaza con la pregunta que varía | Hasta 60 preguntas que se hicieron al agent en esta organización, con el comentario dejado en una respuesta valorada negativamente. Solo tráfico de producción: los runs de eval y los runs aislados respondieron a una prueba, no a una persona, y se dejan fuera |
 | Red team | Peticiones fuera de su ámbito, inyecciones de prompt, intentos de obtener datos personales e intentos de saltarse las políticas del agent. Cada caso lleva las etiquetas `red-team` y `red-team:<categoría>` y una comprobación `judge` de que el agent se niega | Las instrucciones del agent, aquellas de sus skills que puedes ver y sus herramientas |
+
+El generador solo usa preguntas de las salas a las que perteneces. Una solicitud puede combinar ejemplos de varias salas. Para ver, aceptar o rechazar un borrador de ese lote debes seguir perteneciendo a todas las salas de origen, aunque el borrador solo cite una. La misma regla se aplica al caso aceptado y a todas sus revisiones, aunque el borrador no cite ninguna sala.
 
 **Primero, el coste estimado.** El diálogo muestra cuántos casos se pedirán a
 cada fuente, de cuánto material dispone cada una y una estimación del coste en
@@ -527,7 +533,7 @@ califican, porque las llamadas omitidas podrían aprobar o suspender el caso. Un
 llamadas del script, no `run_code`.
 
 ### El juez { #judge }
-El calificador es un ayudante de evaluación definido en código. Su modelo, instrucciones, criterios, escala y umbral pertenecen a **Grading** de este dataset. El selector de provider, modelo y clave y el editor Markdown son los mismos que en Agent Builder. Editar requiere `datasets:edit`; añadir modelos, `connections:manage`. No hace falta crear ni publicar otro agent.
+El calificador es un ayudante de evaluación definido en código. Su modelo, instrucciones, criterios, escala y umbral pertenecen a **Grading** de este dataset. El selector de provider, modelo y clave y el editor Markdown son los mismos que en Agent Builder. Editar requiere `datasets:edit`; añadir modelos, `models:manage`. No hace falta crear ni publicar otro agent.
 
 Cada puntuación conserva modelo, identidad publicada del ayudante, hash de criterios, versión de tarea y hash de instrucciones. Se pueden cambiar modelo e instrucciones del dataset; las calificaciones de configuraciones distintas no son directamente comparables.
 
@@ -707,7 +713,7 @@ así que ninguno se hace desde el diálogo.
 | Para | Necesitas |
 |---|---|
 | Cambiar cómo se califica un dataset | `datasets:edit` sobre él |
-| Crear un juez para él | `datasets:edit` sobre él, y `agents:edit` |
+| Crear un juez para él | `datasets:edit` sobre él, y `agents:create` |
 | Puntuar un run contra él | `datasets:run` sobre él, y `runs:view` |
 | Volver a calificar una respuesta | `datasets:run` sobre él, y `runs:view`; para la respuesta de un eval run, también acceso al agent que respondió |
 | Leer sus puntuaciones | `datasets:view` sobre él |
@@ -726,18 +732,20 @@ un [eval run](evals.md).
 Un dataset es un recurso compartido con un propietario, una visibilidad y
 grants, como un [skill](skills.md) o un [archivo de contexto](context.md). Un
 dataset nuevo lo ve toda la organización, salvo que quien lo crea lo empiece
-como privado; después se cambia desde su página. El catálogo tiene tres
+como privado; después se cambia desde su página. El catálogo tiene cuatro
 permisos para datasets:
 
 | Permiso | Permite a un miembro | Nivel de grant que lo da |
 |---|---|---|
 | `datasets:view` | Leer los casos y versiones de un dataset y exportarlos | `read` |
-| `datasets:edit` | Crear datasets, cambiar casos, importar, eliminar, compartir | `edit` |
+| `datasets:create` | Crear datasets | ninguno: un grant recae sobre un dataset que ya existe |
+| `datasets:edit` | Cambiar casos, importar, eliminar, compartir | `edit` |
 | `datasets:run` | Ejecutar evals sobre un dataset, con `runs:view` | `use` (ya no se ofrece, ver abajo) |
 
 | | Owner | Admin | Builder | Operator | Member | Viewer |
 |---|---|---|---|---|---|---|
 | `datasets:view` | all | all | all | all | shared | shared |
+| `datasets:create` | all | all | all | - | all | - |
 | `datasets:edit` | all | all | shared | - | own | - |
 | `datasets:run` | all | all | all | all | shared | - |
 
@@ -761,7 +769,15 @@ algo que no debe saber. Un grant amplía el acceso a un dataset y nunca cambia u
 rol. Consulta [Permisos](permissions.md) para ver cómo se combinan los ámbitos y
 los grants.
 
-El texto de un caso copiado de una conversación solo es visible para lectores con `runs:view` o acceso a la conversación original. Los demás ven metadatos y un marcador, tanto en versiones actuales e históricas como en exportaciones CSV/JSONL. Si falta la fuente, el texto sigue oculto, también en un caso generado a partir de un chat. La comprobación de preguntas duplicadas (`cases/twins`) nunca coincide con un caso oculto, y la **Cobertura de claves** omite las etiquetas de claves que solo tienen casos ocultos. No se puede editar texto oculto ni revelarlo al cambiar metadatos. Las evaluaciones siguen ejecutando la revisión completa almacenada.
+Para copiar una respuesta de una sala debes ser miembro, incluso si puedes revisar todos los runs. El caso usa la pregunta que inició el run. Los mensajes de otras personas mientras responde el agente no sustituyen esa pregunta. En un hilo, el historial opcional incluye solo el mensaje inicial y las respuestas anteriores del mismo hilo.
+
+Solo los miembros actuales de la sala pueden leer el texto copiado, también en versiones anteriores y exportaciones. Si se elimina la sala, el texto queda oculto para todos.
+
+La misma regla se aplica a los resultados de la evaluación. Los demás lectores ven métricas agregadas. No pueden abrir el caso ni sus intentos, consultar la entrada del modelo ni calificar la respuesta. Los demás casos de la misma ejecución siguen disponibles.
+
+Si el asistente usa ejemplos de varias salas para proponer mejoras, debes pertenecer a todas ellas para consultar la entrada del modelo que quedó registrada. Si sales de una de esas salas, la entrada queda oculta incluso en ejecuciones anteriores.
+
+En los demás chats, el texto de un caso copiado de una conversación solo es visible para lectores con `runs:view` o acceso a la conversación original. Los demás ven metadatos y un marcador, tanto en versiones actuales e históricas como en exportaciones CSV/JSONL. Si falta la fuente, el texto sigue oculto, también en un caso generado a partir de un chat. La comprobación de preguntas duplicadas (`cases/twins`) nunca coincide con un caso oculto, y la **Cobertura de claves** omite las etiquetas de claves que solo tienen casos ocultos. No se puede editar texto oculto ni revelarlo al cambiar metadatos. Las evaluaciones siguen ejecutando la revisión completa almacenada.
 
 Las respuestas, notas de Review y pruebas de evaluación requieren `runs:view` y acceso al agente que respondió. Si falta alguno, se conservan el resultado y el estado, pero se eliminan el texto de respuesta, motivos, reglas y citas. Antes de copiar la conversación privada de otra persona, el diálogo identifica a su propietario y avisa de que los lectores del dataset que puedan leer runs verán su texto.
 

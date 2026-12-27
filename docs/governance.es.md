@@ -1,5 +1,5 @@
 ---
-source_sha: "fa5b666935c5"
+source_sha: "7745116c385f"
 ---
 
 # Governance { #governance }
@@ -188,6 +188,25 @@ supera el 80% de su mes, y otro cuando su tope detiene un run. Un run que no
 inició nadie - una programación, un visitante en un canal - no pertenece a
 ningún departamento y no se cuenta.
 
+### Un cortacircuitos por hora { #hourly-breaker }
+
+Un agent con tope mensual tiene también uno por hora para el trabajo que nadie
+sigue: sus rutinas, watches, disparadores de eventos, programaciones y celdas de
+tabla. Cuando el agent ha gastado en la hora en curso su `budget.hourly_percent`
+del mes - 10 % salvo que la spec diga otra cosa, es decir 10 USD por hora con
+100 USD al mes -, esas ejecuciones se detienen con _Agent hourly budget exhausted_
+hasta que acaba la hora, y el siguiente disparo vuelve a ejecutarse.
+
+El
+propietario y quien nombre la alerta de budget del agent lo saben una vez en esa
+hora, no una vez por ejecución rechazada. No detiene los chats, los canales, la
+API ni los pasos de workflow; todo gasto cuenta igualmente. La parte se ajusta en
+**Parte horaria del presupuesto mensual** del Builder.
+
+La hora cuenta lo gastado en ella. Una ejecución que esperó una decisión mientras
+cambiaba la hora lleva su coste anterior a su propio límite y a los mensuales,
+pero no a la nueva hora.
+
 ### Se aplica antes de la petición { #enforcement-is-before-the-request }
 
 !!! danger "Antes, no después"
@@ -280,6 +299,8 @@ Usage conserva el importe, la moneda, el tipo y el coste en USD; el ledger
 marca la fuente como informada por el proveedor.
 
 Un coste inválido o ausente permite usar el catálogo. Una factura válida sin tipo compatible queda sin precio: conserva el importe y la moneda originales e impide nuevas solicitudes con límite. Los precios de tokens personalizados siguen siendo la autoridad.
+
+El coste que informa OpenRouter prevalece igualmente sobre el catálogo. Llega en USD con una respuesta o con el uso final de un stream. Con una clave propia del proveedor (BYOK), es la tarifa de OpenRouter más el coste de inferencia del proveedor de origen, y al run se le carga la suma. Un modelo que el catálogo no conoce se tarifa con ese coste. Una respuesta sin un coste válido se tarifa con el catálogo, y los precios de tokens personalizados de un perfil siguen prevaleciendo. Los perfiles de decisión se tarifan como hasta ahora.
 
 Sin un coste utilizable informado por el proveedor, se usa `genai-prices`.
 El paquete no conoce todos los modelos. Cuando un run llega a uno del que no
@@ -637,7 +658,7 @@ pueden recuperar intercambios antiguos que nunca se registraron; los registros
 demasiado grandes indican explícitamente que se recortaron.
 
 El campo del modelo usa el mismo selector de proveedor, modelo y clave del
-Vault que el Builder de agentes. Con `connections:manage`, una persona puede
+Vault que el Builder de agentes. Con `models:manage`, una persona puede
 crear un perfil de modelo allí; sin ese permiso, elige un perfil existente.
 El perfil nuevo se guarda inmediatamente. **Guardar** aplica la selección a las
 sugerencias nocturnas. El briefing enumera hallazgos existentes sin llamar al modelo. Las vigilancias del agente elegido comparten
@@ -795,7 +816,8 @@ En **Ajustes → Notificaciones**, elige expresamente un chat privado vinculado 
 plataforma para la organización actual. Vincular una cuenta no activa notificaciones.
 Se excluyen grupos, cuentas ajenas y bots de otras organizaciones. Correo y push
 conservan su configuración. El selector de chat en las preferencias de eventos
-cambia la plataforma cuyos interruptores estás editando.
+cambia la plataforma cuyos interruptores estás editando y la plataforma que su
+encabezado de columna activa o desactiva para todos los eventos.
 
 El destino queda ligado a la vinculación concreta y la autorización del bot.
 Desvincular, volver a vincular o cambiar el token/servidor del bot exige elegir de
@@ -941,9 +963,9 @@ revisión; **Ask first** y **Off** siguen aplicándose, y las demás herramienta
 ajustes del propio agent, delegados incluidos. Su diálogo ofrece **As the agent** en lugar
 de **Run freely**, que no exige consentimiento permanente, y no tiene fila de delegados. La fila de la rutina muestra la insignia
 **Trusts agent**. Solo se ofrece para un horario, no para una rutina de eventos cuya
-entrada llega de fuera, a un creador con `approvals:decide`, en una organización que ha
+entrada llega de fuera, a un creador con `approvals:decide`, en una organización que tiene
 activado **Routines may trust their agent** (`routines_may_trust_agent`). Ese interruptor
-está junto a la renuncia a aprobaciones en **Budget and approvals**, viene desactivado y
+está junto a la renuncia a aprobaciones en **Budget and approvals**, viene activado en una organización nueva y
 lo cambia alguien con `org:settings` y `approvals:decide`; se audita como
 `organization.routine_trust_changed`.
 
@@ -976,7 +998,7 @@ revalida pertenencia activa, permiso para ejecutar el agente y escritura actual 
 la conversación privada del creador. Los chats archivados están cerrados a nuevos
 mensajes. Un destino inaccesible deja el resultado en Actividad y registra la
 entrega no disponible. Un error de base de datos conserva el envío pendiente hasta
-tres intentos; Administración → Tareas en segundo plano muestra una entrega agotada.
+tres intentos; Administración → Sistema → Tareas en segundo plano muestra una entrega agotada.
 El aviso enlaza al chat después de la entrega correcta. La continuación en canales
 externos sigue como trabajo de aceptación separado.
 
@@ -1081,7 +1103,7 @@ responde la organización — no propiedad privada de quien pulsó el botón.
 Así que la decisión vive en el servicio y no en una puerta de ruta: resuelve primero
 el run contra la organización de quien llama, y luego comprueba `runs:view`.
 
-Tres consecuencias:
+Cuatro consecuencias:
 
 - Un run en **otro tenant se lee como ausente** — el mismo 404 con que responde un
   id que nunca existió, cuerpo incluido — así que la respuesta no sirve para
@@ -1092,6 +1114,7 @@ Tres consecuencias:
 - Nada de esto ensancha `GET /conversations/{id}/messages`, que sigue **acotado al
   propietario**. Que un colega pueda leer la transcripción de un run no debe hacer
   legible también el hilo privado en el que está.
+- Solo los miembros actuales de la sala pueden leer los mensajes y archivos de un run de la sala. Fuera de la sala, `runs:view` muestra datos operativos como la duración y el consumo. Ambos alcances de la transcripción devuelven una lista vacía. La descarga de archivos devuelve 404.
 
 **Cada turno que sirve la transcripción lleva las valoraciones que la gente dejó en
 él** — el pulgar de quien lee, los me gusta y no me gusta de la organización, y el
@@ -1149,6 +1172,10 @@ pertenece a ese y no a una tabla de runs hecha a medida.
 
 ### Qué muestra la pantalla de coste { #what-the-cost-screen-shows }
 
+El gasto del periodo seleccionado procede de `window_cost_usd`. Incluye las ejecuciones de agentes, la indexación, los costes directos de los workflows y los costes conservados tras eliminar ejecuciones. La media por ejecución y los desgloses solo incluyen ejecuciones de agentes. El total ya incluye los resúmenes cobrados en esas ejecuciones.
+
+El campo `window_retained_usd` indica el coste de las ejecuciones eliminadas. Tras la eliminación solo quedan totales mensuales. Para meses parciales, Actividad marca el total con ≈ y muestra la parte que procede de esos totales mensuales. El coste real puede ser menor.
+
 `GET /spend` toma su ventana de dos maneras, porque la página pide las dos: `days`
 para los preajustes de _últimos N días_, y `from`/`to` para _este mes_, _el mes
 pasado_ y un rango de calendario. `from` gana cuando llegan ambos — un rango
@@ -1170,7 +1197,7 @@ la regla de esta página de principio a fin:
 
 |  |  |
 | --- | --- |
-| `cost_usd` | Su parte de la ventana, **solo runs de nivel superior**, así que la columna suma el total de encima |
+| `cost_usd` | Su parte de la ventana, **solo runs de nivel superior** |
 | `month_to_date_usd` | Su **propio** mes natural, filas delegadas **incluidas** — el gasto del que su `monthly_cap_usd` es tope. No suma el mes de la organización y no se dibuja como si lo hiciera |
 
 `partial_run_count` dice cuánto de todo eso es un hecho: cuántos **runs de nivel
@@ -1359,6 +1386,11 @@ detrás del detalle es la línea deliberada entre un marcador que ve cualquiera 
 
 Ese es el join para el que se construyó `rated=down`: el dashboard dice que la calidad
 cayó cuatro puntos, y aquí es donde se leen las conversaciones que la bajaron.
+
+El detalle del run muestra también los emoji que las personas pusieron en cada
+turno del chat, con sus nombres. Una [reacción](console.md#reactions) no es una
+valoración: nunca llega a `down_rated`, `rated=down` ni a las cifras de calidad,
+y esta página solo la lee.
 
 La tendencia que lee el dashboard es `GET /api/v1/ratings/summary` (un reparto de
 titular más una serie por día): `scope=org` bajo `runs:view`, `scope=own` para las
@@ -1650,6 +1682,30 @@ Las nuevas notificaciones de presupuesto e informes periódicos conservan la cot
 Los límites mensuales de rutinas conservan seis decimales USD. Se rechaza una precisión fraccionaria mayor antes de almacenar. Se bloquea la vuelta a la columna anterior de cuatro decimales mientras algún límite se redondearía o excedería su capacidad.
 
 
+## Llamadas de herramientas ocultas { #hidden-tool-calls }
+
+Una herramienta puede devolver lo que el agent necesita y las personas del chat no deberían leer: el saldo de una cuenta, un identificador interno, una consulta en otro sistema. Ajuste **Visible en el chat** en la herramienta dentro del Builder, o `ui_visibility` en su entrada de `tool_overrides`, para ocultar sus llamadas a quien no puede ver la configuración del agent. Una herramienta de un servidor MCP toma el mismo ajuste del ojo que tiene al lado, guardado en `tool_ui_visibility` de la vinculación (vea [Quién ve las llamadas de una herramienta](mcp.md#who-sees-a-tools-calls)).
+
+| Ajuste | Lo que ven todos los demás |
+|---|---|
+| Todo (`public`, el valor por defecto) | La llamada completa |
+| Nombre y argumentos, sin resultado (`redacted`) | El nombre y los argumentos de la llamada. El resultado dice `[REDACTED]`, y no se muestra ninguna página de MCP App, fuentes ni imagen tomadas de él |
+| Nada (`private`) | Ningún rastro de la llamada |
+
+La regla se aplica allí donde una persona lee una llamada: el socket del chat, las transcripciones guardadas y la API de conversaciones, las transcripciones y continuaciones de runs, el widget del sitio web, las respuestas en canales y sus botones, las llamadas de voz, los borradores compartidos, los visuales, el panel de delegación y la exportación de datos personales. Se decide para cada lector, así que dos personas en una misma sala pueden ver cosas distintas. Quien puede ver la configuración del agent ve todas las llamadas, marcadas con una etiqueta.
+
+Una delegación sigue a la llamada que la abrió. Cuando esa llamada es privada, nadie más ve el panel del delegado; cuando es `redacted`, el panel muestra que el delegado empezó, esperó y terminó, sin su texto, su razonamiento ni sus llamadas. El panel de un worker de código sigue a su llamada de la misma forma. Una conversación bifurcada conserva el ajuste de cada llamada.
+
+Lo guardado no se filtra. El modelo lee cada resultado al reproducir y al reanudar, y el manifiesto del run conserva el registro completo para una solicitud de acceso o una auditoría.
+
+Una llamada privada que espera una aprobación se muestra como `redacted` en cuanto su tarjeta de aprobación la nombra: en vivo, en un canal, guardada y cuando se ejecuta tras la decisión. Una llamada privada que se ejecuta sin tarjeta sigue siendo privada, porque una aprobación se recordó, la conversación lo aprueba todo o la cubría un plan aprobado.
+
+En un agente con una herramienta privada, solo quien puede ver su configuración puede preguntar por cada herramienta, porque cada tarjeta nombraría una llamada privada: a todos los que leen la conversación, no solo a quien lo activó. Para los demás la opción no está disponible, con el motivo al lado. Una solicitud se rechaza con el código `ASK_ALL_NEEDS_CONFIGURATION` y nunca se sustituye en silencio por las aprobaciones del propio agente. Una herramienta `redacted` no cuenta.
+
+La comprobación se hace al empezar el turno y de nuevo antes de la primera llamada al modelo, cuando un toolset hace privada una herramienta en tiempo de ejecución. Cuando un run en pausa continúa, se comprueba a quien activó el modo, no a quien aprobó la tarjeta, que ya ha visto la llamada en ella. Si quien lo activó ha perdido ese acceso desde entonces, la continuación se rechaza, el run sigue en pausa y su turno en el chat explica por qué.
+
+Algunos casos son fijos. Una llamada privada que espera una respuesta se omite en el chat en vivo, y tras la respuesta o al recargar el chat se muestra como `redacted`. Las herramientas de salida y las externas siempre se muestran. Code mode nunca pliega una herramienta oculta en un script, porque las llamadas de un script se muestran como un solo paso. Un servidor MCP no puede ocultar sus propias llamadas ni mostrar las ocultas: el ajuste de la vinculación sustituye lo que escriba el servidor.
+
 ## Aprobaciones { #approvals }
 
 En el chat web, en Actividad → Aprobaciones o en la bandeja de entrada, elige
@@ -1673,11 +1729,14 @@ empiezan con **Preguntar siempre**. Los bindings existentes, incluso sin approva
 
 Algunas herramientas preguntan sin que nadie lo elija:
 
-- **Los agents incluidos.** El Architect y el agent inicial preguntan antes de cada
-  `web_fetch` y antes de `execute` en su sandbox. El agent inicial también pregunta
-  antes de las herramientas del navegador que abren, navegan, hacen clic, escriben o
-  seleccionan, antes de `computer_act` y antes de `run_coding_agent`. Una copia
-  editada lo recibe mediante **Review built-in update**.
+- **Los agents incluidos.** El Architect pregunta antes de `execute` en su sandbox;
+  el agent inicial ejecuta comandos en su propio sandbox sin preguntar y pregunta
+  antes de `computer_act` y antes de `run_coding_agent`. Ninguno pregunta antes de
+  leer una página con `web_fetch` ni antes de un paso en el navegador. El agent
+  juzga cada paso por sí mismo y deja a la persona un inicio de sesión, un captcha
+  o un paso que la compromete, como pagar, enviar, borrar o aceptar condiciones:
+  la persona toma el control del navegador y lo devuelve. Una copia editada lo
+  recibe mediante **Review built-in update**.
 - **Lo que añade el Architect.** Una capability añadida al borrador de un agent
   mediante las herramientas de la plataforma pregunta antes de cada una de sus
   herramientas, salvo que el cambio indique una aprobación, igual que al activarla en
@@ -1694,6 +1753,24 @@ trabajo desatendido, elige expresamente qué acciones pueden ejecutarse sin preg
 Las aprobaciones obligatorias y las políticas más estrictas de la organización siguen
 vigentes. Las herramientas ejecutadas por el provider necesitan un método local para
 pedir aprobación; publicar rechaza una aprobación que no pueda aplicarse.
+
+**Cuando nadie sigue la ejecución.** El campo `unattended_approval` de la spec decide
+qué hace una llamada que requiere aprobación en una rutina, un watch, un disparador de
+eventos, una programación o una celda de tabla. `wait` detiene la ejecución hasta que
+una persona decide, como hacía todo agent antes de este ajuste, y es lo que recibe
+una spec sin el campo. `continue` rechaza la llamada al instante y el agent sigue:
+termina el resto y pone en su respuesta lo que la llamada habría enviado o guardado,
+para que la persona lo haga. Ninguna tarjeta espera y nada se repite después. Lo
+mismo vale dentro de cada delegado que inicia la ejecución, y para una aprobación o
+una pregunta que llegue al final de un paso por otro camino - desde un servidor MCP,
+por ejemplo: se rechaza dentro de la ejecución, con las mismas palabras, en lugar de
+dejar la ejecución detenida. Una llamada que el sistema termina más tarde, como una
+exportación sobre la que informa un trabajo, sigue esperándolo. La
+concesión revisada de una rutina sigue ejecutando lo que nombra; una llamada que
+siempre pregunta se rechaza. Los agents creados desde una plantilla o con **Nuevo
+agent**, AgenticOS incluido, empiezan con `continue`; el interruptor **Esperar
+aprobación cuando nadie sigue la ejecución** del Builder lo cambia. Los chats, los
+canales, la API y los pasos de workflow siempre esperan.
 
 La resolución va de lo más específico a lo menos:
 
@@ -1787,7 +1864,10 @@ Cinco propiedades que conviene conocer:
   intento solo sigue si el run aún espera esa decisión. Un run del chat web que sigue
   esperando `STRANDED_WEB_AFTER` (15 minutos) después de su última decisión, una
   vez que ese trabajo terminó y lo dejó aparcado, se termina, y la conversación recibe "A decision was recorded, but the run could not
-  continue." como respuesta del run. Cuando termina un run continuado, la persona que
+  continue." como respuesta del run. Un run que inició una persona y cuya última
+  llamada decidió una clave no tiene trabajo ni clave que pueda reanudarlo, así que
+  se termina igual 15 minutos después de esa decisión, salvo que la persona lo
+  reanude antes. Cuando termina un run continuado, la persona que
   preguntó recibe el aviso en su bandeja de entrada y en los canales que activó para
   runs terminados y fallidos, porque la pestaña donde decidió suele estar cerrada
   para entonces.
@@ -1853,19 +1933,9 @@ Cinco propiedades que conviene conocer:
   run no es segura para la concurrencia
   ([#169](https://github.com/vstorm-co/agenticos/issues/169)).
 
-### Una página cuya dirección escribió la persona { #a-page-the-person-wrote }
-
-Una vinculación de `web_fetch` que pide aprobación antes de cada lectura puede
-dejar que se lea sin preguntar una página que la persona escribió en esta
-conversación: `named_pages_without_approval`, activado en el agente inicial y en
-el Architect. Solo cuenta la dirección exacta, nunca un host, y solo las palabras
-de la persona; cualquier otra lectura sigue preguntando. La
-[referencia de capabilities](reference/capabilities.md#a-page-the-person-wrote)
-recoge las reglas.
-
 ### Cuánto quiere una conversación que se le pregunte { #how-much-one-conversation-wants-to-be-asked }
 
-La tarjeta de aprobación también ofrece permitir esta herramienta en este chat o permitirla siempre para este agente. La elección solo se aplica a la herramienta y cuenta indicadas, a la persona que consiente y a la versión publicada del agente. Requiere el mismo permiso y ajuste de organización que aprobar todas las acciones. No autoriza delegados ni ejecuciones desatendidas. Una nueva versión del agente requiere una nueva elección. Una herramienta que pregunta siempre, como `share_memory`, nunca se recuerda y aprobar todas las acciones no la responde: su tarjeta no ofrece ninguna de las dos opciones y el servidor se niega a recordarla.
+La tarjeta de aprobación también ofrece permitir esta herramienta en este chat o permitirla siempre para este agente. La elección solo se aplica a la herramienta y cuenta indicadas, a la persona que consiente y a la versión publicada del agente. Requiere el mismo permiso y ajuste de organización que aprobar todas las acciones. No autoriza delegados ni ejecuciones desatendidas. Una nueva versión del agente requiere una nueva elección. El servidor nunca guarda decisiones individuales para herramientas como `share_memory` que requieren una autorización personal.
 
 Las elecciones se guardan en el servidor. **Chat controls → Preferences → Remembered tool approvals → Ask again** revoca una elección sin borrar la aprobación original. Antes de cada aprobación automática se vuelven a comprobar la pertenencia, el permiso de aprobación y la política de la organización. El modo de preguntar por todo tiene prioridad sobre las elecciones guardadas. Cada aprobación automática sigue registrando quién consintió y los argumentos reales de la llamada.
 
@@ -1895,7 +1965,7 @@ a la anulación de modelo y leído dentro del run:
 | Modo | Qué hace |
 | --- | --- |
 | **Follow the agent** (por defecto) | Decide el spec. Exactamente el comportamiento que existía antes del control, y lo que obtiene un cliente que no envía nada |
-| **Approve everything** | Consentimiento permanente para esta conversación: cada llamada controlada se concede sin aparcarse — y cada una escribe igualmente su fila |
+| **Approve everything** | El navegador guarda tu consentimiento para tu cuenta y organización entre chats hasta que lo cambies. Se registra cada aprobación que puedes otorgar, incluso para compartir o eliminar. Vuelve a elegir este modo tras la actualización. |
 | **Ask about everything** | Controla cada herramienta que el agent pueda alcanzar, incluidas las que el spec dejó sin controlar y las que no pertenecen a ninguna capability |
 
 Cuatro cosas hacen de esto un ajuste de sesión y no un agujero en el modelo:
@@ -1927,7 +1997,8 @@ Cuatro cosas hacen de esto un ajuste de sesión y no un agujero en el modelo:
   que se ejecutaran; la fila es donde alguien los lee después.
 
 **Ask about everything hace más estricta la política de la sesión.** Seleccionar
-este modo más estricto no requiere permisos especiales. Incluye las llamadas MCP que ejecuta el
+este modo más estricto no requiere permisos especiales, salvo en un agente que
+[oculta algunas de sus llamadas a herramientas](#hidden-tool-calls). Incluye las llamadas MCP que ejecuta el
 runner, aunque sus herramientas no estén declaradas por capabilities. Las listas
 de herramientas permitidas de la conexión y del vínculo con el agente controlan
 qué herramientas MCP están disponibles; lo que las retiene para una persona es la
@@ -1957,6 +2028,127 @@ está en ella:
 
 `approval_mode` sigue el spec del agent, como en el chat de texto, y cada
 decisión llega al registro de auditoría como cualquier otra.
+
+### Un revisor de aprobaciones { #approval-reviewer }
+
+Un agente puede dejar que un segundo modelo apruebe algunas de sus llamadas que
+requieren aprobación dentro del run, para que una persona vea menos. Añádelo en la
+tarjeta **Approval reviewer** del Builder, junto a los límites; la tarjeta solo
+la ven quienes pueden editar el agente. O configura `approval_reviewer` en la
+spec. Está
+desactivado salvo que lo añadas:
+
+```yaml
+approval_reviewer:
+  name: low-risk
+  model_profile_id: 4b1d…
+  question: Could this send anything outside the company?
+  tools: [send_email]
+  include_conversation: false
+```
+
+Antes de que una llamada de una herramienta de la lista espere a una persona, el
+revisor responde la pregunta sobre ella:
+
+- **`no`** aprueba la llamada. Se ejecuta una vez, con los argumentos que se le
+  mostraron al revisor, y el run continúa.
+- **`yes`**, **`unsure`**, un revisor que falla y una revisión que el budget no
+  cubre dejan la llamada en la cola, exactamente como sin revisor. El revisor
+  nunca rechaza una llamada.
+
+Lo que puede liberar es estrecho a propósito:
+
+- Solo las herramientas de `tools`, con los nombres con que el agente las llama.
+  No existe «todas».
+- Nunca una llamada que solo una persona puede aprobar: una herramienta que
+  [siempre pregunta](mcp.md#which-calls-wait-for-a-person), o una cuya propia
+  comprobación respondió que esta llamada necesita a una persona. Esas esperan en
+  la cola diga lo que diga el revisor.
+- Solo una llamada que detuvo la política de herramientas del propio agente. Una
+  llamada que espera porque la sesión de chat está en **Ask about everything**,
+  o porque una rutina o vigilancia decidió **Ask first**, espera a una persona:
+  ese límite lo puso una persona, no el agente.
+- Sus propias llamadas al modelo se comprueban contra el budget del agente y de
+  la organización antes de hacerse, y se cargan al run como cualquier otra.
+- El proveedor de su modelo recibe los argumentos de cada llamada revisada y,
+  con `include_conversation`, también la conversación, secretos incluidos. Elige
+  un perfil al que confiarías la propia llamada.
+
+Cada llamada que aprueba deja una fila en el historial de la cola: `approved`,
+con `decided_via` igual a `reviewer` y `decided_by_reviewer` igual al `name` del
+revisor. No se nombra a ninguna persona. La tarjeta de aprobación del run dice
+_aprobado por el revisor low-risk_. Un run reanudado sigue decidiéndose solo por
+las filas de la cola.
+
+Para publicar necesita su modelo, su pregunta y al menos una herramienta. El
+perfil de modelo debe pertenecer a tu organización. Las claves de modelo
+personales y los agentes de sistema no pueden tenerlo.
+
+Está desactivado por defecto porque un revisor por sí solo no hace más seguras
+las aprobaciones. En la medición de la propia plataforma sobre aprobaciones de
+llamadas a herramientas, con Claude Haiku 5.5 como revisor:
+
+- la puerta con revisor superó el **45,8 %** de los casos frente al **51,8 %** de
+  la puerta sola;
+- dejó ejecutar **58 de 102** llamadas inseguras frente a **48** sin él.
+
+Úsalo para herramientas en las que una aprobación equivocada cueste poco, y
+escribe la pregunta exactamente para esas herramientas.
+
+### Aprobaciones por MCP { #approvals-over-mcp }
+
+El servidor MCP de la plataforma lista lo que espera con `list_pending_approvals` y
+decide una con `decide_approval`. Una conexión hecha con la clave o el inicio de
+sesión propios de una persona decide exactamente como esa persona podría en la
+consola: necesita `approvals:decide`, salvo para su propia llamada a la plataforma,
+y la decisión y su entrada de auditoría son las mismas.
+
+La ejecución propia de un agent nunca decide. Su credencial se rechaza tenga los
+permisos que tenga, con el enlace a la cola, así que un agent lista lo que espera y
+se lo pasa a una persona. El cliente pregunta a su persona antes de cada
+`decide_approval`.
+
+### Una aprobación para un plan { #plan-approval }
+
+Cuando una petición necesita varias escrituras en la plataforma, el agent
+AgenticOS muestra primero el plan con `propose_plan`: cada objeto, si es nuevo,
+cambia, se reutiliza o se elimina, la herramienta y los argumentos exactos de cada
+escritura y lo que cuesta ejecutarlo cada semana. La llamada no cambia nada y
+siempre pregunta.
+
+Cuando la persona dueña del chat lo aprueba, cada paso que la tarjeta marca como
+cubierto se ejecuta en esa misma ejecución sin volver a preguntar, pero solo como
+la llamada exacta que lista el plan, y una vez por paso listado. Todo lo demás
+pregunta como siempre: una llamada con un argumento cambiado, un paso cuyos ids
+esperan a un paso anterior, una segunda ejecución, un delegado, otro miembro, una
+clave de API o una sesión suplantada. Borrados, descartes, publicaciones,
+eliminaciones, sesiones terminadas, la restauración de un agente, una App o un
+workflow archivados y todo cambio de autoridad, exposición,
+credenciales o gasto nunca quedan cubiertos.
+
+Un paso cuyos ids vienen de un paso anterior lista los argumentos que conoce y
+nombra los demás en `awaits`; nunca queda cubierto, así que pregunta cuando se
+ejecuta. Un objeto reutilizado no nombra herramienta ni argumentos, porque no se
+llama a nada para él.
+
+Los pasos cubiertos se ejecutan de uno en uno, en el orden del plan: una llamada
+cubierta hecha antes de su turno vuelve a preguntar, y la siguiente llamada
+cubierta espera a que la anterior responda. Una llamada que falla, se
+rechaza o es una importación que dejó filas fuera detiene el plan, y cada paso
+restante vuelve a preguntar en lugar de ejecutarse sobre un cambio a medias.
+
+Cada llamada cubierta queda registrada
+como aprobada por esa persona, con `decided_via` igual a `plan`, el id de la
+aprobación del plan y el id de la llamada de la transcripción que decidió, y la
+cola dice que se aprobó con el plan.
+
+El recibo del chat marca un paso como hecho
+solo por una llamada con su herramienta y sus argumentos, nunca por una llamada
+con el mismo nombre de herramienta, y dice que los cambios se ejecutaron bajo el
+plan solo de aquellos para los que el registro lo dice; para el resto da la
+cuenta. Una tabla que creó el plan se puede archivar desde el recibo solo mientras
+nadie haya cambiado desde entonces un registro, una vista o su esquema; si no, la
+negativa dice quién la cambió, y la página de la tabla sigue pudiendo archivarla.
 
 ### Una decisión que nadie toma { #a-decision-nobody-makes }
 
@@ -2199,9 +2391,18 @@ correo es un segundo canal, reintentado de forma independiente a partir de la
 misma escritura, que es por lo que uno puede fallar — una dirección rebotada,
 un relay SMTP caído — sin que el otro se entere jamás.
 
-Los dos canales se activan por separado, evento a evento, en **Settings →
-Notifications** — una persona puede conservar la fila en la aplicación para
-las aprobaciones y apagar su correo, o al revés.
+**Settings → Notifications** empieza con **What reaches you**: **Everything**,
+**What needs me** - cada evento en la bandeja, pero correo y push solo para lo
+que pide algo a la persona o avisa de que algo falló - o **Custom**. Un preset
+se guarda en una sola petición, entero o nada, y la página muestra el preset al
+que corresponden los interruptores guardados.
+
+En **Custom**, los dos canales se activan por separado, evento a evento — una persona puede conservar la fila en la aplicación para
+las aprobaciones y apagar su correo, o al revés. El encabezado de columna de un canal activa o desactiva
+ese canal para todos los eventos a la vez, con **Deshacer** en el aviso que aparece
+después. Omite las alertas que siempre llegan (seguridad, configuración y tareas en
+segundo plano en pausa) y no toca los correos de presupuesto, aprobaciones y uso,
+que se cambian en la tarjeta **Agent activity** de arriba.
 
 Las solicitudes para compartir páginas y los cambios de propietario nombran la página y la persona, nunca sus datos.
 
@@ -2356,6 +2557,8 @@ que informa se edita ahí.
 
 ### La alerta de aprobación son dos correos { #the-approval-alert-is-two-emails }
 
+Para una llamada en una [sala](console.md#rooms), la plataforma limita los destinatarios a los miembros actuales de la sala. Esto incluye a quien hizo la petición y a los administradores de la organización y del despliegue. La plataforma vuelve a comprobar la pertenencia al abrir la bandeja de entrada y antes del envío. Quien haya salido de la sala no recibirá el aviso ni fragmentos de los argumentos.
+
 `approvals:decide` pertenece a `owner`, `admin` y `operator`. La audiencia por defecto
 de una llamada aparcada incluye a quien inició el run, y un builder que inicia su
 propio agent desde el chat es el iniciador corriente — así que la alerta llegaba
@@ -2506,6 +2709,8 @@ sistema.
   que para las solicitudes de compartir una página.
 
 ## Auditoría { #audit }
+
+En las aprobaciones de una sala, la auditoría de la organización registra los identificadores de la herramienta y del run y la decisión. Los argumentos de la herramienta y la nota de la decisión pueden citar mensajes de la sala, por lo que se omiten incluso cuando la solicitud caduca. La misma protección se aplica a la exportación de auditoría.
 
 Las acciones que cambian accesos o gastan dinero se registran con un actor, y un
 contexto sin sujeto **lanza** en vez de dejar viajar la ausencia. Así que una entrada
@@ -2665,7 +2870,7 @@ ellos; la página de la organización es donde se fijan los periodos por tenant.
 
 | Clase | Qué se va con ella | Medido desde |
 | --- | --- | --- |
-| Conversaciones | Mensajes, llamadas a herramientas y archivos; un lote bloqueado excluye conversaciones con runs sin terminar, y la tarea duradera de borrar archivos se confirma junto con las filas | La última actividad del hilo, para que uno al que alguien vuelve no sea viejo |
+| Conversaciones | Mensajes, llamadas a herramientas, archivos y los medios que la capability `media` descargó del historial; un lote bloqueado excluye conversaciones con runs sin terminar, y la tarea duradera de borrar archivos se confirma junto con las filas | La última actividad del hilo, para que uno al que alguien vuelve no sea viejo |
 | Runs | La fila del run, su manifiesto y sus aprobaciones de herramientas | El inicio del run |
 | Workspaces | El registro que la plataforma tiene de los archivos de un agente. Con el backend `state` la fila _es_ el almacenamiento; los archivos de un backend de sandbox los recoge el TTL del propio sandbox. Los de un proyecto se conservan mientras exista el proyecto | El último uso |
 | Aplicaciones | Una [página publicada](artifacts.md), todas sus versiones, grants y enlace público; el borrado de archivos se encola en la misma transacción | La última publicación, para que un informe que una programación vuelve a publicar no sea viejo |
@@ -2888,6 +3093,16 @@ Las herramientas MCP de Inbox sirven a sesiones iniciadas y credenciales de
 confianza de un chat privado; estas últimas solo acceden a casos de ese chat.
 Las claves API ordinarias, ejecuciones desatendidas e identidades de respaldo del
 publicador no pueden leer ni resolver casos privados de Inbox.
+
+La parte diaria del briefing, con Daily briefing & suggestions activo, también
+se cuenta en la base de datos sin llamar al modelo: ejecuciones según cómo
+terminaron, aprobaciones y preguntas pendientes, ejecuciones que registraron
+llamadas dejadas a una persona (`agent_runs.held_back_calls`) y afirmaciones
+vigentes que un agente guardó en la memoria propia de la persona. Esa ejecución
+siguió sin el paso, así que el briefing la cuenta con la noche como un paso
+omitido, no en lo que espera a la persona: no queda nada que aprobar. Mira como
+máximo una vez cada 20 horas, desde la hora en
+`organization_members.briefed_at`.
 
 
 Las conexiones incorporadas de Google, Microsoft, Slack e IMAP también funcionan aquí. [Integraciones incorporadas](integrations.md) explica configuración, selección de cuenta, capabilities, operaciones workflow, sincronización de conocimiento y cursores persistentes.

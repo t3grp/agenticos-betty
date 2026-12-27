@@ -359,8 +359,9 @@ describe("the callers a publish can move", () => {
     });
     expect(last).not.toBeChecked();
     expect(last).toBeEnabled();
+    const boxes = screen.getAllByRole("checkbox");
     for (let index = 0; index < MAX_UPDATE_CALLERS; index++) {
-      await user.click(screen.getByRole("checkbox", { name: `Move Agent ${index} from v1 to v3` }));
+      await user.click(boxes[index]!);
     }
     expect(last).toBeDisabled();
     expect(
@@ -369,7 +370,7 @@ describe("the callers a publish can move", () => {
       ),
     ).toBeVisible();
 
-    await user.click(screen.getByRole("checkbox", { name: "Move Agent 0 from v1 to v3" }));
+    await user.click(boxes[0]!);
     expect(last).toBeEnabled();
     await user.click(last);
     await user.click(screen.getByRole("button", { name: "Publish" }));

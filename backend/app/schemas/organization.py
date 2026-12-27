@@ -6,11 +6,12 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, EmailStr, Field, JsonValue, field_validator
+from pydantic import AfterValidator, EmailStr, Field, JsonValue, SecretStr, field_validator
 
 from app.core.chat_costs import ChatCostVisibility
 from app.core.currency import CurrencyCode
-from app.core.permissions import OrgRoleName
+from app.core.permissions import CUSTOM_ROLE, OrgRoleName
+from app.core.secret_kinds import MIN_CREDENTIAL_LENGTH
 from app.db.models.organization import MembershipSourceLiteral, OnboardingStep, ProactiveTiming
 from app.db.models.watch import MIN_WATCH_MINUTES
 from app.schemas.base import BaseSchema, TimestampSchema
@@ -19,6 +20,12 @@ from app.schemas.console_presentation import ConsoleNotices, RoleConsoleChanges,
 from app.schemas.currency import MonetaryInputSchema
 from app.schemas.onboarding import MemberSetupPolicy
 from app.schemas.user import UserRead
+from app.schemas.virtual_table import (
+    PLATFORM_FILE_MAX_BYTES,
+    PLATFORM_FILE_MAX_PER_CELL,
+    narrow_record_file_extensions,
+)
+from app.services.malware_scan import MalwareScanSettings, MalwareScanSettingsRead
 
 MAX_AGENTS_PER_CHAT = 20
 """The most agents an organization may let take part in one console chat."""
@@ -40,6 +47,28 @@ class OrganizationTextToSpeech(BaseSchema):
     model: str = Field(min_length=1, max_length=255)
     voice: str | None = Field(default=None, max_length=255)
     secret_id: UUID
+
+
+BifrostKeySource = Literal["organization", "deployment", "none"]
+"""Whose key the managed Bifrost model runs on (#550)."""
+
+
+class BifrostKeyRead(BaseSchema):
+    """The organization Bifrost key's source, and its hint when it is their own.
+
+    Never a value: the hint is the last characters of the organization's
+    key, and the deployment fallback contributes no hint at all.
+    """
+
+    key_source: BifrostKeySource
+    hint: str | None = None
+
+
+class BifrostKeyUpdate(BaseSchema):
+    """An organization Bifrost key to set or rotate to, sealed before storage."""
+
+    # BaseSchema strips surrounding whitespace, so a pasted key seals clean.
+    api_key: SecretStr = Field(min_length=MIN_CREDENTIAL_LENGTH, max_length=8192)
 
 
 class OrganizationCreate(BaseSchema):
@@ -122,8 +151,9 @@ class OrganizationUpdate(MonetaryInputSchema):
         default=None,
         description=(
             "Whether the platform looks at each person's week on its own initiative and "
-            "proposes what would save them time. Turning it on needs a "
-            "`proactive_model_profile_id`. Needs 'budgets:manage'."
+            "proposes what would save them time. Suggestions wait for a "
+            "`proactive_model_profile_id`; until one is chosen the morning briefing says "
+            "so to whoever may choose it. Needs 'budgets:manage'."
         ),
     )
     proactive_model_profile_id: UUID | None = Field(
@@ -221,6 +251,42 @@ class OrganizationUpdate(MonetaryInputSchema):
             "Needs 'org:settings' (Owner or Admin), signed in as themselves."
         ),
     )
+    malware_scan: MalwareScanSettings | None = Field(
+        default=None,
+        description=(
+            "This organization's malware-scan parameters: whether workflow "
+            "steps may scan files, its own clamd host/port and scan limits. "
+            "Omit to leave them alone; null clears them back to off. Needs "
+            "'org:settings' (Owner or Admin), signed in as themselves. The "
+            "host must sit inside the deployment's OUTBOUND_PRIVATE_ALLOWLIST."
+        ),
+    )
+    graph_mailbox_enabled: bool | None = Field(
+        default=None,
+        description=(
+            "Whether workflow steps may poll a Microsoft Graph mailbox in this "
+            "organization, read-only, over an organization application account. "
+            "Omit to leave it alone. Needs 'org:settings' (Owner or Admin), "
+            "signed in as themselves."
+        ),
+    )
+    bifrost_model_enabled: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the managed Bifrost model is available in "
+            "this organization. Omit to leave it alone. Needs 'org:settings' "
+            "(Owner or Admin), signed in as themselves."
+        ),
+    )
+    tailscale_enabled: bool | None = Field(
+        default=None,
+        description=(
+            "Whether members of this organization may enroll and use Tailscale "
+            "network connections, inside the deployment's TAILSCALE_ENABLED "
+            "ceiling. Omit to leave it alone. Needs 'org:settings' (Owner or "
+            "Admin), signed in as themselves."
+        ),
+    )
     text_to_speech: OrganizationTextToSpeech | None = None
     speech_to_text_provider: str | None = Field(
         default=None,
@@ -256,6 +322,37 @@ class OrganizationUpdate(MonetaryInputSchema):
             "it alone; 1 keeps every chat to the agent it started with."
         ),
     )
+    table_file_max_bytes: int | None = Field(
+        default=None,
+        ge=1,
+        le=PLATFORM_FILE_MAX_BYTES,
+        description=(
+            "Largest table record file this organization accepts, in bytes. Caps "
+            "every file column; omit to leave it alone, null removes the cap."
+        ),
+    )
+    table_file_max_per_cell: int | None = Field(
+        default=None,
+        ge=1,
+        le=PLATFORM_FILE_MAX_PER_CELL,
+        description=(
+            "Most files one table cell holds in this organization. Caps every "
+            "file column; omit to leave it alone, null removes the cap."
+        ),
+    )
+    table_file_allowed_extensions: list[str] | None = Field(
+        default=None,
+        description=(
+            "Record-file extensions this organization accepts, narrowing the "
+            "platform list for every file column. Omit to leave it alone, "
+            "null removes the restriction."
+        ),
+    )
+
+    @field_validator("table_file_allowed_extensions")
+    @classmethod
+    def _narrow_extensions(cls, value: list[str] | None) -> list[str] | None:
+        return narrow_record_file_extensions(value)
 
 
 class OrganizationRead(BaseSchema, TimestampSchema):
@@ -326,6 +423,39 @@ class OrganizationRead(BaseSchema, TimestampSchema):
             "embeds, where the page's owner has confirmed it"
         ),
     )
+    malware_scan: MalwareScanSettingsRead = Field(
+        default_factory=MalwareScanSettingsRead,
+        description=(
+            "This organization's malware-scan parameters. The clamd host and "
+            "port are shown only to a member holding 'org:settings'; other "
+            "members see whether scanning is on and its limits."
+        ),
+    )
+    graph_mailbox_enabled: bool = Field(
+        default=False,
+        description=(
+            "Whether workflow steps may poll a Microsoft Graph mailbox in this "
+            "organization, read-only"
+        ),
+    )
+    bifrost_model_enabled: bool = Field(
+        default=True,
+        description="Whether the managed Bifrost model is available here",
+    )
+    bifrost_key_source: BifrostKeySource = Field(
+        default="none",
+        description=(
+            "Whose key the managed Bifrost model runs on here: the "
+            "organization's own vault key, the deployment fallback, or none"
+        ),
+    )
+    tailscale_enabled: bool = Field(
+        default=False,
+        description=(
+            "Whether members of this organization may enroll and use Tailscale "
+            "network connections, inside the deployment ceiling"
+        ),
+    )
     text_to_speech: OrganizationTextToSpeech | None = None
     speech_to_text_provider: str | None = None
     speech_to_text_model: str | None = None
@@ -344,6 +474,18 @@ class OrganizationRead(BaseSchema, TimestampSchema):
             "How many agents may take part in one console chat: the one it started "
             "with and those brought in with `@`."
         ),
+    )
+    table_file_max_bytes: int | None = Field(
+        default=None,
+        description="This organization's cap on one table record file, in bytes; null is none.",
+    )
+    table_file_max_per_cell: int | None = Field(
+        default=None,
+        description="This organization's cap on files in one table cell; null is none.",
+    )
+    table_file_allowed_extensions: list[str] | None = Field(
+        default=None,
+        description="Record-file extensions this organization accepts; null is the platform list.",
     )
 
 
@@ -364,6 +506,9 @@ class OrganizationMemberRead(BaseSchema):
     organization_id: _ID
     user_id: _ID
     role: str
+    custom_role_id: _ID | None = None
+    """The custom role held when `role` is `custom`."""
+    custom_role_name: str | None = None
     is_app_admin: bool = Field(
         description=(
             "Whether the member's account is a deployment admin. This grants all organization "
@@ -385,17 +530,15 @@ class OrganizationMemberRead(BaseSchema):
 
 
 class OrganizationMemberUpdate(BaseSchema):
-    role: str = Field(description="New role for the member")
+    role: str = Field(description="New role for the member: a built-in role, or `custom`")
+    custom_role_id: UUID | None = Field(
+        default=None, description="The custom role to give, with the role `custom`"
+    )
 
     @field_validator("role")
     @classmethod
     def role_valid(cls, v: str) -> str:
-        # A role change cannot make a second owner - ownership transfers
-        # explicitly, and transfer-ownership demotes the outgoing owner (#672).
-        allowed = {role.value for role in OrgRoleName} - {OrgRoleName.OWNER.value}
-        if v not in allowed:
-            raise ValueError(f"Role must be one of: {', '.join(sorted(allowed))}")
-        return v
+        return _assignable_role(v)
 
 
 class OrganizationMemberList(BaseSchema):
@@ -403,11 +546,17 @@ class OrganizationMemberList(BaseSchema):
     total: int
 
 
-def _invitable_role(v: str) -> str:
-    allowed = {role.value for role in OrgRoleName} - {OrgRoleName.OWNER.value}
+def _assignable_role(v: str) -> str:
+    # A role change or an invitation cannot make a second owner - ownership
+    # transfers explicitly, and transfer-ownership demotes the outgoing owner
+    # (#672). `custom` names one of the organization's custom roles by id.
+    allowed = ({role.value for role in OrgRoleName} - {OrgRoleName.OWNER.value}) | {CUSTOM_ROLE}
     if v not in allowed:
         raise ValueError(f"Role must be one of: {', '.join(sorted(allowed))}")
     return v
+
+
+_invitable_role = _assignable_role
 
 
 # An invitation cannot make someone an owner - ownership transfers explicitly.
@@ -419,12 +568,15 @@ InvitableRole = Annotated[str, AfterValidator(_invitable_role)]
 class InvitationCreate(BaseSchema):
     email: EmailStr = Field(max_length=255)
     role: InvitableRole = "member"
+    custom_role_id: UUID | None = None
+    """The custom role offered, with the role `custom`."""
 
 
 class InviteLinkCreate(BaseSchema):
     """A shareable link, as an administrator asks for one."""
 
     role: InvitableRole = "member"
+    custom_role_id: UUID | None = None
     max_uses: int | None = Field(
         default=None,
         ge=1,
@@ -458,6 +610,8 @@ class InvitationRead(BaseSchema):
     # Null makes this a link rather than an invitation to one address.
     email: str | None = None
     role: str
+    custom_role_id: _ID | None = None
+    custom_role_name: str | None = None
     status: str
     max_uses: int | None = None
     used_count: int = 0
@@ -544,6 +698,7 @@ class StagedInvitationPreview(BaseSchema):
     organization_name: str
     organization_avatar_color: int | None = None
     role: str
+    custom_role_name: str | None = None
     email: str | None = None
 
 
@@ -560,4 +715,5 @@ class ReceivedInvitation(BaseSchema):
     organization_has_avatar: bool = False
     organization_avatar_color: int | None = None
     role: str
+    custom_role_name: str | None = None
     expires_at: datetime

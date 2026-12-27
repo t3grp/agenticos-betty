@@ -1,9 +1,18 @@
 import { useTranslations } from "next-intl";
+import { createNavigation } from "next-intl/navigation";
+
+import { bettyModulePath } from "@/lib/betty/modules";
+import { routing } from "@/lib/locale-routing";
 
 import { BuiltSection } from "./betty-architecture-built";
 import { Panel } from "./betty-architecture-parts";
 import { ChallengesSection, JoinedSection, ProblemSection } from "./betty-architecture-sections";
 import styles from "./betty-architecture.module.css";
+
+// The `Link` that `@/lib/locale-navigation` exports, taken straight from
+// next-intl: that module needs a client hook, so a Server Component importing it
+// fails `next build`.
+const { Link } = createNavigation(routing);
 
 export function BettyArchitecture() {
   const t = useTranslations("betty.architecture");
@@ -24,6 +33,17 @@ export function BettyArchitecture() {
             })}
           </p>
           <p className={styles.sectionSub}>{t("heroDetail")}</p>
+          <div className={styles.actions}>
+            <Link className={styles.action} href={`${bettyModulePath("data-flow")}?view=guided`}>
+              {t("takeTour")}
+            </Link>
+            <Link
+              className={`${styles.action} ${styles.secondary}`}
+              href={`${bettyModulePath("data-flow")}?view=three`}
+            >
+              {t("exploreModel")}
+            </Link>
+          </div>
         </Panel>
       </section>
       <ChallengesSection />

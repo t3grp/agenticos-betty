@@ -5,6 +5,7 @@ import posixpath
 import sys
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
@@ -18,6 +19,7 @@ from app.agents.audience import RunAudience
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext
 from app.services import run_project_workspace as module
+from app.services.authz import PrincipalService
 from app.services.run_project_workspace import RunProjectWorkspace
 from app.services.sandbox_workspace import WorkspaceFlushFailure
 from tests.workspaces import document_workspace
@@ -35,7 +37,9 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     monkeypatch.setattr(module, "get_db_context", session)
     monkeypatch.setattr(module.workspace_repo, "get_for_project", AsyncMock(return_value=None))
-    member = AsyncMock(return_value=SimpleNamespace(role="member", is_app_admin=False))
+    member = AsyncMock(
+        return_value=SimpleNamespace(role="member", is_app_admin=False, role_perms=None)
+    )
     guard = AsyncMock(
         return_value=SimpleNamespace(
             id=uuid4(),
@@ -54,7 +58,7 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         ),
         close=AsyncMock(return_value=None),
     )
-    monkeypatch.setattr(module, "member_context", member)
+    monkeypatch.setattr(PrincipalService, "for_member", member)
     monkeypatch.setattr(module, "project_for_workspace", guard)
     monkeypatch.setattr(module, "SandboxWorkspaceService", lambda _: service)
     original = document_workspace()
@@ -122,6 +126,31 @@ async def test_no_publisher_or_subjectless_authority(
         await selector.workspace.read_text("index.md")
     setup.guard.assert_not_awaited()
     setup.service.open_project.assert_not_awaited()
+
+
+@pytest.mark.parametrize("reassigned", [False, True])
+async def test_an_active_project_run_loses_permissions_when_its_custom_role_changes(
+    setup: SimpleNamespace, reassigned: bool
+) -> None:
+    from dataclasses import replace
+
+    from app.core.permissions import CUSTOM_ROLE, Perm, Scope
+
+    original = replace(
+        setup.ctx,
+        role=CUSTOM_ROLE,
+        custom_role_id=uuid4(),
+        role_perms=((Perm.PROJECTS_USE, Scope.ALL),),
+    )
+    setup.selector.ctx = original
+    current = replace(
+        original, custom_role_id=uuid4() if reassigned else original.custom_role_id, role_perms=()
+    )
+    setup.member.return_value = current
+    actor = await setup.selector._actor(MagicMock())
+    assert actor.custom_role_id == current.custom_role_id
+    assert not PrincipalService.holds(actor, Perm.PROJECTS_USE)
+    assert PrincipalService.holds(original, Perm.PROJECTS_USE)
 
 
 async def test_rechecks_membership_role_and_project_on_every_operation(
@@ -194,10 +223,12 @@ async def test_command_backend_uses_selected_project(setup: SimpleNamespace, tmp
 
     setup.service.open_project.return_value.workspace = Workspace(LocalWorkspaceBackend(tmp_path))
     setup.guard.return_value.backend = "service"
+    setup.selector.time_zone = "Asia/Ho_Chi_Minh"
     await setup.selector.select(uuid4())
     await setup.selector.select_execution("project")
     result = await setup.selector.workspace.run(["/bin/pwd"], timeout=5)
     assert result.exit_code == 0
+    assert setup.service.open_project.await_args.kwargs == {"time_zone": "Asia/Ho_Chi_Minh"}
     assert result.stdout.strip() == str(tmp_path.resolve())
     (tmp_path / "subfolder").mkdir()
     result = await setup.selector.workspace.run(["/bin/pwd"], cwd="subfolder", timeout=5)
@@ -303,7 +334,7 @@ async def test_selecting_files_does_not_move_the_agent_command_target(
     setup.guard.return_value.backend = "service"
     selection = await setup.selector.select(uuid4())
     assert '"execution_target": "agent"' in selection
-    assert "project reference" in await setup.selector.read_file("reference.txt")
+    assert "project reference" in await setup.selector.read_text_file("reference.txt")
     assert await setup.selector.workspace.read_text("private.txt") == "private agent file"
     first = await setup.selector.workspace.run(["/bin/pwd"], timeout=5)
     assert first.stdout.strip() == str(agent_root.resolve())
@@ -312,6 +343,26 @@ async def test_selecting_files_does_not_move_the_agent_command_target(
     await setup.selector.select_execution("project")
     second = await setup.selector.workspace.run(["/bin/pwd"], timeout=5)
     assert second.stdout.strip() == str(project_root.resolve())
+
+
+async def test_csv_inspection_uses_only_the_selected_project(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_id = uuid4()
+    await setup.selector.select(project_id)
+    data = b"ID;Body\r\n1;Do not send this to the model"
+    await setup.project.write_bytes("mail.csv", data)
+    assert json.loads(await setup.selector.csv_header("mail.csv", None)) == {
+        "delimiter": ";",
+        "project_id": str(project_id),
+        "path": "mail.csv",
+        "sha256": sha256(data).hexdigest(),
+        "size_bytes": len(data),
+        "untrusted": {"columns": ["ID", "Body"]},
+    }
+    monkeypatch.setattr(module.settings, "TABLES_MAX_IMPORT_BYTES", 1)
+    with pytest.raises(BadRequestError, match="within the table import limit"):
+        await setup.selector.csv_header("mail.csv", ";")
 
 
 async def test_files_only_agent_has_real_project_files_without_an_executor(
@@ -327,7 +378,7 @@ async def test_files_only_agent_has_real_project_files_without_an_executor(
     result = await selector.select(uuid4())
     assert '"agent_execution_available": false' in result
     setup.service.open_project.assert_not_awaited()
-    assert "authoritative project content" in await selector.read_file("notes.md")
+    assert "authoritative project content" in await selector.read_text_file("notes.md")
     await selector.write_file("draft.md", "agreed draft")
     assert await setup.project.read_text("draft.md") == "agreed draft"
     with pytest.raises(AuthorizationError, match="no command"):
@@ -495,7 +546,7 @@ async def test_project_text_tools_refuse_symlink_escape_and_reserved_alias(
     await setup.selector.select(uuid4())
     for path in ("escape/secret.txt", "alias/secret.txt"):
         with pytest.raises((BadRequestError, PermissionError)):
-            await setup.selector.read_file(path)
+            await setup.selector.read_text_file(path)
     with pytest.raises((BadRequestError, PermissionError)):
         await setup.selector.write_file("escape/new/note.txt", "refused")
     assert not (outside / "new").exists()
@@ -508,7 +559,7 @@ async def test_project_text_reads_refuse_binary_or_large_files(
     await setup.project.write_bytes("data.bin", content)
     await setup.selector.select(uuid4())
     with pytest.raises(BadRequestError):
-        await setup.selector.read_file("data.bin")
+        await setup.selector.read_text_file("data.bin")
 
 
 async def test_agent_executor_rechecks_membership_after_cached_initialization(
@@ -542,7 +593,7 @@ async def test_aliases_cannot_bypass_the_read_revision_barrier(
     (tmp_path / "alias.txt").symlink_to(tmp_path / "actual.txt")
     setup.service.open_project.return_value.workspace = Workspace(LocalWorkspaceBackend(tmp_path))
     await setup.selector.select(uuid4())
-    await setup.selector.read_file("alias.txt")
+    await setup.selector.read_text_file("alias.txt")
     (tmp_path / "actual.txt").write_text("someone else's edit")
     with pytest.raises(WorkspaceUnavailableError, match="changed since"):
         await setup.selector.write_file("actual.txt", "stale replacement")
@@ -600,7 +651,7 @@ async def test_checkpoint_initialization_requires_the_admitted_project(
 
 async def test_text_tools_require_selection_and_bound_writes(setup: SimpleNamespace) -> None:
     with pytest.raises(AuthorizationError, match="Select a project"):
-        await setup.selector.read_file("notes.md")
+        await setup.selector.read_text_file("notes.md")
     await setup.selector.select(uuid4())
     with pytest.raises(BadRequestError, match="too large"):
         await setup.selector.write_file("notes.md", "é" * 128_001)
@@ -618,7 +669,7 @@ async def test_unknown_size_and_growing_text_are_not_silently_read(
     if size is not None:
         monkeypatch.setattr(setup.project, "read_bytes", AsyncMock(return_value=b"x" * 256_001))
     with pytest.raises(BadRequestError):
-        await setup.selector.read_file("note.txt")
+        await setup.selector.read_text_file("note.txt")
 
 
 async def test_absent_agent_executor_remains_explicit_and_can_not_run(
@@ -799,7 +850,7 @@ async def test_delegation_pins_context_across_parent_switch_race_and_approval_re
     with pytest.raises(AuthorizationError, match="Delegated work has pinned"):
         await switching
     setup.guard.side_effect = None
-    assert "project A" in await child.read_file("notes.md")
+    assert "project A" in await child.read_text_file("notes.md")
     with pytest.raises(AuthorizationError, match="Delegated work has pinned"):
         await setup.selector.select(None)
     state = PausedRunState(
@@ -826,7 +877,7 @@ async def test_delegation_pins_context_across_parent_switch_race_and_approval_re
     with pytest.raises(AuthorizationError, match="Delegated work has pinned"):
         await restored.select(other)
     resumed = restored.snapshot_for_delegate()
-    assert "project A" in await resumed.read_file("notes.md")
+    assert "project A" in await resumed.read_text_file("notes.md")
     with pytest.raises(AuthorizationError, match="Delegated work has pinned"):
         await restored.select_execution("project")
 
@@ -884,7 +935,7 @@ async def test_pinned_delegated_generation_cannot_be_silently_replaced(
     with pytest.raises(module.ConcurrentChangeError, match="Restart this run"):
         await setup.selector.select(selected)
     with pytest.raises(PermissionError, match="workspace changed"):
-        await child.read_file("notes.md")
+        await child.read_text_file("notes.md")
 
 
 async def test_delegates_do_not_overwrite_each_others_read_revision_guards(
@@ -893,8 +944,8 @@ async def test_delegates_do_not_overwrite_each_others_read_revision_guards(
     await setup.project.write_text("shared.md", "initial")
     await setup.selector.select(uuid4())
     first, second = setup.selector.snapshot_for_delegate(), setup.selector.snapshot_for_delegate()
-    await first.read_file("shared.md")
-    await second.read_file("shared.md")
+    await first.read_text_file("shared.md")
+    await second.read_text_file("shared.md")
     await second.write_file("shared.md", "second writer")
     with pytest.raises(WorkspaceUnavailableError, match="changed since"):
         await first.write_file("shared.md", "stale first writer")
@@ -909,7 +960,7 @@ async def test_finished_root_refuses_new_child_file_and_command_admission(
     child = setup.selector.snapshot_for_delegate()
     await setup.selector.close_agent(keep_spills=False)
     for operation in (
-        lambda: child.read_file("notes.md"),
+        lambda: child.read_text_file("notes.md"),
         lambda: child.workspace.backend.write_bytes("late.txt", b"refused"),
         lambda: child.run(["true"]),
     ):
@@ -934,7 +985,7 @@ async def test_root_closure_during_authorization_cannot_open_a_project_transport
 
     setup.guard.side_effect = close_during_auth
     with pytest.raises(WorkspaceUnavailableError, match="closed"):
-        await child.read_file("notes.md")
+        await child.read_text_file("notes.md")
     setup.service.open_project.assert_not_awaited()
 
 
@@ -945,13 +996,13 @@ async def test_root_closure_during_provider_attach_still_closes_the_attached_tra
     child = setup.selector.snapshot_for_delegate()
     opened = setup.service.open_project.return_value
 
-    async def attach_after_finish(*_args):
+    async def attach_after_finish(*_args, **_kwargs):
         await setup.selector.close_agent(keep_spills=False)
         return opened
 
     setup.service.open_project.side_effect = attach_after_finish
     with pytest.raises(WorkspaceUnavailableError, match="closed"):
-        await child.read_file("notes.md")
+        await child.read_text_file("notes.md")
     setup.service.close.assert_awaited_once_with(opened)
 
 
@@ -1359,7 +1410,7 @@ async def test_nested_project_listing_paths_read_the_listed_file(setup: SimpleNa
     assert listing["items"] == [
         {"name": "report.md", "path": "docs/report.md", "type": "file", "size": 13}
     ]
-    result = await setup.selector.read_file(listing["items"][0]["path"])
+    result = await setup.selector.read_text_file(listing["items"][0]["path"])
     assert "nested report" in result
     assert "root report" not in result
 

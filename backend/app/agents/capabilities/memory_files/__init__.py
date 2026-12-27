@@ -48,7 +48,9 @@ MEMORY_FILES_CAPABILITY_ID = "memory_files"
         ),
         CapabilityToolInfo(
             id="write_memory",
-            description="Save a new note under a name, so a later conversation can find it.",
+            description=(
+                "Save a named working note, handoff, checklist or reference for a later conversation."
+            ),
             side_effecting=True,
         ),
         CapabilityToolInfo(
@@ -68,7 +70,9 @@ MEMORY_FILES_CAPABILITY_ID = "memory_files"
         ),
         CapabilityToolInfo(
             id="recall",
-            description="Find recorded facts, preferences and decisions relevant to a question.",
+            description=(
+                "Find relevant facts, preferences and decisions, optionally with working notes."
+            ),
             read_only=True,
         ),
         CapabilityToolInfo(
@@ -99,4 +103,8 @@ def _build(ctx: CapabilityBuildContext) -> MemoryFiles:
     An agent that wants no notes does not bind it.
     """
     config = ctx.config if isinstance(ctx.config, MemoryFilesConfig) else MemoryFilesConfig()
-    return MemoryFiles(allow_personal=config.allow_personal, inject_context=config.inject_context)
+    return MemoryFiles(
+        allow_personal=config.allow_personal,
+        inject_context=config.inject_context,
+        index_limit=config.index_limit,
+    )

@@ -1,10 +1,38 @@
 .page {
+  --loader-bg: var(--betty-accent-50);
+  --status-cyan: #005f78;
+  --status-cyan-bg: #a2f4fd;
+  --status-blue: #193cb8;
+  --status-blue-bg: #bedbff;
+  --status-lime: #3c6300;
+  --status-lime-bg: #d8f999;
+  --status-purple: #9810fa;
+  --status-purple-bg: #f3e8ff;
+  --status-yellow: #894b00;
+  --status-yellow-bg: #fff085;
+  --status-rose: #a50036;
+  --status-rose-bg: #ffccd3;
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  height: calc(100svh - 4rem);
+  height: calc(100svh - 44px);
   min-width: 0;
-  padding: 1.5rem 1.5rem 1rem;
+}
+
+:global(.dark) .page {
+  --loader-bg: color-mix(in srgb, var(--betty-accent-500) 18%, var(--betty-surface));
+  --status-cyan: #00d3f2;
+  --status-cyan-bg: rgb(5 51 69 / 60%);
+  --status-blue: #8ec5ff;
+  --status-blue-bg: rgb(22 36 86 / 60%);
+  --status-lime: #9ae600;
+  --status-lime-bg: rgb(25 46 3 / 60%);
+  --status-purple: #dab2ff;
+  --status-purple-bg: rgb(89 22 139 / 50%);
+  --status-yellow: #f0b100;
+  --status-yellow-bg: rgb(67 32 4 / 60%);
+  --status-rose: #ff637e;
+  --status-rose-bg: rgb(77 2 24 / 60%);
 }
 
 .header {
@@ -14,7 +42,7 @@
 }
 
 .headerMeta {
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 .frame {
@@ -44,14 +72,14 @@
 }
 
 .matchCount {
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 .legend {
   display: flex;
   flex-wrap: wrap;
   gap: 0.375rem 1rem;
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 .legendItem {
@@ -73,65 +101,65 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--betty-border);
   border-radius: var(--radius-control, 0.75rem);
-  background: var(--color-card);
+  background: var(--betty-surface);
 }
 
 .tour {
   flex: 1;
   width: 100%;
   min-height: 0;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--betty-border);
   border-radius: var(--radius-control, 0.75rem);
-  background: var(--color-card);
+  background: var(--betty-surface);
 }
 
 /* Node tones: each kind gets a semantic status colour pair. */
 .toneTable {
-  --tone-bg: var(--color-muted);
-  --tone-border: var(--color-border);
-  --tone-text: var(--color-foreground);
+  --tone-bg: var(--betty-page);
+  --tone-border: var(--betty-border-strong);
+  --tone-text: var(--betty-text);
 }
 .toneView {
-  --tone-bg: var(--color-dataset-blue);
-  --tone-border: var(--color-dataset-blue-foreground);
-  --tone-text: var(--color-dataset-blue-foreground);
+  --tone-bg: var(--status-cyan-bg);
+  --tone-border: var(--status-cyan);
+  --tone-text: var(--status-cyan);
 }
 .toneLoader {
-  --tone-bg: var(--color-brand-subtle);
-  --tone-border: var(--color-brand);
-  --tone-text: var(--color-brand);
+  --tone-bg: var(--loader-bg);
+  --tone-border: var(--betty-accent-500);
+  --tone-text: var(--betty-focus);
 }
 .toneComponent {
-  --tone-bg: var(--color-card);
-  --tone-border: var(--color-border);
-  --tone-text: var(--color-foreground);
+  --tone-bg: var(--betty-surface);
+  --tone-border: var(--betty-border);
+  --tone-text: var(--betty-text);
 }
 .tone-batch-loader {
-  --tone-bg: var(--color-dataset-blue);
-  --tone-border: var(--color-dataset-blue-foreground);
-  --tone-text: var(--color-dataset-blue-foreground);
+  --tone-bg: var(--status-blue-bg);
+  --tone-border: var(--status-blue);
+  --tone-text: var(--status-blue);
 }
 .tone-intake-agent {
-  --tone-bg: var(--color-dataset-green);
-  --tone-border: var(--color-dataset-green-foreground);
-  --tone-text: var(--color-dataset-green-foreground);
+  --tone-bg: var(--status-lime-bg);
+  --tone-border: var(--status-lime);
+  --tone-text: var(--status-lime);
 }
 .tone-sync-job {
-  --tone-bg: var(--color-dataset-purple);
-  --tone-border: var(--color-dataset-purple-foreground);
-  --tone-text: var(--color-dataset-purple-foreground);
+  --tone-bg: var(--status-purple-bg);
+  --tone-border: var(--status-purple);
+  --tone-text: var(--status-purple);
 }
 .tone-migration {
-  --tone-bg: var(--color-dataset-yellow);
-  --tone-border: var(--color-dataset-yellow-foreground);
-  --tone-text: var(--color-dataset-yellow-foreground);
+  --tone-bg: var(--status-yellow-bg);
+  --tone-border: var(--status-yellow);
+  --tone-text: var(--status-yellow);
 }
 .tone-app-write {
-  --tone-bg: var(--color-dataset-red);
-  --tone-border: var(--color-dataset-red-foreground);
-  --tone-text: var(--color-dataset-red-foreground);
+  --tone-bg: var(--status-rose-bg);
+  --tone-border: var(--status-rose);
+  --tone-text: var(--status-rose);
 }
 
 .box {
@@ -145,7 +173,7 @@
   border-left-width: 4px;
   border-radius: 0.5rem;
   background: var(--tone-bg);
-  color: var(--color-foreground);
+  color: var(--betty-text);
   cursor: pointer;
   transition:
     opacity 160ms ease,
@@ -165,7 +193,7 @@
 
 .boxSub {
   overflow: hidden;
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -174,9 +202,9 @@
   width: 100%;
   height: 100%;
   padding: 0.75rem 0.875rem;
-  border: 1px solid var(--color-brand-line);
+  border: 1px solid var(--betty-accent-300);
   border-radius: 0.875rem;
-  background: var(--color-brand-subtle);
+  background: var(--loader-bg);
   cursor: pointer;
   transition:
     opacity 160ms ease,
@@ -214,32 +242,32 @@
 }
 
 .selected {
-  box-shadow: 0 0 0 3px var(--color-brand);
+  box-shadow: 0 0 0 3px var(--betty-accent-500);
 }
 
 .match {
-  outline: 2px dashed var(--color-brand);
+  outline: 2px dashed var(--betty-accent-500);
   outline-offset: 2px;
 }
 
 .columnTitle {
   display: block;
   width: 232px;
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 .canvas :global(.dfEdge .react-flow__edge-path) {
-  stroke: var(--color-border);
+  stroke: var(--betty-border);
   stroke-opacity: 0.55;
 }
 
 .canvas :global(.dfEdgeDim .react-flow__edge-path) {
-  stroke: var(--color-border);
+  stroke: var(--betty-border);
   stroke-opacity: 0.25;
 }
 
 .canvas :global(.dfEdgeLit .react-flow__edge-path) {
-  stroke: var(--color-brand);
+  stroke: var(--betty-accent-500);
   stroke-width: 2;
 }
 
@@ -252,11 +280,11 @@
 }
 
 .minimap :global(.dfMiniModule) {
-  fill: var(--color-brand-line);
+  fill: var(--betty-accent-300);
 }
 
 .minimap :global(.dfMiniBox) {
-  fill: var(--color-border);
+  fill: var(--betty-border);
 }
 
 /* Details panel */
@@ -270,12 +298,12 @@
   flex-direction: column;
   width: 22rem;
   max-width: calc(100% - 1.5rem);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--betty-border);
   border-radius: 0.875rem;
-  background: var(--color-card);
+  background: var(--betty-surface);
   box-shadow: var(
     --shadow-nav-selected,
-    0 8px 24px color-mix(in srgb, var(--color-foreground) 12%, transparent)
+    0 8px 24px color-mix(in srgb, var(--betty-text) 12%, transparent)
   );
 }
 
@@ -285,11 +313,11 @@
   justify-content: space-between;
   gap: 0.5rem;
   padding: 1rem 1rem 0.75rem;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--betty-border);
 }
 
 .detailsKind {
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 .detailsTitle {
@@ -311,7 +339,7 @@
 }
 
 .fieldLabel {
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 .chips {
@@ -330,7 +358,7 @@
 }
 
 .link {
-  color: var(--color-brand);
+  color: var(--betty-focus);
   overflow-wrap: anywhere;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -345,7 +373,7 @@
 }
 
 .muted {
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -361,8 +389,46 @@
   overflow-x: auto;
 }
 
-.viewTabs {
+.viewTabs.viewTabs {
   align-self: flex-start;
+  width: fit-content;
+  padding: 0.25rem;
+  gap: 0.125rem;
+  background: none;
+  box-shadow: none;
+}
+
+.viewTabs.viewTabs > button {
+  flex: none;
+  min-height: 1.75rem;
+  padding: 0.25rem 0.625rem;
+  border: 0;
+  border-radius: 0.375rem;
+  color: var(--betty-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.viewTabs.viewTabs > button[aria-selected="true"] {
+  color: var(--betty-text);
+}
+
+.viewTabs.viewTabs[data-tab-indicator]::before {
+  top: 0;
+  bottom: auto;
+  height: var(--tab-height);
+  transform: translate(var(--tab-x), var(--tab-y));
+  border: 0;
+  border-radius: 0.375rem;
+  background: var(--betty-surface);
+  box-shadow: 0 1px 2px rgb(10 10 10 / 8%);
+}
+
+.intro {
+  margin: 0;
+  color: var(--betty-text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
 }
 
 .viewTabsScroll:focus-visible {
@@ -372,6 +438,10 @@
 
 /* The zoom controls on a diagram are 26px by default. On touch they grow to the 44px target, like every other button. */
 @media (pointer: coarse) {
+  .viewTabs.viewTabs > button {
+    min-height: 2.75rem;
+  }
+
   .canvas :global(.react-flow__controls-button) {
     min-width: 2.75rem;
     min-height: 2.75rem;
@@ -393,9 +463,9 @@
 }
 
 .technical {
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--betty-border);
   padding-top: 0.75rem;
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 .technical summary {
@@ -415,7 +485,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 .numberInput {
@@ -441,9 +511,9 @@
   flex-shrink: 0;
   padding: 1rem;
   overflow-y: auto;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--betty-border);
   border-radius: 0.875rem;
-  background: var(--color-card);
+  background: var(--betty-surface);
 }
 
 .capacityList,
@@ -468,25 +538,25 @@
 
 .capacityRow[data-load="ok"],
 .loadDot[data-load="ok"] {
-  --load-color: var(--color-dataset-green-foreground);
-  --load-bg: var(--color-dataset-green);
+  --load-color: var(--status-lime);
+  --load-bg: var(--status-lime-bg);
 }
 .capacityRow[data-load="tight"],
 .loadDot[data-load="tight"] {
-  --load-color: var(--color-dataset-yellow-foreground);
-  --load-bg: var(--color-dataset-yellow);
+  --load-color: var(--status-yellow);
+  --load-bg: var(--status-yellow-bg);
 }
 .capacityRow[data-load="over"],
 .loadDot[data-load="over"] {
-  --load-color: var(--color-dataset-red-foreground);
-  --load-bg: var(--color-dataset-red);
+  --load-color: var(--status-rose);
+  --load-bg: var(--status-rose-bg);
 }
 
 .capacityLabel {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  color: var(--color-muted-foreground);
+  color: var(--betty-text-muted);
 }
 
 /* The state in words, at the end of the label line, in the status text colour set by the row's data-load. */
@@ -526,9 +596,9 @@
   flex: 1;
   min-height: 24rem;
   overflow: hidden;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--betty-border);
   border-radius: var(--radius-control, 0.75rem);
-  background: var(--color-card);
+  background: var(--betty-surface);
 }
 
 .tour3dCanvas {
@@ -549,10 +619,10 @@
   left: 0;
   top: 0;
   padding: 0.125rem 0.5rem;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--betty-border);
   border-radius: var(--radius-control, 0.75rem);
-  background: var(--color-card);
-  color: var(--color-muted-foreground);
+  background: var(--betty-surface);
+  color: var(--betty-text-muted);
   white-space: nowrap;
   opacity: 0.72;
   transition:
@@ -564,8 +634,8 @@
 
 .label3dActive {
   opacity: 1;
-  border-color: var(--color-brand);
-  color: var(--color-brand);
+  border-color: var(--betty-accent-500);
+  color: var(--betty-focus);
 }
 
 .tour3dFallback {
@@ -606,7 +676,7 @@
 .tour3dTip {
   padding: 0.375rem 0.625rem;
   border-radius: var(--radius-control, 0.75rem);
-  background: var(--color-muted);
+  background: var(--betty-page);
 }
 
 .tour3dNav {
@@ -622,195 +692,281 @@
   gap: 0.125rem;
 }
 
+/* Guided tour: a stage that lights the part each step talks about, with the step card docked over its foot. */
 .guidedTour {
+  --tour-blue: #3e63dd;
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1rem;
-  width: 100%;
   min-height: 0;
   overflow: auto;
-  padding: clamp(1rem, 3vw, 2rem);
-  border: 1px solid var(--color-border);
+  padding: 0.75rem;
+  border: 1px solid var(--betty-border);
   border-radius: var(--radius-control, 0.75rem);
-  background: var(--color-card);
+  background: #f2f2ef;
 }
 
-.guidedTourHeader {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
+:global(.dark) .guidedTour {
+  background: #0b0b0b;
 }
 
-.guidedTourEyebrow {
-  margin: 0;
-  color: var(--color-brand);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.guidedTourHeading {
-  margin: 0;
-  font-size: clamp(1.35rem, 3vw, 2rem);
-  line-height: 1.2;
-}
-
-.guidedTourSummary,
-.guidedTourStepBody {
-  margin: 0;
-  color: var(--color-muted-foreground);
-}
-
-.guidedTourDisclaimer {
-  margin: 0;
-  padding: 0.65rem 0.8rem;
-  border-radius: 0.65rem;
-  background: var(--color-muted);
-  color: var(--color-muted-foreground);
-  font-size: 0.875rem;
-}
-
-.guidedTourFlow {
+.tourStage {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: none;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: 2rem;
+  min-height: 22rem;
+  margin: 0;
+  padding: 2rem 1.5rem 4.5rem;
+  border: 1px solid var(--betty-text-faint);
+  background: var(--betty-surface);
+  list-style: none;
+}
+
+.tourStation {
+  position: relative;
+  display: grid;
   gap: 0.75rem;
-  margin: 0.2rem 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.guidedTourStage {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-width: 0;
-  min-height: 4.5rem;
-  padding: 0.8rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.85rem;
-  background: var(--color-background);
+.tourStage > li + li .tourStation::before {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 0.5rem);
+  width: 1rem;
+  height: 1px;
+  background: var(--betty-text-faint);
+  content: "";
 }
 
-.guidedTourStage[aria-current="step"] {
-  border-color: var(--color-brand);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 18%, transparent);
+.tourDatabase {
+  padding: 0.75rem;
+  border: 1px dashed var(--betty-text-faint);
+  border-radius: 0.875rem;
 }
 
-.guidedTourStageNumber {
+.tourPart {
   display: grid;
-  flex: 0 0 2rem;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 999px;
-  background: var(--color-muted);
-  color: var(--color-brand);
-  font-weight: 700;
-}
-
-.guidedTourPanel {
-  padding: 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.9rem;
-  background: var(--color-background);
-}
-
-.guidedTourPosition {
-  margin: 0 0 0.25rem;
-  color: var(--color-muted-foreground);
-  font-size: 0.8rem;
-}
-
-.guidedTourStepTitle {
-  margin: 0;
-  font-size: 1.15rem;
+  min-height: 3.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--betty-border);
+  border-radius: 0.625rem;
+  background: var(--betty-page);
+  color: var(--betty-text-muted);
+  font-size: 0.8125rem;
   line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition:
+    border-color 0.3s,
+    box-shadow 0.3s,
+    color 0.3s;
 }
 
-.guidedTourStepBody {
-  margin-top: 0.45rem;
+.tourPart[data-lit] {
+  border-color: var(--tour-blue);
+  background: var(--betty-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tour-blue) 22%, transparent);
+  color: var(--betty-text);
+  font-weight: 600;
 }
 
-.guidedTourNav {
-  display: flex;
-  flex-wrap: wrap;
+.tourDock {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: min(40rem, 100%);
+  margin: -1.625rem auto 2rem;
+}
+
+.tourAsk {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.375rem);
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.65rem;
-}
-
-.guidedTourButton,
-.guidedTourStepButton {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.85rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.7rem;
-  background: var(--color-background);
-  color: var(--color-foreground);
-  font: inherit;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.875rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tour-blue);
+  box-shadow: 0 8px 20px -8px rgb(0 0 0 / 40%);
+  color: #fff;
+  font-size: 0.8125rem;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.guidedTourButton:focus-visible,
-.guidedTourStepButton:focus-visible {
-  outline: 3px solid var(--color-brand);
-  outline-offset: 2px;
+.tourCard {
+  position: relative;
+  overflow: hidden;
+  padding: 1.125rem 1.3125rem 0.75rem;
+  border-radius: 1.0625rem;
+  background: var(--betty-surface);
+  box-shadow:
+    0 0 0 1px var(--betty-border),
+    0 18px 44px -14px rgb(0 0 0 / 28%);
 }
 
-.guidedTourButton:disabled {
-  opacity: 0.48;
+.tourBar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0.1875rem;
+  background: var(--betty-border);
+}
+
+.tourBar > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--tour-blue);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+:global(:root:not([data-motion="reduce"])) .tourBar[data-playing] > span {
+  animation: tour-progress linear forwards;
+}
+
+@keyframes tour-progress {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.tourTitle {
+  margin: 0;
+  color: var(--betty-text);
+  font-size: 1.09375rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.tourBody {
+  margin: 0.5rem 0 0;
+  color: var(--betty-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.tourTip {
+  margin: 0.6875rem 0 0;
+  padding: 0.5rem 0.6875rem;
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--tour-blue) 9%, transparent);
+  color: var(--betty-text-muted);
+  font-size: 0.7875rem;
+  line-height: 1.4;
+}
+
+.tourNav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+}
+
+.tourArrow {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--betty-text-muted);
+  cursor: pointer;
+}
+
+.tourArrow:disabled {
+  opacity: 0.4;
   cursor: default;
 }
 
-.guidedTourSteps {
+.tourPause {
+  position: absolute;
+  right: 0;
+}
+
+.tourDots {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
 }
 
-.guidedTourStepButton[aria-current="step"] {
-  border-color: var(--color-brand);
-  background: var(--color-muted);
-  color: var(--color-brand);
+/* The dot is 8px; the button around it stays big enough to press. */
+.tourDot {
+  display: grid;
+  place-items: center;
+  min-width: 1rem;
+  height: 1.5rem;
+  padding: 0 0.1875rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
 
-.guidedTourNext {
-  border-color: var(--color-brand);
-  background: var(--color-brand);
-  color: var(--color-brand-foreground, #fff);
+.tourDot::before {
+  display: block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 0.25rem;
+  background: #d4d4d6;
+  content: "";
 }
 
-@media (max-width: 38rem) {
-  .guidedTourFlow {
+:global(.dark) .tourDot::before {
+  background: #4a4a4a;
+}
+
+.tourDot[data-done]::before {
+  background: #8a8a8f;
+}
+
+.tourDot[aria-current="step"]::before {
+  width: 1.3125rem;
+  background: var(--tour-blue);
+}
+
+@media (max-width: 896px) {
+  .page {
+    height: calc(100svh - 84px);
+  }
+}
+
+@media (max-width: 48rem) {
+  .tourStage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    min-height: 0;
+    padding: 0.75rem 0.75rem 4.5rem;
+  }
+
+  .tourStage > li + li .tourStation::before {
+    content: none;
+  }
+
+  .tourPart {
+    min-height: 2.5rem;
+    font-size: 0.75rem;
+  }
+
+  .tourStation {
     gap: 0.5rem;
   }
 
-  .guidedTourStage {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.3rem;
-    min-height: 4.3rem;
-    padding: 0.55rem;
-    font-size: 0.82rem;
+  .tourStage > li:has(.tourDatabase) {
+    grid-column: 1 / -1;
   }
 
-  .guidedTourStageNumber {
-    flex-basis: 1.5rem;
-    width: 1.5rem;
-    height: 1.5rem;
-    font-size: 0.78rem;
-  }
-
-  .guidedTourNav {
-    justify-content: center;
-  }
-
-  .guidedTourSteps {
-    order: -1;
-    width: 100%;
-    justify-content: center;
+  .tourDatabase {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0.5rem;
   }
 }

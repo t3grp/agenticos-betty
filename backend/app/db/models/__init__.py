@@ -3,6 +3,7 @@
 # ruff: noqa: I001, RUF022 - Imports structured for Jinja2 template conditionals
 from app.db.models.portability_operation import PortabilityOperation
 from app.db.models.solution_installation import SolutionInstallation
+from app.db.models.marketplace_listing import MarketplaceListing
 from app.db.models.task_board import TaskBoard, TaskLink
 from app.db.models.virtual_table_relation import (
     VirtualTableLinkEvidence,
@@ -18,6 +19,7 @@ from app.db.models.session import Session, SessionRefreshHistory
 from app.db.models.conversation import Conversation, Message, ToolCall
 from app.db.models.accepted_queued_message import AcceptedQueuedMessage
 from app.db.models.conversation_message_pin import ConversationMessagePin
+from app.db.models.conversation_member import ConversationMember
 from app.db.models.conversation_task import ConversationTask, ConversationTurnClaim
 from app.db.models.room_submission import RoomSubmission
 from app.db.models.room_participant import RoomParticipant
@@ -27,10 +29,21 @@ from app.db.models.room_routing import RoomLeadPolicy, RoomRoutingProposal, Room
 from app.db.models.coding_task_change import CodingTaskChange
 from app.db.models.chat_file import ChatFile
 from app.db.models.message_rating import MessageRating
+from app.db.models.message_reaction import MessageReaction
+from app.db.models.room_activity import (
+    RoomCall,
+    RoomMark,
+    RoomPoll,
+    RoomPollVote,
+    RoomScheduledPost,
+)
+from app.db.models.run_outcome import RunOutcomeReport
 from app.db.models.rag_document import RAGDocument
 from app.db.models.rag_document_claim import RAGDocumentClaim
+from app.db.models.rag_document_group import RAGDocumentGroup
 from app.db.models.rag_document_picture import RAGDocumentPicture
 from app.db.models.rag_image_description import RAGImageDescription
+from app.db.models.rag_model_call import RagModelCall
 from app.db.models.sync_log import SyncLog
 from app.db.models.sync_source import SyncSource
 from app.db.models.conversation_favourite import ConversationFavourite
@@ -65,6 +78,7 @@ from app.db.models.whatsapp_personal_cleanup import WhatsAppPersonalCleanup
 from app.db.models.whatsapp_bridge_request import WhatsAppBridgeRequest
 from app.db.models.whatsapp_bridge_owner import WhatsAppBridgeOwner
 from app.db.models.whatsapp_cleanup_operation import WhatsAppCleanupOperation
+from app.db.models.custom_role import CustomRole
 from app.db.models.organization import Invitation, Organization, OrganizationMember
 from app.db.models.audit_log import AppAdminAuditLog
 from app.db.models.audit_checkpoint import AppAdminAuditCheckpoint
@@ -77,8 +91,10 @@ from app.db.models.diagnostics import DiagnosticsIdentity
 from app.db.models.dashboard_layout import DashboardLayout
 from app.db.models.nav_pins import NavPins
 from app.db.models.dashboard_preset import DashboardPreset
+from app.db.models.user_status import UserStatus
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.network_connection import NetworkConnection
+from app.db.models.network_target import NetworkTarget
 from app.db.models.mcp_registry_server import McpRegistryServer
 from app.db.models.mcp_server_check import McpServerCheck
 from app.db.models.agent_embed import AgentEmbed
@@ -168,21 +184,40 @@ from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.secret_request import SecretRequest, SecretRequestStatus
 from app.db.models.context import ContextFile, ContextMode
 from app.db.models.context_proposal import ContextProposal
-from app.db.models.memory import AgentMemoryFile
-from app.db.models.memory_claim import MemoryClaim, MemoryScopeState
+from app.db.models.memory import AgentMemoryFile, MemoryNoteRevision
+from app.db.models.memory_claim import (
+    MemoryClaim,
+    MemoryClaimEvidence,
+    MemoryClaimRevision,
+    MemoryInboxDecision,
+    MemoryInboxRule,
+    MemoryMailEvent,
+    MemoryMailSource,
+    MemoryObject,
+    MemoryObjectBackfill,
+    MemoryObjectMerge,
+    MemoryScopeState,
+    SharedMemoryNote,
+)
 from app.db.models.primary_conversation import PrimaryConversation
 from app.db.models.system_agent_profile import SystemAgentProfile
 from app.db.models.virtual_table import (
     VirtualTable,
+    VirtualTableCounter,
     VirtualTableMedia,
     VirtualTableOutbox,
     VirtualTableReceipt,
     VirtualTableRecord,
+    VirtualTableRecordFile,
     VirtualTableRecordHistory,
     VirtualTableSchemaVersion,
 )
+from app.db.models.table_column_fill import TableColumnFill, TableFillAttempt
+from app.db.models.table_import import TableImport
+from app.db.models.record_comment import RecordComment, RecordCommentAnswer
 from app.db.models.table_view import TableView
 from app.db.models.skill import Skill, SkillResource
+from app.db.models.skill_github import SkillGitHubSource
 from app.db.models.skill_usage import RunSkillUse
 from app.db.models.skill_improvement import SkillImprovementIteration, SkillImprovementRun
 from app.db.models.skill_check import SkillCheck, SkillCheckAgent
@@ -206,12 +241,13 @@ from app.db.models.apns_device import ApnsDevice
 from app.db.models.announcement import Announcement
 from app.db.models.api_key import ApiKey
 from app.db.models.organization_assistant import OrganizationAssistant
-from app.db.models.channel_prompt import ChannelPrompt
+from app.db.models.channel_prompt import ChannelPrompt, FeishuCardEvent, FeishuCardReceipt
 from app.db.models.external_agent import ExternalAgent
 from app.db.models.project import Project
 from app.db.models.project_filesystem import ProjectFilesystemBinding, ProjectFilesystemLease
 from app.db.models.suggestion import RoutineFindingRevision, Suggestion
 from app.db.models.watch import Watch
+from app.db.models.overview import OverviewGroup, OverviewPlacement, OverviewProfile
 from app.db.models.whatsapp_customer import WhatsAppCustomer, WhatsAppHeldRun
 from app.db.models.teams_conversation import TeamsConversation
 from app.db.models.oauth import (
@@ -220,6 +256,12 @@ from app.db.models.oauth import (
     OAuthClient,
     OAuthGrant,
     OAuthRefreshToken,
+)
+from app.db.models.artifact_workspace import (
+    ArtifactComment,
+    ArtifactFile,
+    ArtifactPresence,
+    ArtifactRevision,
 )
 from app.db.models.artifact import (
     Artifact,
@@ -270,6 +312,13 @@ from app.db.models.workflow_exposure import (
     WorkflowWebhookDelivery,
 )
 from app.db.models.workflow_approval import WorkflowApproval, WorkflowApprovalStatus
+from app.db.models.betty_phase3_artifact import (
+    BettyPhase3Artifact,
+    BettyPhase3ArtifactState,
+    BettyPhase3AuditEntry,
+    BettyPhase3Decision,
+    BettyPhase3SignoffDecision,
+)
 from app.db.models.workflow_eval import WorkflowEvalRun, WorkflowStepEval
 from app.db.models.failure_learning import (
     AgentEvalCase,
@@ -297,6 +346,7 @@ from app.db.models.content_report import ContentReport, MemberBlock
 __all__ = [
     "ContentReport",
     "MemberBlock",
+    "CustomRole",
     "ConversationEnvironment",
     "ConversationEnvironmentDriver",
     "ProjectResource",
@@ -308,6 +358,7 @@ __all__ = [
     "PersonalContextCache",
     "SolutionInstallation",
     "PortabilityOperation",
+    "MarketplaceListing",
     "TaskBoard",
     "TaskLink",
     "PhoneCall",
@@ -334,10 +385,15 @@ __all__ = [
     "PersonalModelGeneration",
     "OrganizationAssistant",
     "ChannelPrompt",
+    "FeishuCardEvent",
+    "FeishuCardReceipt",
     "ExternalAgent",
     "RoutineFindingRevision",
     "Suggestion",
     "Watch",
+    "OverviewGroup",
+    "OverviewPlacement",
+    "OverviewProfile",
     "WhatsAppCustomer",
     "WhatsAppHeldRun",
     "TeamsConversation",
@@ -352,6 +408,10 @@ __all__ = [
     "ArtifactMediaType",
     "ArtifactShareRequest",
     "ChannelBindingRequest",
+    "ArtifactComment",
+    "ArtifactPresence",
+    "ArtifactFile",
+    "ArtifactRevision",
     "ArtifactVersion",
     "CaseGeneration",
     "CaseKeyDraft",
@@ -373,6 +433,7 @@ __all__ = [
     "Conversation",
     "AcceptedQueuedMessage",
     "ConversationMessagePin",
+    "ConversationMember",
     "CodingTaskChange",
     "ConversationTask",
     "ConversationTurnClaim",
@@ -389,10 +450,14 @@ __all__ = [
     "ToolCall",
     "ChatFile",
     "MessageRating",
+    "MessageReaction",
+    "RunOutcomeReport",
     "RAGDocument",
     "RAGDocumentClaim",
+    "RAGDocumentGroup",
     "RAGDocumentPicture",
     "RAGImageDescription",
+    "RagModelCall",
     "SyncLog",
     "SyncSource",
     "AgentPin",
@@ -423,8 +488,10 @@ __all__ = [
     "DashboardLayout",
     "NavPins",
     "DashboardPreset",
+    "UserStatus",
     "McpConnection",
     "NetworkConnection",
+    "NetworkTarget",
     "McpRegistryServer",
     "McpServerCheck",
     "AgentEmbed",
@@ -515,11 +582,24 @@ __all__ = [
     "ContextMode",
     "AgentMemoryFile",
     "MemoryClaim",
+    "MemoryClaimEvidence",
+    "MemoryClaimRevision",
+    "MemoryInboxDecision",
+    "MemoryInboxRule",
+    "MemoryMailEvent",
+    "MemoryMailSource",
+    "MemoryNoteRevision",
+    "MemoryObject",
+    "MemoryObjectBackfill",
+    "MemoryObjectMerge",
+    "SharedMemoryNote",
     "MemoryScopeState",
     "PrimaryConversation",
     "SystemAgentProfile",
     "VirtualTable",
+    "VirtualTableCounter",
     "VirtualTableMedia",
+    "VirtualTableRecordFile",
     "VirtualTableOutbox",
     "VirtualTableReceipt",
     "VirtualTableRecord",
@@ -528,6 +608,11 @@ __all__ = [
     "VirtualTableLinkEvidence",
     "VirtualTableRecordHistory",
     "VirtualTableSchemaVersion",
+    "TableColumnFill",
+    "TableFillAttempt",
+    "TableImport",
+    "RecordComment",
+    "RecordCommentAnswer",
     "TableView",
     "RunSkillUse",
     "Skill",
@@ -539,11 +624,17 @@ __all__ = [
     "SkillCheck",
     "SkillCheckAgent",
     "SkillMerge",
+    "SkillGitHubSource",
     "SkillVersion",
     "SkillVersionSource",
     "SkillFork",
     "SkillFile",
     "ResourceGrant",
+    "RoomCall",
+    "RoomMark",
+    "RoomPoll",
+    "RoomPollVote",
+    "RoomScheduledPost",
     "GrantLevel",
     "Group",
     "GroupMember",
@@ -594,6 +685,11 @@ __all__ = [
     "AgentFailureLedger",
     "AgentInstructionProposal",
     "WorkflowApprovalStatus",
+    "BettyPhase3Artifact",
+    "BettyPhase3ArtifactState",
+    "BettyPhase3AuditEntry",
+    "BettyPhase3Decision",
+    "BettyPhase3SignoffDecision",
     "WorkflowFile",
     "AppTask",
     "AppTaskEvent",

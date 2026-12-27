@@ -108,3 +108,26 @@ async def read_payload(
         now=now,
     )
     return rows[0]
+
+
+async def read_latest_payload(
+    db: AsyncSession, *, organization_id: uuid.UUID, now: datetime
+) -> dict[str, Any]:
+    """The newest unexpired staged payload in the organization, for a scheduled tick.
+
+    Fail-closed: when the producer staged nothing fresh for this tick there is no
+    fallback to an older or expired payload - the run fails and nothing is written.
+    The batch is not consumed: a run that fails before the pointer moves may be
+    retried against the same payload while it is unexpired, and a payload whose
+    revision is already active is refused at promote, never re-ingested.
+    """
+    batch = await bee_stage_repo.latest(
+        db,
+        organization_id=organization_id,
+        revision=PAYLOAD_REVISION,
+        table_name=PAYLOAD_TABLE,
+        now=now,
+    )
+    if batch is None:
+        raise StageRefError("BEE_SOURCE_NOT_STAGED")
+    return batch.rows[0]
