@@ -1,5 +1,5 @@
 ---
-source_sha: "77718165767e"
+source_sha: "bd1a0be5e3c3"
 ---
 
 # Das Deployment selbst { #the-deployment-itself }
@@ -21,7 +21,7 @@ kein Rebuild.
     Es ist dieselbe Autorität, die Nutzer und Tenants bereits über die gesamte
     Installation hinweg verwaltet.
 
-Die Konsole gliedert die Einstellungen in Identität, Zugang und Konten, Mitteilungen und Wartungsmodus, Dienste und Kosten sowie Updates und Diagnose. Jeder Abschnitt hat eine teilbare URL mit `?section=`. Beim Wechsel über einen Abschnittslink bleiben ungespeicherte Änderungen erhalten. Solange etwas ungespeichert ist, bietet eine Speicherleiste am Fuß der Einstellungsspalte **Save**, das die bearbeiteten Felder aller Abschnitte übernimmt, und **Discard**, das deren gespeicherte Werte wiederherstellt. Bilduploads und Zugangsdaten für mobile Push-Benachrichtigungen werden weiterhin separat gespeichert; Mitteilungen und Wartungsmodus sind getrennte Karten.
+Die Konsole gliedert die Einstellungen in Identität, Zugang und Konten, Dateilimits, Mitteilungen und Wartungsmodus, Dienste und Kosten sowie Updates und Diagnose. Jeder Abschnitt hat eine teilbare URL mit `?section=`. Beim Wechsel über einen Abschnittslink bleiben ungespeicherte Änderungen erhalten. Solange etwas ungespeichert ist, bietet eine Speicherleiste am Fuß der Einstellungsspalte **Save**, das die bearbeiteten Felder aller Abschnitte übernimmt, und **Discard**, das deren gespeicherte Werte wiederherstellt. Bilduploads und Zugangsdaten für mobile Push-Benachrichtigungen werden weiterhin separat gespeichert; Mitteilungen und Wartungsmodus sind getrennte Karten.
 
 Dienste und Kosten enthält auch manuelle Wechselkurse und die Standard-Währungspräferenz der Organisation. Kurse bedeuten Währungseinheiten pro USD; USD bleibt genau 1. Das Löschen der Überschreibung stellt `DEFAULT_ORG_CURRENCY` und `CURRENCY_RATES` wieder her. Gespeicherte Preise und bestehende USD-Limits werden nicht umgedeutet.
 
@@ -206,7 +206,7 @@ Eine vorhandene Sitzung ohne bestätigte MFA kann den Authenticator einrichten. 
 
 Die Benutzerliste der Installation und die Mitgliederliste für Organisationsadministratoren zeigen den lokalen Authenticator und eine frühere OIDC-MFA-Bestätigung. Das OIDC-Abzeichen enthält die letzte Bestätigung. Für die Zugriffskontrolle zählt die aktuelle Sitzung.
 
-Das Einrichtungsgespräch des Administrators und der Start eines Mitglieds fragen nicht nach einem Authenticator; stattdessen bietet die Liste **Finish setup** im Dashboard **Require two-step verification** an. Die Einrichtungsphasen für Deployment und Organisation behalten ihre Richtlinienschritte: Installationsadministratoren legen die Vorgabe im Schritt für den Zugang fest, Organisationsadministratoren in den Arbeitsbereichseinstellungen. Beide können dort ihren Authenticator einrichten, bevor sie die Vorgabe ändern.
+Das Einrichtungsgespräch des Administrators und der Start eines Mitglieds fragen nicht nach einem Authenticator; stattdessen bietet die Liste **Einrichtung abschließen** (Finish setup) im Dashboard **Zwei-Schritt-Verifizierung verlangen** (Require two-step verification) an. Die Einrichtungsphasen für Deployment und Organisation behalten ihre Richtlinienschritte: Installationsadministratoren legen die Vorgabe im Schritt für den Zugang fest, Organisationsadministratoren in den Arbeitsbereichseinstellungen. Beide können dort ihren Authenticator einrichten, bevor sie die Vorgabe ändern.
 
 ## Wer sich registrieren darf { #who-may-register }
 
@@ -229,8 +229,7 @@ eigenen Satz der Richtlinie, denselben, den das Registrierungsformular zeigt.
 Das Einrichtungsgespräch des Anwendungsadministrators ändert `open` in
 `invite_only`, wenn sich seine letzte Runde öffnet, solange die Deployment-Phase
 noch nicht abgeschlossen ist, damit ein so eingerichtetes Deployment nicht
-standardmäßig Fremde aufnimmt. **Decide who can join** in der Liste **Finish
-setup** im Dashboard führt zu **Admin → Deployment → Zugang und Konten**, wo sich
+standardmäßig Fremde aufnimmt. **Decide who can join** in der Liste **Einrichtung abschließen** im Dashboard führt zu **Admin → Deployment → Zugang und Konten**, wo sich
 der Modus zurückstellen lässt. Ein Deployment, dessen Administrator die
 Deployment-Phase schon vorher abgeschlossen hat, behält seinen Modus.
 
@@ -662,25 +661,24 @@ Angriffsfläche für Injection.
     `agenticos cmd create-app-admin <email>` aus einer Shell — die E-Mail-Adresse
     ist ein Pflichtargument.
 
-`is_active` wird beim nächsten Request durchgesetzt und `is_app_admin` ist das,
-was die Admin-Seiten lesen, ein App-Admin, der unter `/admin/users` auf **seiner
-eigenen** Zeile handelt, könnte sich also selbst abmelden, `/admin` verlieren
-oder das Konto löschen. `UserService.admin_update` und `admin_delete` lehnen die
-Selbstsperrung und die Selbstlöschung ab, und die Schublade bietet auf Ihrer
-eigenen Zeile weder Suspend noch Demote noch Impersonate an (Delete bleibt,
-sichtbar und abgelehnt, denn „warum kann ich mich nicht selbst löschen" hat eine
-Antwort, die es wert ist, gezeigt zu werden). Die API lehnt es auch ab, als man
-selbst zu handeln — niemand, der als niemand handelt, ist keine Impersonation.
+In Ihrer eigenen Zeile unter `/admin/users` sind die Aktionen zum Sperren
+und zum Annehmen der Identität ausgeblendet. Die API lehnt beide Aktionen ab
+und erklärt, warum Sie Ihr eigenes Konto nicht löschen können.
 
-Das Deployment kann über die API überhaupt nicht ohne App-Admin zurückbleiben:
-das eine globale Privileg wird nur per CLI vergeben
-(`agenticos cmd create-app-admin`) und es gibt keinen Request, der es entfernt,
-die Menge der App-Admins schrumpft also nur durch Löschung — und den *letzten* zu
-löschen heißt, sich selbst zu löschen, was abgelehnt wird. Einen Admin zu
-entfernen, der tatsächlich geht, ist die Handlung eines anderen Admins, was
-zugleich den Audit-Trail lesbar hält. Die Wiederherstellung, falls sie je
-gebraucht wird, ist weiterhin `create-app-admin` aus einer Shell auf dem
-Deployment.
+Öffnen Sie die **Kontoaktionen** eines anderen Kontos und wählen Sie
+**Deployment-Adminrechte vergeben** oder **Deployment-Adminrechte entziehen**.
+Prüfen Sie die E-Mail-Adresse. Bestätigen Sie jede Änderung mit Ihrem eigenen
+Passwort und bei aktivierter Zwei-Faktor-Anmeldung mit einem neuen Authenticator-
+oder Wiederherstellungscode. Die Änderung beendet die Sitzungen des Zielkontos
+und wird protokolliert. Eigene Rechte lassen sich nicht ändern und gesperrte
+Konten können keine neuen Adminrechte erhalten.
+
+Die Konsole verlangt eine persönliche Sitzung und lokale Passwortanmeldung.
+Bei verpflichtender MFA reicht die Anmeldung beim Identitätsanbieter allein nicht aus.
+Falls Sie die Änderung nicht lokal bestätigen können, verwenden Sie auf dem Server
+`agenticos cmd create-app-admin EMAIL` und zum Entziehen zusätzlich `--revoke`.
+Stellen Sie vorher sicher, dass ein anderer aktiver Administrator sich anmelden kann.
+Die Konsole sperrt die Admin-Gruppe und prüft die Berechtigung erneut.
 
 Dieses Argument handelt von der *Menge*, und eine Zeit lang handelte der Code von
 einer Zeile.
@@ -814,6 +812,8 @@ Seite. Er ist die einzige Person, die das Fenster beenden kann, und ein
 Wartungsmodus, der auch den Schalter verbirgt, ist ein Ausfall.
 
 ## Wie viel ein Konto belegen darf { #how-much-one-account-may-take-up }
+
+Unter **Bereitstellung → Dateilimits** (`/admin/settings?section=files`) legen Sie für reguläre Dateien 1 bis 100 MiB fest. Projekte, Chats und Wissensdatenbanken erhalten jeweils `3072` MiB (3 GiB) als Vorgabe. Ein Chat übernimmt die Projekteinstellung, bis Sie die Verknüpfung lösen. Jede Ressource hat einen eigenen Zähler. `0` hebt das Gesamtlimit auf. Ein leeres Feld stellt die Vorgabe wieder her. Im Dateimodus gilt zusätzlich ein Standardlimit von 160 MiB für die kodierten Daten in der Datenbank. Freier Speicher, Anbieterlimits und Schreibvorgänge über Befehle hängen vom Host ab.
 
 Zwei Obergrenzen, beide auf derselben Zeile und beide **standardmäßig null — und
 null heißt keine Grenze statt „nicht konfiguriert"**. Ein selbst gehostetes
@@ -963,7 +963,7 @@ es behoben ist, was der Zeitpunkt ist, an dem das Modul verschwindet.
 
 ## Hintergrund-Jobs { #background-jobs }
 
-**Admin → Background jobs** (`/admin/background-jobs`) ist die Queue, wie der
+**Admin → System → Background jobs** (`/admin/system#jobs`) ist die Queue, wie der
 Eigentümer des Deployments sie sieht, und nur ein App-Admin kann sie öffnen: Die
 Queue gehört dem Deployment, der Eigentümer einer Organisation wird also
 abgewiesen. Der Kopf zählt die Jobs in jedem Zustand, nennt jede pausierte Art
@@ -971,9 +971,9 @@ und den Grund, listet die lebenden Worker und den nächsten Termin jedes
 Zeitplans. Darunter stehen die Jobs, neueste zuerst, gefiltert nach Zustand und
 Pool, jeder mit seinen Versuchen und dem Fehler, mit dem er zuletzt endete.
 
-Unter den Zählern zeigt **Activity** als Diagramm, was in den letzten 24
+Unter den Zählern zeigt **Aktivität** (Activity) als Diagramm, was in den letzten 24
 Stunden oder 7 Tagen beendet wurde, gestapelt danach, wie es endete, daneben
-die längste Wartezeit eines jetzt fälligen Jobs. **By kind** nennt für jede
+die längste Wartezeit eines jetzt fälligen Jobs. **Nach Art** (By kind) nennt für jede
 Art die Menge, die Toten, die Laufzeit im Median und im 95. Perzentil und wie
 lange ihre Jobs auf einen Worker warteten: Eine wachsende Wartezeit sagt, dass
 einem Pool Worker fehlen. Das Dashboard des Deployments zeigt denselben Tag als
@@ -981,12 +981,12 @@ Karte.
 
 Drei Aktionen, jede mit dem Handelnden auditiert:
 
-- **Retry** gibt einem toten Job eine neue Reihe von Versuchen. Ein toter
+- **Wiederholen** (Retry) gibt einem toten Job eine neue Reihe von Versuchen. Ein toter
   Dokument-Ingest wird abgelehnt: seine Parse-Kopie ist mit ihm gegangen, also
   wiederholen Sie das Dokument aus seiner Wissensbasis, die die gespeicherte Datei
   erneut parst.
-- **Cancel** zieht einen Job zurück, den noch niemand begonnen hat.
-- **Resume** lässt die Worker eine pausierte Art wieder abholen.
+- **Abbrechen** (Cancel) zieht einen Job zurück, den noch niemand begonnen hat.
+- **Fortsetzen** (Resume) lässt die Worker eine pausierte Art wieder abholen.
 
 Eine Art pausiert der Schutzschalter des Workers: Ihre Jobs haben ihren Worker
 `WORKER_BREAKER_DEATHS`-mal in Folge umgebracht, meist ein Dokument, dessen

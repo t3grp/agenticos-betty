@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -6,7 +6,7 @@ import {
   INTERNAL_ALL_COUNTRY_PANELS,
   INTERNAL_PANELS,
 } from "@/lib/betty/internal";
-import { GATED_ISSUE_URL, type AggregateRow } from "@/lib/betty/native-aggregate";
+import type { AggregateRow } from "@/lib/betty/native-aggregate";
 
 import { BettyInternal } from "./betty-internal";
 
@@ -15,7 +15,10 @@ const hook = vi.hoisted(() => vi.fn());
 
 vi.mock("@/hooks/use-betty-internal", () => ({ useBettyInternal: hook }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+  useFormatter: () => ({ dateTime: (date: Date) => `date:${date.toISOString()}` }),
+}));
 
 const rows: AggregateRow[] = [
   {
@@ -36,7 +39,7 @@ it("holds the view when the sector filter is set", () => {
   state.scope = "country=SG&sector=mnc";
   hook.mockReturnValue({ isPending: false, isError: false, data: buildInternalData(rows) });
   render(<BettyInternal />);
-  expect(screen.getByRole("status").textContent).toBe("scopeUnavailable");
+  expect(screen.getByRole("status")).toHaveTextContent("notAvailablescopeUnavailable");
 });
 
 it("reads nothing for a country the source controls do not cover", () => {
@@ -44,26 +47,29 @@ it("reads nothing for a country the source controls do not cover", () => {
   hook.mockReturnValue({ isPending: true, isError: false, data: undefined });
   render(<BettyInternal />);
   expect(hook).toHaveBeenCalledWith(false);
-  expect(screen.getByRole("status").textContent).toBe("unsupported");
+  expect(screen.getByRole("status")).toHaveTextContent("notAvailableunsupported");
 });
 
 it("shows the loading state while the aggregate is pending", () => {
   hook.mockReturnValue({ isPending: true, isError: false, data: undefined });
   render(<BettyInternal />);
   expect(hook).toHaveBeenCalledWith(true);
-  expect(screen.getByRole("status").textContent).toBe("loading");
+  expect(screen.getByRole("status", { name: "loading" })).toBeInTheDocument();
 });
 
-it("shows an alert when the aggregate cannot be read", () => {
-  hook.mockReturnValue({ isPending: false, isError: true, data: undefined });
+it("offers a retry when the aggregate cannot be read", () => {
+  const refetch = vi.fn();
+  hook.mockReturnValue({ isPending: false, isError: true, data: undefined, refetch });
   render(<BettyInternal />);
-  expect(screen.getByRole("alert").textContent).toBe("loadError");
+  expect(screen.getByRole("alert")).toHaveTextContent("loadError");
+  fireEvent.click(screen.getByRole("button", { name: "retry" }));
+  expect(refetch).toHaveBeenCalledOnce();
 });
 
 it("shows the unavailable state, not an alert, when the aggregate table is not imported", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: null });
   render(<BettyInternal />);
-  expect(screen.getByRole("status").textContent).toBe("unavailable");
+  expect(screen.getByRole("status")).toHaveTextContent("notAvailableunavailable");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -74,7 +80,7 @@ it("renders every source panel in order, and an aggregate table where one exists
   const headings = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
   expect(headings).toEqual(
     INTERNAL_PANELS.map(
-      (panel) => `panels.${panel.id}${allCountries.includes(panel.id) ? "scope.allCountries" : ""}`,
+      (id) => `panels.${id}${allCountries.includes(id) ? "scope.allCountries" : ""}`,
     ),
   );
   const cards = screen.getByRole("table", { name: "panels.cards.summary" });
@@ -82,15 +88,14 @@ it("renders every source panel in order, and an aggregate table where one exists
   expect(within(cards).getByText("8")).toBeTruthy();
 });
 
-it("links the gated row-level panels to #100", () => {
+it("holds the three record lists as planned, with no issue link", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: buildInternalData(rows) });
   render(<BettyInternal />);
-  const links = screen.getAllByRole("link", { name: "gated.link" });
-  expect(links).toHaveLength(3);
-  expect(links.every((link) => link.getAttribute("href") === GATED_ISSUE_URL)).toBe(true);
+  expect(screen.getAllByText("held.title")).toHaveLength(3);
+  expect(screen.queryByRole("link")).toBeNull();
   for (const id of ["cards.rows", "evidence.links", "requirements.skills"]) {
     const panel = screen.getByRole("heading", { name: `panels.${id}` }).closest("article");
-    expect(within(panel as HTMLElement).getByRole("link", { name: "gated.link" })).toBeTruthy();
+    expect(within(panel as HTMLElement).getByText("held.note")).toBeInTheDocument();
   }
 });
 
@@ -117,12 +122,12 @@ it("renders the agent questions from the top insight, with the source's fallback
   ]);
   hook.mockReturnValue({ isPending: false, isError: false, data });
   render(<BettyInternal />);
-  expect(screen.getByText("questions.strongestSignal.prompt")).toBeInTheDocument();
+  expect(screen.getByText("strongestSignal.prompt")).toBeInTheDocument();
   expect(screen.getByText("Hiring is outpacing training")).toBeInTheDocument();
   expect(screen.getByText("Fund the training pipeline")).toBeInTheDocument();
-  expect(screen.getByText("questions.emergingCapability.fallback")).toBeInTheDocument();
+  expect(screen.getByText("emergingCapability.fallback")).toBeInTheDocument();
   expect(screen.getByText("why/atp_hc_fact")).toBeInTheDocument();
-  expect(screen.getByText("questions.strongestSignal.source")).toBeInTheDocument();
+  expect(screen.getByText("strongestSignal.source")).toBeInTheDocument();
 });
 
 it("renders the provenance summary, withholding the file total while a count is withheld", () => {
@@ -173,9 +178,13 @@ it("renders the provenance summary, withholding the file total while a count is 
   });
   render(<BettyInternal />);
   // The same label is also the freshness table's column header; the summary is the <dt>.
-  const summary = screen.getByText("columns.latestSnapshot", { selector: "dt" }).closest("dl");
+  const summary = screen.getByText("latestSnapshot", { selector: "dt" }).closest("dl");
   expect(within(summary as HTMLElement).getByText("2")).toBeInTheDocument();
-  expect(within(summary as HTMLElement).getByText("2026-11-01")).toBeInTheDocument();
-  expect(within(summary as HTMLElement).getByText("2026-11-02T09:00:00Z")).toBeInTheDocument();
+  expect(
+    within(summary as HTMLElement).getByText("date:2026-11-01T00:00:00.000Z"),
+  ).toBeInTheDocument();
+  expect(
+    within(summary as HTMLElement).getByText("date:2026-11-02T09:00:00.000Z"),
+  ).toBeInTheDocument();
   expect(within(summary as HTMLElement).getByText("withheld")).toBeInTheDocument();
 });

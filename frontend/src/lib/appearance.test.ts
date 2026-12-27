@@ -5,6 +5,8 @@ import {
   DESKTOP_SETUP_ATTRIBUTE,
   isLook,
   LOOK_ATTRIBUTE,
+  PALETTE_ATTRIBUTE,
+  PALETTES,
   SHELL_ATTRIBUTE,
   SHELL_WINDOW_ATTRIBUTE,
   THEME_STORAGE_KEY,
@@ -30,10 +32,13 @@ afterEach(() => {
   root().removeAttribute(DESKTOP_SETUP_ATTRIBUTE);
   delete window.__AGENTICOS_SHELL__;
   delete window.AgenticOSInsets;
+  root().classList.remove("light", "dark");
+  root().style.removeProperty("color-scheme");
   root().style.removeProperty("--shell-inset-top");
   root().style.removeProperty("--shell-inset-bottom");
   for (const attribute of [
     LOOK_ATTRIBUTE,
+    PALETTE_ATTRIBUTE,
     SHELL_ATTRIBUTE,
     SHELL_WINDOW_ATTRIBUTE,
     VIBRANCY_ATTRIBUTE,
@@ -52,6 +57,40 @@ describe("isLook", () => {
 });
 
 describe("the appearance bootstrap", () => {
+  it.each([...PALETTES, "default", "iris", "clay", "mono", "jade", "cobalt", "obsolete", null, 2])(
+    "restores only a known palette before paint (%s)",
+    (palette) => {
+      localStorage.setItem(
+        THEME_STORAGE_KEY,
+        JSON.stringify({ state: { shade: palette, look: "glass" } }),
+      );
+      boot();
+      expect(root().getAttribute(PALETTE_ATTRIBUTE)).toBe(
+        palette === "classic" ? null : PALETTES.some((name) => palette === name) ? palette : "soft",
+      );
+      expect(root().getAttribute(LOOK_ATTRIBUTE)).toBe("glass");
+    },
+  );
+
+  it.each(["default", "soft", "deep", "contrast", "clay"])(
+    "starts former %s users in Soft before hydration",
+    (palette) => {
+      localStorage.setItem(
+        THEME_STORAGE_KEY,
+        JSON.stringify({ state: { palette, look: "paper", theme: "dark" }, version: 0 }),
+      );
+      boot();
+      expect(root()).toHaveAttribute(PALETTE_ATTRIBUTE, "soft");
+      expect(root()).toHaveAttribute(LOOK_ATTRIBUTE, "paper");
+    },
+  );
+
+  it("paints Soft on the first visit without writing a preference", () => {
+    boot();
+    expect(root()).toHaveAttribute(PALETTE_ATTRIBUTE, "soft");
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+  });
+
   it("puts the stored look on <html> before the theme provider runs", () => {
     localStorage.setItem(
       THEME_STORAGE_KEY,
@@ -59,6 +98,26 @@ describe("the appearance bootstrap", () => {
     );
     boot();
     expect(root().getAttribute(LOOK_ATTRIBUTE)).toBe("midnight");
+  });
+
+  it("puts the saved theme class and color-scheme on <html> before first paint", () => {
+    localStorage.setItem(
+      THEME_STORAGE_KEY,
+      JSON.stringify({ state: { theme: "dark", look: "standard" } }),
+    );
+    boot();
+    expect(root()).toHaveClass("dark");
+    expect(root()).not.toHaveClass("light");
+    expect(root().style.colorScheme).toBe("dark");
+
+    localStorage.setItem(
+      THEME_STORAGE_KEY,
+      JSON.stringify({ state: { theme: "light", look: "standard" } }),
+    );
+    boot();
+    expect(root()).toHaveClass("light");
+    expect(root()).not.toHaveClass("dark");
+    expect(root().style.colorScheme).toBe("light");
   });
 
   it("leaves the standard look, an unknown one and an empty store as no attribute", () => {
@@ -72,6 +131,7 @@ describe("the appearance bootstrap", () => {
   it("survives a store that does not parse", () => {
     localStorage.setItem(THEME_STORAGE_KEY, "{not json");
     expect(boot).not.toThrow();
+    expect(root()).toHaveAttribute(PALETTE_ATTRIBUTE, "soft");
     expect(root().hasAttribute(LOOK_ATTRIBUTE)).toBe(false);
   });
 
@@ -117,6 +177,8 @@ describe("the appearance bootstrap", () => {
     expect(root().style.getPropertyValue("--shell-inset-top")).toBe("42px");
     expect(root().style.getPropertyValue("--shell-inset-bottom")).toBe("24px");
 
+    root().classList.remove("light", "dark");
+    root().style.removeProperty("color-scheme");
     root().style.removeProperty("--shell-inset-top");
     window.AgenticOSInsets = { top: () => 0, bottom: () => 0 };
     boot();

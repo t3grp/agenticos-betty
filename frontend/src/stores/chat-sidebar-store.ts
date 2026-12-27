@@ -1,5 +1,6 @@
 "use client";
 
+import { z } from "zod";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -97,9 +98,27 @@ export const useChatListModeStore = create<ChatListModeState>()(
   ),
 );
 
+export const ROOM_ORDERS = ["name", "unread", "mentions", "reverse"] as const;
+export const POSITIONS = ["above", "below", "hidden"] as const;
+export const ROOM_FILTERS = ["all", "open", "private"] as const;
+const layoutSchema = z.object({
+  agents: z.enum(POSITIONS).optional(),
+  shared: z.boolean().optional(),
+  days: z.boolean().optional(),
+  roomOrder: z.enum(ROOM_ORDERS).optional(),
+  roomFilter: z.enum(ROOM_FILTERS).optional(),
+});
+export type ChatListLayout = z.infer<typeof layoutSchema>;
+
+export function readChatLayout(saved: unknown): ChatListLayout {
+  return layoutSchema.safeParse(saved).data ?? {};
+}
+
 interface ChatListPreferences {
+  layoutByUser: Record<string, ChatListLayout>;
+  setLayout: (userId: string, layout: ChatListLayout | null) => void;
   groupedByUser: Record<string, boolean>;
-  /** Who opened the conversation list by hand; everybody else gets the rail. */
+  /** Who folded the conversation list to its rail (false) or opened it again (true). */
   expandedByUser: Record<string, boolean>;
   setGrouped: (userId: string, grouped: boolean) => void;
   setExpanded: (userId: string, expanded: boolean) => void;
@@ -108,13 +127,21 @@ interface ChatListPreferences {
 /**
  * Account-scoped, so sharing a browser never carries another person's list choice.
  *
- * The list starts folded to its rail: the conversation is what a person came
- * for, and somebody with no chats yet opened /chat onto an empty column. Opening
- * it is remembered until they fold it again.
+ * The list starts open, as the console's own sidebar folds already and the
+ * conversations are how a person finds their way back to one. Folding it to its
+ * rail is remembered until they open it again.
  */
 export const useChatListPreferencesStore = create<ChatListPreferences>()(
   persist(
     (set) => ({
+      layoutByUser: {},
+      setLayout: (userId, layout) =>
+        set((state) => {
+          const layoutByUser = { ...state.layoutByUser };
+          if (layout) layoutByUser[userId] = layout;
+          else delete layoutByUser[userId];
+          return { layoutByUser };
+        }),
       groupedByUser: {},
       expandedByUser: {},
       setGrouped: (userId, grouped) =>
@@ -129,6 +156,7 @@ export const useChatListPreferencesStore = create<ChatListPreferences>()(
     {
       name: "chat-list-preferences",
       partialize: (state) => ({
+        layoutByUser: state.layoutByUser,
         groupedByUser: state.groupedByUser,
         expandedByUser: state.expandedByUser,
       }),

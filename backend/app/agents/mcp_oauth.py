@@ -63,6 +63,10 @@ from mcp.shared.auth import (
 from pydantic import AnyUrl, BaseModel, ValidationError
 
 from app.agents.mcp import CONNECT_TIMEOUT_SECS
+from app.core.business_central_credential import (
+    BusinessCentralCredential,
+    BusinessCentralSettings,
+)
 from app.core.config import settings
 from app.core.mail_credential import ImapCredential
 from app.core.odoo_credential import OdooCredential
@@ -288,6 +292,8 @@ class McpOAuthPayload(BaseModel):
     browser_nonce_digest: str | None = None
     integration_mail: ImapCredential | None = None
     integration_odoo: OdooCredential | None = None
+    integration_business_central: BusinessCentralCredential | None = None
+    integration_business_central_settings: BusinessCentralSettings | None = None
     integration_subject: str | None = None
     integration_application_id: str | None = None
     # Preserve legacy payloads' scope-based contract. New grants also retain the
@@ -297,6 +303,10 @@ class McpOAuthPayload(BaseModel):
     account_initiator_id: UUID | None = None
     organization_oauth_client: bool = False
     account_source_organization_id: UUID | None = None
+    # The callback has no session. Preserve the workspace selected at MCP consent.
+    mcp_organization_id: UUID | None = None
+    # Organization server and portal consent returns without the initiating session.
+    mcp_initiator_id: UUID | None = None
     account_source_secret_id: UUID | None = None
     account_source_generation: UUID | None = None
     # The organization whose Google app issued `client_id`. Its secret is never

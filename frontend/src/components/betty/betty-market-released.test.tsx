@@ -1,0 +1,105 @@
+import { render, screen, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import messages from "../../../messages/en.json";
+import { buildScopedMarketData, type MarketModule } from "@/lib/betty/market";
+import { marketFixtureRows } from "@/lib/betty/market-fixtures";
+import { MARKET_TABS } from "@/lib/betty/market-panels";
+import { releasedSlices } from "@/lib/betty/people-disclosure";
+import { BettyMarket } from "./betty-market";
+
+const POLICY = "Unavailable under disclosure policy";
+const hook = vi.hoisted(() => vi.fn());
+const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
+vi.mock("@/hooks/use-betty-market", () => ({ useBettyMarket: hook }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
+
+/** The rows the table reader returns: the released slices and nothing else. */
+const released = (moduleId: "market" | "ddss-sea", table: string) => {
+  const slices = releasedSlices(table, [])!;
+  return marketFixtureRows(moduleId).filter((row) => slices.includes(String(row.slice_key)));
+};
+const open = (moduleId: MarketModule, tab?: string) => {
+  state.scope = `country=SG&sector=all${tab ? `&tab=${tab}` : ""}`;
+  return render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <BettyMarket moduleId={moduleId} />
+    </NextIntlClientProvider>,
+  );
+};
+const load = (rows: ReturnType<typeof marketFixtureRows>) =>
+  hook.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: buildScopedMarketData(rows, "SG", "market"),
+  });
+
+beforeEach(() => load(released("market", "agg_market_native")));
+
+describe("Market with the released slices only", () => {
+  it.each(["market", "pipeline", "clients"] as const)("opens /%s on Job Postings", (moduleId) => {
+    open(moduleId);
+    expect(screen.getByRole("tab", { name: "Job Postings" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Workforce, hiring and review figures are withheld",
+    );
+    expect(screen.getByText("Snapshot: Nov 16, 2026")).toBeInTheDocument();
+  });
+
+  it.each(MARKET_TABS)("never calls a withheld figure missing on %s", (tab) => {
+    const { container } = open("market", tab);
+    expect(container).not.toHaveTextContent(
+      /No (LinkedIn|Glassdoor|talent moves|market figures|employee|skill tension|job-seeker)/,
+    );
+  });
+
+  it("says each people panel is withheld", () => {
+    const view = open("market", "overview");
+    expect(screen.getAllByText("Withheld")).toHaveLength(8);
+    view.unmount();
+    open("market", "reviews");
+    expect(screen.getByRole("status")).toHaveTextContent(POLICY);
+  });
+
+  it("keeps plain gaps for charts that no withheld table feeds", () => {
+    open("market", "data-gallery");
+    const card = within(screen.getByRole("region", { name: "AI skill dependency wheel" }));
+    expect(card.getByText("Not available")).toBeInTheDocument();
+  });
+
+  it("explains a country with neither postings nor released figures", () => {
+    load([]);
+    open("market");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "No job postings are loaded for Singapore",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("withheld");
+  });
+
+  it("marks sector totals partial when small role groups were pooled", () => {
+    const pulse = (payload: object, key: string) => ({
+      ...marketFixtureRows("market")[1]!,
+      slice_key: "sectorPulse",
+      row_key: key,
+      payload: JSON.stringify(payload),
+    });
+    const named = pulse({ priority_sector: "hps", role_family: "data", posting_count: 40 }, "a");
+    load([named]);
+    const view = open("market", "data-gallery");
+    expect(screen.queryByText(/^Partial totals/)).not.toBeInTheDocument();
+    view.unmount();
+    load([named, pulse({ _pooled: true, posting_count: 9 }, "b")]);
+    open("market", "data-gallery");
+    expect(screen.getByText(/^Partial totals/)).toBeInTheDocument();
+  });
+
+  it("says the DDSS candidate pipeline is withheld", () => {
+    load(released("ddss-sea", "agg_ddss_native"));
+    open("ddss-sea");
+    expect(screen.getByText(POLICY)).toBeInTheDocument();
+    expect(screen.queryByText("66.7%")).not.toBeInTheDocument();
+  });
+});

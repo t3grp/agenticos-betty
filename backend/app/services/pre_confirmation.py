@@ -50,9 +50,9 @@ from app.schemas.pre_confirmation import (
 from app.schemas.virtual_table_trigger import TableTriggerUpdate
 from app.schemas.watch import WatchUpdate
 from app.schemas.workflow_exposure import WorkflowExposureUpdate
-from app.services.access import member_context
 from app.services.agent_registry import AgentRegistryService
 from app.services.agent_trigger import AgentTriggerService
+from app.services.authz import PrincipalService
 from app.services.mcp_connection import McpConnectionService
 from app.services.virtual_tables.triggers import TableTriggerService
 from app.services.watches import WatchService
@@ -193,8 +193,8 @@ class PreConfirmationService:
 
     async def _context(self, organization_id: UUID, user_id: UUID) -> AuthContext | None:
         if organization_id not in self._contexts:
-            self._contexts[organization_id] = await member_context(
-                self.db, organization_id=organization_id, user_id=user_id
+            self._contexts[organization_id] = await PrincipalService(self.db).for_member(
+                organization_id=organization_id, user_id=user_id
             )
         return self._contexts[organization_id]
 
@@ -344,8 +344,8 @@ class PreConfirmationService:
         )
         for organization, _role in organizations:
             if tenant_sessions is None:
-                ctx = await member_context(
-                    self.db, organization_id=organization.id, user_id=user_id
+                ctx = await PrincipalService(self.db).for_member(
+                    organization_id=organization.id, user_id=user_id
                 )
                 if ctx is None:
                     continue
@@ -359,8 +359,8 @@ class PreConfirmationService:
                 )
             else:
                 async with tenant_sessions.begin() as tenant_db:
-                    ctx = await member_context(
-                        tenant_db, organization_id=organization.id, user_id=user_id
+                    ctx = await PrincipalService(tenant_db).for_member(
+                        organization_id=organization.id, user_id=user_id
                     )
                     if ctx is None:
                         continue

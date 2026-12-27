@@ -47,10 +47,7 @@ class ArtifactsConfig(BaseModel):
     tools=(
         CapabilityToolInfo(
             id="publish_artifact",
-            description=(
-                "Publish a finished page - a report, a small dashboard, a summary - under a "
-                "stable link."
-            ),
+            description="Publish a report, page or deck as an App without loading a skill.",
         ),
         CapabilityToolInfo(
             id="read_artifact",
@@ -61,7 +58,7 @@ class ArtifactsConfig(BaseModel):
         ),
         CapabilityToolInfo(
             id="list_artifacts",
-            description="List the pages this agent published that this run may open, newest first.",
+            description="List the pages this run may open or edit, newest first.",
             read_only=True,
         ),
         CapabilityToolInfo(

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useId, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -31,6 +31,7 @@ import {
   DialogTitle,
   EntityAvatar,
 } from "@/components/ui";
+import { useConsoleRouter } from "@/hooks/use-console-router";
 import { useAssistant } from "@/hooks/use-assistant";
 import { useOrganizationList, useTenantId } from "@/hooks/use-organizations";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -75,19 +76,21 @@ export function OrganizationSettingsLayout({ id, children }: { id: string; child
   const pathname = stripLocale(usePathname());
   const { data: orgs } = useOrganizationList();
   const org = orgs?.find((item) => item.id === id);
-  const { can } = usePermissions();
+  const { can, isLoaded } = usePermissions();
+  const router = useConsoleRouter();
   const activeOrgId = useOrgStore((state) => state.activeOrgId);
   const tenantId = useTenantId();
   const memberHref = ROUTES.ORG_MEMBERS(id);
   const memberPage = pathname === memberHref;
+  const directoryUnavailable = tenantId === id && isLoaded && !can(Perm.membersView);
   const canManage = tenantId === id && can(Perm.membersManage);
   const canSettings = tenantId === id && can(Perm.orgSettings);
   const canSeeAllAccountActivity = tenantId === id && can(Perm.orgDelete);
   const canBudget = tenantId === id && can(Perm.budgetsManage);
   const canGovern = canBudget || (tenantId === id && can(Perm.approvalsDecide)) || canSettings;
   const { assistant } = useAssistant({ enabled: activeOrgId === id });
-  const canConfigureAssistant =
-    activeOrgId === id && !!assistant?.can_configure && !!assistant.agent_id;
+  // Off by default, with no agent until switched on: the switch is how it is installed.
+  const canConfigureAssistant = activeOrgId === id && !!assistant?.can_configure;
   const canSystemServices = canBudget;
   const canShowServices =
     canConfigureAssistant || canSystemServices || canSettings || tenantId !== id;
@@ -119,11 +122,27 @@ export function OrganizationSettingsLayout({ id, children }: { id: string; child
       ? (systemRoles ?? []).flatMap(systemAgentSetupHints)
       : []),
   ];
-  const tabs: PageTab[] = [
-    { href: memberHref, labelKey: "members", icon: Users, tour: "org-tab-members" },
-    { href: ROUTES.ORG_ROLES(id), labelKey: "roles", icon: ShieldCheck, tour: "org-tab-roles" },
-    { href: ROUTES.ORG_GROUPS(id), labelKey: "groups", icon: UsersRound, tour: "org-tab-groups" },
-  ];
+  // What an owner sets up first leads - members, then the assistant and its
+  // services. Roles closes the row with the catalog and custom role controls.
+  const tabs: PageTab[] = [];
+  if (!directoryUnavailable)
+    tabs.push({ href: memberHref, labelKey: "members", icon: Users, tour: "org-tab-members" });
+  if (canShowServices)
+    tabs.push({
+      href: routes.assistant,
+      labelKey: "aiAndServices",
+      icon: Sparkles,
+      tour: "org-tab-assistant",
+      descriptionId: hints.length ? setupId : undefined,
+      indicator: <SetupIndicator hints={hints} className="-me-1.5" focusable={false} />,
+    });
+  if (!directoryUnavailable)
+    tabs.push({
+      href: ROUTES.ORG_GROUPS(id),
+      labelKey: "groups",
+      icon: UsersRound,
+      tour: "org-tab-groups",
+    });
   if (canManage)
     tabs.push({
       href: ROUTES.ORG_DIRECTORY(id),
@@ -131,8 +150,6 @@ export function OrganizationSettingsLayout({ id, children }: { id: string; child
       icon: Network,
       tour: "org-tab-directory",
     });
-  if (canManage)
-    tabs.push({ href: routes.reports, labelKey: "reports", icon: Flag, tour: "org-tab-reports" });
   if (canGovern)
     tabs.push({
       href: routes.governance,
@@ -147,8 +164,6 @@ export function OrganizationSettingsLayout({ id, children }: { id: string; child
       icon: LockKeyhole,
       tour: "org-tab-security",
     });
-  if (canSeeAllAccountActivity)
-    tabs.push({ href: routes["account-activity"], labelKey: "accountActivity", icon: History });
   if (canSettings)
     tabs.push({
       href: ROUTES.ORG_RETENTION(id),
@@ -156,17 +171,25 @@ export function OrganizationSettingsLayout({ id, children }: { id: string; child
       icon: Archive,
       tour: "org-tab-retention",
     });
-  if (canShowServices)
-    tabs.push({
-      href: routes.assistant,
-      labelKey: "aiAndServices",
-      icon: Sparkles,
-      tour: "org-tab-assistant",
-      descriptionId: hints.length ? setupId : undefined,
-      indicator: <SetupIndicator hints={hints} className="-me-1.5" focusable={false} />,
-    });
+  if (canManage)
+    tabs.push({ href: routes.reports, labelKey: "reports", icon: Flag, tour: "org-tab-reports" });
+  if (canSeeAllAccountActivity)
+    tabs.push({ href: routes["account-activity"], labelKey: "accountActivity", icon: History });
+  tabs.push({
+    href: ROUTES.ORG_ROLES(id),
+    labelKey: "roles",
+    icon: ShieldCheck,
+    tour: "org-tab-roles",
+  });
 
   const workspaceOpen = memberPage && tabParam === "profile";
+  const needsRoles =
+    directoryUnavailable &&
+    !workspaceOpen &&
+    ((memberPage && tab === "members") || pathname === ROUTES.ORG_GROUPS(id));
+  useEffect(() => {
+    if (needsRoles) router.replace(ROUTES.ORG_ROLES(id));
+  }, [needsRoles, router, id]);
   const closeWorkspace = () =>
     useUnsavedChangesStore.getState().leave(() => setTabParam(null), [`org-profile:${id}`]);
   // Query-backed views share the same route so form and table filters can stay mounted.
@@ -183,7 +206,7 @@ export function OrganizationSettingsLayout({ id, children }: { id: string; child
     <OrganizationSettingsContext
       value={{ org, tab, tabParam, canConfigureAssistant, canSystemServices }}
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+      <div data-settings-layout className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 md:gap-4">
         <PageHeader
           title={org?.name ?? t("organizations")}
           icon={
@@ -194,7 +217,7 @@ export function OrganizationSettingsLayout({ id, children }: { id: string; child
                 imageSrc={`/api/orgs/${id}/avatar?v=${org.updated_at ?? ""}`}
                 hasImage={!!org.avatar_url}
                 colorSlot={org.avatar_color}
-                className="size-9"
+                className="size-9 max-md:size-10"
                 ariaHidden
               />
             )
@@ -203,7 +226,7 @@ export function OrganizationSettingsLayout({ id, children }: { id: string; child
             { label: t("organizations"), href: ROUTES.ORGS },
             { label: org?.name ?? t("members") },
           ]}
-          actions={
+          secondaryActions={
             memberPage ? (
               <Button
                 variant="outline"
@@ -246,7 +269,7 @@ export function OrganizationSettingsLayout({ id, children }: { id: string; child
             </span>
           )}
         </div>
-        <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">{children}</div>
+        <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">{!needsRoles && children}</div>
       </div>
       <Dialog
         open={workspaceOpen}

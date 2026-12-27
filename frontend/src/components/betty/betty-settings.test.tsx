@@ -10,7 +10,6 @@ import { BettySettings } from "./betty-settings";
 
 const state = vi.hoisted(() => ({ search: "", isAppAdmin: false }));
 const dataSourcesHook = vi.hoisted(() => vi.fn());
-const dataQualityHook = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.search),
@@ -21,7 +20,6 @@ vi.mock("@/hooks/use-auth", () => ({
 }));
 vi.mock("@/hooks/use-betty-settings", () => ({
   useBettySettingsDataSources: dataSourcesHook,
-  useBettySettingsDataQuality: dataQualityHook,
 }));
 
 const dataSources = [
@@ -31,18 +29,8 @@ const dataSources = [
     snapshotDate: "2026-01-31",
     ingestedAt: "2026-02-01T00:00:00Z",
     fileSha256: "abcdef0123456789",
-    rawRowCount: 42,
   },
 ];
-const dataQuality = [
-  {
-    sourceFamily: "employee_headcount",
-    rawRowCount: 100,
-    findingCount: 2,
-    qualityStatus: "warn" as const,
-  },
-];
-
 function queryReturn(data: unknown) {
   return { isPending: false, isError: false, data };
 }
@@ -51,9 +39,7 @@ beforeEach(() => {
   state.search = "";
   state.isAppAdmin = false;
   dataSourcesHook.mockReset();
-  dataQualityHook.mockReset();
   dataSourcesHook.mockReturnValue(queryReturn(dataSources));
-  dataQualityHook.mockReturnValue(queryReturn(dataQuality));
 });
 
 describe("BettySettings", () => {
@@ -84,20 +70,20 @@ describe("BettySettings", () => {
     expect(screen.getByText("title")).toBeInTheDocument();
   });
 
-  it("renders the data-sources catalogue from the imported source_files table", () => {
+  it("renders the data-sources catalogue with every row count withheld", () => {
     state.search = "tab=data-sources";
     render(<BettySettings />);
     expect(screen.getByText("employee_headcount")).toBeInTheDocument();
     expect(screen.getByText("f1")).toBeInTheDocument();
-    expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "withheld" })).toBeInTheDocument();
     expect(screen.getByText("abcdef012345")).toBeInTheDocument();
   });
 
-  it("renders the per-family data-quality rollup, not a per-finding list", () => {
+  it("withholds the data-quality rollup", () => {
     state.search = "tab=data-discrepancies";
     render(<BettySettings />);
-    expect(screen.getByText("employee_headcount")).toBeInTheDocument();
-    expect(screen.getByText("discrepancies.status.warn")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("state.withheld");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
   it("shows the knowledge-base and missing-data panels as pending, not as data", () => {
@@ -137,26 +123,6 @@ describe("BettySettings", () => {
     render(<BettySettings />);
     expect(screen.getByRole("status")).toHaveTextContent("dataSources.empty");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("shows the data-quality empty state instead of an empty table", () => {
-    dataQualityHook.mockReturnValue(queryReturn([]));
-    state.search = "tab=data-discrepancies";
-    render(<BettySettings />);
-    expect(screen.getByRole("status")).toHaveTextContent("discrepancies.empty");
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("shows an unknown quality status as unknown, never as pass", () => {
-    dataQualityHook.mockReturnValue(
-      queryReturn([
-        { sourceFamily: "payroll", rawRowCount: 5, findingCount: null, qualityStatus: "unknown" },
-      ]),
-    );
-    state.search = "tab=data-discrepancies";
-    render(<BettySettings />);
-    expect(screen.getByText("discrepancies.status.unknown")).toBeInTheDocument();
-    expect(screen.queryByText("discrepancies.status.pass")).not.toBeInTheDocument();
   });
 });
 
@@ -199,15 +165,6 @@ describe("BettySettings admin stubs", () => {
     for (const tab of SETTINGS_ADMIN_TABS) {
       expect(labels[tab]).toMatch(/^[A-Za-z][A-Za-z ]*$/);
       for (const route of SETTINGS_ADMIN_ROUTES[tab]) expect(route).toMatch(/^\/api\//);
-    }
-  });
-});
-
-describe("BettySettings data-quality copy", () => {
-  it("has a label for every status the rollup can show", () => {
-    const labels = messages.betty.settings.discrepancies.status;
-    for (const status of ["pass", "warn", "fail", "unknown"] as const) {
-      expect(labels[status]).toBeTruthy();
     }
   });
 });

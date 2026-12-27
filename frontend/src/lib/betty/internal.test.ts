@@ -203,31 +203,13 @@ function fixture(): AggregateRow[] {
 }
 
 describe("INTERNAL_PANELS", () => {
-  it("lists the fourteen source panels", () => {
-    expect(INTERNAL_PANELS).toHaveLength(14);
-  });
-
-  it("gates the row-level panels on #100, as the M16 panels are", () => {
-    const gated = INTERNAL_PANELS.filter((panel) => panel.status === "gated");
-    expect(gated.map((panel) => panel.id)).toEqual([
+  it("reads a table for every panel but the answers and the three held record lists", () => {
+    expect(INTERNAL_PANELS.filter((id) => !isInternalTableId(id))).toEqual([
+      "answers.questions",
       "cards.rows",
       "evidence.links",
       "requirements.skills",
     ]);
-    expect(gated.every((panel) => panel.reason === "gated")).toBe(true);
-  });
-
-  it("keeps the other held panels as gaps with a stated reason", () => {
-    const held = INTERNAL_PANELS.filter((panel) => panel.status === "gap").map((panel) => panel.id);
-    expect(held).toEqual(["pending.notOnPage"]);
-  });
-
-  it("marks the agent questions partial, since the skill name behind the third is not in the aggregate", () => {
-    expect(INTERNAL_PANELS.find((panel) => panel.id === "answers.questions")).toEqual({
-      id: "answers.questions",
-      status: "partial",
-      reason: "substitution",
-    });
   });
 });
 
@@ -310,8 +292,8 @@ describe("buildInternalData", () => {
       {
         label: "atp_hc_fact",
         cells: [
-          { kind: "value", text: "2026-11-01" },
-          { kind: "value", text: "2026-11-02T09:00:00Z" },
+          { kind: "date", iso: "2026-11-01" },
+          { kind: "date", iso: "2026-11-02T09:00:00Z" },
           { kind: "withheld" },
         ],
       },

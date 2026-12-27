@@ -1,5 +1,5 @@
 ---
-source_sha: "fa5b666935c5"
+source_sha: "7745116c385f"
 ---
 
 # Governance { #governance }
@@ -186,6 +186,25 @@ Lider działu i administratorzy dostają jedno powiadomienie, gdy dział przekro
 uruchomił - harmonogram, gość na kanale - nie należy do żadnego działu i nie
 jest liczony.
 
+### Bezpiecznik godzinowy { #hourly-breaker }
+
+Agent z limitem miesięcznym ma też limit godzinowy dla pracy, której nikt nie
+śledzi: jego rutyn, obserwacji, wyzwalaczy zdarzeń, harmonogramów i komórek tabel.
+Gdy agent wyda w bieżącej pełnej godzinie `budget.hourly_percent` miesiąca - 10%,
+chyba że specyfikacja mówi inaczej, czyli 10 USD na godzinę przy 100 USD na
+miesiąc - te przebiegi zatrzymują się z komunikatem _Agent hourly budget
+exhausted_ do końca godziny, a kolejne wywołanie znów działa.
+
+Właściciel i osoby
+wskazane w alercie budżetu agenta dostają jedno powiadomienie na godzinę, a nie
+jedno na każdy odrzucony przebieg. Czaty, kanały, API i kroki workflowu nie są
+przez niego wstrzymywane; każdy wydatek wciąż się do niego wlicza. Część ustawia
+pole Buildera **Godzinowa część budżetu miesięcznego**.
+
+Godzina liczy to, co w niej wydano. Przebieg, który czekał na decyzję przez
+zmianę godziny, wnosi swój wcześniejszy koszt do własnego i miesięcznych limitów,
+ale nie do nowej godziny.
+
 ### Egzekwowanie odbywa się przed żądaniem { #enforcement-is-before-the-request }
 
 !!! danger "Przed, a nie po"
@@ -278,6 +297,8 @@ przez operatora. To NOK za dolara: wartość `10` dzieliłaby NOK przez 10;
 nie jest to rekomendacja bieżącego kursu. Kurs nie jest pobierany automatycznie.
 Usage zachowuje kwotę, walutę, kurs i koszt w USD, a ledger oznacza źródło jako
 raportowane przez dostawcę. Nieprawidłowy lub brakujący koszt dostawcy pozwala na wycenę z katalogu. Poprawny rachunek bez obsługiwanego kursu pozostaje niewyceniony: jego pierwotna kwota i waluta są zachowane, a run z limitem odmawia kolejnych żądań. Skonfigurowana własna wycena tokenów nadal ma pierwszeństwo.
+
+Koszt raportowany przez OpenRouter ma tak samo pierwszeństwo przed katalogiem. Przychodzi w USD w odpowiedzi lub w końcowym usage streamu. Z własnym kluczem dostawcy (BYOK) to opłata OpenRouter plus koszt inferencji u dostawcy źródłowego, a run jest obciążany sumą. Model, którego katalog nie zna, jest wyceniany z tego kosztu. Odpowiedź bez poprawnego kosztu jest wyceniana z katalogu, a własna wycena tokenów w profilu nadal ma pierwszeństwo. Profile decyzyjne są wyceniane jak dotąd.
 
 Bez użytecznego kosztu raportowanego przez dostawcę wycena korzysta z
 `genai-prices`. Pakiet nie zna każdego modelu. Gdy run trafia na taki, dla którego nie ma
@@ -573,7 +594,7 @@ pracy; jeśli dochodzi nowe, domyślne jest to bezpieczne.
 
 #### Dwa pytania o dostawcę potrzebują trzeciej odpowiedzi { #the-two-vendor-questions-need-a-third-answer }
 
-**By provider** i **By key** nie mogą użyć żadnej z tych kolumn, a pomyłka w tym
+**Według providera** (By provider) i **Według klucza** (By key) nie mogą użyć żadnej z tych kolumn, a pomyłka w tym
 miejscu jest na ekranie niewidoczna. Wyłączenie wierszy dzieci sumuje poprawnie,
 ale przypisuje pieniądze delegata dostawcy _rodzica_, bo to jest provider w
 sumowanym wierszu: orkiestrator na OpenAI delegujący pracę za $0,40 agentowi na
@@ -628,7 +649,7 @@ wymian, które nigdy nie zostały zapisane; zapisy zbyt duże wyraźnie mówią,
 zostały przycięte.
 
 Pole modelu korzysta z tego samego wyboru dostawcy, modelu i klucza z sejfu co
-Builder agenta. Uprawnienie `connections:manage` pozwala utworzyć tam profil
+Builder agenta. Uprawnienie `models:manage` pozwala utworzyć tam profil
 modelu; bez niego wybiera się istniejący profil. Nowy profil jest zapisywany
 od razu. **Zapisz** stosuje wybór do nocnych sugestii. Briefing wylicza istniejące znaleziska bez wywołania modelu. Obserwacje wybranego
 agenta współdzielą limit na osobę.
@@ -781,7 +802,8 @@ W **Ustawienia → Powiadomienia** jawnie wybierasz jeden połączony prywatny c
 na platformę w bieżącej organizacji. Samo połączenie konta nie włącza powiadomień.
 Czaty grupowe, cudze konta i boty innych organizacji są wykluczone. E-mail i push
 zachowują obecną konfigurację. Selektor czatu przy preferencjach zdarzeń zmienia
-platformę, której przełączniki edytujesz.
+platformę, której przełączniki edytujesz, oraz platformę, którą jej nagłówek kolumny
+włącza lub wyłącza dla wszystkich zdarzeń.
 
 Miejsce jest związane z konkretnym połączeniem konta i autoryzacją bota.
 Odłączenie, ponowne połączenie, zmiana tokenu/serwera bota lub miejsca wymaga
@@ -840,19 +862,19 @@ i oznacza niedostępne źródło w jego wierszu z linkiem do naprawy. Jeden bane
 najważniejszy powód, dla którego przegląd jest potrzebny, a blokada otwiera zakładkę,
 której dotyczy.
 
-Każde narzędzie ma ustawienie **Bez pytania**, **Najpierw zapytaj** lub **Wyłączone**.
+Każde narzędzie ma ustawienie **Działaj swobodnie**, **Najpierw pytaj** lub **Wyłączone**.
 Wiersze są grupowane według capability, konta i platformy oraz oznaczone jako odczyt
-lub zmiana. **Ustaw wszystkie** oferuje **Jak agent**, **Pytaj o wszystko** i **Bez
-pytania, gdzie wolno**. Dla jednego wywołania:
+lub zmiana. **Ustaw wszystkie** oferuje **Jak agent**, **Pytaj o wszystko** i **Działaj
+swobodnie, gdzie można**. Dla jednego wywołania:
 
 1. **Wyłączone** ukrywa narzędzie przed modelem i odrzuca wywołanie, jeśli mimo to
    nastąpi.
 2. Zatwierdzenie wymagane przez agenta, powiązanie MCP lub platformę zawsze pyta. Takie
    narzędzia oznacza kłódka: rutyna nigdy nie znosi zatwierdzenia wymaganego przez
-   agenta, połączenie lub platformę, a **Bez pytania** jest przyjmowane tylko tam, gdzie
+   agenta, połączenie lub platformę, a **Działaj swobodnie** jest przyjmowane tylko tam, gdzie
    agent pozwala narzędziu działać bez pytania.
-3. **Najpierw zapytaj** parkuje wywołanie do zatwierdzenia.
-4. **Bez pytania** przy odczycie po prostu go wykonuje. Przy narzędziu, które coś
+3. **Najpierw pytaj** parkuje wywołanie do zatwierdzenia.
+4. **Działaj swobodnie** przy odczycie po prostu go wykonuje. Przy narzędziu, które coś
    zmienia, wykonuje je bez pytania, a wpis zatwierdzenia wskazuje twórcę jako osobę,
    która wyraziła zgodę (`decided_via = "standing"`). Wymaga to, by twórca w chwili
    wywołania miał `approvals:decide`, a organizacja ustawienie
@@ -861,12 +883,12 @@ pytania, gdzie wolno**. Dla jednego wywołania:
    działa, a narzędzie, które coś zmienia, pyta.
 
 Ustawienie jest zapisywane tylko tam, gdzie różni się od tych zasad. **Najpierw
-zapytaj** przy narzędziu z kłódką też nie jest zapisywane: to jedyny wybór poza
+pytaj** przy narzędziu z kłódką też nie jest zapisywane: to jedyny wybór poza
 **Wyłączone**, więc gdy agent przestaje pytać, rutyna idzie za nim. Każdy wiersz mówi też,
 co wywołanie robi teraz, łącznie z zatwierdzeniami samego agenta.
 
-**Agenci delegowani** to jeszcze jeden wiersz, dla delegatów jako całości: ich
-narzędzia, które coś zmieniają, pytają, chyba że ustawiono **Bez pytania**, co wymaga
+**Agenci-delegaci** to jeszcze jeden wiersz, dla delegatów jako całości: ich
+narzędzia, które coś zmieniają, pytają, chyba że ustawiono **Działaj swobodnie**, co wymaga
 tego samego uprawnienia i ustawienia organizacji. Delegatów nie konfiguruje się
 narzędzie po narzędziu. Zapisy do Virtual Tables w AgenticOS działają w granicach
 aktualnych uprawnień do tabel i operacji; jawna polityka zatwierdzania agenta nadal
@@ -881,10 +903,10 @@ którego lista jest nieznana, jest wymienione z nazwy i wymaga sprawdzenia poł�
 zanim jego narzędzia zostaną pokazane.
 
 Utworzenie rutyny od razu przegląda jej dostęp. Tryb to `reviewed`; każde narzędzie,
-któremu twórca może pozwolić działać bez pytania, ma **Bez pytania** - każdy odczyt i
+któremu twórca może pozwolić działać bez pytania, ma **Działaj swobodnie** - każdy odczyt i
 każde narzędzie zmieniające coś, gdy twórca ma powyższe uprawnienia w sesji konsoli - a
-wszystko inne ma **Najpierw zapytaj**, łącznie z delegatami. Z tego zapisywane jest tylko
-**Bez pytania** przy narzędziu, które coś zmienia; reszta to domyślne zasady trybu.
+wszystko inne ma **Najpierw pytaj**, łącznie z delegatami. Z tego zapisywane jest tylko
+**Działaj swobodnie** przy narzędziu, które coś zmienia; reszta to domyślne zasady trybu.
 
 `approvals:decide` mają
 role Owner, Admin i Operator, więc Builder może tworzyć rutyny, których narzędzia
@@ -893,9 +915,9 @@ zmieniające coś pytają; tak samo jest z rutyną utworzoną przez klucz lub pr
 otwiera przegląd. Formularz rutyny nie ma osobnego ustawienia zatwierdzania narzędzi.
 
 Przegląd czyta i zapisuje tylko twórca rutyny osobiście: w sesji konsoli albo kluczem,
-który sam wydał z zakresem `personal:consent`. To wystarcza do **Najpierw zapytaj**,
-**Wyłączone** i **Bez pytania** przy odczycie. **Bez pytania** przy narzędziu
-zmieniającym coś, **Bez pytania** dla delegatów i **Zaufaj agentowi** wymagają
+który sam wydał z zakresem `personal:consent`. To wystarcza do **Najpierw pytaj**,
+**Wyłączone** i **Działaj swobodnie** przy odczycie. **Działaj swobodnie** przy narzędziu
+zmieniającym coś, **Działaj swobodnie** dla delegatów i **Ufaj agentowi** wymagają
 dodatkowo sesji konsoli. Agent, sesja podszywania się i administrator działający za
 innego właściciela są odrzucani.
 
@@ -906,30 +928,30 @@ pokazuje dialog, niczego nie zmienia. Zapisane ustawienie narzędzia, którego w
 nie ma w ofercie, na przykład na koncie o nieznanej liście, zostaje bez zmian. Zapis nie włącza wstrzymanej rutyny i trafia do
 audytu jako `routine.access_reviewed` z trybem i liczbą narzędzi przy każdym wyborze.
 
-**Najpierw zapytaj** wybrane dla narzędzia, które agent uruchamia bez pytania, jest
+**Najpierw pytaj** wybrane dla narzędzia, które agent uruchamia bez pytania, jest
 zapisywane, więc obowiązuje nawet wtedy, gdy narzędzie zostanie później zgłoszone jako
-odczyt. **Wyłączone** i **Najpierw zapytaj** dla narzędzia połączenia MCP lub narzędzia
+odczyt. **Wyłączone** i **Najpierw pytaj** dla narzędzia połączenia MCP lub narzędzia
 platformy obowiązują także wtedy, gdy wywołuje je delegat. Rutyna przeniesiona do innego
 źródła zdarzeń albo taka, której twórca opuścił organizację, ponownie czeka na przegląd
-twórcy i zachowuje na niego swoje **Wyłączone** i **Najpierw zapytaj**, ale nie **Bez
-pytania**.
+twórcy i zachowuje na niego swoje **Wyłączone** i **Najpierw pytaj**, ale nie **Działaj
+swobodnie**.
 
 Każdy dopuszczony run zachowuje przegląd, z którym wystartował; zaparkowany run nie
 może pożyczyć późniejszego przeglądu. Przed każdym narzędziem ponownie sprawdzane są
 członkostwo, uprawnienia, polityka organizacji i przegląd. Każde wywołanie wykonane bez
 pytania na podstawie zgody twórcy nadal zapisuje zatwierdzony wpis z argumentami.
 
-**Zaufaj agentowi** (**Trust the agent**) znajduje się w strefie zagrożenia dialogu.
+**Ufaj agentowi** (**Trust the agent**) znajduje się w strefie zagrożenia dialogu.
 Ufająca rutyna (`trust_agent`) korzysta z bieżących źródeł i narzędzi agenta bez nowego
-przeglądu; **Najpierw zapytaj** i **Wyłączone** nadal obowiązują, a pozostałe narzędzia
-działają według ustawień samego agenta, także u delegatów. Jej dialog zamiast **Bez
-pytania** oferuje **Jak agent**, które nie wymaga stałej zgody, i nie ma wiersza
+przeglądu; **Najpierw pytaj** i **Wyłączone** nadal obowiązują, a pozostałe narzędzia
+działają według ustawień samego agenta, także u delegatów. Jej dialog zamiast **Działaj
+swobodnie** oferuje **Jak agent**, które nie wymaga stałej zgody, i nie ma wiersza
 delegatów. Wiersz rutyny pokazuje
 oznaczenie **Ufa agentowi**. Opcja jest dostępna tylko dla harmonogramu, nie dla
 rutyny zdarzeniowej, której wejście pochodzi z zewnątrz, dla twórcy z
 `approvals:decide`, w organizacji, która włączyła **Rutyny mogą ufać swojemu agentowi**
 (`routines_may_trust_agent`). Ten przełącznik jest obok zgody na pomijanie zatwierdzeń
-w **Budżet i zatwierdzenia**, domyślnie wyłączony i zmieniany przez osobę mającą
+w **Budżet i zatwierdzenia**, w nowej organizacji domyślnie włączony i zmieniany przez osobę mającą
 zarówno `org:settings`, jak i `approvals:decide`, z wpisem audytu `organization.routine_trust_changed`.
 
 Ufająca rutyna nadal przegląda osobiste zasoby twórcy: jego osobiste konta MCP, konta
@@ -959,7 +981,7 @@ ponownie sprawdza aktywne członkostwo, prawo uruchamiania agenta i bieżące pr
 zapisu w prywatnej rozmowie twórcy. Zarchiwizowane rozmowy są zamknięte na nowe
 wiadomości. Niedostępny cel pozostawia wynik w Aktywności i zapisuje niedostarczenie.
 Błąd bazy pozostawia zapis oczekujący na maksymalnie trzy próby zadania;
-Administracja → Zadania w tle pokazuje wyczerpaną próbę dostarczenia. Powiadomienie
+Administracja → System → Zadania w tle pokazuje wyczerpaną próbę dostarczenia. Powiadomienie
 linkuje do czatu po poprawnym dostarczeniu. Kontynuacja w zewnętrznych kanałach
 pozostaje osobnym punktem odbioru.
 
@@ -1064,7 +1086,7 @@ nacisnął start.
 Dlatego decyzja mieszka w serwisie, a nie w bramce na route: najpierw rozstrzyga
 run względem organizacji wołającego, a potem sprawdza `runs:view`.
 
-Trzy konsekwencje:
+Cztery konsekwencje:
 
 - Run w **innym tenancie czyta się jako nieobecny** — to samo 404, którym
   odpowiada id, które nigdy nie istniało, co do treści ciała włącznie — więc
@@ -1077,6 +1099,7 @@ Trzy konsekwencje:
   **zawężone do właściciela**. To, że transkrypt runa jest czytelny dla
   współpracownika, nie może uczynić czytelnym również prywatnego wątku, w którym
   ten run siedzi.
+- Tylko obecni członkowie pokoju mogą czytać wiadomości i pobierać pliki z runu w pokoju. Poza pokojem `runs:view` pokazuje dane operacyjne, takie jak czas i zużycie. Oba zakresy transkryptu zwracają pustą listę, a pobranie pliku zwraca 404.
 
 **Każda tura, którą podaje transkrypt, niesie oceny, jakie ludzie na niej
 zostawili** — własny kciuk czytającego wołającego, polubienia i niepolubienia
@@ -1134,6 +1157,10 @@ i zagnieżdżanie należy do niego, a nie do jednej szytej na miarę tabeli run�
 
 ### Co pokazuje ekran kosztów { #what-the-cost-screen-shows }
 
+Kwota w zakładce **Koszty** pochodzi z pola `window_cost_usd` dla wybranego okresu. Obejmuje uruchomienia agentów, indeksowanie, bezpośrednie koszty workflow oraz koszty zachowane po usunięciu uruchomień. Średnia i zestawienia szczegółowe dotyczą tylko uruchomień agentów. Suma już uwzględnia podsumowania rozliczone w tych uruchomieniach.
+
+Pole `window_retained_usd` podaje koszt usuniętych uruchomień. Po usunięciu pozostają tylko sumy miesięczne. Dla niepełnych miesięcy widok Aktywność oznacza wynik symbolem ≈ i pokazuje, jaka część pochodzi z sum miesięcznych. Faktyczny koszt może być niższy.
+
 `GET /spend` przyjmuje swoje okno na dwa sposoby, bo strona pyta o oba rodzaje:
 `days` dla presetów _ostatnich N dni_ oraz `from`/`to` dla _tego miesiąca_,
 _poprzedniego miesiąca_ i zakresu z kalendarza. Gdy przychodzą oba, wygrywa
@@ -1156,7 +1183,7 @@ co jest regułą tej strony na całej jej długości:
 
 |  |  |
 | --- | --- |
-| `cost_usd` | Jego udział w oknie, **wyłącznie runy najwyższego poziomu**, więc kolumna sumuje się do sumy nad nią |
+| `cost_usd` | Jego udział w oknie, **wyłącznie runy najwyższego poziomu** |
 | `month_to_date_usd` | Jego **własny** miesiąc kalendarzowy, ze zdelegowanymi wierszami **włącznie** — wydatki, na które `monthly_cap_usd` jest limitem. Nie sumuje się do miesiąca organizacji i nie jest rysowany, jakby się sumował |
 
 `partial_run_count` mówi, ile z tego wszystkiego jest faktem: ilu **runów
@@ -1319,7 +1346,7 @@ uporządkowań na nie nie odpowiada.
 Aktywność pokazuje ten czas trwania na trzy sposoby i wszystkie trzy prowadzą do
 tego samego zapytania:
 
-- Nagłówek kolumny **Took** jest kontrolką sortowania — tak jak nagłówek Started
+- Nagłówek kolumny **Trwało** (Took) jest kontrolką sortowania — tak jak nagłówek Started
   obok niego i jak każdy sortowalny nagłówek w produkcie — więc kliknięcie
   porządkuje historię według `duration`, a nie według dwudziestu pięciu wierszy
   na ekranie.
@@ -1353,6 +1380,11 @@ który widzi każdy z `runs:view`, a słowami, które go wyjaśniają.
 
 To ten join, dla którego zbudowano `rated=down`: dashboard mówi, że jakość spadła
 o cztery punkty, a tutaj czyta się rozmowy, które to zrobiły.
+
+Szczegóły runa pokazują też emoji, które ludzie postawili na każdej turze w
+czacie, z ich imionami. [Reakcja](console.md#reactions) nie jest oceną: nigdy
+nie trafia do `down_rated`, `rated=down` ani do liczb jakości, a ta strona tylko
+ją czyta.
 
 Trend, który czyta dashboard, to `GET /api/v1/ratings/summary` (nagłówkowy
 podział plus szereg dzienny): `scope=org` pod `runs:view`, `scope=own` dla
@@ -1639,6 +1671,30 @@ Nowe powiadomienia budżetowe i okresowe raporty użycia zachowują kurs raporto
 Miesięczne limity rutyn zachowują sześć miejsc dziesiętnych USD. Zapis z większą precyzją ułamkową jest odrzucany przed bazą. Powrót do poprzedniej kolumny rutyn z czterema miejscami jest blokowany, jeśli limit zostałby zaokrąglony lub przekroczył zakres.
 
 
+## Ukryte wywołania narzędzi { #hidden-tool-calls }
+
+Narzędzie może zwracać coś, czego agent potrzebuje, a czego ludzie na czacie nie powinni czytać: saldo konta, wewnętrzny identyfikator, odczyt z innego systemu. Ustaw **Widoczne na czacie** przy narzędziu w Builderze albo `ui_visibility` w jego wpisie `tool_overrides`, aby ukryć jego wywołania przed osobami, które nie mogą zobaczyć konfiguracji agenta. Narzędzie z serwera MCP bierze to samo ustawienie z oka obok niego, zapisane w `tool_ui_visibility` powiązania (zobacz [Kto widzi wywołania narzędzia](mcp.md#who-sees-a-tools-calls)).
+
+| Ustawienie | Co widzą wszyscy pozostali |
+|---|---|
+| Wszystko (`public`, domyślne) | Całe wywołanie |
+| Nazwa i argumenty, bez wyniku (`redacted`) | Nazwę i argumenty wywołania. Wynik brzmi `[REDACTED]`, a strona MCP App, źródła ani obraz z niego wzięte nie są pokazywane |
+| Nic (`private`) | Żadnego śladu wywołania |
+
+Reguła działa wszędzie, gdzie ktoś czyta wywołanie: na sockecie czatu, w zapisanych transkryptach i API rozmów, w transkryptach i kontynuacjach runów, w widżecie na stronie, w odpowiedziach na kanałach i ich przyciskach, w rozmowach głosowych, udostępnionych szkicach, wizualizacjach, panelu delegacji i eksporcie danych osobowych. Decyzja zapada dla każdego czytelnika osobno, więc dwie osoby w jednym pokoju mogą widzieć co innego. Osoba, która może zobaczyć konfigurację agenta, widzi każde wywołanie, oznaczone plakietką.
+
+Delegacja podąża za wywołaniem, które ją otworzyło. Gdy to wywołanie jest prywatne, nikt inny nie widzi panelu delegata; gdy jest `redacted`, panel pokazuje, że delegat zaczął, czekał i skończył, bez jego tekstu, rozumowania i wywołań. Panel workera kodu podąża za swoim wywołaniem tak samo. Rozwidlona rozmowa zachowuje ustawienie każdego wywołania.
+
+To, co zapisane, nie jest filtrowane. Model czyta każdy wynik przy odtworzeniu i wznowieniu, a manifest runa zachowuje cały zapis na potrzeby żądania dostępu lub audytu.
+
+Prywatne wywołanie czekające na zatwierdzenie jest pokazywane jako `redacted`, gdy tylko nazwie je karta zatwierdzenia: na żywo, w kanale, w zapisie i wtedy, gdy wykonuje się po decyzji. Prywatne wywołanie, które wykonuje się bez karty, pozostaje prywatne, bo zatwierdzenie zostało zapamiętane, rozmowa zatwierdza wszystko albo obejmował je zatwierdzony plan.
+
+Przy agencie z prywatnym narzędziem o każde narzędzie może pytać tylko ktoś, kto może zobaczyć jego konfigurację, bo każda karta nazwałaby prywatne wywołanie: dla każdego, kto czyta tę rozmowę, nie tylko dla osoby, która to włączyła. Dla pozostałych ten wybór jest niedostępny, a obok widać powód. Żądanie go jest odrzucane z kodem `ASK_ALL_NEEDS_CONFIGURATION` i nigdy nie jest po cichu zastępowane zatwierdzeniami samego agenta. Narzędzie `redacted` się nie liczy.
+
+Sprawdzenie odbywa się na początku tury i ponownie przed pierwszym wywołaniem modelu, gdy toolset czyni narzędzie prywatnym dopiero w trakcie działania. Gdy wstrzymany run jest kontynuowany, sprawdzana jest osoba, która włączyła ten tryb, a nie ta, która zatwierdziła kartę, bo ta widziała już wywołanie na karcie. Jeśli osoba, która włączyła tryb, straciła od tego czasu ten dostęp, kontynuacja jest odrzucana, run pozostaje wstrzymany, a jego tura w czacie wyjaśnia dlaczego.
+
+Niektóre przypadki są stałe. Prywatne wywołanie czekające na odpowiedź jest pomijane na czacie na żywo, a po odpowiedzi albo przeładowaniu czatu jest pokazywane jako `redacted`. Narzędzia wyjściowe i zewnętrzne są zawsze pokazywane. Code mode nigdy nie składa ukrytego narzędzia do skryptu, bo wywołania skryptu są pokazywane jako jeden krok. Serwer MCP nie może ukryć własnych wywołań ani pokazać ukrytych: ustawienie powiązania zastępuje to, co zapisze serwer.
+
 ## Zatwierdzenia { #approvals }
 
 W czacie w przeglądarce, w sekcji Aktywność → Zatwierdzenia lub w Skrzynce
@@ -1661,11 +1717,14 @@ w tym pominięte approval i zapisane `default`, zachowują wcześniejszą polity
 
 Niektóre narzędzia pytają, choć nikt tego nie wybrał:
 
-- **Agenci dostarczani z platformą.** Architekt i agent startowy pytają przed każdym
-  `web_fetch` i przed `execute` w swoim sandboxie. Agent startowy pyta też przed
-  narzędziami przeglądarki, które otwierają, nawigują, klikają, wpisują lub
-  zaznaczają, przed `computer_act` i przed `run_coding_agent`. Edytowana kopia
-  przejmuje to przez **Przejrzyj wbudowaną aktualizację**.
+- **Agenci dostarczani z platformą.** Architekt pyta przed `execute` w swoim
+  sandboxie; agent startowy uruchamia komendy we własnym sandboxie bez pytania i
+  pyta przed `computer_act` oraz przed `run_coding_agent`. Żaden nie pyta przed
+  odczytaniem strony przez `web_fetch` ani przed krokiem w przeglądarce. Agent sam
+  ocenia każdy krok, a logowanie, captchę lub krok, który zobowiązuje osobę, taki
+  jak płatność, wysłanie, usunięcie czy akceptacja warunków, przekazuje osobie:
+  ona przejmuje przeglądarkę i ją oddaje. Edytowana kopia przejmuje to przez
+  **Przejrzyj wbudowaną aktualizację**.
 - **To, co dodaje Architekt.** Capability dodana do wersji roboczej agenta przez
   narzędzia platformy pyta przed każdym swoim narzędziem, chyba że zmiana określa
   approval, tak jak robi to jej włączenie w Builderze. Wyjątkami są zadanie osobie
@@ -1679,6 +1738,24 @@ Wymagane akceptacje mogą wstrzymać routines i kanały tak samo jak chat. Dla p
 nadzoru świadomie wybierz akcje dozwolone bez pytania. Obowiązkowe akceptacje i bardziej
 rygorystyczna polityka organizacji nadal obowiązują. Narzędzia wykonywane przez providera
 potrzebują lokalnej metody, aby pytać; publikacja odrzuca niewykonalną bramkę.
+
+**Gdy nikt nie śledzi przebiegu.** Pole specyfikacji `unattended_approval` decyduje,
+co robi wywołanie wymagające akceptacji w rutynie, obserwacji, wyzwalaczu zdarzenia,
+harmonogramie lub komórce tabeli. `wait` wstrzymuje przebieg, aż osoba zdecyduje,
+tak jak każdy agent przed pojawieniem się tego ustawienia; dostaje je specyfikacja
+bez tego pola. `continue` od razu odrzuca wywołanie, a agent pracuje dalej: kończy
+resztę i umieszcza w odpowiedzi to, co wywołanie by wysłało lub zapisało, żeby osoba
+mogła to zrobić sama. Żadna karta nie czeka i nic nie jest później odtwarzane.
+To samo dotyczy każdego delegata, którego przebieg uruchamia, oraz akceptacji lub
+pytania, które dotrze do końca kroku inną drogą - na przykład z serwera MCP: zostaje
+odrzucone wewnątrz przebiegu, tymi samymi słowami, zamiast zostawiać przebieg
+wstrzymany. Wywołanie, które system kończy później, na przykład eksport, o którego
+wyniku zadanie da znać, nadal na to czeka.
+Przejrzane uprawnienie rutyny nadal uruchamia to, co nazywa; wywołanie, które zawsze
+pyta, zostaje odrzucone. Agenci utworzeni z szablonu lub przez **Nowy agent**, w tym
+AgenticOS, zaczynają od `continue`; zmienia to przełącznik Buildera **Czekaj na
+zatwierdzenie, gdy nikt nie śledzi przebiegu**. Czaty, kanały, API i kroki workflowu
+zawsze czekają.
 
 Rozstrzyganie idzie od najbardziej szczegółowego:
 
@@ -1772,7 +1849,10 @@ Pięć właściwości, które warto znać:
   `STRANDED_WEB_AFTER` (15 minut) po ostatniej decyzji, gdy to zadanie już się
   zakończyło i zostawiło go zaparkowanego, zostaje zakończony, a
   rozmowa dostaje jako odpowiedź runu "A decision was recorded, but the run could
-  not continue.". Gdy kontynuowany run się kończy, osoba, która pytała, dostaje
+  not continue.". Run rozpoczęty przez osobę, którego ostatnie wywołanie rozstrzygnął
+  klucz, nie ma zadania ani klucza, który mógłby go wznowić, więc zostaje zakończony
+  tak samo 15 minut po tej decyzji, chyba że osoba wznowi go wcześniej. Gdy
+  kontynuowany run się kończy, osoba, która pytała, dostaje
   powiadomienie w skrzynce i na kanałach włączonych dla ukończonych i nieudanych
   runów, bo karta, w której podjęła decyzję, jest wtedy często zamknięta.
 - **Rozstrzygniętego zatwierdzenia nie da się rozstrzygnąć drugi raz.** Druga
@@ -1836,18 +1916,9 @@ Pięć właściwości, które warto znać:
   sesja bazodanowa runa nie jest bezpieczna przy współbieżności
   ([#169](https://github.com/vstorm-co/agenticos/issues/169)).
 
-### Strona, którą napisała osoba { #a-page-the-person-wrote }
-
-Binding `web_fetch`, który pyta o zgodę przed każdym pobraniem, może pobrać bez
-pytania stronę, którą osoba napisała w tej rozmowie:
-`named_pages_without_approval`, włączone w agencie startowym i w Architekcie.
-Liczy się tylko dokładny adres, nigdy sam host, i tylko słowa osoby; każde inne
-pobranie nadal pyta. Zasady opisuje
-[dokumentacja capability](reference/capabilities.md#a-page-the-person-wrote).
-
 ### Jak bardzo jedna rozmowa chce być pytana { #how-much-one-conversation-wants-to-be-asked }
 
-Karta akceptacji oferuje również **Zezwalaj na ten tool w tej rozmowie** i **Zawsze zezwalaj na ten tool dla tego agenta**. Zgoda dotyczy tylko wskazanego narzędzia i konta, osoby udzielającej zgody oraz opublikowanej wersji agenta. Wymaga tego samego uprawnienia i przełącznika organizacji co zatwierdzanie wszystkiego. Nie upoważnia delegata ani pracy bez nadzoru. Zmiana wersji agenta wymaga ponownego wyboru. Tool, który pyta za każdym razem, taki jak `share_memory`, nigdy nie jest zapamiętywany i nie odpowiada na niego zatwierdzanie wszystkiego: jego karta nie oferuje żadnej z tych opcji, a serwer odmawia zapamiętania.
+Karta akceptacji oferuje również **Zezwalaj na ten tool w tej rozmowie** i **Zawsze zezwalaj na ten tool dla tego agenta**. Zgoda dotyczy tylko wskazanego narzędzia i konta, osoby udzielającej zgody oraz opublikowanej wersji agenta. Wymaga tego samego uprawnienia i przełącznika organizacji co zatwierdzanie wszystkiego. Nie upoważnia delegata ani pracy bez nadzoru. Zmiana wersji agenta wymaga ponownego wyboru. Serwer nie zapamiętuje pojedynczych decyzji dla narzędzi wymagających osobistej zgody, takich jak `share_memory`.
 
 Wybory są zapisywane na serwerze. **Chat controls → Preferences → Zapamiętane akceptacje tooli → Pytaj ponownie** cofa zgodę bez usuwania historii pierwotnej akceptacji. Przed każdym automatycznym zatwierdzeniem ponownie sprawdzane są członkostwo, uprawnienie do akceptacji i polityka organizacji. Tryb pytania o wszystko ma pierwszeństwo przed zapisanymi zgodami. Każde automatyczne zatwierdzenie nadal zapisuje osobę udzielającą zgody i rzeczywiste argumenty wywołania.
 
@@ -1876,9 +1947,9 @@ modelu, wczytywany do runa:
 
 | Tryb | Co robi |
 | --- | --- |
-| **Follow the agent** (domyślny) | Rozstrzyga spec. Dokładnie to zachowanie, które istniało, zanim powstała ta kontrolka, i to, co dostaje klient, który nie wysyła niczego |
-| **Approve everything** | Stała zgoda dla tej rozmowy: każde zabramkowane wywołanie jest przyznawane bez parkowania — i każde dalej zapisuje swój wiersz |
-| **Ask about everything** | Bramkuj każde narzędzie, do którego agent może sięgnąć, łącznie z tymi, których spec nie zabramkował, i z tymi, których nie posiada żadna capability |
+| **Zgodnie z agentem** (Follow the agent, domyślny) | Rozstrzyga spec. Dokładnie to zachowanie, które istniało, zanim powstała ta kontrolka, i to, co dostaje klient, który nie wysyła niczego |
+| **Zatwierdzaj wszystko** (Approve everything) | Przeglądarka zachowuje zgodę dla Twojego konta i organizacji w kolejnych czatach do czasu zmiany ustawienia. Każde wywołanie, które wolno Ci zatwierdzić, w tym udostępnianie i usuwanie, otrzymuje zapisaną zgodę. Po aktualizacji wybierz ten tryb ponownie. |
+| **Pytaj o wszystko** (Ask about everything) | Bramkuj każde narzędzie, do którego agent może sięgnąć, łącznie z tymi, których spec nie zabramkował, i z tymi, których nie posiada żadna capability |
 
 Cztery rzeczy czynią z tego ustawienie sesji, a nie dziurę w modelu:
 
@@ -1910,11 +1981,12 @@ Cztery rzeczy czynią z tego ustawienie sesji, a nie dziurę w modelu:
   wykonały; wiersz jest miejscem, w którym ktoś czyta je potem.
 
 **Ask about everything zaostrza politykę sesji.** Wybranie tego surowszego trybu
-nie wymaga specjalnego uprawnienia. Obejmuje on wywołania MCP obsługiwane przez runner, choć
+nie wymaga specjalnego uprawnienia, chyba że agent
+[ukrywa część wywołań narzędzi](#hidden-tool-calls). Obejmuje on wywołania MCP obsługiwane przez runner, choć
 narzędzia te nie są deklarowane przez capabilities. Listy dozwolonych narzędzi
 na połączeniu i powiązaniu z agentem określają, co jest dostępne; na człowieka
 każe im czekać własna polityka `approval` powiązania - `writes` albo `all` - którą
-domyślny tryb **Follow the agent** stosuje tak jak politykę capability (zobacz
+domyślny tryb **Zgodnie z agentem** stosuje tak jak politykę capability (zobacz
 [które wywołania czekają na człowieka](mcp.md#which-calls-wait-for-a-person)).
 
 ### Zatwierdzenie w trakcie rozmowy głosowej { #an-approval-inside-a-voice-call }
@@ -1939,6 +2011,122 @@ która w niej jest:
 
 `approval_mode` wynika ze speca agenta, tak jak w czacie tekstowym, a każda
 decyzja trafia do śladu audytowego jak każda inna.
+
+### Recenzent zatwierdzeń { #approval-reviewer }
+
+Agent może pozwolić drugiemu modelowi zatwierdzać część wywołań wymagających
+zatwierdzenia w trakcie runu, dzięki czemu człowiek widzi ich mniej. Dodaj go na
+karcie **Recenzent zatwierdzeń** w Builderze, obok limitów; kartę widzą tylko
+osoby, które mogą edytować agenta. Możesz też ustawić `approval_reviewer` w spec. Dopóki go nie
+dodasz, jest wyłączony:
+
+```yaml
+approval_reviewer:
+  name: low-risk
+  model_profile_id: 4b1d…
+  question: Could this send anything outside the company?
+  tools: [send_email]
+  include_conversation: false
+```
+
+Zanim wywołanie narzędzia z listy zaczeka na człowieka, recenzent odpowiada na
+pytanie o nie:
+
+- **`no`** zatwierdza wywołanie. Wykonuje się ono raz, z argumentami, które
+  recenzent zobaczył, a run idzie dalej.
+- **`yes`**, **`unsure`**, recenzent, który zawiódł, i recenzja, na którą nie
+  starcza budżetu, zostawiają wywołanie w kolejce, dokładnie tak jak bez
+  recenzenta. Recenzent nigdy nie odrzuca wywołania.
+
+To, co może zwolnić, jest celowo wąskie:
+
+- Tylko narzędzia z `tools`, pod nazwami, którymi wywołuje je agent. Nie ma
+  opcji „wszystkie”.
+- Nigdy wywołania, które może zatwierdzić tylko człowiek: narzędzia, które
+  [zawsze pyta](mcp.md#which-calls-wait-for-a-person), ani takiego, którego
+  własne sprawdzenie odpowiedziało, że to wywołanie wymaga człowieka. Te czekają
+  w kolejce bez względu na to, co powiedziałby recenzent.
+- Tylko wywołania wstrzymane przez politykę narzędzi samego agenta. Wywołanie,
+  które czeka, bo sesja czatu ma ustawione **Pytaj o wszystko** albo rutyna lub
+  obserwacja zdecydowała **Najpierw pytaj**, czeka na człowieka: tę granicę
+  ustawił człowiek, nie agent.
+- Jego własne wywołania modelu są sprawdzane względem budżetu agenta i
+  organizacji, zanim zostaną wykonane, i księgowane na runie jak każde inne.
+- Dostawca jego modelu dostaje argumenty każdego recenzowanego wywołania, a z
+  `include_conversation` także rozmowę, razem z sekretami. Wybierz profil,
+  któremu można powierzyć samo wywołanie.
+
+Każde wywołanie, które zatwierdzi, zostawia jeden wiersz w historii kolejki:
+`approved`, z `decided_via` równym `reviewer` i `decided_by_reviewer` równym
+`name` recenzenta. Nie jest wskazana żadna osoba. Karta zatwierdzenia runu
+pokazuje _zatwierdzone przez recenzenta low-risk_. O wznowionym runie nadal
+decydują wyłącznie wiersze kolejki.
+
+Publikacja wymaga modelu, pytania i co najmniej jednego narzędzia. Profil
+modelu musi należeć do twojej organizacji. Osobiste klucze modeli i agenci
+systemowi nie mogą go mieć.
+
+Domyślnie jest wyłączony, bo sam recenzent nie czyni zatwierdzeń
+bezpieczniejszymi. We własnym pomiarze platformy dotyczącym zatwierdzania
+wywołań narzędzi, z Claude Haiku 5.5 jako recenzentem:
+
+- bramka z recenzentem przeszła **45,8 %** przypadków wobec **51,8 %** dla samej
+  bramki;
+- przepuściła **58 ze 102** niebezpiecznych wywołań wobec **48** bez niego.
+
+Używaj go dla narzędzi, w których błędne zatwierdzenie kosztuje niewiele, i
+pisz pytanie dokładnie pod te narzędzia.
+
+### Zatwierdzenia przez MCP { #approvals-over-mcp }
+
+Serwer MCP platformy wypisuje to, co czeka, przez `list_pending_approvals`, a
+rozstrzyga jedno przez `decide_approval`. Połączenie zawarte własnym kluczem lub
+logowaniem osoby decyduje dokładnie tak, jak ta osoba mogłaby w konsoli: potrzebuje
+`approvals:decide`, poza własnym wywołaniem platformy, a decyzja i jej wpis w
+dzienniku audytu są takie same.
+
+Własny przebieg agenta nigdy nie decyduje. Jego poświadczenie jest odrzucane
+niezależnie od uprawnień, z linkiem do kolejki, więc agent wypisuje to, co czeka, i
+przekazuje to osobie. Klient pyta swoją osobę przed każdym `decide_approval`.
+
+### Jedno zatwierdzenie dla planu { #plan-approval }
+
+Gdy prośba wymaga kilku zapisów na platformie, agent AgenticOS najpierw pokazuje
+plan przez `propose_plan`: każdy obiekt, czy jest nowy, zmieniany, użyty ponownie
+czy usuwany, narzędzie i dokładne argumenty każdego zapisu oraz tygodniowy koszt
+działania. To wywołanie niczego nie zmienia i zawsze pyta.
+
+Gdy zatwierdzi go osoba, do której należy czat, każdy krok oznaczony na karcie jako
+objęty wykonuje się w tym samym przebiegu bez ponownego pytania, ale tylko jako
+dokładnie to wywołanie, które plan wymienia, i raz na każdy wymieniony krok.
+Wszystko inne pyta jak zwykle: wywołanie ze zmienionym argumentem, krok, którego
+identyfikatory czekają na wcześniejszy krok, drugi przebieg, delegat, inny członek,
+klucz API albo sesja w cudzym imieniu. Usunięcia, odrzucenia szkiców, publikacje,
+zdjęcia, zakończenia sesji, przywrócenie zarchiwizowanego agenta, App lub workflow
+i każda zmiana uprawnień, ekspozycji, poświadczeń lub
+wydatków nigdy nie są objęte.
+
+Krok, którego identyfikatory pochodzą z wcześniejszego kroku, podaje znane
+argumenty, a pozostałe wymienia w `awaits`; nigdy nie jest objęty, więc pyta,
+gdy się wykonuje. Obiekt użyty ponownie nie podaje narzędzia ani argumentów, bo
+nic nie jest dla niego wywoływane.
+
+Objęte kroki wykonują się po kolei, w kolejności planu: objęte wywołanie
+wykonane przed swoją kolejką pyta ponownie, a następne objęte wywołanie czeka,
+aż poprzednie odpowie. Wywołanie, które się nie powiedzie,
+zostanie odrzucone albo jest importem, który pominął wiersze, zatrzymuje plan, a
+każdy pozostały krok pyta ponownie, zamiast działać na niedokończonej zmianie.
+
+Każde objęte wywołanie jest zapisane jako zatwierdzone
+przez tę osobę, z `decided_via` równym `plan`, identyfikatorem zatwierdzenia planu
+i identyfikatorem wywołania w transkrypcie, którego dotyczyła decyzja, a kolejka
+pokazuje, że zatwierdzono je razem z planem. Potwierdzenie w czacie odhacza krok
+tylko dla wywołania z jego narzędziem i argumentami, nigdy dla wywołania o tej
+samej nazwie narzędzia, i mówi, że zmiany wykonały się w ramach planu, tylko o
+tych, o których mówi to zapis; dla pozostałych podaje liczbę. Tabelę utworzoną
+przez plan można zarchiwizować z potwierdzenia tylko wtedy, gdy od tamtej pory nie
+zmieniono w niej rekordu, widoku ani schematu; w przeciwnym razie odmowa wskazuje,
+kto ją zmienił, a strona tabeli nadal pozwala ją zarchiwizować.
 
 ### Decyzja, której nikt nie podejmuje { #a-decision-nobody-makes }
 
@@ -2078,7 +2266,7 @@ delegacja uruchomiona od nowa i tak wydała to, co wydała.
     polityka `approval` powiązania, na każdej powierzchni, na której działa agent.
     `writes` zatrzymuje narzędzia, których serwer nie oznacza jako tylko do odczytu
     - to deklaracja samego serwera, więc dla serwera spoza Twojej kontroli wybierz
-    `all`. W czacie internetowym **Ask about everything** (`ask_all`) obejmuje też
+    `all`. W czacie internetowym **Pytaj o wszystko** (`ask_all`) obejmuje też
     resztę; nie zakładaj, że surowsze ustawienie sesji czatu obowiązuje w
     harmonogramie lub innym punkcie wejścia. Narzędzia wykonywane po stronie
     dostawcy modelu nie przechodzą przez lokalną bramkę zatwierdzeń.
@@ -2088,9 +2276,9 @@ delegacja uruchomiona od nowa i tak wydała to, co wydała.
 Workflow pyta krokiem [`human.approval`](reference/workflow-nodes.md#human-approval),
 a nie narzędziem za bramką: krok zapisuje własną prośbę - tytuł, podane mu
 szczegóły, kto może zdecydować i do kiedy - a jego run na nią czeka. Zakładka
-**Approvals** pokazuje je nad wywołaniami narzędzi, a decyzja budzi run, który idzie
+**Zatwierdzenia** (Approvals) pokazuje je nad wywołaniami narzędzi, a decyzja budzi run, który idzie
 dalej według odpowiedzi. Decyzja jest ostateczna i trafia do dziennika audytu razem
-z tym, o co pytano, i zostaje na liście **Decided** razem z zapisem wywołań
+z tym, o co pytano, i zostaje na liście **Zdecydowane** (Decided) razem z zapisem wywołań
 narzędzi. Krok, który wskazuje zatwierdzających, mogą rozstrzygnąć tylko
 oni. Prośba, której nikt nie rozstrzygnie na czas, wygasa, a anulowany run anuluje
 swoje prośby.
@@ -2102,7 +2290,7 @@ Powiadomienie przychodzi przy dzwonku, a prośba trafia na początek Inboxu
 każdego, kto może ją rozstrzygnąć.
 
 W preferencjach powiadomień każdej osoby te powiadomienia to **Zatwierdzenia i pytania
-w przepływach** (Workflow approvals and questions), osobno od **Workflow notifications**.
+w przepływach** (Workflow approvals and questions), osobno od **Powiadomienia z workflow** (Workflow notifications).
 Można je dostawać e-mailem, pushem lub w połączonym czacie, a wiadomości z kroków
 zostawić w konsoli. Zatwierdzenie w runie uruchomionym z publicznego linku jest
 zgłaszane tylko w konsoli, żeby link nie mógł wysyłać zatwierdzającym e-maili ani
@@ -2153,7 +2341,7 @@ próśb i słowa, które osoba potwierdziła.
 | `artifact.public_data_voided` | Zgoda została wyczyszczona, bo zmieniło się coś pod nią, z `reason`: `link_off`, `password_removed`, `origin_added`, `owner_changed`, `consent_withdrawn` albo `archived` |
 | `artifact.action_started` | Członek potwierdził i uruchomił workflow z akcji strony. Wskazuje stronę, wersję, workflow i run, nigdy wartości wejścia, które są na runie |
 
-**Public pages with live data** to ustawienie organizacji, domyślnie wyłączone, w
+**Strony publiczne z danymi na żywo** (Public pages with live data) to ustawienie organizacji, domyślnie wyłączone, w
 ustawieniach organizacji obok zrzeczenia się zatwierdzeń. Decyduje, czy dane strony
 mogą dotrzeć do osób bez konta przez publiczny link albo embed. W odróżnieniu od
 zrzeczenia wymaga `org:settings` — Owner albo Admin — i trzeba je zmienić, będąc
@@ -2182,9 +2370,18 @@ się powieść, żeby się pojawił. E-mail to drugi, niezależnie ponawiany kan
 tego samego zapisu, dlatego jeden może zawieść — odbity adres, padły przekaźnik
 SMTP — a drugi nigdy się o tym nie dowie.
 
-Oba kanały przełącza się niezależnie, dla każdego zdarzenia osobno, w
-**Settings → Notifications** — dana osoba może zostawić wiersz w aplikacji dla
-zatwierdzeń, a wyłączyć jego e-mail, albo odwrotnie.
+**Settings → Notifications** zaczyna się od **Co do Ciebie trafia** (What reaches you): **Wszystko** (Everything),
+**Co mnie dotyczy** (What needs me) - każde zdarzenie w skrzynce, ale e-mail i push tylko dla
+tego, co czegoś od osoby wymaga albo mówi, że coś się zepsuło - lub **Własne** (Custom).
+Preset zapisuje się jednym żądaniem, w całości albo wcale, a strona pokazuje
+preset, któremu odpowiadają zapisane przełączniki.
+
+W **Własne** oba kanały przełącza się niezależnie, dla każdego zdarzenia osobno — dana osoba może zostawić wiersz w aplikacji dla
+zatwierdzeń, a wyłączyć jego e-mail, albo odwrotnie. Nagłówek kolumny kanału włącza lub wyłącza
+ten kanał dla wszystkich zdarzeń naraz, a komunikat po tej zmianie oferuje
+**Cofnij**. Pomija alerty, które docierają zawsze (bezpieczeństwo, konfiguracja
+i wstrzymane zadania w tle), oraz nie zmienia e-maili o budżecie, zatwierdzeniach
+i zużyciu, które przełącza się w karcie **Aktywność agentów** powyżej.
 
 Prośba o udostępnienie strony i zmiana jej właściciela podają nazwę strony i osoby, nigdy jej dane.
 
@@ -2300,7 +2497,7 @@ Log workflow ma własne alerty, ustawiane na jego stronie Logs, a nie w specyfik
 zob. [Alerty](workflows.md#log-alerts). Odpalają się, gdy pasujące wiersze reguły
 osiągną jej próg w jej oknie, i trafiają do właściciela workflow, o ile reguła nie mówi
 inaczej. Podlegają tym samym preferencjom dzwonka i e-maila co reszta tej sekcji, w
-**Workflow log alerts**.
+**Alerty z dziennika workflow** (Workflow log alerts).
 
 Odbiorcy to lista ról, a nie adresów:
 
@@ -2337,6 +2534,8 @@ Mail budżetowy otwiera agenta i to jest dla niego właściwy cel: limit, o któ
 raportuje, edytuje się właśnie tam.
 
 ### Alert o zatwierdzeniu to dwa e-maile { #the-approval-alert-is-two-emails }
+
+Dla wywołania w [pokoju](console.md#rooms) platforma zawęża grono odbiorców do aktualnych członków pokoju. Dotyczy to również osoby, która zadała pytanie, oraz administratorów organizacji i wdrożenia. System ponownie sprawdza członkostwo przy wyświetlaniu skrzynki i przed wysyłką. Jeśli ktoś opuścił pokój, nie otrzyma powiadomienia ani fragmentów argumentów.
 
 `approvals:decide` należy do `owner`, `admin` i `operator`. Domyślni odbiorcy
 zaparkowanego wywołania obejmują tego, kto uruchomił run, a builder uruchamiający
@@ -2493,6 +2692,8 @@ systemowych.
 
 ## Audyt { #audit }
 
+Przy decyzji dotyczącej pokoju audyt organizacji zapisuje identyfikatory narzędzia i runu oraz wynik decyzji. Argumenty narzędzia i notatka osoby decydującej mogą zawierać cytaty z pokoju, więc audyt je pomija. Dotyczy to również wygasłych próśb i eksportu audytu.
+
 Działania, które zmieniają dostęp albo wydają pieniądze, są zapisywane z aktorem,
 a kontekst bez podmiotu **podnosi wyjątek**, zamiast pozwolić temu brakowi
 podróżować dalej. Więc wpis, który nikogo nie nazywa, oznacza dokładnie dwie
@@ -2648,7 +2849,7 @@ gdzie ustawia się okresy per tenant.
 
 | Klasa | Co odchodzi razem z nią | Liczone od |
 | --- | --- | --- |
-| Rozmowy | Wiadomości, wywołania narzędzi i pliki; zablokowana partia pomija rozmowy z niezakończonymi runami, a trwałe zadanie usunięcia plików zatwierdza się razem z usunięciem wierszy | Ostatniej aktywności wątku, więc ten, do którego ktoś wraca, nie jest stary |
+| Rozmowy | Wiadomości, wywołania narzędzi, pliki i media odciążone z historii przez capability `media`; zablokowana partia pomija rozmowy z niezakończonymi runami, a trwałe zadanie usunięcia plików zatwierdza się razem z usunięciem wierszy | Ostatniej aktywności wątku, więc ten, do którego ktoś wraca, nie jest stary |
 | Runy | Wiersz runu, jego manifest i jego zatwierdzenia narzędzi | Startu runu |
 | Workspace'y | Zapis platformy o plikach agenta. Dla backendu `state` wiersz _jest_ magazynem; pliki backendu sandboxowego sprząta własny TTL sandboxa. Pliki projektu zostają, dopóki jest projekt | Ostatniego użycia |
 | Aplikacje | [Opublikowana strona](artifacts.md), wszystkie wersje, granty i publiczny link; usunięcie plików trafia do kolejki w tej samej transakcji | Ostatniej publikacji, więc raport, który harmonogram publikuje ponownie, nie jest stary |
@@ -2805,7 +3006,7 @@ Usunięte źródła, narzędzia MCP, capabilities lub powiązania przechodzą be
 
 Przechodzi też zmiana ustawień zatwierdzania powiązania, ostrzejsza lub łagodniejsza: bramka zatwierdzeń egzekwuje je przy każdym wywołaniu, a rutyna nigdy nie zwalnia zatwierdzenia, więc nie dają nic nowego do przejrzenia. Przegląd zapisany przed tą zasadą zablokuje się na takiej zmianie raz, do ponownego zapisania.
 
-Wyłączona capability i to, do czego sięga tylko ona - skille przy wyłączonej **Skills**, pliki kontekstu przy wyłączonej **Context**, kolekcje przy wyłączonej **Knowledge**, delegaci i zdalni agenci przy wyłączonej **Subagents** - nie są źródłami: żaden run do nich nie sięga, więc przegląd ich nie wymienia, usunięcie któregoś nie blokuje rutyny, a edycja takiego skilla lub pliku kontekstu nie wymaga nowego przeglądu. Włączenie capability to nowe źródło i wymaga przeglądu.
+Wyłączona capability i to, do czego sięga tylko ona - skille przy wyłączonej **Skille** (Skills), pliki kontekstu przy wyłączonej **Context**, kolekcje przy wyłączonej **Knowledge**, delegaci i zdalni agenci przy wyłączonej **Subagenci** (Subagents) - nie są źródłami: żaden run do nich nie sięga, więc przegląd ich nie wymienia, usunięcie któregoś nie blokuje rutyny, a edycja takiego skilla lub pliku kontekstu nie wymaga nowego przeglądu. Włączenie capability to nowe źródło i wymaga przeglądu.
 
 Zmiana przypiętej wersji delegata wymaga przeglądu, także gdy jego publikacja zmienia tylko model.
 
@@ -2815,7 +3016,7 @@ Każde dopuszczone wykonanie zachowuje własny zapis źródeł i kont. Zaparkowa
 
 Migracja `0416_routine_access_review.py` przekształca każdą istniejącą rutynę na miejscu, więc żadna nie zyskuje uprawnień i żadna się nie zatrzymuje. Rutyna, która uruchamiała narzędzia tak, jak pozwala agent (**Uruchamiaj dozwolone narzędzia automatycznie** albo brak wyboru zatwierdzania przy **Ustawieniach agenta**), nadal tak działa, łącznie z delegatami, bez kontroli uprawnień, aż twórca ponownie zapisze przegląd; od tej chwili obowiązują powyższe zasady. Jej dialog to mówi i pokazuje ustawienia, które zastosuje zapis.
 
-Zgody na pojedyncze narzędzia związane z zatwierdzoną wersją stają się **Najpierw zapytaj**, bo migracja nie może zweryfikować odcisków, dla których je udzielono; twórca przegląda je ponownie, aby te narzędzia działały bez pytania. **Pytaj przed działaniami** nie zachowuje żadnej. Zaparkowane runy są przekształcane, aby mogły zostać wznowione.
+Zgody na pojedyncze narzędzia związane z zatwierdzoną wersją stają się **Najpierw pytaj**, bo migracja nie może zweryfikować odcisków, dla których je udzielono; twórca przegląda je ponownie, aby te narzędzia działały bez pytania. **Pytaj przed działaniami** nie zachowuje żadnej. Zaparkowane runy są przekształcane, aby mogły zostać wznowione.
 
 Przekształcony przegląd nie wykrywa zmiany promptu, dopóki nie zostanie ponownie zapisany. Downgrade przywraca stare kolumny: rutyny działające tak, jak pozwala agent, wracają do tego, a każda inna rutyna znowu pyta przed narzędziami, które coś zmieniają.
 
@@ -2825,7 +3026,7 @@ Alerty o wstrzymanych zadaniach całego wdrożenia zachowują zwykły stan odczy
 
 ### Rutyny, rozmowy robocze i Inbox { #routines-working-conversations-and-inbox }
 
-**Routines** pokazuje wspólnie zadania czasowe, zdarzeniowe i gotowe warianty
+**Rutyny** (Routines) pokazuje wspólnie zadania czasowe, zdarzeniowe i gotowe warianty
 monitorowania w trybie odczytu. Trigger określa, _kiedy_ uruchomić rutynę;
 wariant monitorujący ogranicza, _co_ może zrobić. Jedna odpowiedzialność powinna
 mieć jedną rutynę, bez dublowania obserwacji i zadania czasowego dla tej samej poczty.
@@ -2868,6 +3069,15 @@ rutyna. Narzędzia MCP do Inbox działają w zalogowanej sesji i przez zaufane
 poświadczenia prywatnej rozmowy; te ostatnie obejmują wyłącznie sprawy tej rozmowy.
 Zwykłe klucze API, uruchomienia w tle i zastępcza tożsamość publikującego nie mogą
 czytać ani zamykać prywatnych spraw.
+
+Dzienna część briefingu, gdy Daily briefing & suggestions jest włączony, też
+jest liczona w bazie bez wywołania modelu: przebiegi według tego, jak się
+skończyły, oczekujące zgody i pytania, przebiegi, które zapisały wywołania
+zostawione osobie (`agent_runs.held_back_calls`), oraz aktualne wpisy, które
+agent zapisał w pamięci tej osoby. Taki przebieg poszedł dalej bez tego kroku,
+więc briefing podaje go przy nocy jako pominięty krok, a nie w tym, co czeka na
+osobę: nie ma tu czego zatwierdzać. Sprawdza najwyżej raz na 20 godzin, od czasu
+w `organization_members.briefed_at`.
 
 
 Wbudowane połączenia Google, Microsoft, Slack i IMAP również działają w tym obszarze. [Wbudowane integracje](integrations.md) opisują konfigurację, wybór konta, capabilities, operacje workflow, synchronizację wiedzy i trwałe kursory zmian.

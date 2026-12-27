@@ -31,9 +31,12 @@ from app.db.models.organization import Organization
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.workflow import Workflow
 from app.db.models.workflow_run import NodeAttempt, NodeRun, WorkflowRun, WorkflowRunStatus
+from app.schemas.virtual_table import ColumnInput, OptionInput, TableCreate
 from app.services import bee_stage
 from app.services import betty_research_guard as guard
+from app.services import betty_research_schema as research_schema
 from app.services.bee_pipeline_install import InstallRefused, install_research
+from app.services.virtual_tables.facade import VirtualTableService
 from app.workflows import research_pipeline
 from tests.integration.workflow_run_support import drive, seed_member, seed_run
 
@@ -92,9 +95,24 @@ def models(monkeypatch: pytest.MonkeyPatch):
     state: dict[str, Any] = {"misread_first": False}
 
     async def respond(messages, info: AgentInfo) -> ModelResponse:
-        text = messages[-1].parts[-1].content
-        payload = json.loads(text)
-        checker = any("cross-checker" in str(part) for m in messages for part in m.parts)
+        # The payload is the user prompt, not necessarily the last part: a schema
+        # retry appends a tool-return part after it, and the agent's instructions
+        # are not among the messages at all. Find the JSON payload part, and tell
+        # the roles apart by its shape -- only the checker is sent findings.
+        payload = None
+        for message in messages:
+            for part in message.parts:
+                content = getattr(part, "content", None)
+                if not isinstance(content, str):
+                    continue
+                try:
+                    parsed = json.loads(content)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(parsed, dict) and "observations" in parsed:
+                    payload = parsed
+        assert payload is not None, "the model was sent no observations payload"
+        checker = "findings" in payload
         if checker:
             by_obs = {o["observation_id"]: o for o in payload["observations"]}
             verdicts = []
@@ -383,9 +401,43 @@ async def test_an_expired_ref_fails_the_run(engine: AsyncEngine, models) -> None
     assert await _staged(engine, member[1].id, "research_briefs") == 0
 
 
+async def _research_tables(engine: AsyncEngine, member) -> dict[str, tuple[Any, int]]:
+    """The three team research tables, with the exact contract columns, in the member's org."""
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    pins: dict[str, tuple[Any, int]] = {}
+    async with factory() as db:
+        service = VirtualTableService(db)
+        for slot in research_pipeline.RESEARCH_TABLES:
+            columns = [
+                ColumnInput(
+                    label=label,
+                    type=kind,
+                    options=[OptionInput(label=option) for option in options],
+                )
+                for label, (kind, options) in research_schema.EXPECTED[slot].items()
+            ]
+            table = await service.create_table(
+                _auth(member),
+                TableCreate(
+                    name=f"{research_schema.PREFIX}{slot}", visibility="team", columns=columns
+                ),
+            )
+            pins[slot] = (table.id, table.schema_version)
+        await db.commit()
+    return pins
+
+
+def _dummy_tables() -> dict[str, tuple[Any, int]]:
+    """Pins for refusal paths that never reach graph validation."""
+    from uuid import uuid4 as _uuid4
+
+    return {slot: (_uuid4(), 1) for slot in research_pipeline.RESEARCH_TABLES}
+
+
 async def test_the_installer_runs_as_the_caller_and_is_idempotent(engine: AsyncEngine) -> None:
     member = await _member(engine)
     analyst, checker = await _profiles(engine, member)
+    tables = await _research_tables(engine, member)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as db:
         first = await install_research(
@@ -393,12 +445,16 @@ async def test_the_installer_runs_as_the_caller_and_is_idempotent(engine: AsyncE
             auth=_auth(member),
             analyst_profile_id=analyst,
             checker_profile_id=checker,
+            tables=tables,
+            reviewer_user_id=member[0].id,
         )
         second = await install_research(
             db,
             auth=_auth(member),
             analyst_profile_id=analyst,
             checker_profile_id=checker,
+            tables=tables,
+            reviewer_user_id=member[0].id,
         )
         await db.commit()
     assert first.id == second.id
@@ -413,6 +469,8 @@ async def test_the_installer_runs_as_the_caller_and_is_idempotent(engine: AsyncE
             .all()
         )
     assert list(slugs) == [research_pipeline.SLUG]
+    definitions = {node["definition_id"] for node in first.draft_graph["nodes"]}
+    assert {"betty.research.publish", "betty.research.review_gate", "human.approval"} <= definitions
 
 
 async def test_the_installer_refuses_a_role_without_workflow_creation(engine: AsyncEngine) -> None:
@@ -425,6 +483,8 @@ async def test_the_installer_refuses_a_role_without_workflow_creation(engine: As
                 auth=_auth(member, role="viewer"),
                 analyst_profile_id=analyst,
                 checker_profile_id=checker,
+                tables=_dummy_tables(),
+                reviewer_user_id=member[0].id,
             )
 
 
@@ -434,7 +494,12 @@ async def test_the_installer_refuses_one_model_for_both_roles(engine: AsyncEngin
     async with async_sessionmaker(engine, expire_on_commit=False)() as db:
         with pytest.raises(InstallRefused) as refused:
             await install_research(
-                db, auth=_auth(member), analyst_profile_id=analyst, checker_profile_id=analyst
+                db,
+                auth=_auth(member),
+                analyst_profile_id=analyst,
+                checker_profile_id=analyst,
+                tables=_dummy_tables(),
+                reviewer_user_id=member[0].id,
             )
     assert refused.value.code == "same_model_profile"
 
@@ -453,6 +518,8 @@ async def test_the_installer_refuses_a_personal_workspace(engine: AsyncEngine) -
                 auth=_auth(personal),
                 analyst_profile_id=analyst,
                 checker_profile_id=checker,
+                tables=_dummy_tables(),
+                reviewer_user_id=personal[0].id,
             )
     assert refused.value.code == "personal_workspace"
 

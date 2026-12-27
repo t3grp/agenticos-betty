@@ -143,6 +143,7 @@ export function PendingMessages({
           <ol>
             {messages.map((message, index) => {
               const fileCount = Math.max(message.files?.length ?? 0, message.fileIds?.length ?? 0);
+              const held = message.refused !== undefined || message.roomUnconfirmed;
               const pointsAt = message.mentions?.length ?? 0;
               const hasFrozenContext = Boolean(
                 message.submission?.pageContext ||
@@ -163,17 +164,19 @@ export function PendingMessages({
                   ? t("sendNowNotWithFiles")
                   : pointsAt > 0
                     ? t("sendNowNotWithMentions")
-                    : message.replyTo !== undefined
-                      ? t("sendNowNotWithQuote")
-                      : sendNowWrongAgent
-                        ? t("sendNowWrongAgent")
-                        : (
-                              queueReceiptsEnabled
-                                ? hasFrozenContext
-                                : message.submission !== undefined
-                            )
-                          ? t("sendNowNotWithPageContext")
-                          : t("sendNowHint");
+                    : message.thread !== undefined
+                      ? t("sendNowNotInThread")
+                      : message.replyTo !== undefined
+                        ? t("sendNowNotWithQuote")
+                        : sendNowWrongAgent
+                          ? t("sendNowWrongAgent")
+                          : (
+                                queueReceiptsEnabled
+                                  ? hasFrozenContext
+                                  : message.submission !== undefined
+                              )
+                            ? t("sendNowNotWithPageContext")
+                            : t("sendNowHint");
               const taskUnavailable = queueTaskUnavailableReason(message);
               const taskDisabled =
                 message.receiptState !== "pending" ||
@@ -184,6 +187,7 @@ export function PendingMessages({
               return (
                 <li
                   key={message.id}
+                  data-send-failed={waitingForNetwork || message.refused !== undefined || undefined}
                   draggable={onMove !== undefined && !message.accepting && !message.transferring}
                   onDragStart={(event) => {
                     event.dataTransfer.effectAllowed = "move";
@@ -215,7 +219,7 @@ export function PendingMessages({
                   <span className="text-muted-foreground w-4 shrink-0 text-center font-mono text-[11px] tabular-nums">
                     {index + 1}
                   </span>
-                  <span className="min-w-0 flex-1">
+                  <span data-queued-body className="min-w-0 flex-1">
                     <span className="text-foreground block truncate text-[13px]">
                       {message.content}
                     </span>
@@ -228,9 +232,11 @@ export function PendingMessages({
                         })}
                       </span>
                     )}
-                    {message.refused !== undefined && (
+                    {held && (
                       <span className="text-destructive block truncate text-xs">
-                        {t("queuedNotSent", { reason: message.refused })}
+                        {message.refused !== undefined
+                          ? t("queuedNotSent", { reason: message.refused })
+                          : t("roomUnconfirmed")}
                       </span>
                     )}
                     {message.receiptState === "steering" && (
@@ -273,7 +279,7 @@ export function PendingMessages({
                     className={cn(
                       "touch:opacity-100 flex shrink-0 items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100",
                       // A refused message waits on the person: its choices stay out.
-                      message.refused !== undefined && "opacity-100",
+                      held && "opacity-100",
                     )}
                   >
                     {onMove && (
@@ -308,20 +314,19 @@ export function PendingMessages({
                         </button>
                       </>
                     )}
-                    {(message.refused !== undefined ||
+                    {(held ||
                       message.receiptErrorAction !== undefined ||
                       message.transferErrorAction === "cancel") &&
                       onRetry && (
                         <button
                           type="button"
                           onClick={() => onRetry(message.id)}
-                          title={t("queuedReconcileRetry")}
+                          data-queued-retry={held || undefined}
+                          title={held ? t("queuedRetry") : t("queuedReconcileRetry")}
                           className={cn(ROW_ACTION, "w-auto gap-1 px-1.5 text-xs")}
                         >
                           <RotateCcw aria-hidden />
-                          {message.refused !== undefined
-                            ? t("queuedRetry")
-                            : t("queuedReconcileRetry")}
+                          {held ? t("queuedRetry") : t("queuedReconcileRetry")}
                         </button>
                       )}
                     {onRunAsTask &&
@@ -347,12 +352,13 @@ export function PendingMessages({
                             : t("runAsTask")}
                         </button>
                       )}
-                    {onSendNow && !paused && (
+                    {onSendNow && !message.roomUnconfirmed && !paused && !message.retryOf && (
                       <button
                         type="button"
                         onClick={() => onSendNow(message.id)}
                         disabled={
                           sendNowUnsupported ||
+                          message.thread !== undefined ||
                           message.transferring === true ||
                           message.accepting === true ||
                           message.receiptState === "steering" ||

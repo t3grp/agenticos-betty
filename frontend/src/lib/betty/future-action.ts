@@ -1,5 +1,5 @@
 import { latestLandscapeSnapshot } from "./landscape";
-import { marketNumber, type MarketRow } from "./market";
+import { buildMarketData, marketNumber, type MarketRow } from "./market";
 import { privateEstimates } from "./planning";
 import type { BettyScope } from "./scope";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
@@ -21,7 +21,7 @@ export type FutureActionPanel = {
   description?: boolean;
 };
 export type ActionData = {
-  /** False when no aggregate producer covers this scope (producers are SG, all sectors). */
+  /** False when the SG-only aggregates do not cover this scope; the pyramid can still have rows. */
   available: boolean;
   slices: Record<ActionSlice, MarketRow[]>;
 };
@@ -149,12 +149,36 @@ export function buildWatchlist(items: Record<string, unknown>[]): MarketRow[] {
   );
 }
 
+/** Career levels start with their number, so they sort by it and not as text. */
+const levelNumber = (row: MarketRow) =>
+  row.key === "__pooled__" ? Number.POSITIVE_INFINITY : parseFloat(String(row.values.label)) || 0;
+
 export function buildInterventions(items: Record<string, unknown>[]): MarketRow[] {
   return poolCounts(
     items.map((item) =>
       countRow(String(item.management_level), item.learners, { hours: item.hours ?? null }),
     ),
     ["hours"],
+  ).sort((a, b) => levelNumber(a) - levelNumber(b));
+}
+
+// i18n-exempt: Imported career level keys in career order, not UI copy.
+const CAREER_ORDER = ["MD", "Senior Manager", "Manager", "Consultant", "Analyst", "Associate"];
+
+/** Current workforce levels of a country without the SG career aggregate. */
+export function buildCountryPyramid(rows: BettyRow[], country: string): MarketRow[] {
+  const order = (row: MarketRow) => {
+    const index = CAREER_ORDER.indexOf(String(row.values.label));
+    return index < 0 ? CAREER_ORDER.length : index;
+  };
+  return poolCounts(
+    (buildMarketData(rows, country).slices.currentPyramid ?? [])
+      .map((row) =>
+        countRow(String(row.values.label), row.withheld ? null : row.values.count, {
+          _pooled: row.values._pooled === true,
+        }),
+      )
+      .sort((a, b) => order(a) - order(b)),
   );
 }
 
@@ -213,16 +237,44 @@ function packedRead(sourceName: string, viewId: string, sliceKey: string) {
   });
 }
 
+function countryPyramidRows(country: string) {
+  return readBettyRows("agg_planning_native", {
+    columns: [
+      "country_code",
+      "sector_scope",
+      "slice_key",
+      "row_key",
+      "payload",
+      "withheld",
+      "snapshot_at",
+      "scope_marker",
+    ],
+    filters: [
+      { column: "country_code", op: "eq", value: country },
+      { column: "sector_scope", op: "eq", value: "all" },
+      { column: "slice_key", op: "in", value: ["__scope__", "currentPyramid"] },
+    ],
+    limit: 100,
+  });
+}
+
 /**
- * Into-the-future has no imported aggregate producer, so it never reads. Action aggregates exist
- * for Singapore across all sectors only; any other scope is refused without a read.
+ * Into-the-future has no imported aggregate producer, so it never reads. The action aggregates
+ * exist for Singapore across all sectors only; other countries have the workforce shape alone.
  */
 export async function fetchBettyFutureAction(
   moduleId: FutureActionModule,
   scope: BettyScope,
 ): Promise<ActionData> {
-  if (moduleId !== "action" || scope.sector !== "all" || scope.country !== "SG")
-    return emptyAction();
+  if (moduleId !== "action" || scope.sector !== "all") return emptyAction();
+  if (scope.country !== "SG") {
+    const data = emptyAction();
+    data.slices.pyramid = buildCountryPyramid(
+      await countryPyramidRows(scope.country),
+      scope.country,
+    );
+    return data;
+  }
   const [watchlist, learning, career] = await Promise.all([
     packedRead("agg_sg_planning", "action_planning", "role_watchlist"),
     packedRead("agg_sg_skills_learning", "learning", "agg_interventions_learning_by_level"),
@@ -250,32 +302,3 @@ export function formatCount(row: MarketRow, field = "count"): string | null {
 /** The four skill lenses of the source future-skills dataset (lead | ap27 | pipe | soft). */
 export const FUTURE_SKILLS_LENSES = ["lead", "ap27", "pipe", "soft"] as const;
 export type FutureSkillsLens = (typeof FUTURE_SKILLS_LENSES)[number];
-
-export type SeaGateStatus = {
-  /** BettyOS has no per-user feature gate, so the source gate is not enforced. */
-  enforced: boolean;
-  feature: "dashboard-skills";
-  country: "SEA";
-  industry: "all";
-};
-
-/**
- * The source SEA gate: feature `dashboard-skills`, country `SEA`, industry
- * `all`. BettyOS gates the whole Betty section on `tables:view` and has no
- * per-user feature gate, so this reports unenforced — an owner decision, not
- * a rewire of auth. See betty-docs/port-notes-c.md.
- */
-export function seaGateStatus(): SeaGateStatus {
-  return { enforced: false, feature: "dashboard-skills", country: "SEA", industry: "all" };
-}
-
-export type ApprovedInputsStatus = {
-  status: "pending";
-  /** Source loader with no Tables producer in BettyOS. */
-  source: "fetchApprovedCountryPlanningInputs";
-};
-
-/** Approved country planning inputs: no imported producer, so the pipeline is pending. */
-export function approvedInputsStatus(): ApprovedInputsStatus {
-  return { status: "pending", source: "fetchApprovedCountryPlanningInputs" };
-}

@@ -53,6 +53,10 @@ const questions = vi.fn<() => number>(() => 0);
 vi.mock("@/hooks/use-waiting-chat-questions", () => ({
   useWaitingChatQuestions: () => ({ count: questions() }),
 }));
+vi.mock("@/components/inbox/unread-count", () => ({
+  UnreadChatsCount: () => null,
+  UnreadRoomsCount: () => null,
+}));
 const workflowQuestions = vi.fn<() => number>(() => 0);
 vi.mock("@/hooks/use-waiting-workflow-questions", () => ({
   useWaitingWorkflowQuestions: () => ({ count: workflowQuestions() }),
@@ -145,6 +149,38 @@ describe("isActive", () => {
 });
 
 describe("SidebarNav", () => {
+  it("limits the phone chat menu to conversations, rooms and inbox until Developer is selected", () => {
+    can.mockReturnValue(true);
+    const { rerender } = render(<SidebarNav chatOnly />);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/chat",
+      "/room",
+      "/inbox",
+    ]);
+    rerender(<SidebarNav chatOnly embeddedChats />);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/room",
+      "/inbox",
+    ]);
+    rerender(<SidebarNav chatOnly={false} />);
+    // Developer mode is the fork's pinned column again: the current page in
+    // the column, everything else behind More.
+    expect(screen.getByRole("button", { name: "more" })).toBeVisible();
+    openMore();
+    expect(within(panel()).getByRole("link", { name: "agents" })).toBeVisible();
+  });
+
+  it("links directly between the room and chat pages", () => {
+    // English-only: no locale prefix is carried into either link.
+    currentPath.mockReturnValue("/room");
+    render(<SidebarNav chatOnly />);
+    const rooms = screen.getByRole("link", { name: "rooms" });
+    expect(rooms).toHaveAttribute("aria-current", "page");
+    expect(rooms).toHaveAttribute("href", "/room");
+    expect(screen.getByRole("link", { name: "chat" })).toHaveAttribute("href", "/chat");
+    currentPath.mockReturnValue("/dashboard");
+  });
+
   it("shows the current page and More when no entries are pinned", () => {
     render(<SidebarNav />);
 
@@ -493,7 +529,7 @@ describe("the navigation definition", () => {
   });
 
   it("gives every platform destination a permission to hide behind", () => {
-    // Dashboard, Chat and Organizations are open to any member by design, and so
+    // Dashboard, Chat, Rooms and Organizations are open to any member by design, and so
     // is Documents: it lists the files an agent kept *for the person looking*,
     // and the backend narrows it to what they are part of - a permission here
     // would hide somebody's own files behind an operator's authority. Groups too:
@@ -505,7 +541,11 @@ describe("the navigation definition", () => {
     const open = new Set([
       "dashboard",
       "chat",
+      "rooms",
+      "explore",
       "inbox",
+      "overview",
+      "today",
       "backgroundWork",
       "organizations",
       "groups",
@@ -578,6 +618,41 @@ describe("the connection-health badge", () => {
   });
 });
 
+// Upstream's daily-work order, through the fork's pin model: Explore sits
+// with the daily destinations, ahead of the automation entries.
+describe("daily-work navigation", () => {
+  it("keeps Explore with the daily destinations, ahead of automation", () => {
+    can.mockReturnValue(true);
+    currentPath.mockReturnValue("/chat");
+    pins.ids = [
+      "dashboard",
+      "today",
+      "chat",
+      "rooms",
+      "explore",
+      "inbox",
+      "agents",
+      "workflows",
+      "routines",
+      "eventSources",
+    ];
+    renderNav();
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs.slice(0, 10)).toEqual([
+      "/dashboard",
+      "/today",
+      "/chat",
+      "/room",
+      "/explore",
+      "/inbox",
+      "/agents",
+      "/workflows",
+      "/routines",
+      "/event-sources",
+    ]);
+  });
+});
+
 describe("the connection-health badge when Connections is not in the column", () => {
   it("shows on the More trigger and on the Connections row", () => {
     can.mockReturnValue(true);
@@ -623,6 +698,30 @@ describe("the connection-health badge when Connections is not in the column", ()
       ),
     ).toBeNull();
   });
+});
+
+it("keeps the current page in view as late rows push it down, until the reader scrolls", () => {
+  // Round 3: projects and the setup card arrive after the first render.
+  let grew: ResizeObserverCallback = () => undefined;
+  const Observer = vi.fn(function (this: unknown, callback: ResizeObserverCallback) {
+    grew = callback;
+    return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
+  });
+  vi.stubGlobal("ResizeObserver", Observer);
+  can.mockReturnValue(true);
+  currentPath.mockReturnValue("/agents");
+  render(<SidebarNav />);
+  const active = screen.getByRole("link", { name: "agents" });
+  vi.mocked(scrollWithin).mockClear();
+  grew([], {} as ResizeObserver);
+  expect(scrollWithin).toHaveBeenCalledWith(active, "nearest", "instant");
+
+  vi.mocked(scrollWithin).mockClear();
+  fireEvent.wheel(active);
+  grew([], {} as ResizeObserver);
+  expect(scrollWithin).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+  currentPath.mockReturnValue("/dashboard");
 });
 
 it("reports a failed navigation policy and lets the reader retry", () => {

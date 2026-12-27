@@ -2,7 +2,7 @@
 
 import { type ReactNode, useMemo } from "react";
 import Link from "next/link";
-import { ExternalLink, PencilLine, Square, X } from "lucide-react";
+import { ExternalLink, PencilLine, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui";
@@ -19,7 +19,7 @@ import { NodeRunOverlayProvider, summarizeNodeRuns } from "./run-overlay";
 
 interface LiveRunProps {
   workflowId: string;
-  runId: string;
+  runId: string | null;
   catalog: NodeDefinition[];
   /** Closed from its bar. */
   onClose: () => void;
@@ -47,7 +47,7 @@ export function LiveRun({
   children,
 }: LiveRunProps) {
   const t = useTranslations("pages.workflows");
-  const { run, nodes, graph: runGraph } = useWorkflowRun(runId);
+  const { run, nodes, graph: runGraph } = useWorkflowRun(runId ?? "");
   const summaries = useMemo(() => summarizeNodeRuns(nodes), [nodes]);
   const live = run !== null && !isRunTerminal(run.status);
   const graph = useWorkflowEditorStore((state) => state.graph);
@@ -78,74 +78,54 @@ export function LiveRun({
   const done = [...summaries.values()].reduce((count, summary) => count + summary.succeeded, 0);
 
   return (
-    <NodeRunOverlayProvider value={overlay}>
+    <NodeRunOverlayProvider value={runId === null ? null : overlay}>
       {children}
-      <div
-        role="status"
-        className="bg-background/95 border-border absolute bottom-16 left-1/2 z-20 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border px-3 py-2 shadow-md backdrop-blur"
-      >
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="text-sm font-medium">{t("liveRunTitle")}</span>
-          {run !== null && <WorkflowRunStatusBadge status={run.status} />}
-          <span className="text-muted-foreground text-xs tabular-nums">
-            {t("liveRunSteps", { count: done })}
-          </span>
-          {run !== null && runGraph !== null && (
-            <ContinueRunButton
-              workflowId={workflowId}
-              run={run}
-              rows={nodes}
-              runGraph={runGraph}
-              catalog={catalog}
-              onContinued={onContinued}
-            />
+      {runId !== null && (
+        <div
+          role="status"
+          className="bg-background/95 border-border absolute bottom-16 left-1/2 z-20 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border px-3 py-2 shadow-md backdrop-blur"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="text-sm font-medium">{t("liveRunTitle")}</span>
+            {run !== null && <WorkflowRunStatusBadge status={run.status} />}
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {t("liveRunSteps", { count: done })}
+            </span>
+            {run !== null && runGraph !== null && (
+              <ContinueRunButton
+                workflowId={workflowId}
+                run={run}
+                rows={nodes}
+                runGraph={runGraph}
+                catalog={catalog}
+                onContinued={onContinued}
+              />
+            )}
+            <Button asChild size="sm" variant="ghost" className="shrink-0">
+              <Link href={ROUTES.WORKFLOW_RUN_DETAIL(workflowId, runId)}>
+                <ExternalLink className="h-4 w-4" />
+                {t("liveRunOpen")}
+              </Link>
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="ml-auto shrink-0"
+              aria-label={t("liveRunClose")}
+              onClick={onClose}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+          {changed && (
+            // Its own line, under the rest: the run's figures no longer match the draft.
+            <p className="border-border mt-2 flex items-center gap-1.5 border-t pt-2 text-xs text-amber-700 dark:text-amber-400">
+              <PencilLine aria-hidden="true" className="size-3.5 shrink-0" />
+              {t("liveRunChanged")}
+            </p>
           )}
-          <Button asChild size="sm" variant="ghost" className="shrink-0">
-            <Link href={ROUTES.WORKFLOW_RUN_DETAIL(workflowId, runId)}>
-              <ExternalLink className="h-4 w-4" />
-              {t("liveRunOpen")}
-            </Link>
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="ml-auto shrink-0"
-            aria-label={t("liveRunClose")}
-            onClick={onClose}
-          >
-            <X className="h-4 w-4" />
-          </Button>
         </div>
-        {changed && (
-          // Its own line, under the rest: the run's figures no longer match the draft.
-          <p className="border-border mt-2 flex items-center gap-1.5 border-t pt-2 text-xs text-amber-700 dark:text-amber-400">
-            <PencilLine aria-hidden="true" className="size-3.5 shrink-0" />
-            {t("liveRunChanged")}
-          </p>
-        )}
-      </div>
+      )}
     </NodeRunOverlayProvider>
-  );
-}
-
-/**
- * Beside **Run** while the run it started is going: stop it - a click by
- * mistake, or a run taking longer than it is worth. Gone once the run has ended.
- */
-export function LiveRunStop({ runId }: { runId: string }) {
-  const t = useTranslations("pages.workflows");
-  const { run, cancel } = useWorkflowRun(runId);
-  if (run === null || isRunTerminal(run.status)) return null;
-  return (
-    <button
-      type="button"
-      aria-label={t("cancelRun")}
-      title={t("cancelRun")}
-      disabled={cancel.isPending}
-      onClick={() => cancel.mutate()}
-      className="text-destructive hover:bg-destructive/10 focus-visible:ring-ring flex size-9 items-center justify-center rounded-md outline-none focus-visible:ring-2 disabled:opacity-50"
-    >
-      <Square aria-hidden="true" className="size-4 fill-current" />
-    </button>
   );
 }

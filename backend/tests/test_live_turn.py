@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -151,6 +151,13 @@ class _Store:
     async def rpush(self, key: str, value: str) -> None:
         self.lists.setdefault(key, []).append(value)
 
+    async def lpop(self, key: str, count: int) -> list[str] | None:
+        if self.fail:
+            raise ConnectionError("redis went away")
+        waiting = self.lists.get(key, [])
+        self.lists[key] = waiting[count:]
+        return waiting[:count] or None
+
     async def ltrim(self, key: str, start: int, _end: int) -> None:
         self.lists[key] = self.lists[key][start:]
 
@@ -194,6 +201,14 @@ def one_agent_per_chat(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "app.services.agent_session.ChatParticipantService", MagicMock(return_value=service)
     )
+
+
+@pytest.fixture(autouse=True)
+def not_a_room(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """The chats followed here are one person's, unless a test says it is a room."""
+    room = AsyncMock(return_value=False)
+    monkeypatch.setattr("app.services.agent_session.AgentSession._reads_a_room", room)
+    return room
 
 
 @pytest.fixture
@@ -292,6 +307,18 @@ class TestKeepingATurn:
             await live_turn.publish(turn, kind, {})
         assert store.lists.get(turn.key("trace"), []) == []
 
+    async def test_the_skills_a_turn_could_not_load_are_not_kept_for_other_readers(
+        self, store: _Store
+    ) -> None:
+        """The names were checked against the person who asked, not whoever follows."""
+        turn = await _begin()
+
+        await live_turn.publish(
+            turn, "skills_unavailable", {"skills": [{"name": "refunds", "reason": "deleted"}]}
+        )
+
+        assert store.lists.get(turn.key("trace"), []) == []
+
     async def test_a_parked_question_is_not_broadcast_to_other_conversation_readers(
         self, store: _Store
     ) -> None:
@@ -384,6 +411,77 @@ class TestKeepingATurn:
         assert await live_turn.live_token(CONVERSATION) == older.token
         await live_turn.end(older)
         assert await live_turn.live_token(CONVERSATION) is None
+
+    async def test_partial_tool_streams_keep_the_name_once_per_call(self, store: _Store) -> None:
+        turn = await _begin()
+        turn.run_id = uuid4()
+        call = {"tool_name": "read", "tool_call_id": "a"}
+        await live_turn.publish(turn, "part_start", {"part_type": "TextPart"})
+        await live_turn.publish(turn, "part_start", call)
+        await live_turn.publish(turn, "tool_call", call)
+        await live_turn.publish(turn, "tool_call", {**call, "tool_call_id": "b"})
+        await live_turn.publish(turn, "part_start", {"tool_name": "update", "tool_call_id": "c"})
+        assert await live_turn.recent_steps(UUID(CONVERSATION), turn.run_id) == [
+            "read",
+            "read",
+            "update",
+        ]
+        await live_turn.end(turn)
+
+    @pytest.mark.security
+    async def test_a_private_call_leaves_no_name_for_a_later_reader(self, store: _Store) -> None:
+        turn = await _begin()
+        turn.run_id = uuid4()
+        hidden = {"tool_name": "look_up_account", "tool_call_id": "a", "ui_visibility": "private"}
+        await live_turn.publish(turn, "part_start", hidden)
+        await live_turn.publish(turn, "tool_call", hidden)
+        await live_turn.publish(turn, "tool_call", {**hidden, "ui_visibility": "redacted"})
+        assert await live_turn.recent_steps(UUID(CONVERSATION), turn.run_id) == ["look_up_account"]
+        await live_turn.end(turn)
+
+    async def test_only_recent_names_survive_loss_of_the_writer(self, store: _Store) -> None:
+        turn = await _begin()
+        turn.run_id = run_id = uuid4()
+        for i in range(66):
+            await live_turn.publish(
+                turn, "tool_call", {"tool_name": f"tool_{i}", "args": {"q": "private"}}
+            )
+        await live_turn.publish(turn, "tool_result", {"content": "private"})
+        await store.delete(turn.key("alive"))
+        assert await live_turn.live_token(CONVERSATION) is None
+        assert await live_turn.recent_steps(UUID(CONVERSATION), run_id) == [
+            f"tool_{i}" for i in range(2, 66)
+        ]
+        assert await live_turn.recent_steps(uuid4(), run_id) == []
+        assert await live_turn.recent_steps(UUID(CONVERSATION), uuid4()) == []
+        await live_turn.end(turn)
+        store.fail = True
+        assert await live_turn.recent_steps(UUID(CONVERSATION), run_id) == []
+        live_turn.configure(None)
+        assert await live_turn.recent_steps(UUID(CONVERSATION), run_id) == []
+
+    async def test_replay_batches_text_only_within_one_part(self, store: _Store) -> None:
+        turn = await _begin()
+        frames = [
+            ("text_delta", {"index": 0, "content": "A"}),
+            ("text_delta", {"index": 0, "content": "B"}),
+            ("text_delta", {"index": 1, "content": "C"}),
+            ("text_delta", {"index": 1, "content": "D", "other": 1}),
+            ("tool_call", {"tool_name": "read"}),
+            ("thinking_delta", {"index": 0, "content": "E"}),
+            ("thinking_delta", {"index": 0, "content": "F"}),
+            ("thinking_delta", {"index": 0, "content": "g" * 8192}),
+        ]
+        for kind, data in frames:
+            await live_turn.publish(turn, kind, data)
+        store.on_listen = lambda: live_turn.end(turn)
+        assert await _followed() == [
+            ("text_delta", {"index": 0, "content": "AB"}),
+            *frames[2:5],
+            ("thinking_delta", {"index": 0, "content": "EF"}),
+            frames[-1],
+            (live_turn.END, {"conversation_id": CONVERSATION}),
+        ]
 
     async def test_the_seam_between_trace_and_channel_loses_and_repeats_nothing(
         self, store: _Store
@@ -897,6 +995,10 @@ class TestFollowingFromAnotherSocket:
             )
             with (
                 _chat(AsyncMock(side_effect=slow_model)),
+                patch(
+                    "app.services.agent_session.member_repo.get",
+                    AsyncMock(return_value=SimpleNamespace(role="member")),
+                ) as membership,
                 patch("app.services.agent_session.agent_run_repo.get_run", saved),
             ):
                 await original.handle_frame(_message())
@@ -916,6 +1018,11 @@ class TestFollowingFromAnotherSocket:
                     assert payload["turn_id"] == await live_turn.live_token(_CONVERSATION)
 
                     await reloaded.handle_frame({"type": "stop", **payload})
+                    assert membership.await_count == 1
+                    assert membership.await_args.kwargs == {
+                        "organization_id": reloaded.organization_id,
+                        "user_id": reloaded.user.id,
+                    }
                     await shutdown
                     read_more.set()
                     follower = reloaded._follower
@@ -1040,6 +1147,56 @@ class TestFollowingFromAnotherSocket:
         finally:
             store.fail = False
             await live_turn.end(turn)
+
+    async def test_any_member_stops_a_rooms_turn_and_adds_to_it(
+        self, store: _Store, not_a_room: AsyncMock
+    ) -> None:
+        not_a_room.return_value = True
+        writer, member = _session(), _session()
+        member.organization_id = writer.organization_id
+        member._room = CONVERSATION
+        heard: asyncio.Queue[str] = asyncio.Queue()
+        started: asyncio.Queue[live_turn.Turn] = asyncio.Queue()
+
+        async def write() -> None:
+            turn = await live_turn.begin(CONVERSATION, owner=writer._turn_owner(in_room=True))
+            assert turn is not None
+            turn.hear = heard.put_nowait
+            started.put_nowait(turn)
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await live_turn.end(turn)
+
+        writing = asyncio.create_task(write())
+        async with asyncio.timeout(3):
+            turn = await started.get()
+            frame = {"conversation_id": CONVERSATION, "turn_id": turn.token}
+            admitted = AsyncMock(return_value=True)
+            with (
+                patch.object(member, "_still_reads", admitted),
+                patch.object(member, "_admit_room_post", admitted),
+            ):
+                await member.handle_frame({"type": "steer", "text": "In euros", **frame})
+                assert (await heard.get()).endswith("\nIn euros")
+                await member.handle_frame({"type": "stop", **frame})
+            with pytest.raises(asyncio.CancelledError):
+                await writing
+        assert _sent_events(member) == []
+        assert store.lists.get(turn.key("notes")) is None
+
+    async def test_a_note_for_no_turn_or_without_redis_is_refused(self, store: _Store) -> None:
+        owner = live_turn.TurnOwner(uuid4(), None)
+        assert not await live_turn.add_note(CONVERSATION, "a" * 32, owner, "x")
+        turn = await live_turn.begin(CONVERSATION, owner=owner)
+        assert turn is not None
+        turn.hear = lambda _note: None
+        store.fail = True
+        await live_turn._hear_notes(turn)
+        with patch.object(store, "pipeline", side_effect=ConnectionError("away")):
+            assert not await live_turn.add_note(CONVERSATION, turn.token, owner, "x")
+        store.fail = False
+        await live_turn.end(turn)
 
     @pytest.mark.parametrize("denial", ["reader", "other_tenant", "revoked", "stale", "other_room"])
     async def test_only_the_current_owner_can_stop_the_exact_turn(
@@ -1442,6 +1599,40 @@ class TestTheRoom:
             await session.handle_frame({"type": "typing"})
         typed.assert_awaited_once_with(CONVERSATION, session.user.id)
 
+    async def test_typing_in_a_thread_and_private_removal(self) -> None:
+        session = _session()
+        session._room = CONVERSATION
+        root = uuid4()
+        with patch("app.services.agent_session.chat_room.typing", AsyncMock()) as typed:
+            await session.handle_frame({"type": "typing", "thread_id": "wrong"})
+            session._typed_at = 0
+            await session.handle_frame({"type": "typing", "thread_id": str(root)})
+        typed.assert_awaited_once_with(CONVERSATION, session.user.id, root)
+        room = self._room(
+            events=[
+                {"type": "room_removed", "reader": str(uuid4()), "message_ids": ["other"]},
+                {"type": "room_removed", "reader": str(session.user.id), "message_ids": ["mine"]},
+                {"type": "room_removed", "reader": None, "message_ids": ["everyone"]},
+                {"type": "room_reactions", "message_id": str(root)},
+            ]
+        )
+        with (
+            patch.object(session, "_still_reads", AsyncMock(return_value=True)),
+            patch.multiple("app.services.agent_session.chat_room", **room),
+            patch(
+                "app.services.agent_session.reactions_by_message", AsyncMock(return_value={})
+            ) as grouped,
+        ):
+            await session._hear_room(CONVERSATION)
+        grouped.assert_awaited_once()
+        assert grouped.await_args.args[1:] == ([root], session.user.id)
+        assert [
+            data["message_ids"] for kind, data in _sent_events(session) if kind == "room_removed"
+        ] == [["mine"], ["everyone"]]
+        assert [
+            data["reactions"] for kind, data in _sent_events(session) if kind == "room_reactions"
+        ] == [[]]
+
     async def test_a_stream_of_typing_frames_is_announced_once_a_while(self) -> None:
         """A client sending a frame per keystroke - or a loop - cannot make the
         room look up who is typing any faster than the console would."""
@@ -1685,6 +1876,56 @@ class TestTheRoom:
             {"conversation_id": CONVERSATION, "message_id": "answer-1", "steps": ["Make a table"]},
         ) in _sent_events(session)
         follow.assert_not_awaited()
+
+    async def test_a_refused_room_read_never_refreshes_the_typing_cache(self) -> None:
+        session = _session()
+        # An ordinary room, where the positive typing cache applies at all.
+        session._room_has_imported_thread_context = False
+        with patch.object(session, "_still_reads", AsyncMock(side_effect=[False, True])) as check:
+            assert not await session._reads_lately(CONVERSATION)
+            assert await session._reads_lately(CONVERSATION)
+            assert await session._reads_lately(CONVERSATION)
+        assert check.await_count == 2
+
+    @pytest.mark.parametrize("kind", ["message", "approval_decided", "member_left"])
+    async def test_removed_members_do_not_receive_room_content_after_a_cached_typing_event(
+        self, kind: str
+    ) -> None:
+        session = _session()
+        session.current_conversation_id = CONVERSATION
+        writer = asyncio.create_task(asyncio.sleep(60))
+        session._turn_task = writer
+        room = self._room(
+            events=[
+                {"type": "typing", "by": str(uuid4())},
+                {"type": "member_left", "by": str(uuid4())},
+                {"type": kind, "by": str(session.user.id)},
+            ]
+        )
+        with (
+            patch.object(session, "_still_reads", AsyncMock(side_effect=[True, False])) as reads,
+            patch.object(session, "_stop_following", AsyncMock()) as stop,
+            patch.object(session, "_send_typing", AsyncMock()),
+            patch.multiple("app.services.agent_session.chat_room", **room),
+        ):
+            await session._hear_room(CONVERSATION)
+        assert reads.await_count == 2
+        assert writer.cancelled()
+        stop.assert_awaited_once()
+        room["leave"].assert_awaited_once()
+        assert not any(
+            name in {"room_message", "approval_decided"} for name, _ in _sent_events(session)
+        )
+
+    async def test_a_rejoined_reader_ignores_a_delayed_departure(self) -> None:
+        session = _session()
+        room = self._room(events=[{"type": "member_left", "by": str(session.user.id)}])
+        with (
+            patch.object(session, "_still_reads", AsyncMock(return_value=True)),
+            patch.multiple("app.services.agent_session.chat_room", **room),
+        ):
+            await session._hear_room(CONVERSATION)
+        room["leave"].assert_not_awaited()
 
     async def test_a_busy_room_asks_about_its_reader_once_a_while(self) -> None:
         """Each keystroke announced asked again: a credential, membership and

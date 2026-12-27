@@ -3,9 +3,16 @@ import logging
 import os
 from abc import ABC, abstractmethod
 from contextlib import closing
+from random import uniform
+from time import monotonic, sleep
 from typing import TYPE_CHECKING, Annotated
 
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import (
+    BotoCoreError,
+    ClientError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+)
 from openai import (
     APIConnectionError,
     APIStatusError,
@@ -34,6 +41,7 @@ from app.core.secret_kinds import AwsCredentialsSecret
 from app.schemas.token_pricing import TokenPricing
 from app.services.rag import bedrock_embedding_models, embedding_providers
 from app.services.rag._embedding_text import EMBEDDING_TEXT_VERSION, embedding_text
+from app.services.rag.activity import model_call
 from app.services.rag.bedrock_embedding_models import BedrockEmbeddingAnswer, BedrockEmbeddingFormat
 from app.services.rag.config import RAGSettings
 from app.services.rag.models import Document
@@ -53,13 +61,20 @@ _KEYLESS_PLACEHOLDER = "keyless"
 # between 320 and 384; OpenAI caps a request at 2048 inputs.
 EMBED_BATCH_SIZE = 64
 
+# How long one refused Bedrock call is repeated: at most this many attempts, none
+# starting later than this after the first, with pauses that double from the first.
+_REFUSED_ATTEMPTS = 4
+_REFUSED_WINDOW_SECONDS = 8.0
+_REFUSED_FIRST_PAUSE_SECONDS = 0.5
+
 
 class EmbeddingProbeError(ExternalServiceError):
     """A test call that did not return a vector, and why, in words with no endpoint in them.
 
-    `outcome` is one of `unreachable`, `key_refused` or `model_unknown`. The SDK's
-    own message is dropped: it can quote the address and the response body, and a
-    probe's refusal goes back to a browser.
+    `outcome` is one of `unreachable`, `key_refused` or `model_unknown`, and
+    `rate_limited` for an embedding call that is not a probe. The SDK's own message
+    is dropped: it can quote the address and the response body, and a probe's
+    refusal goes back to a browser.
     """
 
     code = "EMBEDDING_PROBE_FAILED"
@@ -69,9 +84,17 @@ class EmbeddingProbeError(ExternalServiceError):
         self.outcome = outcome
 
 
+class _CallRefused(EmbeddingProbeError):
+    """A call refused before any work was done, so it cost nothing and may be repeated.
+
+    Whoever stops repeating it books it, since only the last refusal is a failure.
+    """
+
+
 _PROBE_FAILURES = {
     "unreachable": "The embedding endpoint did not answer in time or could not be reached.",
     "key_refused": "The embedding endpoint refused the key.",
+    "rate_limited": "The embedding endpoint is limiting how often it may be called.",
     "model_unknown": "The embedding endpoint does not serve that model, or did not answer with a vector.",
 }
 
@@ -293,6 +316,7 @@ class OpenAIEmbeddingProvider(BaseEmbeddingProvider):
         require_usage: bool = False,
         pricing: TokenPricing | None = None,
         pricing_provider: str = "openai",
+        provider: str = "openai",
     ) -> None:
         """Initialize the OpenAI embedding provider.
 
@@ -321,6 +345,7 @@ class OpenAIEmbeddingProvider(BaseEmbeddingProvider):
         self._require_usage = require_usage
         self._pricing = pricing
         self._pricing_provider = pricing_provider
+        self._provider = provider
         self._client: OpenAI | None = None
 
     @property
@@ -392,48 +417,56 @@ class OpenAIEmbeddingProvider(BaseEmbeddingProvider):
     def _embed_batch(self, texts: list[str]) -> list[list[float]]:
         """Embed one request's worth of `texts` and book its usage."""
         self._require_price()
-        try:
-            response = self.client.embeddings.with_raw_response.create(
-                model=self.model, input=texts, encoding_format="float"
-            )
-        except NotFoundError as error:
-            # A 404 from `/embeddings` is about the model or the address, never
-            # the key - OpenRouter's EU endpoint answers it for every model it
-            # has no regional host for. Stored on the document row, the SDK's
-            # class name alone sent people to check the credential.
-            raise ConfigurationError(
-                message=(
-                    f"The collection's embedding endpoint does not serve '{self.model}', or "
-                    "is not an embeddings API. Choose a model that endpoint lists for a new "
-                    "collection, or move this one to an endpoint that serves its model."
-                ),
-                details={"model": self.model},
-            ) from error
-        # Embedding tokens are spend like any other: booked to whichever run or
-        # ingestion job is metering, priced by the same lookup as chat models.
-        try:
-            answer = _embedding_answer(response.http_response.content)
-        except ExternalServiceError:
-            record_ambient_cost(self.model, None)
-            if self._require_usage:
-                raise EmbeddingBudgetError(
-                    message="The embedding endpoint returned usage that cannot be verified against the paying organization's dollar budget. Known spend is partial; fix reporting before retrying.",
-                    details={"model": self.model},
-                ) from None
-            self._require_price()
-            raise
-        usage = answer.usage
-        if usage is not None:
-            _book_usage(self.model, usage.prompt_tokens, self._pricing, self._pricing_provider)
-        else:
-            record_ambient_cost(self.model, None)
-            if self._require_usage:
-                raise EmbeddingBudgetError(
-                    message="The embedding endpoint omitted usage required by the paying organization's dollar budget. Known spend is partial; no further batch was sent. Fix usage reporting before retrying.",
-                    details={"model": self.model},
+        with model_call(
+            self.model,
+            self._provider,
+            {"input": texts, "encoding_format": "float"},
+            count=len(texts),
+        ) as call:
+            try:
+                response = self.client.embeddings.with_raw_response.create(
+                    model=self.model, input=texts, encoding_format="float"
                 )
-        self._require_price()
-        return _embedding_vectors(answer.data, expected=len(texts))
+            except NotFoundError as error:
+                # A 404 from `/embeddings` is about the model or the address, never
+                # the key - OpenRouter's EU endpoint answers it for every model it
+                # has no regional host for. Stored on the document row, the SDK's
+                # class name alone sent people to check the credential.
+                raise ConfigurationError(
+                    message=(
+                        f"The collection's embedding endpoint does not serve '{self.model}', or "
+                        "is not an embeddings API. Choose a model that endpoint lists for a new "
+                        "collection, or move this one to an endpoint that serves its model."
+                    ),
+                    details={"model": self.model},
+                ) from error
+            # Embedding tokens are spend like any other: booked to whichever run or
+            # ingestion job is metering, priced by the same lookup as chat models.
+            try:
+                answer = _embedding_answer(response.http_response.content)
+            except ExternalServiceError:
+                record_ambient_cost(self.model, None)
+                if self._require_usage:
+                    raise EmbeddingBudgetError(
+                        message="The embedding endpoint returned usage that cannot be verified against the paying organization's dollar budget. Known spend is partial; fix reporting before retrying.",
+                        details={"model": self.model},
+                    ) from None
+                self._require_price()
+                raise
+            usage = answer.usage
+            if usage is not None:
+                _book_usage(self.model, usage.prompt_tokens, self._pricing, self._pricing_provider)
+            else:
+                record_ambient_cost(self.model, None)
+                if self._require_usage:
+                    raise EmbeddingBudgetError(
+                        message="The embedding endpoint omitted usage required by the paying organization's dollar budget. Known spend is partial; no further batch was sent. Fix usage reporting before retrying.",
+                        details={"model": self.model},
+                    )
+            self._require_price()
+            vectors = _embedding_vectors(answer.data, expected=len(texts))
+            call.response = vectors
+            return vectors
 
     def _require_price(self) -> None:
         if self._keyless:
@@ -575,8 +608,14 @@ def _invoke_bedrock_embeddings(
             raise _probe_failure("key_refused", error) from None
         if code in {"ResourceNotFoundException", "ValidationException"}:
             raise _probe_failure("model_unknown", error) from None
+        if code in {"ThrottlingException", "TooManyRequestsException"}:
+            raise _CallRefused("rate_limited") from None
+        if code == "ServiceUnavailableException":
+            raise _CallRefused("unreachable") from None
         record_ambient_cost(model, None)
         raise _probe_failure("unreachable", error) from None
+    except EndpointConnectionError, ConnectTimeoutError:
+        raise _CallRefused("unreachable") from None
     except (BotoCoreError, OSError) as error:
         record_ambient_cost(model, None)
         raise _probe_failure("unreachable", error) from None
@@ -637,6 +676,10 @@ def _bedrock_probe(
             _bedrock_client(credentials, environment_credentials=environment_credentials)
         ) as client:
             return _invoke_bedrock_embeddings(client, model, form, [text], index=True)[0]
+    except _CallRefused as error:
+        # The probe's API has no word for a rate limit, and its caller retries itself.
+        record_ambient_cost(model, None)
+        raise _probe_failure("unreachable", error) from None
     except ConfigurationError as error:
         raise _probe_failure("unreachable", error) from None
     except BotoCoreError as error:
@@ -692,16 +735,8 @@ class BedrockEmbeddingProvider(BaseEmbeddingProvider):
             ) as client:
                 for start in range(0, len(texts), form.batch_size):
                     _require_embedding_price("bedrock", self.model)
-                    vectors.extend(
-                        _invoke_bedrock_embeddings(
-                            client,
-                            self.model,
-                            form,
-                            texts[start : start + form.batch_size],
-                            index=index,
-                            require_usage=self._require_usage,
-                        ),
-                    )
+                    batch = texts[start : start + form.batch_size]
+                    vectors.extend(self._embed_batch(client, form, batch, index=index))
                     _require_embedding_price("bedrock", self.model)
         except BotoCoreError as error:
             raise ConfigurationError(
@@ -714,6 +749,52 @@ class BedrockEmbeddingProvider(BaseEmbeddingProvider):
                 details={"model": self.model, "outcome": error.outcome},
             ) from None
         return vectors
+
+    def _embed_batch(
+        self, client: BaseClient, form: BedrockEmbeddingFormat, batch: list[str], *, index: bool
+    ) -> list[list[float]]:
+        """One batch, repeated with growing pauses while Bedrock refuses to take it.
+
+        Repeated here rather than by botocore, which also repeats a read timeout -
+        a call that may have been billed - and hides its attempts from the ledger
+        and from Activity.
+        """
+        first = monotonic()
+        pause = _REFUSED_FIRST_PAUSE_SECONDS
+        attempt = 1
+        while True:
+            try:
+                with model_call(
+                    self.model,
+                    "bedrock",
+                    bedrock_embedding_models.request_body(form, batch, index=index),
+                    count=len(batch),
+                ) as call:
+                    result = _invoke_bedrock_embeddings(
+                        client,
+                        self.model,
+                        form,
+                        batch,
+                        index=index,
+                        require_usage=self._require_usage,
+                    )
+                    call.response = result
+                    return result
+            except _CallRefused as error:
+                wait = uniform(0, pause)  # noqa: S311 - spreads retries, not a secret
+                if (
+                    attempt == _REFUSED_ATTEMPTS
+                    or monotonic() + wait - first > _REFUSED_WINDOW_SECONDS
+                ):
+                    record_ambient_cost(self.model, None)
+                    logger.warning(
+                        "bedrock_embedding_refused",
+                        extra={"outcome": error.outcome, "attempts": attempt},
+                    )
+                    raise
+            sleep(wait)
+            pause *= 2
+            attempt += 1
 
     def embed_document(self, document: Document) -> list[list[float]]:
         return self._embed(_chunk_texts(document), index=True)
@@ -777,6 +858,7 @@ class EmbeddingService:
             require_usage=require_usage,
             pricing=pricing,
             pricing_provider=embedding_providers.pricing_provider(provider),
+            provider=provider,
         )
 
     def embed_query(self, query: str) -> list[float]:

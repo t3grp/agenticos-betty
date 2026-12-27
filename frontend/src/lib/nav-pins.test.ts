@@ -176,6 +176,19 @@ describe("preference versions", () => {
   it("resets legacy pin lists to every section", () => {
     expect(effectivePins(["skills"], true)).toEqual(defaultPinIds());
   });
+  it("stores only the unpinned ids, so an entry added later shows by default", () => {
+    const stored = storedPins(defaultPinIds().filter((id) => id !== "skills"));
+    expect(stored[0]).toBe("navPinsFormatV3");
+    expect(stored).toEqual(["navPinsFormatV3", "skills"]);
+    // A list saved before "betty" existed cannot name it as unpinned.
+    expect(effectivePins(["navPinsFormatV3", "skills"], true)).toContain("betty");
+    expect(effectivePins(["navPinsFormatV3", "skills"], true)).not.toContain("skills");
+  });
+  it("keeps a V2 list's explicit unpins until the next save rewrites it", () => {
+    expect(effectivePins(["navPinsFormatV2", "agents"], true)).toEqual(["agents"]);
+    const rewritten = storedPins(effectivePins(["navPinsFormatV2", "agents"], true));
+    expect(effectivePins(rewritten, true)).toEqual(["agents"]);
+  });
   it("round trips unpin and re-pin, including former fixed items", () => {
     const unpinned = toggledPins(defaultPinIds(), "chat");
     expect(effectivePins(storedPins(unpinned), true)).not.toContain("chat");

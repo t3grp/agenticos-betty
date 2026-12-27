@@ -52,6 +52,8 @@ vi.mock("@/hooks/use-permissions", () => ({
 }));
 
 const params = new URLSearchParams();
+// The locale-aware router wraps next/navigation's, which this file mocks in part.
+vi.mock("@/lib/locale-navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
   permanentRedirect: vi.fn(),
@@ -203,6 +205,8 @@ function respond(path: string, options?: { params?: Record<string, string> }): u
     };
   }
   switch (path) {
+    case "/skills/github/attention":
+      return { items: [], total: 0 };
     case "/conversations/background-tasks":
       return [];
     case "/admin/background-jobs/activity":
@@ -867,6 +871,26 @@ describe("the arrangeable dashboard", () => {
     expect(callsTo("/approvals")).toHaveLength(0);
     // The permitted one did render.
     expect(callsTo("/agents").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["with skills:view and nothing more", holds("skills:view"), 1],
+    ["not without it", holds("runs:view", "agents:view"), 0],
+  ])("shows which skills from GitHub wait for somebody %s", async (_, can, times) => {
+    savedLayout = {
+      entries: [
+        { widget: "github-skills", span: "s4" },
+        { widget: "notifications", span: "s4" },
+      ],
+    };
+    auth.role = "member";
+    auth.can = can;
+
+    render(<DashboardPage />, { wrapper });
+
+    expect(await screen.findByText("dashboard.widgets.notifications.title")).toBeInTheDocument();
+    expect(screen.queryAllByText("dashboard.widgets.github-skills.title")).toHaveLength(times);
+    expect(callsTo("/skills/github/attention")).toHaveLength(times);
   });
 
   it("renders a saved arrangement as one flat page, without section headings", async () => {

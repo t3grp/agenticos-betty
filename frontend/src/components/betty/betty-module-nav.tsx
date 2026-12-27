@@ -5,12 +5,12 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   BarChart3,
+  ClipboardCheck,
   ClipboardList,
   FlaskConical,
   LayoutGrid,
   Lightbulb,
   ListFilter,
-  Network,
   Newspaper,
   TrendingUp,
   Triangle,
@@ -20,28 +20,36 @@ import {
 import { Link, usePathname } from "@/lib/locale-navigation";
 import { bettyScopeQuery, parseBettyScope } from "@/lib/betty/scope";
 import {
+  BETTY_APP_PATH,
   BETTY_BUILT_MODULES,
-  BETTY_MODULE_IDS,
+  BETTY_LEGACY_PATH,
+  bettyModuleForPath,
   bettyModulePath,
   bettyNavigationModule,
   type BettyModuleId,
 } from "@/lib/betty/modules";
+import { isWithheldBettyModule } from "@/lib/betty/people-disclosure";
 
-type NavEntry = { key: string; icon: LucideIcon; module?: BettyModuleId };
-/** Frozen t3grp/Betty 93d3354 dashboard-nav.ts, including Monthly Perspective. */
+type NavEntry = {
+  key: string;
+  icon: LucideIcon;
+  module?: BettyModuleId;
+  /** A Betty page that is not a module, below the app root. */
+  page?: string;
+};
+/**
+ * betty-next's rail (NAV_RAIL_SECTIONS in components/betty/data/dashboard-nav.ts), row for row.
+ * Phase 3 and Jobs Research exist only in BettyOS, so they keep a row. The other built modules open
+ * from quick search and their own addresses, as in betty-next: see `BETTY_SEARCH_MODULES`.
+ */
 const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
-  {
-    entries: [
-      { key: "about", icon: Workflow, module: "architecture" },
-      { key: "dataFlow", icon: Network, module: "data-flow" },
-    ],
-  },
+  { entries: [{ key: "about", icon: Workflow, module: "architecture" }] },
   {
     heading: "foresight",
     entries: [
-      { key: "canvas", icon: Lightbulb },
-      { key: "insights", icon: FlaskConical },
-      { key: "monthly", icon: Newspaper },
+      { key: "canvas", icon: Lightbulb, module: "account-vision" },
+      { key: "insights", icon: FlaskConical, module: "insights-to-be-tested" },
+      { key: "monthly", icon: Newspaper, page: "monthly-perspective" },
     ],
   },
   {
@@ -51,6 +59,7 @@ const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
       { key: "landscape", icon: BarChart3, module: "landscape" },
       { key: "readiness", icon: ListFilter, module: "readiness" },
       { key: "market", icon: TrendingUp, module: "market" },
+      { key: "jobsResearch", icon: Newspaper, module: "jobs-research" },
     ],
   },
   {
@@ -58,6 +67,7 @@ const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
     entries: [
       { key: "planning", icon: ClipboardList, module: "automation" },
       { key: "scenario", icon: Workflow, module: "scenario" },
+      { key: "phase3", icon: ClipboardCheck, module: "phase3" },
     ],
   },
   {
@@ -69,28 +79,41 @@ const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
   },
 ];
 
-export function BettyModuleNav() {
+export function BettyModuleNav({ researchEnabled = false }: { researchEnabled?: boolean }) {
   const t = useTranslations("betty");
   const pathname = usePathname();
-  const current = BETTY_MODULE_IDS.find((id) => bettyModulePath(id) === pathname);
+  const current = bettyModuleForPath(pathname);
   const activeModule = current ? bettyNavigationModule(current) : undefined;
   const query = bettyScopeQuery(parseBettyScope(useSearchParams()));
   const [tab, setTab] = useState("workspace");
   const panelId = useId();
-  function entry({ key, icon: Icon, module }: NavEntry) {
+  function entry({ key, icon: Icon, module, page }: NavEntry) {
     const label = t(`shell.nav.${key}`);
+    const href = page
+      ? `${BETTY_APP_PATH}/${page}`
+      : module === undefined
+        ? ""
+        : module === "jobs-research"
+          ? bettyModulePath(module)
+          : `${bettyModulePath(module)}?${query}`;
+    const isCurrent = page
+      ? pathname === href || pathname === `${BETTY_LEGACY_PATH}/${page}`
+      : activeModule === module;
+    const withheld = module && isWithheldBettyModule(module) ? t("state.withheld") : undefined;
     const content = (
       <>
         <Icon aria-hidden="true" />
         <span>{label}</span>
+        {withheld ? <span aria-hidden="true" className="betty-nav-dot" /> : null}
       </>
     );
-    return module && BETTY_BUILT_MODULES.has(module) ? (
+    return page || (module && BETTY_BUILT_MODULES.has(module)) ? (
       <Link
         key={key}
-        href={`${bettyModulePath(module)}?${query}`}
+        href={href}
         className="betty-nav-entry"
-        aria-current={activeModule === module ? "page" : undefined}
+        title={withheld}
+        aria-current={isCurrent ? "page" : undefined}
       >
         {content}
       </Link>
@@ -162,14 +185,16 @@ export function BettyModuleNav() {
               {section.heading && (
                 <p className="betty-nav-heading">{t(`shell.groups.${section.heading}`)}</p>
               )}
-              {section.entries.map(entry)}
+              {section.entries
+                .filter(({ module }) => module !== "jobs-research" || researchEnabled)
+                .map(entry)}
             </div>
           ))
         ) : (
           <Link
             href={`${bettyModulePath("chat")}?${query}`}
             className="betty-nav-entry"
-            aria-current={pathname === bettyModulePath("chat") ? "page" : undefined}
+            aria-current={current === "chat" ? "page" : undefined}
           >
             {t("shell.newChat")}
           </Link>

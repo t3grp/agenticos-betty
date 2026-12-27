@@ -1,12 +1,14 @@
 """Durable tasks backed by scoped Virtual Tables, with transactional lifecycle hooks."""
 
 from contextvars import ContextVar
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid5
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.background import spawn_after_commit
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext, Perm
 from app.db.locks import LockScope, hold_subject
@@ -19,6 +21,7 @@ from app.repositories import (
     group_repo,
     member_repo,
     project_repo,
+    room_repo,
     user_repo,
     virtual_table_repo,
 )
@@ -27,6 +30,7 @@ from app.schemas.table_view import TableViewConfig, TableViewCreate
 from app.schemas.task import (
     BoardEnsure,
     TaskBoardRead,
+    TaskCopy,
     TaskCreate,
     TaskFields,
     TaskList,
@@ -40,16 +44,33 @@ from app.schemas.virtual_table import (
     RecordCreate,
     RecordFilter,
     RecordQuery,
+    RecordSort,
     RecordSource,
     RecordUpdate,
     TableCreate,
 )
+from app.services import chat_room
 from app.services.task_access import board_allows, scope_allows
 from app.services.task_columns import STATUSES, from_cells, task_columns, to_cells
 from app.services.virtual_tables import TableViewService, VirtualTableService
 from app.services.virtual_tables.quotas import lock_storage
 
 _SOURCE_FINDING: ContextVar[bool] = ContextVar("task_source_finding", default=False)
+
+
+def _board_description(scope: str, name: str | None) -> str:
+    """What the board is, for the person reading it: whose tasks, and where else
+    they show. "Shared task state ... Start at launches work" described the
+    mechanism instead (#3959 round 3)."""
+    whose = {
+        "private": "Your own tasks",
+        "organization": "The organization's tasks",
+        "project": f"Tasks of the {name} project" if name else "The project's tasks",
+        "group": f"Tasks of {name}" if name else "The group's tasks",
+        "room": "Tasks made from a room's messages",
+        "agent": f"Tasks for {name}" if name else "The agent's tasks",
+    }.get(scope, "Tasks")
+    return f"{whose}, shared with chat and Inbox."
 
 
 class TaskService:
@@ -124,9 +145,7 @@ class TaskService:
             # The owning group/project service resolved this organization before
             # deleting its scope. Global account teardown uses the maintenance
             # connection and leaves organization_id unset.
-            await bind_table_access(
-                self.db, AuthContext(user_id=None, organization_id=organization_id, role="")
-            )
+            await bind_table_access(self.db, AuthContext.anonymous(organization_id))
             await hold_subject(
                 self.db, LockScope.TASK_BOARD, uuid5(organization_id, f"{kind}:{scope_id}")
             )
@@ -156,6 +175,18 @@ class TaskService:
                 self.db, organization_id=board.organization_id, table_id=board.table_id
             )
             await task_repo.purge_table(self.db, board)
+            # The board's record files: rows cascade with the table, objects
+            # go through the durable cleanup job in this transaction.
+            from app.services.virtual_tables.record_files import record_file_prefix
+            from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
+
+            await queue_external_state_cleanup(
+                self.db,
+                [],
+                [],
+                prefixes=[record_file_prefix(board.organization_id, board.table_id)],
+                organization_id=board.organization_id,
+            )
 
     async def ensure_board(self, ctx: AuthContext, data: BoardEnsure) -> TaskBoard:
         await bind_table_access(self.db, ctx)
@@ -194,13 +225,17 @@ class TaskService:
         # "Q3 launch Tasks", not "Tasks · Q3 launch · 9c408d92a1cb": the board is
         # read by people, and a name already taken gets a number instead of an id.
         table_name = await self._board_name(
-            ctx, scope_name, "My" if data.scope == "private" else data.scope.capitalize()
+            ctx,
+            # A table's name is unique in the organization, so a private room's would
+            # tell whoever collides with it that the room exists.
+            None if data.scope == "room" else scope_name,
+            "My" if data.scope == "private" else data.scope.capitalize(),
         )
         table = await self.tables.create_table(
             ctx,
             TableCreate(
                 name=table_name,
-                description="Shared task state for chat, Tables and Inbox. Start at launches work; Due at is the deadline.",
+                description=_board_description(data.scope, scope_name),
                 visibility="private",
                 columns=task_columns(),
             ),
@@ -383,6 +418,11 @@ class TaskService:
                 self.db, group_id=scope_id, organization_id=ctx.organization_id
             )
             return group.name if group else None
+        if kind == "room":
+            room = await room_repo.get(
+                self.db, organization_id=ctx.organization_id, room_id=scope_id
+            )
+            return room.title if room else None
         if kind == "private":
             user = await user_repo.get_by_id(self.db, scope_id)
             return user.full_name if user else None
@@ -466,7 +506,7 @@ class TaskService:
 
     async def assignee_options(self, ctx: AuthContext, table_id: UUID) -> list[RecordSource] | None:
         """Managed-task people must satisfy the same live scope check as a write."""
-        from app.services.access import member_context
+        from app.services.authz import PrincipalService
 
         await self.tables.describe_table(ctx, table_id)
         board = await task_repo.for_table(self.db, table_id, ctx.organization_id)
@@ -483,8 +523,8 @@ class TaskService:
             for member, email, name, _avatar_url, avatar_color in members:
                 if board.scope_kind == "private" and member.user_id != board.scope_id:
                     continue
-                person = await member_context(
-                    self.db, organization_id=ctx.organization_id, user_id=member.user_id
+                person = await PrincipalService(self.db).for_member(
+                    organization_id=ctx.organization_id, user_id=member.user_id
                 )
                 if person is not None and await board_allows(
                     self.db, person, board, Perm.TABLES_EDIT
@@ -509,6 +549,77 @@ class TaskService:
         if board is None:
             raise NotFoundError(message="Task board not found")
         records = await self.tables.list_records(ctx, table_id, RecordQuery(skip=skip, limit=limit))
+        return TaskList(
+            items=[await self.get(ctx, row.id) for row in records.items], has_more=records.has_more
+        )
+
+    async def copy_of(self, ctx: AuthContext, task_id: UUID, data: TaskCopy) -> TaskCreate:
+        """What `copy` would create: the task's title, description, board and
+        assignees, `planned`, due `due_in_days` from now when given."""
+        source = await self.get(ctx, task_id)
+        return TaskCreate(
+            title=source.title,
+            description=source.description,
+            scope=source.scope,
+            scope_id=source.scope_id,
+            assignee_user_id=source.assignee_user_id,
+            assignee_agent_id=source.assignee_agent_id,
+            next_actor=source.next_actor,
+            due_at=None
+            if data.due_in_days is None
+            else datetime.now(UTC) + timedelta(days=data.due_in_days),
+            external_id=data.external_id,
+        )
+
+    async def copy(self, ctx: AuthContext, task_id: UUID, data: TaskCopy) -> TaskRead:
+        """A fresh copy of a task on its board, as a repeating task's routine makes one.
+
+        Copied here rather than by a model: the text is whatever somebody typed, and
+        a routine handed it would be a prompt anyone who may edit the task writes.
+        """
+        return await self.create(ctx, await self.copy_of(ctx, task_id, data))
+
+    async def due_before(
+        self,
+        ctx: AuthContext,
+        table_id: UUID,
+        before: datetime,
+        *,
+        assignee_user_id: UUID | None = None,
+        limit: int,
+    ) -> TaskList:
+        """A board's open tasks due before `before`, soonest first.
+
+        Filtered in the query, so a board's older closed tasks cannot fill the
+        page ahead of the due ones; `assignee_user_id` narrows it to one person's.
+        """
+        board = await task_repo.for_table(self.db, table_id, ctx.organization_id)
+        if board is None:
+            raise NotFoundError(message="Task board not found")
+        due = UUID(board.column_ids["due_at"])
+        status = UUID(board.column_ids["status"])
+        filters = [
+            RecordFilter(
+                column_id=due, op="lt", value=before.astimezone(UTC).isoformat(timespec="seconds")
+            ),
+            *(
+                RecordFilter(column_id=status, op="ne", value=board.status_ids[closed])
+                for closed in ("done", "cancelled")
+            ),
+        ]
+        if assignee_user_id is not None:
+            filters.append(
+                RecordFilter(
+                    column_id=UUID(board.column_ids["assignee_user_id"]),
+                    op="eq",
+                    value=str(assignee_user_id),
+                )
+            )
+        records = await self.tables.list_records(
+            ctx,
+            table_id,
+            RecordQuery(filters=filters, sort=RecordSort(by=str(due)), limit=limit),
+        )
         return TaskList(
             items=[await self.get(ctx, row.id) for row in records.items], has_more=records.has_more
         )
@@ -664,16 +775,21 @@ class TaskLifecycle:
                 TaskLink(record_id=record.id, board_id=board.id, creator_user_id=ctx.user_id),
             )
         if fields.assignee_user_id is not None:
-            from app.services.access import member_context
+            from app.services.authz import PrincipalService
 
-            reviewer = await member_context(
-                self.db, organization_id=ctx.organization_id, user_id=fields.assignee_user_id
+            reviewer = await PrincipalService(self.db).for_member(
+                organization_id=ctx.organization_id, user_id=fields.assignee_user_id
             )
             if reviewer is None or not await board_allows(
                 self.db, reviewer, board, Perm.TABLES_EDIT
             ):
                 raise BadRequestError(message="Choose a person who can access this task's scope")
         await self._schedule(ctx, board, record, link, fields)
+        if board.scope_kind == "room":
+            # The message the task was made from shows where it stands.
+            spawn_after_commit(
+                self.db, chat_room.activity(str(board.scope_id)), name="room-task-changed"
+            )
         from app.services.proactive import ProactiveService
 
         people = {

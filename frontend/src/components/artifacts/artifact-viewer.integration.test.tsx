@@ -11,11 +11,15 @@ import type { PropsWithChildren, ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { usePhoneLayout } from "@/hooks/use-phone-layout";
 import { ArtifactViewer } from "./artifact-viewer";
 import { ArtifactFrame, assistantContextFrom } from "./artifact-frame";
 import type { AssistantPageDetails } from "@/lib/assistant-page-context";
+import type { OpenTask } from "@/hooks/use-artifact-actions";
 import { ApiError } from "@/lib/api-error";
+import { appTaskFixture } from "@/test-utils/app-task";
 import { useOrgStore } from "@/stores";
+import { useThemeStore } from "@/stores/theme-store";
 import { useAuthStore } from "@/stores/auth-store";
 import type { User } from "@/types";
 import type {
@@ -45,6 +49,58 @@ function render(view: ReactElement) {
   return renderView(view, { wrapper: Wrapper });
 }
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/apps/a1",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useParams: () => ({ id: "a1" }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+vi.mock("./app-workspace", () => ({
+  AppWorkspace: ({ onPublished }: { onPublished: () => void }) => (
+    <div>
+      <textarea aria-label="Working draft" />
+      <button onClick={onPublished}>Publish draft</button>
+    </div>
+  ),
+}));
+vi.mock("./app-review", () => ({
+  useAppDiscussion: () => ({
+    discussion: {
+      access: "comment",
+      comments: [
+        {
+          id: "c",
+          quote: "Weekly report",
+          author: "Marta",
+          author_id: "u1",
+          body: "Internal comment",
+        },
+        { id: "other", quote: "report", author: "Reviewer" },
+        { id: "missing", quote: "Removed text", author: "Former member" },
+        { id: "closed", quote: "Weekly", author: "Other", resolved: true },
+      ],
+    },
+  }),
+  AppReview: ({
+    quote,
+    close,
+    clearQuote,
+    edit,
+  }: {
+    quote: string;
+    close: () => void;
+    clearQuote: () => void;
+    edit?: () => void;
+  }) => (
+    <div>
+      <blockquote>{quote}</blockquote>
+      <button onClick={close}>Close discussion</button>
+      <button onClick={clearQuote}>Clear selection</button>
+      {edit && <button onClick={edit}>Edit selection</button>}
+    </div>
+  ),
+}));
+
 const useArtifactMock = vi.fn();
 const useArtifactViewMock = vi.fn();
 const useArtifactDataMock = vi.fn();
@@ -64,6 +120,7 @@ vi.mock("@/hooks/use-assistant-page-context", () => ({
 const useArtifactDisclosureMock = vi.fn();
 const usePublicDataDisclosureMock = vi.fn();
 const toggleFavourite = vi.fn();
+vi.mock("@/hooks/use-phone-layout", () => ({ usePhoneLayout: vi.fn(() => false) }));
 vi.mock("@/hooks/use-artifacts", () => ({
   useArtifact: (...args: unknown[]) => useArtifactMock(...args),
   useArtifactView: (...args: unknown[]) => useArtifactViewMock(...args),
@@ -91,13 +148,46 @@ vi.mock("@/hooks/use-artifact-actions", async (importActual) => ({
   useAskingGate: (await importActual<typeof import("@/hooks/use-artifact-actions")>())
     .useAskingGate,
 }));
+// The frame itself is real; only what the viewer lends it is recorded, so a
+// test can ask for a task the way the page's bridge would.
+const frameProps =
+  vi.fn<
+    (props: {
+      ensureTask?: () => Promise<{ task: { id: string }; projectName: string | null } | null>;
+    }) => void
+  >();
+vi.mock("./artifact-frame", async (importActual) => {
+  const actual = await importActual<typeof import("./artifact-frame")>();
+  return {
+    ...actual,
+    ArtifactFrame: (props: Parameters<typeof actual.ArtifactFrame>[0]) => {
+      frameProps(props as Parameters<typeof frameProps>[0]);
+      const Actual = actual.ArtifactFrame;
+      return <Actual {...props} />;
+    },
+  };
+});
 // The App task bar and bridge have their own tests; here no task is open.
-const useOpenAppTaskMock = vi.fn(() => ({ open: null, missing: false }));
+const useOpenAppTaskMock = vi.fn<() => { open: OpenTask | null; missing: boolean }>(() => ({
+  open: null,
+  missing: false,
+}));
+const createTask = vi.fn();
+const saveTaskState = vi.fn();
 vi.mock("@/hooks/use-app-tasks", () => ({
   useOpenAppTask: () => useOpenAppTaskMock(),
   useRefreshAppTask: () => () => {},
   useAppTasks: () => ({ tasks: [], total: 0, isLoading: false, error: null }),
-  useAppTaskActions: () => ({}),
+  useAppTaskActions: () => ({
+    create: { mutate: vi.fn(), mutateAsync: createTask, isPending: false },
+    saveState: { mutate: vi.fn(), mutateAsync: saveTaskState, isPending: false },
+    upload: mutation(),
+    choose: mutation(),
+    removeInput: mutation(),
+    removeDeliverable: mutation(),
+    remove: mutation(),
+    redeliver: mutation(),
+  }),
 }));
 const requestsMock = vi.fn();
 const reviewMock = vi.fn();
@@ -126,11 +216,7 @@ vi.mock("@/components/teams", () => ({
   OrganizationMenuItems: () => <div role="menuitem">Globex</div>,
 }));
 vi.mock("@/components/sharing/sharing-panel", () => ({
-  SharingPanel: (props: {
-    canManage: boolean;
-    resourceType: string;
-    mayGrantEditData?: boolean;
-  }) => {
+  SharingPanel: (props: { canManage: boolean; resourceType: string }) => {
     sharingPanel(props);
     return null;
   },
@@ -190,6 +276,7 @@ function state(artifact: ArtifactDetailData | null, overrides: Record<string, un
     disablePublicLink: mutation(),
     updatePublicLink: mutation(),
     restoreVersion: mutation(),
+    republish: mutation(),
     archive: mutation(),
     unarchive: mutation(),
     follow: mutation(),
@@ -291,16 +378,183 @@ describe("ArtifactViewer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    // A task named in the address by an earlier test must not leak in.
+    window.history.replaceState(null, "", "/apps/a1");
     useArtifactViewMock.mockReturnValue(STATIC_VIEW);
     useArtifactDataMock.mockReturnValue(NO_DATA);
     useArtifactReasonsMock.mockReturnValue(NO_DATA);
     requestsMock.mockReturnValue({ requests: [], isLoading: false, error: null });
     reviewMock.mockReturnValue({ data: undefined, isLoading: true });
     requestAccess.isSuccess = false;
+    useOpenAppTaskMock.mockReturnValue({ open: null, missing: false });
     useOrgStore.setState({ activeOrgId: null });
     orgs.mockReturnValue([{ id: "o1", name: "Acme" }]);
   });
 
+  it("opens a personal task once when the page asks for files with none open", async () => {
+    useArtifactMock.mockReturnValue(state(detail()));
+    const created = appTaskFixture({ id: "t9" });
+    createTask.mockResolvedValue(created);
+    const view = render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+
+    const ensureTask = frameProps.mock.calls.at(-1)?.[0].ensureTask;
+    expect(ensureTask).toBeTypeOf("function");
+    const [first, second] = await Promise.all([ensureTask!(), ensureTask!()]);
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(createTask).toHaveBeenCalledWith({
+      artifactId: "a1",
+      title: "Weekly report",
+      destination: { kind: "personal" },
+    });
+    expect(first).toEqual({ task: created, projectName: null });
+    expect(second).toEqual(first);
+
+    // The address now names the task while it loads: a further ask waits for
+    // that task instead of making another.
+    view.rerender(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    const ensureAgain = frameProps.mock.calls.at(-1)?.[0].ensureTask;
+    await expect(ensureAgain!()).resolves.toBeNull();
+    expect(createTask).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers no task when creating one fails, and may try again", async () => {
+    useArtifactMock.mockReturnValue(state(detail()));
+    createTask.mockRejectedValueOnce(new Error("offline"));
+    render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    const ensureTask = frameProps.mock.calls.at(-1)?.[0].ensureTask;
+
+    await expect(ensureTask!()).resolves.toBeNull();
+    const created = appTaskFixture({ id: "t9" });
+    createTask.mockResolvedValue(created);
+    await expect(ensureTask!()).resolves.toEqual({ task: created, projectName: null });
+    expect(createTask).toHaveBeenCalledTimes(2);
+  });
+
+  it("hands back the task already open, and lends none to an old version", async () => {
+    const open = { task: appTaskFixture(), projectName: "Legal" };
+    useOpenAppTaskMock.mockReturnValue({ open, missing: false });
+    useArtifactMock.mockReturnValue(state(detail()));
+    const view = render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    const ensureTask = frameProps.mock.calls.at(-1)?.[0].ensureTask;
+    await expect(ensureTask!()).resolves.toBe(open);
+    expect(createTask).not.toHaveBeenCalled();
+
+    view.unmount();
+    useArtifactViewMock.mockReturnValue(LIVE_VIEW);
+    render(<ArtifactViewer artifactId="a1" initialVersionId="v1" />);
+    expect(frameProps.mock.calls.at(-1)?.[0].ensureTask).toBeUndefined();
+  });
+  it("keeps local edits through a first remote publication and closes the editor on access loss", async () => {
+    const app = detail({ can_edit: true, discussion: "edit" });
+    useArtifactMock.mockReturnValue(state({ ...app, current_version: null }));
+    const view = <ArtifactViewer artifactId="a1" initialVersionId={null} />;
+    const { rerender } = render(view);
+    const input = await screen.findByRole("textbox", { name: "Working draft" });
+    fireEvent.change(input, { target: { value: "still typing" } });
+    useArtifactMock.mockReturnValue(state(app));
+    rerender(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    expect(screen.getByRole("textbox", { name: "Working draft" })).toHaveValue("still typing");
+    useArtifactMock.mockReturnValue(state(detail({ can_edit: false, discussion: "view" })));
+    rerender(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    expect(screen.queryByRole("textbox", { name: "Working draft" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit draft" })).toBeNull();
+  });
+
+  it("resets the selected quote when switching from a discussion back to a published page", async () => {
+    const hooks = state(detail({ can_edit: true, discussion: "edit" }));
+    useArtifactMock.mockReturnValue(hooks);
+    render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Comments" }));
+    await screen.findByText("Close discussion");
+    const frame = screen.getByTitle("Weekly report");
+    if (!(frame instanceof HTMLIFrameElement)) throw new Error("Missing frame");
+    const selection = { type: "agenticos:quote", quote: "x".repeat(9000) };
+    fireEvent(window, new MessageEvent("message", { source: window, data: selection }));
+    expect(screen.queryByText("x".repeat(8000))).toBeNull();
+    fireEvent(
+      window,
+      new MessageEvent("message", { source: frame.contentWindow, data: selection }),
+    );
+    expect(screen.getByText("x".repeat(8000))).toBeVisible();
+    fireEvent.click(screen.getByText("Clear selection"));
+    expect(screen.queryByText("x".repeat(8000))).toBeNull();
+    fireEvent.click(screen.getByText("Close discussion"));
+    fireEvent.click(screen.getByRole("button", { name: "Comments" }));
+    fireEvent.click(await screen.findByText("Edit selection"));
+    fireEvent.click(await screen.findByText("Publish draft"));
+    expect(hooks.refetch).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Close discussion")).toBeNull();
+  });
+  it("opens the published discussion from the chat shortcut and lets the reader close it", () => {
+    useArtifactMock.mockReturnValue(state(detail({ discussion: "comment" })));
+    window.history.replaceState(null, "", "/apps/a1?comments=open");
+    try {
+      render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+      fireEvent.click(screen.getByText("Close discussion"));
+      expect(screen.queryByText("Close discussion")).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("offers a local shortcut on a selection and highlights only unambiguous published threads", async () => {
+    useArtifactMock.mockReturnValue(state(detail({ discussion: "comment" })));
+    const { container } = render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    const frame = screen.getByTitle("Weekly report");
+    if (!(frame instanceof HTMLIFrameElement) || !frame.contentWindow)
+      throw new Error("Missing frame");
+    const send = (data: unknown) =>
+      fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, data }));
+    const post = vi.spyOn(frame.contentWindow, "postMessage");
+    fireEvent.load(frame);
+    expect(post).toHaveBeenCalledWith({ type: "agenticos:measure", enabled: true }, "*");
+    send({
+      type: "agenticos:layout",
+      text: "Weekly report report",
+      boxes: [
+        [0, 6, 40, 30, 50, 20],
+        [7, 13, 95, 30, 48, 20],
+        [14, 20, 50, 51, 48, 20],
+      ],
+    });
+    expect(screen.queryByRole("button", { name: /Reviewer/ })).toBeNull();
+    expect(container.querySelector("[data-active=false]")).toHaveStyle({ width: "103px" });
+    const marker = screen.getByRole("button", { name: /Comments · Marta/ });
+    expect(marker).toHaveStyle({ left: "0px" });
+    Object.defineProperty(frame, "clientWidth", { value: 390 });
+    send({ type: "agenticos:layout", text: "Weekly report", boxes: [[0, 13, 16, 30, 200, 20]] });
+    expect(marker).toHaveStyle({ left: "222px" });
+    send({ type: "agenticos:layout", text: "Weekly report", boxes: [[0, 13, 16, 30, 355, 20]] });
+    expect(marker).toHaveAttribute("data-narrow", "true");
+    fireEvent.click(marker);
+    fireEvent.click(await screen.findByText("Close discussion"));
+    send({ type: "agenticos:quote", quote: "Selected text", x: 60, top: 65, bottom: 90 });
+    const action = screen.getByRole("button", { name: "Add a comment" });
+    fireEvent.pointerDown(action);
+    fireEvent.click(action);
+    expect(await screen.findByText("Selected text")).toBeVisible();
+    expect(JSON.stringify(post.mock.calls)).not.toContain("Marta");
+  });
+  it("never offers a comment shortcut to viewers", () => {
+    useArtifactMock.mockReturnValue(state(detail({ discussion: "view" })));
+    render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    const frame = screen.getByTitle("Weekly report");
+    if (!(frame instanceof HTMLIFrameElement)) throw new Error("Missing frame");
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        source: frame.contentWindow,
+        data: { type: "agenticos:quote", quote: "Title", x: 60, top: 10, bottom: 40 },
+      }),
+    );
+    expect(screen.queryByRole("button", { name: "Add a comment" })).toBeNull();
+  });
+  it("opens the draft directly from the published page", async () => {
+    useArtifactMock.mockReturnValue(state(detail({ can_edit: true, discussion: "edit" })));
+    render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit draft" }));
+    expect(await screen.findByRole("textbox", { name: "Working draft" })).toBeVisible();
+  });
   it("opens the page itself, with the console reduced to one strip", () => {
     useArtifactMock.mockReturnValue(state(detail()));
     render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
@@ -315,6 +569,39 @@ describe("ArtifactViewer", () => {
     expect(sharingPanel).not.toHaveBeenCalled();
   });
 
+  it("offers a single edit shortcut on a phone and keeps renaming in the menu", async () => {
+    vi.mocked(usePhoneLayout).mockReturnValue(true);
+    try {
+      useArtifactMock.mockReturnValue(state(detail({ can_edit: true, discussion: "edit" })));
+      render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+      expect(screen.getByRole("button", { name: "Edit draft" })).toBeVisible();
+      expect(screen.queryByTitle("Rename")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Page controls" }));
+      const menu = within(screen.getByRole("dialog", { name: "Page controls" }));
+      expect(menu.queryByText("Edit draft")).toBeNull();
+      await userEvent.click(menu.getByText("Rename"));
+      expect(await screen.findByDisplayValue("Weekly report")).toBeVisible();
+    } finally {
+      vi.mocked(usePhoneLayout).mockReturnValue(false);
+    }
+  });
+
+  it("opens a labelled phone sheet without a nested page walkthrough", async () => {
+    vi.mocked(usePhoneLayout).mockReturnValue(true);
+    try {
+      useArtifactMock.mockReturnValue(state(detail()));
+      render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+      await userEvent.click(screen.getByRole("button", { name: "Page controls" }));
+      const sheet = screen.getByRole("dialog", { name: "Page controls" });
+      expect(sheet).toHaveAttribute("data-mobile-presentation", "sheet");
+      expect(within(sheet).getByText("Use dark page theme")).toBeInTheDocument();
+      expect(within(sheet).queryByRole("button", { name: "Show tips for this page" })).toBeNull();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog", { name: "Page controls" })).toBeNull();
+    } finally {
+      vi.mocked(usePhoneLayout).mockReturnValue(false);
+    }
+  });
   it("opens floating controls and returns focus when Escape closes them", async () => {
     useArtifactMock.mockReturnValue(state(detail()));
     render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
@@ -347,24 +634,28 @@ describe("ArtifactViewer", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("changes the app theme independently of the console without reloading its frame", async () => {
+  it("follows the console until the reader overrides the app theme, without reloading", async () => {
     useArtifactMock.mockReturnValue(state(detail()));
-    document.documentElement.classList.add("dark");
+    const initialTheme = useThemeStore.getState().theme;
+    useThemeStore.setState({ theme: "dark" });
     try {
       render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
       const frame = screen.getByTitle("Weekly report");
+      expect(frame).toHaveStyle({ colorScheme: "dark" });
+      act(() => useThemeStore.setState({ theme: "light" }));
       expect(frame).toHaveStyle({ colorScheme: "light" });
       await userEvent.click(screen.getByRole("button", { name: "Use dark page theme" }));
-      expect(screen.getByTitle("Weekly report")).toBe(frame);
       expect(frame).toHaveStyle({ colorScheme: "dark" });
-      expect(screen.queryByRole("button", { name: "Use dark page theme" })).toBeNull();
-      expect(screen.getByRole("button", { name: "Use light page theme" })).toBeInTheDocument();
+      expect(useThemeStore.getState().theme).toBe("light");
+      act(() => useThemeStore.setState({ theme: "dark" }));
+      act(() => useThemeStore.setState({ theme: "light" }));
+      expect(frame).toHaveStyle({ colorScheme: "dark" });
       await userEvent.click(screen.getByRole("button", { name: "Use light page theme" }));
       expect(frame).toHaveStyle({ colorScheme: "light" });
-      expect(document.documentElement).toHaveClass("dark");
+      expect(screen.getByTitle("Weekly report")).toBe(frame);
       expect(frame).toHaveAttribute("src", "https://api/c/t");
     } finally {
-      document.documentElement.classList.remove("dark");
+      act(() => useThemeStore.setState({ theme: initialTheme }));
     }
   });
 
@@ -429,7 +720,7 @@ describe("ArtifactViewer", () => {
   });
 
   it.each([true, false])(
-    "hands the panel the server's answer on giving data-included access (%s)",
+    "opens the same sharing panel with or without data consent (%s)",
     async (allowed) => {
       useArtifactMock.mockReturnValue(
         state(detail({ can_edit: true, may_grant_edit_data: allowed })),
@@ -439,7 +730,7 @@ describe("ArtifactViewer", () => {
       await openShare();
 
       expect(sharingPanel).toHaveBeenCalledWith(
-        expect.objectContaining({ mayGrantEditData: allowed }),
+        expect.objectContaining({ resourceType: "artifact", canManage: true }),
       );
     },
   );
@@ -485,6 +776,22 @@ describe("ArtifactViewer", () => {
 
     const dialog = await openShare();
     expect(within(dialog).getByRole("button", { name: "Create a public link" })).toBeDisabled();
+  });
+
+  it("keeps a single quiet hint for More actions and returns focus on Escape", async () => {
+    const user = userEvent.setup();
+    useArtifactMock.mockReturnValue(state(detail({ can_edit: true })));
+    render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    await user.hover(trigger);
+    const hint = await screen.findByRole("tooltip");
+    expect(hint).toHaveTextContent("More actions");
+    expect(hint.closest("[data-side]")).toHaveClass("bg-popover");
+    await user.click(trigger);
+    expect(screen.getByRole("menu")).toBeVisible();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it("offers Change owner from the menu only where the server says it may", async () => {
@@ -848,6 +1155,8 @@ describe("a live page in the viewer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    // A task named in the address by an earlier test must not leak in.
+    window.history.replaceState(null, "", "/apps/a1");
     useArtifactViewMock.mockReturnValue(LIVE_VIEW);
     useArtifactDataMock.mockReturnValue(dataQuery({ sales: bound() }));
   });
@@ -1194,6 +1503,49 @@ describe("a live page in the viewer", () => {
     expect(workflows[0]).toHaveAttribute("href", "/workflows/w1");
   });
 
+  it("offers Publish in the strip only to an editor, and publishes on press", async () => {
+    const reader = open(livePage({ can_edit: false }));
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    reader.unmount();
+
+    const hooks = state(livePage({ can_edit: true }));
+    open(livePage({ can_edit: true }), { republish: hooks.republish });
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
+    expect(hooks.republish.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds Publish while publishing is in flight", () => {
+    open(livePage({ can_edit: true }), {
+      republish: { ...mutation(), isPending: true },
+    });
+    expect(screen.getByRole("button", { name: "Publishing…" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+  });
+
+  it("puts Publish in the notice that says to publish the page again", async () => {
+    useArtifactDataMock.mockReturnValue(
+      dataQuery({
+        escalations: bound({
+          status: "unavailable",
+          count: 0,
+          reason: "source_changed",
+          changed: "Priority",
+        }),
+      }),
+    );
+    const hooks = state(livePage({ can_edit: true }));
+    const editor = open(livePage({ can_edit: true }), { republish: hooks.republish });
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("publish the page again");
+    await userEvent.click(within(notice).getByRole("button", { name: "Publish" }));
+    expect(hooks.republish.mutate).toHaveBeenCalledTimes(1);
+    editor.unmount();
+
+    // A reader is told how many, and has nothing to press.
+    open(livePage({ can_edit: false }));
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+  });
+
   it("says live data is only on the current version, and opens it", async () => {
     const hooks = state(livePage({ can_edit: true }), { versions: [V2, V1] });
     useArtifactMock.mockReturnValue(hooks);
@@ -1475,6 +1827,8 @@ describe("ArtifactViewer requests", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    // A task named in the address by an earlier test must not leak in.
+    window.history.replaceState(null, "", "/apps/a1");
     useArtifactViewMock.mockReturnValue(STATIC_VIEW);
     useArtifactDataMock.mockReturnValue(NO_DATA);
     reviewMock.mockReturnValue({ data: REVIEW, isLoading: false });

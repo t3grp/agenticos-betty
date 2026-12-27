@@ -5,10 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import { useAuth } from "@/hooks/use-auth";
-import {
-  useBettySettingsDataQuality,
-  useBettySettingsDataSources,
-} from "@/hooks/use-betty-settings";
+import { useBettySettingsDataSources } from "@/hooks/use-betty-settings";
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import {
   SETTINGS_ADMIN_ROUTES,
@@ -19,7 +16,7 @@ import {
   type BettySettingsTabId,
 } from "@/lib/betty/settings";
 
-const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+import { BettyState } from "./betty-state";
 
 function shortSha(value: string): string {
   return value.length > 12 ? value.slice(0, 12) : value;
@@ -152,6 +149,7 @@ function GeneralPanel() {
 
 function DataSourcesPanel() {
   const t = useTranslations("betty.settings");
+  const withheld = useTranslations("betty.state")("withheld");
   const query = useBettySettingsDataSources();
   if (query.isPending) return <p role="status">{t("loading")}</p>;
   if (query.isError) return <p role="alert">{t("loadError")}</p>;
@@ -165,7 +163,7 @@ function DataSourcesPanel() {
         <p role="status">{t("dataSources.empty")}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="betty-table">
             <caption className="sr-only">{t("dataSources.title")}</caption>
             <thead>
               <tr>
@@ -181,7 +179,7 @@ function DataSourcesPanel() {
                 <th scope="col" className="pb-3 text-left font-normal">
                   {t("dataSources.columns.ingested")}
                 </th>
-                <th scope="col" className="pb-3 text-right font-normal">
+                <th scope="col" className="pb-3 text-left font-normal">
                   {t("dataSources.columns.rows")}
                 </th>
                 <th scope="col" className="pb-3 text-left font-normal">
@@ -200,9 +198,7 @@ function DataSourcesPanel() {
                   <td className="py-2 pr-2">
                     {row.ingestedAt ? formatBettyTimestamp("en-SG", row.ingestedAt) : ""}
                   </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">
-                    {row.rawRowCount == null ? "" : counts.format(row.rawRowCount)}
-                  </td>
+                  <td className="py-2 pr-2">{withheld}</td>
                   <td className="py-2 font-mono text-xs">{shortSha(row.fileSha256)}</td>
                 </tr>
               ))}
@@ -210,63 +206,16 @@ function DataSourcesPanel() {
           </table>
         </div>
       )}
-      <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
-        {t("dataSources.pendingNote")}
-      </p>
     </Panel>
   );
 }
 
+/** Quality findings count rows of people data, so the rollup is withheld with the row counts. */
 function DataDiscrepanciesPanel() {
-  const t = useTranslations("betty.settings");
-  const query = useBettySettingsDataQuality();
-  if (query.isPending) return <p role="status">{t("loading")}</p>;
-  if (query.isError) return <p role="alert">{t("loadError")}</p>;
-  const rows = query.data;
+  const t = useTranslations("betty");
   return (
-    <Panel title={t("discrepancies.title")}>
-      <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
-        {t("discrepancies.body")}
-      </p>
-      {rows.length === 0 ? (
-        <p role="status">{t("discrepancies.empty")}</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <caption className="sr-only">{t("discrepancies.title")}</caption>
-            <thead>
-              <tr>
-                <th scope="col" className="pb-3 text-left font-normal">
-                  {t("discrepancies.columns.family")}
-                </th>
-                <th scope="col" className="pb-3 text-right font-normal">
-                  {t("discrepancies.columns.rows")}
-                </th>
-                <th scope="col" className="pb-3 text-right font-normal">
-                  {t("discrepancies.columns.findings")}
-                </th>
-                <th scope="col" className="pb-3 text-left font-normal">
-                  {t("discrepancies.columns.status")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.sourceFamily} className="border-t border-[var(--betty-border)]">
-                  <td className="py-2 pr-2">{row.sourceFamily}</td>
-                  <td className="py-2 pr-2 text-right tabular-nums">
-                    {row.rawRowCount == null ? "" : counts.format(row.rawRowCount)}
-                  </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">
-                    {row.findingCount == null ? "" : counts.format(row.findingCount)}
-                  </td>
-                  <td className="py-2">{t(`discrepancies.status.${row.qualityStatus}`)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+    <Panel title={t("settings.discrepancies.title")}>
+      <BettyState kind="empty" title={t("state.withheld")} />
     </Panel>
   );
 }

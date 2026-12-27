@@ -11,6 +11,7 @@ import {
   useArtifacts,
   useArtifactView,
   useArtifactThumbnail,
+  useThumbnailFrame,
   usePublicArtifactUnlock,
   usePublicDataDisclosure,
 } from "./use-artifacts";
@@ -319,6 +320,58 @@ describe("useArtifact", () => {
     expect(toastError).toHaveBeenCalled();
     expect(toastWarning).not.toHaveBeenCalled();
   });
+
+  it("publishes the page again and says so, or toasts the refusal", async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce(DETAIL);
+    const { result } = renderHook(() => useArtifact("a1"), { wrapper });
+    await waitFor(() => expect(result.current.artifact).not.toBeNull());
+
+    await act(() => result.current.republish.mutateAsync());
+    expect(apiClient.post).toHaveBeenCalledWith("/apps/a1/republish");
+    expect(toastSuccess).toHaveBeenCalledWith("Page published again");
+
+    vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("gone"));
+    await act(async () => {
+      await result.current.republish.mutateAsync().catch(() => undefined);
+    });
+    expect(toastError).toHaveBeenCalled();
+  });
+
+  it("refreshes every artifact query when publishing answers with no detail for this page", async () => {
+    const { result } = renderHook(() => useArtifact("a1"), { wrapper });
+    await waitFor(() => expect(result.current.artifact).not.toBeNull());
+
+    // An empty answer is not taken for the detail: the page is read again,
+    // and what that read returns is what shows.
+    vi.mocked(apiClient.get).mockImplementation((path: string) =>
+      Promise.resolve(
+        path.endsWith("/versions")
+          ? { items: [], total: 0 }
+          : { ...DETAIL, title: "Rebound report" },
+      ),
+    );
+    vi.mocked(apiClient.post).mockResolvedValueOnce(null as unknown as ArtifactDetail);
+    await act(() => result.current.republish.mutateAsync());
+    expect(toastSuccess).toHaveBeenCalledWith("Page published again");
+    await waitFor(() => expect(result.current.artifact?.title).toBe("Rebound report"));
+
+    // Another page's detail is not settled into this page either.
+    vi.mocked(apiClient.get).mockImplementation((path: string) =>
+      Promise.resolve(
+        path.endsWith("/versions")
+          ? { items: [], total: 0 }
+          : { ...DETAIL, title: "Rebound again" },
+      ),
+    );
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
+      ...DETAIL,
+      id: "a2",
+      title: "Another page",
+    });
+    await act(() => result.current.republish.mutateAsync());
+    await waitFor(() => expect(result.current.artifact?.title).toBe("Rebound again"));
+    expect(result.current.artifact?.id).toBe("a1");
+  });
 });
 
 describe("a page's consent", () => {
@@ -518,15 +571,13 @@ describe("useArtifact follow", () => {
     vi.mocked(apiClient.put).mockResolvedValueOnce({ ...DETAIL, following: true });
     await act(() => result.current.follow.mutateAsync(true));
     expect(apiClient.put).toHaveBeenCalledWith("/apps/a1/follow");
-    expect(toastSuccess).toHaveBeenCalledWith(
-      "You will be notified when a new version is published",
-    );
     await waitFor(() => expect(result.current.artifact?.following).toBe(true));
 
     vi.mocked(apiClient.delete).mockResolvedValueOnce({ ...DETAIL, following: false });
     await act(() => result.current.follow.mutateAsync(false));
     expect(apiClient.delete).toHaveBeenCalledWith("/apps/a1/follow");
-    expect(toastSuccess).toHaveBeenCalledWith("You will no longer be notified about this page");
+    // The button's own label says whether you follow; no toast repeats it.
+    expect(toastSuccess).not.toHaveBeenCalled();
 
     vi.mocked(apiClient.put).mockRejectedValueOnce(new Error("gone"));
     await act(async () => {
@@ -579,6 +630,13 @@ describe("useArtifactView", () => {
     );
   });
 
+  it("keeps the thumbnail separate from a live panel and omits bound records", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ url: "https://content.test/page" });
+    renderHook(() => useArtifactView("a1", "v 2", true), { wrapper });
+    renderHook(() => useThumbnailFrame("a1", "v 2"), { wrapper });
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(2));
+    expect(apiClient.get).toHaveBeenLastCalledWith("/apps/a1/view?version_id=v%202");
+  });
   it("asks nothing until it is enabled", () => {
     renderHook(() => useArtifactView("a1", null, false), { wrapper });
     expect(apiClient.get).not.toHaveBeenCalled();

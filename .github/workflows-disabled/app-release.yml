@@ -34,6 +34,11 @@ jobs:
       commit: ${{ steps.release.outputs.commit }}
       id: ${{ steps.release.outputs.id }}
     steps:
+      - name: Refuse an iOS-only dispatch without TestFlight
+        if: inputs.ios_only && vars.AGENTICOS_TESTFLIGHT_ENABLED != 'true'
+        run: |
+          echo "::error::ios_only needs AGENTICOS_TESTFLIGHT_ENABLED=true"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {fetch-depth: 0, persist-credentials: false}
       - id: release
@@ -52,6 +57,7 @@ jobs:
           echo "id=$(jq -r .id "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"
   desktop:
     needs: resolve
+    if: "!inputs.ios_only"
     environment: apps-release
     strategy:
       fail-fast: false
@@ -315,7 +321,7 @@ jobs:
 
   android:
     needs: resolve
-    if: vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'
+    if: "!inputs.ios_only && vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'"
     environment: apps-release
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -376,7 +382,7 @@ jobs:
 
   ios:
     needs: resolve
-    if: vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true' && vars.AGENTICOS_TESTFLIGHT_ENABLED == 'true'
+    if: vars.AGENTICOS_TESTFLIGHT_ENABLED == 'true'
     environment: apps-release
     runs-on: macos-latest
     timeout-minutes: 45
@@ -405,11 +411,13 @@ jobs:
           CERTIFICATE: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
           PROFILES: ${{ secrets.IOS_PROFILES_BASE64_JSON }}
+          PROFILES_GZIP: ${{ secrets.IOS_PROFILES_BASE64_JSON_GZIP }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           API_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
           API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
         run: |
           set -euo pipefail
-          test -n "$CERTIFICATE" && test -n "$PROFILES" && test -n "$API_KEY"
+          test -n "$CERTIFICATE" && { test -n "$PROFILES" || test -n "$PROFILES_GZIP"; } && test -n "$API_KEY"
           python3 scripts/prepare_app_release.py "$TAG"
           rustup target add aarch64-apple-ios
           printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/ios.p12"
@@ -422,16 +430,60 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$RUNNER_TEMP/apps.keychain-db"
           security list-keychains -d user -s "$RUNNER_TEMP/apps.keychain-db"
           python3 - <<'PY'
-          import base64, json, os, pathlib, plistlib, subprocess
-          target = pathlib.Path.home() / 'Library/MobileDevice/Provisioning Profiles'
+          import base64, gzip, json, os, pathlib, plistlib, re, subprocess
+          profiles = os.environ.get('PROFILES') or ''
+          if not profiles:
+              profiles = gzip.decompress(base64.b64decode(os.environ['PROFILES_GZIP'], validate=True)).decode()
+          team = os.environ['TEAM_ID']
+          target = pathlib.Path.home() / 'Library/Developer/Xcode/UserData/Provisioning Profiles'
           target.mkdir(parents=True, exist_ok=True)
-          for encoded in json.loads(os.environ['PROFILES']):
+          by_bundle = {}
+          for encoded in json.loads(profiles):
               raw = base64.b64decode(encoded, validate=True)
               profile = plistlib.loads(subprocess.run(['security', 'cms', '-D'], input=raw, capture_output=True, check=True).stdout)
               identifier = profile['UUID']
               if not isinstance(identifier, str) or any(c not in '0123456789abcdefABCDEF-' for c in identifier):
                   raise ValueError('Invalid provisioning profile UUID')
+              application = profile['Entitlements']['application-identifier']
+              prefix, _, bundle_id = application.partition('.')
+              if prefix != team or not bundle_id:
+                  raise ValueError('Provisioning profile is not for this team')
+              by_bundle[bundle_id] = identifier
               (target / f'{identifier}.mobileprovision').write_bytes(raw)
+          config_path = pathlib.Path('mobile/src-tauri/tauri.conf.json')
+          config = json.loads(config_path.read_text())
+          config.setdefault('bundle', {}).setdefault('iOS', {})['bundleVersion'] = os.environ['BUILD_NUMBER']
+          config_path.write_text(json.dumps(config, indent=2) + '\n')
+          project_path = pathlib.Path('mobile/src-tauri/gen/apple/agenticos-mobile.xcodeproj/project.pbxproj')
+          project = project_path.read_text()
+          def fix_block(match):
+              block = match.group(0)
+              bundle = re.search(r'PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);', block)
+              if not bundle or bundle.group(1) not in by_bundle:
+                  return block
+              block = re.sub(r'\t+CODE_SIGN_IDENTITY = [^;]+;\n', '', block)
+              block = re.sub(r'\t+CODE_SIGN_STYLE = [^;]+;\n', '', block)
+              block = re.sub(r'\t+DEVELOPMENT_TEAM = [^;]+;\n', '', block)
+              block = re.sub(r'\t+PROVISIONING_PROFILE_SPECIFIER = [^;]+;\n', '', block)
+              settings = (
+                  '\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n'
+                  '\t\t\t\tCODE_SIGN_STYLE = Manual;\n'
+                  f'\t\t\t\tDEVELOPMENT_TEAM = {team};\n'
+                  f'\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{by_bundle[bundle.group(1)]}";\n'
+              )
+              return block.replace('buildSettings = {\n', 'buildSettings = {\n' + settings, 1)
+          project = re.sub(r'buildSettings = \{(?:(?!buildSettings = \{).)*?\n\t\t\t\};\n(?=\t\t\tname = release;)', fix_block, project, flags=re.S)
+          project_path.write_text(project)
+          export = {
+              'method': 'app-store-connect',
+              'destination': 'export',
+              'signingStyle': 'manual',
+              'signingCertificate': 'Apple Distribution',
+              'manageAppVersionAndBuildNumber': False,
+              'teamID': team,
+              'provisioningProfiles': by_bundle,
+          }
+          pathlib.Path(os.environ['RUNNER_TEMP'], 'ios-export-options.plist').write_bytes(plistlib.dumps(export))
           private = pathlib.Path.home() / '.appstoreconnect/private_keys'
           private.mkdir(parents=True, exist_ok=True)
           key_id = os.environ['API_KEY_ID']
@@ -441,23 +493,21 @@ jobs:
           key.write_text(os.environ['API_KEY'])
           key.chmod(0o600)
           PY
-      - name: Build IPA for App Store Connect and TestFlight
+      - name: Archive and export IPA with local signing
         working-directory: mobile
         env:
           APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_API_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          APPLE_API_KEY_PATH: ${{ runner.temp }}/appstore-key.p8
-          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          cp "$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY}.p8" "$APPLE_API_KEY_PATH"
           bun install --frozen-lockfile
-          bunx tauri ios build --target aarch64 --export-method app-store-connect --build-number "$BUILD_NUMBER" --ci -- --locked
+          bunx tauri ios build --target aarch64 --archive-only --ci -- --locked
+          archive=$(find src-tauri/gen/apple/build -name '*.xcarchive' -type d | head -1)
+          test -n "$archive"
+          xcrun xcodebuild -exportArchive -archivePath "$archive" -exportPath src-tauri/gen/apple/build/export -exportOptionsPlist "$RUNNER_TEMP/ios-export-options.plist"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-distribution
-          path: mobile/src-tauri/gen/apple/build/**/*.ipa
+          path: mobile/src-tauri/gen/apple/build/export/*.ipa
           if-no-files-found: error
       - name: Submit to TestFlight processing
         env:
@@ -465,9 +515,9 @@ jobs:
           API_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: |
           set -euo pipefail
-          IPA=$(find mobile/src-tauri/gen/apple/build -name '*.ipa' -type f | head -1)
+          IPA=$(find mobile/src-tauri/gen/apple/build/export -name '*.ipa' -type f | head -1)
           test -n "$IPA"
-          xcrun iTMSTransporter -m upload -assetFile "$IPA" -apiKey "$API_KEY" -apiIssuer "$API_ISSUER"
+          xcrun altool --upload-package "$IPA" --api-key "$API_KEY" --api-issuer "$API_ISSUER"
       - name: Remove signing material
         if: always()
         run: |
@@ -485,7 +535,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: "${{ needs.resolve.outputs.commit }}", fetch-depth: 0, persist-credentials: false}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Submit to App Store review
         env:
           TAG: ${{ needs.resolve.outputs.tag }}

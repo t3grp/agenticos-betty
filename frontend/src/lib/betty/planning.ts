@@ -1,4 +1,5 @@
 import { latestLandscapeSnapshot } from "./landscape";
+import { isReleasedBettyTable, PeopleDisclosureError } from "./people-disclosure";
 import type { BettyScope } from "./scope";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 import {
@@ -40,12 +41,25 @@ export function buildPlanningData(rows: BettyRow[], country: string): PlanningDa
   return { ...data, skills: emptyReadiness(), demand: emptyMarket() };
 }
 
-/** Existing aggregate producers supply skills and DDSS; raw facts are never read by the browser. */
+/** Releasing one table must not break a page that also reads withheld ones: those stay empty. */
+const emptyIfWithheld =
+  <T>(empty: () => T) =>
+  (error: unknown): T => {
+    if (error instanceof PeopleDisclosureError) return empty();
+    throw error;
+  };
+
+/**
+ * Existing aggregate producers supply skills and DDSS; raw facts are never read by the browser.
+ * While the planning aggregate is withheld this asks for nothing, so Scenario planning shows its
+ * panels without figures, as betty-next does.
+ */
 export async function fetchBettyPlanning(
   moduleId: PlanningModule,
   scope: BettyScope,
 ): Promise<PlanningData> {
-  if (scope.sector !== "all") return emptyPlanning();
+  if (scope.sector !== "all" || !isReleasedBettyTable("agg_planning_native"))
+    return emptyPlanning();
   const rows: BettyRow[] = [];
   let complete = false;
   for (let skip = 0; skip < 2000; skip += 100) {
@@ -78,11 +92,15 @@ export async function fetchBettyPlanning(
   const data = buildPlanningData(rows, scope.country);
   if (moduleId === "scenario") {
     [data.skills, data.demand] = await Promise.all([
-      fetchBettyReadiness(scope),
+      fetchBettyReadiness(scope).catch(emptyIfWithheld(emptyReadiness)),
       fetchBettyMarket("ddss-sea", scope),
     ]);
   }
-  if (moduleId === "scenario" && scope.country === "SG") {
+  if (
+    moduleId === "scenario" &&
+    scope.country === "SG" &&
+    isReleasedBettyTable("agg_sg_landscape_career")
+  ) {
     const career: BettyRow[] = [];
     for (let skip = 0; skip < 2000; skip += 100) {
       const page = await readBettyRows("agg_sg_landscape_career", {
@@ -175,9 +193,17 @@ export function planningMix(data: MarketData): LeverMix | null {
   return LEVERS.reduce((sum, key) => sum + mix[key], 0) > 0 ? mix : null;
 }
 
+/** How far rounded shares may add up from 100 and still be the whole mix. */
+const MIX_TOLERANCE = 0.5;
+
+export function isWholeMix(mix: LeverMix): boolean {
+  return Math.abs(LEVERS.reduce((sum, key) => sum + mix[key], 0) - 100) <= MIX_TOLERANCE;
+}
+
 /** Source M5 allocation uses largest remainders, with source order resolving ties. */
 export function allocateJoiners(mix: LeverMix, joiners: number): MarketRow[] {
-  const exact = LEVERS.map((key) => (mix[key] * joiners) / 100);
+  const whole = isWholeMix(mix) ? LEVERS.reduce((sum, key) => sum + mix[key], 0) : 100;
+  const exact = LEVERS.map((key) => (mix[key] * joiners) / whole);
   const values = exact.map((value) => Math.floor(value + 1e-9));
   const remainder =
     Math.round(exact.reduce((sum, value) => sum + value, 0)) -
@@ -270,29 +296,6 @@ export type LeverOwnerState = {
 export function leverOwnerWorkflow(data: MarketData): LeverOwnerState[] {
   const mixKnown = (data.slices.levers ?? []).length > 0;
   return LEVERS.map((lever) => ({ lever, owner: null, status: "pending" as const, mixKnown }));
-}
-
-export type JtbdCountrySection = { country: string; themes: MarketRow[] };
-
-/**
- * JTBD per-country sections, grouped from theme rows that carry a country.
- * The importer stamps each row with the page country, so a one-country
- * result is the normal case today — cross-country sections are pending until
- * a country-scoped M7 aggregate covering more than the page country exists.
- * Rows without a country code are not assigned.
- */
-export function jtbdCountrySections(data: PlanningData): JtbdCountrySection[] {
-  const byCountry = new Map<string, MarketRow[]>();
-  for (const row of data.slices.themeMap ?? []) {
-    const country = typeof row.values.country_code === "string" ? row.values.country_code : "";
-    if (!country) continue;
-    const themes = byCountry.get(country) ?? [];
-    themes.push(row);
-    byCountry.set(country, themes);
-  }
-  return [...byCountry.entries()]
-    .map(([country, themes]) => ({ country, themes }))
-    .sort((a, b) => a.country.localeCompare(b.country));
 }
 
 export type ScenarioDraft = {

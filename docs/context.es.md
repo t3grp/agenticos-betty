@@ -1,5 +1,5 @@
 ---
-source_sha: "6ed5be54f7ae"
+source_sha: "c133d4c99855"
 ---
 
 # Archivos de contexto { #context-files }
@@ -44,10 +44,14 @@ el cuerpo entero.
 
 Cada archivo adjunto tiene un modo en los ajustes de **Context** del agent. El mismo archivo compartido puede inyectarse en un agent, enlazarse en otro y desactivarse en un tercero.
 
+En las salas, el agente y sus subagentes solo pueden consultar los archivos de contexto vinculados bajo demanda. Incluso los archivos configurados con `inject` quedan fuera de las instrucciones iniciales. Un miembro de la sala con permiso para aprobar debe autorizar por separado la consulta de nombres y descripciones y cada lectura de un archivo. Si el agente tiene desactivada la herramienta de lectura, estos archivos no están disponibles en la sala.
+
 === "`inject` — siempre presente"
 
-    El cuerpo se empalma literalmente en las instrucciones del agent. El modelo
-    siempre lo conoce, sin decidir mirarlo y sin ninguna llamada a herramienta.
+    El cuerpo llega al modelo en cada turno, sin ninguna llamada a herramienta.
+    Llega en el nivel `user`, por debajo de las instrucciones propias del agent: el
+    agent lo sigue donde no contradice esas instrucciones
+    ([autoridad de las instrucciones](security.md#instruction-authority)).
 
     Úsalo para lo que el agent nunca debe equivocarse: cómo se llaman tus
     productos, a quién escalar, cómo referirse a la empresa.

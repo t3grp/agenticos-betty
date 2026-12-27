@@ -14,6 +14,7 @@ instructions are what it obeys, so an index is injected only where its content
 could have steered nobody but its reader.
 """
 
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -518,6 +519,25 @@ class TestIndexInjection:
         memory_store.list_files.assert_not_awaited()
         assert capability.get_toolset() is not None
 
+    async def test_the_binding_sets_how_many_notes_are_listed(self, monkeypatch):
+        """A working agent keeps more than twelve notes; past the list it would
+        not know they exist. Each costs one line, never its body."""
+        listed = AsyncMock(return_value=[_entry(f"note-{i}") for i in range(6)])
+        monkeypatch.setattr(memory_store, "list_files", listed)
+        monkeypatch.setattr(memory_store.runtime, "profile_block", AsyncMock(return_value=None))
+        capability = _build(
+            CapabilityBuildContext(
+                binding=CapabilityBinding("memory_files"),
+                config=MemoryFilesConfig(index_limit=4),
+            )
+        )
+
+        instructions = await capability.get_instructions()(_ctx(_deps()))
+
+        assert listed.await_args.kwargs["limit"] == 5
+        assert "note-3" in instructions
+        assert "note-4" not in instructions
+
     def _capability(self, *, allow_personal: bool = True) -> MemoryFiles:
         return MemoryFiles(allow_personal=allow_personal)
 
@@ -557,8 +577,12 @@ class TestTheBinding:
 
         assert built[0].get_toolset() is not None
 
-    def test_the_builder_exposes_two_independent_memory_controls(self):
-        assert set(MemoryFilesConfig.model_fields) == {"allow_personal", "inject_context"}
+    def test_the_builder_exposes_the_memory_controls(self):
+        assert set(MemoryFilesConfig.model_fields) == {
+            "allow_personal",
+            "inject_context",
+            "index_limit",
+        }
 
     def test_personal_memory_is_on_by_default(self):
         assert MemoryFilesConfig().allow_personal is True
@@ -616,3 +640,49 @@ class TestAReadOnlyRun:
         )
 
         assert await _toolset().list_memory(ctx) == "No notes saved yet."
+
+
+async def test_an_agent_can_edit_using_the_revision_returned_by_read_memory(monkeypatch):
+    revision = datetime(2026, 11, 27, tzinfo=UTC)
+    read = AsyncMock(return_value=("earlier body", revision))
+    edit = AsyncMock(return_value=True)
+    monkeypatch.setattr(memory_store, "read_file_revision", read)
+    monkeypatch.setattr(memory_store, "edit_file", edit)
+    toolset = _toolset()
+    ctx = _ctx(_deps())
+    assert await toolset.read_memory(ctx, "plan", include_revision=True) == (
+        f"Revision: {revision.isoformat()}\n\nearlier body"
+    )
+    assert await toolset.edit_memory(ctx, "plan", "updated body", expected_revision=revision) == (
+        "Updated note 'plan'."
+    )
+    assert edit.await_args.kwargs["expected_revision"] == revision
+    edit.side_effect = memory_store.NoteChangedDuringRead
+    with pytest.raises(ModelRetry, match="Read it again"):
+        await toolset.edit_memory(ctx, "plan", "updated body", expected_revision=revision)
+
+
+async def test_a_missing_revision_read_offers_existing_notes(monkeypatch) -> None:
+    monkeypatch.setattr(memory_store, "read_file_revision", AsyncMock(return_value=None))
+    monkeypatch.setattr(memory_store, "list_files", AsyncMock(return_value=[_entry("prefs")]))
+    with pytest.raises(ModelRetry, match="prefs"):
+        await _toolset().read_memory(_ctx(_deps()), "missing", include_revision=True)
+
+
+async def test_a_full_allowance_saves_nothing_and_says_so(monkeypatch) -> None:
+    for name in ("write_file", "edit_file"):
+        monkeypatch.setattr(memory_store, name, AsyncMock(side_effect=memory_store.NotesFull))
+    toolset, ctx = _toolset(), _ctx(_deps())
+    for reply in (
+        await toolset.write_memory(ctx, "prefs", "body"),
+        await toolset.edit_memory(ctx, "prefs", "body"),
+    ):
+        assert reply.startswith("Nothing was saved: this person's notes are full.")
+
+
+async def test_a_note_cannot_link_to_an_unavailable_object(monkeypatch) -> None:
+    monkeypatch.setattr(
+        memory_store, "write_file", AsyncMock(side_effect=memory_store.NoteObjectUnavailable)
+    )
+    reply = await _toolset().write_memory(_ctx(_deps()), "prefs", "body", object_id=uuid4())
+    assert reply == "That object is unavailable in this note's memory scope."

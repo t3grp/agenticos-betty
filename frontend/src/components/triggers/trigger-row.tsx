@@ -30,7 +30,7 @@ import type { Trigger } from "@/types/triggers";
  * source's mark from the shared lookup, so the row and the "Fires on" picker
  * never disagree.
  */
-function TriggerMark({ trigger, className }: { trigger: Trigger; className?: string }) {
+export function TriggerMark({ trigger, className }: { trigger: Trigger; className?: string }) {
   if (trigger.trigger_type !== "event") {
     return <CalendarClock aria-hidden className={className} />;
   }
@@ -187,6 +187,17 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
           <p className="text-muted-foreground/80 line-clamp-2 text-xs [overflow-wrap:anywhere]">
             {trigger.prompt}
           </p>
+          {trigger.last_check_status && (
+            <p className="text-muted-foreground/80 line-clamp-2 text-xs [overflow-wrap:anywhere]">
+              {t("check.lastCheck", {
+                status: t(`check.status.${trigger.last_check_status}`),
+              })}
+              {trigger.last_check_at
+                ? ` · ${new Date(trigger.last_check_at).toLocaleString()}`
+                : ""}
+              {trigger.last_check_output_excerpt ? ` · ${trigger.last_check_output_excerpt}` : ""}
+            </p>
+          )}
         </div>
       </button>
       {trigger.last_delivery_status === "pending" && (

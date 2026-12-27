@@ -1,5 +1,5 @@
 ---
-source_sha: "70757a4397a7"
+source_sha: "1fa58c568cd5"
 ---
 
 # Konfiguracja źródeł synchronizacji { #configure-sync-sources }
@@ -140,7 +140,7 @@ liście `rag-sources`.
 
 ## Szybki start -- interfejs { #quick-start-ui }
 
-1. Przejdź do **Knowledge Base** i otwórz zakładkę **Sync**.
+1. Przejdź do **Baza wiedzy** (Knowledge Base) i otwórz zakładkę **Sync**.
 2. Kliknij **"+ Add Source"**.
 3. Wybierz typ connectora (Google Drive, S3, Website, Git
    repository, SharePoint & OneDrive, Dropbox). Pola formularza są
@@ -149,7 +149,7 @@ liście `rag-sources`.
 4. Wypełnij pola konfiguracji właściwe dla connectora (na przykład folder ID,
    nazwę bucketa). Pole listy, takie jak foldery Dropboxa, przyjmuje jeden wpis
    w wierszu.
-5. Wybierz poświadczenie. Dla SharePoint i Dropbox kliknij **Test connection**,
+5. Wybierz poświadczenie. Dla SharePoint i Dropbox kliknij **Przetestuj połączenie** (Test connection),
    żeby przed zapisaniem sprawdzić, czy poświadczenie sięga skonfigurowanych
    folderów. Test niczego nie zapisuje i poddaje się po 20 sekundach.
 6. Wybierz kolekcję docelową, tryb synchronizacji i interwał harmonogramu.
@@ -514,7 +514,7 @@ więc tyle, co dokumentacja, a nie całe drzewo źródeł.
 
 Zanim klon zapisze cokolwiek na dysk workera, connector mierzy każdy plik, który
 by zapisał. Plik większy niż limit dokumentu bazy wiedzy (`MAX_UPLOAD_SIZE_MB`,
-domyślnie 50 MB) albo łącznie ponad 512 MB plików zostaje odrzucony i nic nie
+domyślnie 100 MiB) albo łącznie ponad 512 MB plików zostaje odrzucony i nic nie
 jest zapisywane.
 
 Dowiązania symboliczne i submoduły nie są śledzone, a dowiązanie nie jest
@@ -642,7 +642,7 @@ i zmienione. Plik jest pobierany z samego Microsoft Graph (z `contentStream`
 elementu), z tokenem aplikacji. Wstępnie uwierzytelniony adres pobierania
 SharePoint nie jest używany: tenant może go już odrzucać, a Microsoft wycofuje go
 1 kwietnia 2027. Plik większy niż limit dokumentu bazy wiedzy
-(`MAX_UPLOAD_SIZE_MB`, domyślnie 50 MB) nie jest pobierany i liczy się jako
+(`MAX_UPLOAD_SIZE_MB`, domyślnie 100 MiB) nie jest pobierany i liczy się jako
 nieudany plik.
 
 Graph spowalnia klienta, który czyta szybko. Zapytanie, które Graph dławi
@@ -750,7 +750,7 @@ co robią **Anuluj** (Cancel), zamknięta karta i nieudana autoryzacja oraz jak
 autoryzować poświadczenie ponownie.
 
 Następnie utwórz źródło i wybierz to poświadczenie w jego kroku poświadczenia.
-Kliknij **Test connection**, żeby sprawdzić foldery przed zapisaniem.
+Kliknij **Przetestuj połączenie**, żeby sprawdzić foldery przed zapisaniem.
 
 ### 6. Pola konfiguracji connectora Dropbox { #6-dropbox-connector-config-fields }
 
@@ -879,7 +879,7 @@ Ponadto:
 
 - Dowiązania symboliczne nie są śledzone.
 - Plik większy niż limit dokumentu bazy wiedzy (`MAX_UPLOAD_SIZE_MB`, domyślnie
-  50 MB) nie jest pobierany i liczy się jako nieudany plik.
+  100 MiB) nie jest pobierany i liczy się jako nieudany plik.
 - Plik, którego nazwa ma więcej niż 255 bajtów, kończy się błędem osobno. Litera
   spoza ASCII zajmuje od dwóch do czterech bajtów, więc taka nazwa może mieć mniej
   niż 255 liter.

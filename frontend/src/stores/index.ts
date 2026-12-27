@@ -4,6 +4,7 @@ export { useVoiceGlowStore } from "./voice-glow-store";
 export { useVoiceCallStore } from "./voice-call-store";
 export { useMotionStore } from "./motion-store";
 export { useWorkflowNodeStyleStore } from "./workflow-node-style-store";
+export { useCommandPaletteStore } from "./command-palette-store";
 export { useSidebarStore } from "./sidebar-store";
 export { useChatStore } from "./chat-store";
 export {
@@ -31,5 +32,6 @@ export { ChatScope } from "./chat-scope";
 export { useInChatScope } from "./chat-scope-context";
 export { useAssistantPageContextStore } from "./assistant-page-context-store";
 export { useArchitectAskStore } from "./architect-ask-store";
+export { useAgenticOSAskStore } from "./agenticos-ask-store";
 export { useStepUpStore } from "./step-up-store";
 export type { StepUpMethod } from "./step-up-store";

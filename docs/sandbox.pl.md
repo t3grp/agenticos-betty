@@ -1,5 +1,5 @@
 ---
-source_sha: "be720216b670"
+source_sha: "416abf973d1e"
 ---
 
 # Sandbox { #the-sandbox }
@@ -112,6 +112,18 @@ Pin żyje w checkoucie, nie w `AGENTICOS_VERSION`, więc host, który ręcznie
 przypina albo wycofuje backend, robi też checkout tagu tego wydania ([Przypnij wydanie](deploy.md#the-images)).
 Instalacja bez checkoutu, taka jak ta z `scripts/quickstart.sh`, pobiera zamiast
 tego `docker-compose.yml` tego wydania ([Instalacja](install.md)).
+
+Aktualizator hosta przenosi nowe przypięcie razem z wydaniem. Odmawia obrazu
+innego niż w locku wydania, wydania, które zmienia wolumeny, porty albo
+użytkownika usługi, oraz eksportera plików projektu na żywo pozostawionego na
+innej wersji ([przewodnik operatora](https://github.com/vstorm-co/agenticos/tree/main/deploy/updater#sandbox-service-versions)).
+
+Zachowany stan zostaje na hoście:
+przejście między 0.3.0 a 0.4.0 z zachowanymi kontenerami zachowało pliki
+nazwanego workspace'u, jego trwały katalog domowy i zachowany profil Browser w
+obu kierunkach. Tokeny sesji wydane przed odtworzeniem usługi są potem
+odrzucane; platforma przechowuje tylko identyfikatory sesji i podłącza się
+ponownie własnym tokenem połączenia.
 
 Ruchomy tag już raz to zepsuł (#2484). Zapisany w pamięci podręcznej
 `sandboxd:0.2` obsługiwał starsze API niż to, którym mówił klient, i każde
@@ -243,6 +255,30 @@ Co oddziela jednego tenanta od drugiego:
   względem `SANDBOXD_MAX_SESSIONS_PER_TENANT` (10) w puli
   `SANDBOXD_MAX_SESSIONS` (20) — więc jedna organizacja nie zajmie całej
   instalacji. Powyżej pułapu usługa odrzuca z `already holds 10 of 10`.
+
+### Jego zegar jest zegarem tej osoby { #its-clock-is-the-persons }
+
+Obraz sandboxa trzyma UTC. Żeby `date`, `datetime.now()` w skrypcie i czas
+modyfikacji pliku pokazywały czas osoby, dla której jest run, każde polecenie
+uruchamiane tam przez narzędzia agenta - shell, wykonywanie kodu, coding agent,
+pulpit computer use - dostaje `TZ` ustawione na jedną strefę IANA, wybraną na
+starcie runu:
+
+1. własne `time_zone` agenta, gdy podaje strefę, a nie `system` ani `user`;
+2. strefa osoby: ta, którą jej przeglądarka zgłosiła dla tego czatu, albo zapisana
+   na jej koncie;
+3. [`TIMEZONE`](configuration.md) wdrożenia, czyli `UTC`, dopóki operator go nie ustawi.
+
+Strefa jedzie z każdym poleceniem, nie z kontenerem: `sandboxd` nie przyjmuje od
+klienta żadnych ustawień kontenera, a jedna sesja może obsługiwać runy osób w
+różnych strefach. Polecenie, które samo ustawia `TZ`, zachowuje swoje. Używana jest
+tylko nazwa zapisana tak, jak zapisuje ją baza tz, bo pliki stref w kontenerze
+rozróżniają wielkość liter, a nieznane `TZ` czyta się po cichu jako UTC. Własny
+komputer osoby zostaje bez zmian - i tak trzyma jej czas.
+
+[Przeglądarka](reference/capabilities.md#browser-automation) podaje tę samą strefę,
+gdy jej własne `timezone` jest puste. Przeglądarki ani pulpitu trzymanych otwartych
+przy prywatnym czacie run nie otwiera, więc zachowują własny zegar.
 
 ## O jakie środowiska agent może poprosić { #which-environments-an-agent-may-ask-for }
 
@@ -584,7 +620,7 @@ Co się trzyma:
 - żadnej sieci, chyba że runtime o nią prosi, a robią to oba dostarczane runtime'y;
 - 2 CPU, 512 procesów i 64 MiB `tmpfs` pod `/tmp` na sandbox, plus
   `SANDBOXD_EXECUTE_TIMEOUT` (300 s) na każde polecenie oraz
-  `SANDBOXD_MAX_READ_BYTES` (8 MiB) na każdy odczyt;
+  `SANDBOXD_MAX_READ_BYTES` (100 MiB w Compose) na każdy odczyt;
 - `SANDBOXD_SANDBOX_UID: 10001` — sandbox działa jako użytkownik
   nieuprzywilejowany, a nie jako root, i każdy plik zapisany przez agenta należy
   na hoście do tego uid. **Musi to być własny uid usługi**: otwarcie sesji robi
@@ -614,7 +650,7 @@ Co pozostaje, powiedziane wprost, a nie tylko zasugerowane:
 
 ## Co pokazuje przeglądarka plików, a co pomija { #what-the-file-browser-shows-and-what-it-leaves-out }
 
-**Documents** (`/documents`) wypisuje to, co agent trzyma **dla człowieka**, a nie jest to ten
+**Dokumenty** (Documents, `/documents`) wypisuje to, co agent trzyma **dla człowieka**, a nie jest to ten
 sam zbiór co to, co leży na wolumenie. Trzy prefiksy są pomijane w każdym
 zestawieniu, które czyta człowiek — na liście wszystkich plików, w plikach
 jednego folderu, w panelu rozmowy i w liczbach plików:
@@ -690,13 +726,13 @@ rysuje najwyżej 24. Powyżej tego kafelek zostaje przy znaku.
 Workspace _przechowywany_ nie płaci żadnego z tych kosztów — jego pliki i ich
 bajty są kolumną wiersza, który zestawienie już odczytało.
 
-Panel **Files** w czacie i własna lista plików workspace'u rysują kafle tak samo
-jak **All files**: pierwsze linie zapisanego pliku tekstowego, a obraz jako
+Panel **Pliki** (Files) w czacie i własna lista plików workspace'u rysują kafle tak samo
+jak **Wszystkie pliki** (All files): pierwsze linie zapisanego pliku tekstowego, a obraz jako
 miniaturę w tym samym limicie.
 
 ### Pobieranie folderu jako zip { #downloading-a-folder-as-a-zip }
 
-Panel **Files** w czacie ma **Pobierz jako .zip** dla całego workspace'u oraz
+Panel **Pliki** w czacie ma **Pobierz jako .zip** dla całego workspace'u oraz
 przycisk pobierania przy każdym folderze. Oba wywołują
 `GET /api/v1/conversations/{id}/workspace/archive?path=<folder>` (pusty `path` to
 cały workspace), autoryzowane tak samo jak `/workspace/raw`: przez odczyt
@@ -730,7 +766,7 @@ Plik, którego nie da się przeczytać po rozpoczęciu pobierania, jest pomijany
 wymieniony, z powodem podanym przez host, w `NOT-INCLUDED.txt` w głównym folderze
 zipa (`_NOT-INCLUDED.txt`, jeśli folder ma plik o tej nazwie). To plik usunięty po
 wylistowaniu albo większy niż własny limit odczytu hosta (`SANDBOXD_MAX_READ_BYTES`,
-domyślnie 8 MiB). Jeśli host przestanie odpowiadać albo po wylistowaniu pliki urosną
+domyślnie 100 MiB w Compose). Jeśli host przestanie odpowiadać albo po wylistowaniu pliki urosną
 ponad limit bajtów, strumień się zatrzymuje, a pobrany plik jest niekompletny i się
 nie otworzy.
 
@@ -878,7 +914,9 @@ ani sesji do sprzątania.
 - **E2B i własny komputer osoby** to też sandboksy: jeden na własnym kluczu
   organizacji, drugi trzymany tego, co osoba na nim przyznała.
 
-Backend `state` wlicza pliki i puste katalogi do limitu przechowywania, również przy końcowym scalaniu równoległych zmian. Jeśli osobno zaakceptowane dokumenty nie mieszczą się razem, wspólny dokument pozostaje bez zmian, a późniejszy zapis trafia do kopii odzyskiwania w **Documents**. Run zapisuje błąd z identyfikatorem kopii; operacja na projekcie zwraca konflikt zamiast sukcesu. Kopie projektów wymagają uprawnień do przeglądania i używania projektu. Klucz obcy usuwa kopię wraz ze źródłem, także przy równoczesnym usuwaniu danych. Obniżenie limitu poniżej rozmiaru istniejącego dokumentu nadal pozwala go zmniejszać.
+Backend `state` wlicza do limitu przechowywania swoje pliki, katalogi i skrót SHA-256 zapisany dla każdego pliku, również przy końcowym scalaniu równoległych zmian. Obniżenie limitu poniżej rozmiaru istniejącego dokumentu nadal pozwala go zmniejszać.
+
+Jeśli osobno zaakceptowane dokumenty nie mieszczą się razem, wspólny dokument pozostaje bez zmian, a późniejszy zapis trafia do kopii odzyskiwania w **Dokumenty**. Run zapisuje błąd z identyfikatorem kopii; operacja na projekcie zwraca konflikt zamiast sukcesu. Kopie projektów wymagają uprawnień do przeglądania i używania projektu. Klucz obcy usuwa kopię wraz ze źródłem, także przy równoczesnym usuwaniu danych.
 
 Instrukcje workbench wyjaśniają agentom, że polecenia działają w POSIX `/bin/sh`, a nie w Bashu. Na przykład `mkdir -p sources inbox notes` tworzy trzy foldery; ta powłoka nie rozwija `{sources,inbox,notes}`. Aktywny wykonawca zachowuje własny katalog roboczy. Przy dostępie na żywo `PROJECT_DIR` wskazuje `/project/<UUID dzierżawy>`; używaj tej ścieżki dla wspólnych plików projektu. Katalog domowy (`~`) jest poza nimi. Każde polecenie uruchamia nowy proces, więc zmienne powłoki i zmiany katalogu nie przechodzą do kolejnego wywołania. Agent ma sprawdzać błędy i pliki przed zgłoszeniem powodzenia.
 
@@ -900,10 +938,10 @@ Przejęcie sterowania, faktyczne ręczne wejście i oddanie sterowania są aktyw
 
 Pulpit zachowywany w sandboxie wymaga kontenerowego executora o zakresie konwersacji, użytkownika, agenta lub projektu. Istniejące pulpity o czasie życia jednego uruchomienia, korzystające z efemerycznych executorów run/channel, zachowują dotychczasową fabrykę uruchomienia i nie mogą być otwierane ręcznie między uruchomieniami. End i wygaśnięcie bezczynności zamykają własny widok oraz sesję sterowania; nie niszczą współdzielonego daemona ani kontenera workspace, których cykl życia zależy od osobnej konfiguracji. Własne konteksty przeglądarki i oddzielne pulpity E2B są usuwane.
 
-Zachowany prywatny pulpit Docker może utrzymywać osobną [ścieżkę plików
-projektu](projects.pl.md#what-an-agent-gets-in-a-project) po zakończeniu runu agenta.
-Pierwsze rzeczywiste narzędzie projektu może przygotować pulpit. Operacje na plikach nie
-przedłużają bezczynności; zakończenie środowiska cofa dostęp do ścieżki.
+Prywatny pulpit Docker może zachować własną [ścieżkę do plików projektu](projects.pl.md#what-an-agent-gets-in-a-project)
+po zakończeniu pracy agenta. Polecenie w środowisku agenta może przygotować pulpit.
+Narzędzia do obsługi plików projektu działają bez otwierania pulpitu. Dostęp do plików
+nie wydłuża czasu bezczynności. Zamknięcie sesji pulpitu cofa dostęp do ścieżki.
 
 ## Stan po uśpieniu przeglądarki i pulpitu { #state-after-browser-and-desktop-sleep }
 

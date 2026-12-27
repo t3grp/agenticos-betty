@@ -92,13 +92,13 @@ export const MARKET_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]> =
   talentFlow: [
     {
       company_name: "Synthetic North",
-      flow_direction: "inbound",
+      flow_direction: "winning_from",
       flow_count: 80,
       net_change: 60,
     },
     {
       company_name: "Synthetic South",
-      flow_direction: "outbound",
+      flow_direction: "losing_to",
       flow_count: 40,
       net_change: -25,
     },
@@ -129,19 +129,19 @@ export const MARKET_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]> =
     {
       sentiment_topic: "Retention",
       metric_label: "Considering move",
-      metric_value: 42.5,
+      metric_value: 0.425,
     },
     {
       sentiment_topic: "Retention",
       metric_label: "Staying",
-      metric_value: 57.5,
+      metric_value: 0.575,
     },
   ],
   competitorWatch: [
     {
       competitor_name: "Synthetic North",
       demand_overlap_count: 60,
-      talent_flow_share: 35.5,
+      talent_flow_share: 0.355,
     },
   ],
   tensionScores: [
@@ -151,14 +151,6 @@ export const MARKET_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]> =
       recruiting_urgency_score: 75,
       poaching_intensity_score: 65,
       tension_score: 70,
-    },
-  ],
-  glassdoorReviews: [
-    {
-      segment: "all",
-      review_count: 120,
-      average_overall_rating: 3.5,
-      average_senior_leadership: 3.2,
     },
   ],
   glassdoorSegments: [

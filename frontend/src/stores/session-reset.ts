@@ -8,9 +8,11 @@ import { useAgentSelectionStore } from "./agent-selection-store";
 import { useBrowserPanelStore } from "./browser-panel-store";
 import { useChatStore } from "./chat-store";
 import { useConversationStore } from "./conversation-store";
+import { useDraftCorrectionsStore } from "./draft-corrections-store";
 import { useFilePreviewStore } from "./file-preview-store";
 import { useOnboardingStore } from "./onboarding-store";
 import { useOrgStore } from "./org-store";
+import { useRoomCallStore } from "./room-call-store";
 import { useStepUpStore } from "./step-up-store";
 import { useSourcesPanelStore } from "./sources-panel-store";
 import { useTableViewStore } from "./table-view-store";
@@ -35,13 +37,16 @@ import { useWorkingStore } from "./working-store";
 export function resetTenantState(): void {
   // A sensitive action belongs to the context in which the person requested it.
   useStepUpStore.getState().settle(false);
+  // Nobody keeps listening to one organization's room from inside another.
+  useRoomCallStore.getState().leave();
   useConversationStore.getState().reset();
   useWorkOnStore.getState().resetDraft();
   useChatStore.getState().clearMessages();
   useChatStore.getState().clearRoomDrafts();
+  useDraftCorrectionsStore.getState().reset();
   useChatStore.getState().setStreaming(false);
   useWorkingStore.getState().reset();
-  useFilePreviewStore.getState().close();
+  useFilePreviewStore.getState().reset();
   // `setState`, not `close()`: closing leaves the retrieved chunks in the store,
   // and those are the previous tenant's documents. Nothing renders them while
   // the panel is shut, which is the only reason it never showed.
