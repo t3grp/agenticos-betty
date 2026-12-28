@@ -1,0 +1,248 @@
+{
+  "singapore": {
+    "snapshot": {
+      "asks": {
+        "hps": {
+          "lead": "Synthetic ask",
+          "rest": "Synthetic context"
+        },
+        "big": {
+          "lead": "Synthetic ask",
+          "rest": "Synthetic context"
+        },
+        "mnc": {
+          "lead": "Synthetic ask",
+          "rest": "Synthetic context"
+        }
+      },
+      "skills": {
+        "hps": "Synthetic skill",
+        "big": "Synthetic skill",
+        "mnc": "Synthetic skill"
+      },
+      "bullets": {
+        "buy": {
+          "lead": "Synthetic option",
+          "rest": "Synthetic context"
+        },
+        "borrow": {
+          "lead": "Synthetic option",
+          "rest": "Synthetic context"
+        }
+      }
+    },
+    "demand": {
+      "accounts": [
+        {
+          "name": "Synthetic account 01",
+          "read": "Synthetic demand note",
+          "ambition": "Synthetic plan"
+        },
+        {
+          "name": "Synthetic account 02",
+          "read": "Synthetic demand note",
+          "ambition": "Synthetic plan"
+        },
+        {
+          "name": "Synthetic account 03",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 04",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 05",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 06",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 07",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 08",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 09",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 10",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 11",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 12",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 13",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 14",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 15",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 16",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 17",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 18",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 19",
+          "read": "Synthetic demand note"
+        },
+        {
+          "name": "Synthetic account 20",
+          "read": "Synthetic demand note"
+        }
+      ],
+      "tools": []
+    },
+    "positioning": {
+      "rivals": [
+        {
+          "account": "Synthetic account 20",
+          "tier": "diamond",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider",
+          "price": "Synthetic price"
+        },
+        {
+          "account": "Synthetic account 08",
+          "tier": "diamond",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider",
+          "price": "Synthetic price"
+        },
+        {
+          "account": "Synthetic rival 03",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 04",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 05",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 06",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 07",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 08",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 09",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 10",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 11",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 12",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 13",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        },
+        {
+          "account": "Synthetic rival 14",
+          "tier": "portfolio",
+          "advisory": "Synthetic advisory",
+          "localIt": "Synthetic local provider",
+          "globalIt": "Synthetic global provider"
+        }
+      ],
+      "cards": {
+        "advisory": {
+          "where": "Synthetic position",
+          "clients": "Synthetic description",
+          "positionStrong": "Synthetic strength",
+          "positionText": "Synthetic context",
+          "fix": "Synthetic action"
+        },
+        "local": {
+          "where": "Synthetic position",
+          "clients": "Synthetic description"
+        },
+        "global": {
+          "where": "Synthetic position",
+          "clients": "Synthetic description",
+          "fix": "Synthetic action"
+        }
+      }
+    }
+  },
+  "graduates": {
+    "subtitle": "Synthetic graduate subtitle",
+    "source": "Synthetic graduate source"
+  }
+}

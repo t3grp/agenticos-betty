@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import messages from "../../../messages/en.json";
 import { heldNames, loadHeldCopy, wholeWord } from "@/lib/betty/account-vision-held-copy";
-import { ACCOUNT_VISION_ROWS_ENV } from "@/lib/betty/account-vision-rows";
+import { SYNTHETIC_PRIVATE_COPY_ENV } from "./fixtures/private-copy.synthetic";
 import {
   MONTHLY_PERSPECTIVE_EDITION,
   type MonthlyPerspectiveNode,
@@ -68,13 +68,14 @@ describe("BettyMonthlyPerspective", () => {
 });
 
 describe("BettyMonthlyPerspective held copy", () => {
-  const held = loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" });
+  const held = loadHeldCopy(SYNTHETIC_PRIVATE_COPY_ENV);
   const heldTexts = Object.values(held ?? {});
 
   it("shows the neutral catalog sentence for every held key while the flag is off", () => {
     const { container } = render(<BettyMonthlyPerspective classes={classes} heldCopy={null} />);
     for (const text of heldTexts) expect(container.textContent).not.toContain(text);
-    for (const name of heldNames()) expect(container.textContent).not.toMatch(wholeWord(name));
+    for (const name of heldNames(SYNTHETIC_PRIVATE_COPY_ENV))
+      expect(container.textContent).not.toMatch(wholeWord(name));
   });
 
   it("shows the real sentence for every monthly perspective key once the flag is on", () => {

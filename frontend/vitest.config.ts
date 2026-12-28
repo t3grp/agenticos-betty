@@ -547,6 +547,9 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // Next enforces this marker in production. Vitest needs a no-op test stub
+      // when unit tests import server loaders directly.
+      "server-only": path.resolve(__dirname, "./vitest.server-only.ts"),
     },
   },
 });
