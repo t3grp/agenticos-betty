@@ -4039,6 +4039,7 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
     assert at_t3_head.returncode == 0, at_t3_head.stderr
     engine = create_engine(_url(MIGRATION_DATABASE))
     kept = uuid4()
+    rebuildable = uuid4()
     try:
         with engine.begin() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
@@ -4074,7 +4075,7 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
                     "payload, dedupe_key, status) VALUES (:id, :org, :user, 'personal', "
                     "'Rebuildable', '{}', 'personal', 'open')"
                 ),
-                {"id": uuid4(), "org": uuid4(), "user": uuid4()},
+                {"id": rebuildable, "org": uuid4(), "user": uuid4()},
             )
         checked = _alembic("check")
         assert checked.returncode == 0, checked.stderr + checked.stdout
@@ -4085,6 +4086,14 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
             assert connection.scalars(text("SELECT kind FROM suggestions")).all() == ["finding"]
         again = _alembic("upgrade", "head")
         assert again.returncode == 0, again.stderr
+        # Both seeds name organizations and users that do not exist; leaving
+        # them in the shared migration database breaks any later test that
+        # downgrades below a backfill reading suggestions (0264 did).
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM suggestions WHERE id IN (:kept, :rebuildable)"),
+                {"kept": kept, "rebuildable": rebuildable},
+            )
     finally:
         engine.dispose()
 
