@@ -245,6 +245,12 @@ check(planHidden(await read()), "small allocation hides the complete set");
 await db.exec("update betty_workforce.atp_hc_fact set fy27=241 where metric_name='Total Joiners'");
 check(planHidden(await read()), "small carried complement hides the complete set");
 await db.exec("update betty_workforce.atp_hc_fact set fy27=240 where metric_name='Total Joiners'");
+await db.exec(`
+  insert into betty_workforce.atp_hc_fact values
+    ('SG','Total',null,'Total Attrition %',12,10,8,'new'),
+    ('SG','Total',null,'Total Attrition',53,52,51,'new'),
+    ('SG','Total',null,'Voluntary Attrition',45,40,35,'new');
+`);
 rows = await read();
 check(
   data(rows, "leversV2").length === 5 &&
@@ -259,6 +265,49 @@ check(
     (p) => p.metric === "Ending FTE" && ["FY25", "FY26"].includes(p.period),
   ),
   "safe-plan country retains prior Ending FTE",
+);
+const ratePeriods = (result) =>
+  data(result, "atpRates", "SG")
+    .map((p) => [p.period, p.value])
+    .sort(([a], [b]) => a.localeCompare(b));
+check(
+  JSON.stringify(ratePeriods(rows)) ===
+    JSON.stringify([
+      ["FY25", 0.12],
+      ["FY26", 0.1],
+      ["FY27", 0.08],
+    ]),
+  "safe-plan country emits exactly three supported ATP rates",
+);
+await db.exec(`
+  update betty_workforce.atp_hc_fact set fy26=50 where metric_name='Total Attrition';
+  update betty_workforce.atp_hc_fact set fy26=47 where metric_name='Voluntary Attrition';
+`);
+rows = await read();
+check(
+  JSON.stringify(ratePeriods(rows)) ===
+    JSON.stringify([
+      ["FY25", 0.12],
+      ["FY27", 0.08],
+    ]),
+  "ATP rate with a below-five complementary count is omitted",
+);
+await db.exec(`
+  update betty_workforce.atp_hc_fact set fy26=52 where metric_name='Total Attrition';
+  update betty_workforce.atp_hc_fact set fy26=40 where metric_name='Voluntary Attrition';
+  update betty_workforce.atp_hc_fact set fy27=null where metric_name='Total Attrition';
+`);
+rows = await read();
+check(
+  JSON.stringify(ratePeriods(rows)) ===
+    JSON.stringify([
+      ["FY25", 0.12],
+      ["FY26", 0.1],
+    ]),
+  "ATP rate with a missing supporting count is omitted",
+);
+await db.exec(
+  "update betty_workforce.atp_hc_fact set fy27=51 where metric_name='Total Attrition'",
 );
 await db.exec(`
   update betty_workforce.reference_datasets
