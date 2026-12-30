@@ -1,4 +1,5 @@
 import {
+  getLocaleChoice,
   getLocaleFlag,
   getLocaleLabel,
   hasLocaleChoice,
@@ -30,7 +31,7 @@ export function appendLanguageChoice(
   for (const locale of locales) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = `${getLocaleFlag(locale)} ${getLocaleLabel(locale)}`;
+    button.textContent = getLocaleChoice(locale);
     button.setAttribute("aria-pressed", String(locale === current));
     button.addEventListener("click", () => {
       if (locale !== current) choose(locale);

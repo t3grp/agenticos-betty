@@ -34,6 +34,9 @@ export const retiredLocales = [
   "vi",
   "zh-hans",
   "zh-hant",
+  "bg",
+  "it",
+  "ro",
 ] as const;
 
 /** Whether a person can choose a language at all. Every language control hides when not. */
@@ -49,4 +52,10 @@ export function getLocaleLabel(locale: Locale): string {
 export function getLocaleFlag(locale: Locale): string {
   const flags: Record<Locale, string> = { en: "🇬🇧" };
   return flags[locale];
+}
+
+/** A locale's flag and native name, with no leading space when it has no flag. */
+export function getLocaleChoice(locale: Locale): string {
+  const flag = getLocaleFlag(locale);
+  return flag ? `${flag} ${getLocaleLabel(locale)}` : getLocaleLabel(locale);
 }
