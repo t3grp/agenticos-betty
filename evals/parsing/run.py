@@ -67,6 +67,10 @@ BASELINE = HERE / "baseline.json"
 TESSDATA = HERE / "tessdata"
 ENGLISH = "https://github.com/tesseract-ocr/tessdata_fast/raw/4.1.0/eng.traineddata"
 ENGLISH_SHA256 = "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+# One fetch is one point of failure for the whole --check gate: GitHub answered
+# a single attempt with 503 `Backend.max_conn reached` (CI run 52099670259) and
+# the benchmark failed before a parse ran. Transient answers are retried.
+ENGLISH_ATTEMPTS = 5
 
 RUNNERS = ("pymupdf", "liteparse", "liteparse-ocr")
 OCR_RUNNERS = {"liteparse-ocr"}
@@ -172,6 +176,45 @@ def _run_one(case: Case, runner: str, timeout: float) -> Parse:
     )
 
 
+def _fetch_english() -> bytes | None:
+    """The model bytes, retrying transient failures; None when it cannot be had.
+
+    A 408, 429 or 5xx, a connection error or a timeout is worth another
+    attempt after a pause (the server's `Retry-After` when it sends one);
+    any other HTTP answer is final, as is a digest mismatch in the caller.
+    """
+    failure: Exception | None = None
+    for attempt in range(1, ENGLISH_ATTEMPTS + 1):
+        wait: float | None = None
+        try:
+            # A constant https address, pinned to a release tag and checked by the caller.
+            with urllib.request.urlopen(ENGLISH, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            failure = exc
+            if exc.code not in (408, 429) and exc.code < 500:
+                break
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            if retry_after is not None:
+                try:
+                    wait = min(max(float(retry_after), 0.0), 60.0)
+                except ValueError:
+                    wait = None
+        except (urllib.error.URLError, TimeoutError) as exc:
+            failure = exc
+        if attempt == ENGLISH_ATTEMPTS:
+            break
+        if wait is None:
+            wait = float(2**attempt)
+        print(
+            f"Could not fetch the Tesseract English model: {failure}; "
+            f"retrying in {wait:g} s (attempt {attempt + 1} of {ENGLISH_ATTEMPTS})."
+        )
+        time.sleep(wait)
+    print(f"Could not fetch the Tesseract English model: {failure}")
+    return None
+
+
 def english_model() -> Path | None:
     """`tessdata/` holding the English model the OCR runner reads; None if it cannot be had.
 
@@ -181,12 +224,8 @@ def english_model() -> Path | None:
     target = TESSDATA / "eng.traineddata"
     if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == ENGLISH_SHA256:
         return TESSDATA
-    try:
-        # A constant https address, pinned to a release tag and checked below.
-        with urllib.request.urlopen(ENGLISH, timeout=60) as response:
-            data = response.read()
-    except (urllib.error.URLError, TimeoutError) as exc:
-        print(f"Could not fetch the Tesseract English model: {exc}")
+    data = _fetch_english()
+    if data is None:
         return None
     if hashlib.sha256(data).hexdigest() != ENGLISH_SHA256:
         print(f"The Tesseract English model from {ENGLISH} is not the pinned one.")
