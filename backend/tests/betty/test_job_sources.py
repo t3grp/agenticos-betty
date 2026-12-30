@@ -52,7 +52,41 @@ def test_site_uses_one_month_without_falling_back_or_adding_history() -> None:
     assert project(raw, "SG", NOW + timedelta(days=1)).websites == []
 
 
+def test_unsupported_groups_do_not_hide_a_current_result() -> None:
+    raw = _export(
+        _cell("unknown"),
+        _cell() | {"source": "SG:newsite", "dimension": "future"},
+        _cell() | {"source": "unknown"},
+        _cell("2026-11") | {"dimension": "future"},
+        _cell(count=7),
+    )
+    report = project(raw, "SG", NOW)
+    assert [site.model_dump() for site in report.websites] == [
+        {"site": "MyCareersFuture", "month": "2026-12", "count": 7},
+    ]
+    with pytest.raises(ValueError):
+        project(raw.replace(b"newsite", b"changed"), "SG", NOW)
+
+
+def test_new_label_skips_entire_month_without_reusing_prior_total() -> None:
+    raw = _export(
+        _cell("2026-11"),
+        _cell() | {"share": "0.5000"},
+        _cell() | {"dimension": "future", "share": "0.5000"},
+    )
+    report = project(raw, "SG", NOW)
+    assert report.state == "ready"
+    assert report.websites[0].month is None
+    assert report.websites[0].count is None
+
+
 @pytest.mark.parametrize("cells", [
+    [_cell("unknown", count=4)],
+    [_cell(count=4) | {"source": "newsite"}],
+    [_cell(count=4) | {"dimension": "future"}],
+    [_cell("2026-13")],
+    [_cell("2027-01")],
+    [_cell() | {"dimension": ""}],
     [_cell(count=4)],
     [_cell(), _cell()],
     [_cell(), _cell(count=None)],

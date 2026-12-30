@@ -43,9 +43,9 @@ class _Cell(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     market: Market
-    source: str
-    as_of_month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
-    dimension: Literal["unclassified", "other", "withheld"]
+    source: str = Field(min_length=1)
+    as_of_month: str = Field(pattern=r"^(unknown|[0-9]{4}-(0[1-9]|1[0-2]))$")
+    dimension: str = Field(min_length=1)
     count: StrictInt | None
     share: str | None
 
@@ -106,14 +106,25 @@ def project(raw: bytes, market: Market, now: datetime) -> WebsiteReport:
         return WebsiteReport(state="stale")
     sites = _SITES[market]
     grouped: dict[tuple[str, str], list[_Cell]] = {}
+    current_month = now.strftime("%Y-%m")
     for row in data.rows:
         source = row.source.removeprefix(f"{market}:")
-        if row.market != market or source not in sites or row.as_of_month > now.strftime("%Y-%m"):
-            raise ValueError("Unexpected market, site or period")
+        if row.market != market or ":" in source or not source:
+            raise ValueError("Unexpected market or source")
+        if row.as_of_month != "unknown" and row.as_of_month > current_month:
+            raise ValueError("Unexpected period")
         grouped.setdefault((source, row.as_of_month), []).append(row)
     latest = {key: Website(site=name) for key, name in sites.items()}
     for (key, month), cells in sorted(grouped.items()):
-        latest[key] = Website(site=sites[key], month=month, count=_total(cells))
+        # Check even undisplayed groups before applying the local display policy.
+        count = _total(cells)
+        if key not in sites or month == "unknown":
+            continue
+        if any(cell.dimension not in {"unclassified", "other", "withheld"} for cell in cells):
+            # Never publish a partial total or carry a prior month's count forward.
+            latest[key] = Website(site=sites[key])
+            continue
+        latest[key] = Website(site=sites[key], month=month, count=count)
     return WebsiteReport(
         state="ready", exported_at=data.exported_at, expires_at=expiry, websites=list(latest.values())
     )
