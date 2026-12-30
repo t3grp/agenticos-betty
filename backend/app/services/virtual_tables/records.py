@@ -53,6 +53,10 @@ from app.repositories import virtual_table_relation as relation_repo
 from app.repositories import virtual_table_trigger as trigger_repo
 from app.repositories.virtual_table import FilterClause, RecordCells, SearchClause, SortClause
 from app.schemas.virtual_table import (
+    BETTY_DDSS_SNAPSHOT_TABLES,
+    BettyDdssSnapshotCreate,
+    BettyDdssSnapshotResult,
+    BettyDdssSnapshotTableResult,
     MAX_COUNT,
     RECORD_METADATA_FIELDS,
     CellValue,
@@ -1132,6 +1136,95 @@ class RecordOperations(Operations):
                 else:
                     updated += 1
         return RecordBatchResult(created=created, updated=updated, failed=failed, as_of=as_of)
+
+    async def reconcile_betty_ddss_snapshot(
+        self, ctx: AuthContext, data: BettyDdssSnapshotCreate
+    ) -> BettyDdssSnapshotResult:
+        """Atomically publish the complete, validated seven-table Betty DDSS snapshot.
+
+        The allowlist keeps this destructive reconciliation limited to the seven
+        aggregate tables whose producer queries share one suppression contract.
+        Table locks serialize the snapshot against concurrent record and schema writes.
+        Any invalid row or failed delete raises through the request transaction, rolling
+        back every table in the group.
+        """
+        await quotas.lock_storage(self.db, ctx)
+        snapshots = {snapshot.name: snapshot for snapshot in data.tables}
+        if set(snapshots) != BETTY_DDSS_SNAPSHOT_TABLES:
+            raise BadRequestError(message="A complete Betty DDSS snapshot is required")
+
+        tables: dict[str, VirtualTable] = {}
+        existing_by_name: dict[str, list[VirtualTableRecord]] = {}
+        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+            snapshot = snapshots[name]
+            table = await self._load_table(ctx, snapshot.table_id, Perm.TABLES_EDIT, lock=True)
+            if table.name != f"Betty · {name}":
+                raise NotFoundError(message="Table not found", details={"table_id": table.id})
+            self._ensure_live(table)
+            parse_policy(table.row_policy)
+            columns = await self._columns(table)
+            expected_columns = {str(column.id) for column in columns}
+            if any(column.archived for column in columns) or {
+                str(column_id) for column_id in snapshot.columns
+            } != expected_columns:
+                raise BadRequestError(message="Betty DDSS table schema changed during import")
+            if any(set(record.values) != expected_columns for record in snapshot.records):
+                raise BadRequestError(message="Betty DDSS snapshot row is incomplete")
+            existing = await virtual_table_repo.get_all_records_for_table(
+                self.db, table_id=table.id, organization_id=ctx.organization_id
+            )
+            if len(existing) > 5_000:
+                raise BadRequestError(message="Betty DDSS table exceeds the snapshot row limit")
+            tables[name] = table
+            existing_by_name[name] = existing
+
+        now = await virtual_table_repo.database_time(self.db)
+        stale_by_name = {
+            name: [
+                record
+                for record in existing_by_name[name]
+                if record.external_id not in {row.external_id for row in snapshots[name].records}
+            ]
+            for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES)
+        }
+        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+            table = tables[name]
+            for record in stale_by_name[name]:
+                await self.delete_record(
+                    ctx, table.id, record.id, expected_revision=record.revision
+                )
+
+        result_by_name: dict[str, BettyDdssSnapshotTableResult] = {}
+        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+            table = tables[name]
+            snapshot = snapshots[name]
+            created = updated = unchanged = 0
+            for record in snapshot.records:
+                try:
+                    made = await self._create_one(
+                        ctx,
+                        table,
+                        RecordCreate(external_id=record.external_id, values=record.values),
+                        update=True,
+                        as_of=now,
+                    )
+                except _Unchanged:
+                    unchanged += 1
+                    continue
+                if made:
+                    created += 1
+                else:
+                    updated += 1
+            result_by_name[name] = BettyDdssSnapshotTableResult(
+                name=snapshot.name,
+                created=created,
+                updated=updated,
+                unchanged=unchanged,
+                deleted=len(stale_by_name[name]),
+            )
+        return BettyDdssSnapshotResult(
+            tables=[result_by_name[name] for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES)]
+        )
 
     async def write_batch(
         self,

@@ -921,6 +921,21 @@ async def get_records_by_ids(
     return found
 
 
+async def get_all_records_for_table(
+    db: AsyncSession, *, table_id: UUID, organization_id: UUID
+) -> list[VirtualTableRecord]:
+    """All rows in one table, in stable external-id order for snapshot reconciliation."""
+    result = await db.scalars(
+        select(VirtualTableRecord)
+        .where(
+            VirtualTableRecord.table_id == table_id,
+            VirtualTableRecord.organization_id == organization_id,
+        )
+        .order_by(VirtualTableRecord.external_id, VirtualTableRecord.id)
+    )
+    return list(result.all())
+
+
 async def get_record_by_external_id(
     db: AsyncSession,
     external_id: str,

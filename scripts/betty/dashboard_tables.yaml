@@ -944,6 +944,7 @@ tables:
   # DDSS is country-scoped only in the source (normalizeCountryFilter never returns empty), so these rows have no 'ALL'
   # scope. Source: betty-next/lib/betty/queries/ddss-demand.ts, ddss-cluster-supply-gap.ts, dashboard-queries.ts (fetchQuality),
   # lib/betty/repositories/governance.ts (fetchWorldRequirements). Panel mapping: scripts/betty_apps/batch2_contract_README.md.
+  # Fail closed across all five siblings until a joint cross-output suppression rule is proven safe.
   - name: agg_ddss_demand_country
     key: [country_code]
     query: |
@@ -977,7 +978,7 @@ tables:
         left join overall o using (country_code)
         left join mu m using (country_code)
         left join proactive p using (country_code)
-       where c.country_code is not null
+       where c.country_code is not null and false
   - name: agg_ddss_demand_status
     key: [country_code, role_status, fulfillment_channel, priority, demand_type, cluster]
     query: |
@@ -992,7 +993,7 @@ tables:
              count(*) filter (where dr.is_priority_account)::int as priority_account_count,
              coalesce(sum(coalesce(dr.aging_days, 0)), 0)::float as aging_days_sum
         from betty_workforce.demand_roles dr
-       where dr.country_code is not null
+       where dr.country_code is not null and false
        group by 1, 2, 3, 4, 5, 6
   - name: agg_ddss_supply_stage
     key: [country_code, stage]
@@ -1002,7 +1003,7 @@ tables:
              coalesce(sum(sp.candidate_count), 0)::int as candidate_count
         from betty_workforce.supply_pipeline sp
         join betty_workforce.demand_roles dr using (role_id)
-       where dr.country_code is not null
+       where dr.country_code is not null and false
        group by 1, 2
   - name: agg_ddss_cluster_gap
     key: [country_code, skill_cluster]
@@ -1016,7 +1017,7 @@ tables:
                   where sp.role_id = dr.role_id and sp.candidate_count > 0
                ))::int as with_pipeline
         from betty_workforce.demand_roles dr
-       where dr.country_code is not null and dr.role_status in ('GAP', 'Proposed', 'Confirming')
+       where dr.country_code is not null and dr.role_status in ('GAP', 'Proposed', 'Confirming') and false
        group by 1, 2
   - name: agg_ddss_skill_heatmap
     key: [country_code, skill_category_group]
@@ -1034,6 +1035,7 @@ tables:
              round((open_roles::numeric / greatest(max(open_roles) over (partition by country_code), 1)) * 100)::int as demand_index,
              greatest(0, round((1 - gap_roles::numeric / greatest(open_roles, 1)) * 100))::int as supply_readiness
         from base
+       where false
   - name: agg_world_tomorrow_requirements
     key: [country_scope, skill_requirement_id]
     query: |
@@ -2225,6 +2227,7 @@ tables:
          and case when octet_length(row_to_json(p)::text) > 1000000
                   then cast('record exceeds 1 MB: ' || octet_length(row_to_json(p)::text)::text as int)
                   else 1 end = 1
+  # Planning priorities and AVN family counts can expose an unmapped-family complement; withhold both SG outputs together.
   - name: agg_sg_planning
     key: [view_id, slice_key]
     query: |
@@ -2305,6 +2308,7 @@ tables:
                                 when max(record_bytes) > 1000000
                                  then cast('over 1000000 record bytes: ' || max(record_bytes)::text as int)
                                 else 1 end from sized) = 1
+               and false
              order by view_id, slice_key
   - name: agg_sg_market
     key: [view_id, slice_key]
@@ -4591,6 +4595,7 @@ tables:
        where (select case when max(record_bytes) >= 90000 then cast('agg_sg_account_vision_native record exceeds safe size: ' || max(record_bytes)::text as int)
                           when count(*) > 1000 then cast('agg_sg_account_vision_native exceeds paging bound: ' || count(*)::text as int)
                           else 1 end from sized) = 1
+         and false
        order by slice_key, row_key
 
 excluded:
