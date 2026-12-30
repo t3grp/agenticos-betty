@@ -39150,6 +39150,21 @@
       "notSpecified": "Not specified",
       "scoreWithCount": "{score} (n={count})",
       "tabsLabel": "Market signals views",
+      "websites": {
+        "title": "Job postings by source",
+        "note": "These figures come from the dashboard snapshot. The same ad may appear on several sites. Smaller sources may be grouped or withheld.",
+        "missing": "This snapshot has no published source breakdown.",
+        "source": "Source",
+        "latest": "Latest ad",
+        "month": "Reporting month",
+        "live": "Monthly website results",
+        "detail": "BEE export from {date} UTC. Each site shows its latest reported month. These figures may overlap with the dashboard snapshot.",
+        "loading": "Loading website results…",
+        "off": "BEE website reporting is off for this view.",
+        "stale": "The BEE export has expired. Its counts are hidden until a fresh export arrives.",
+        "unavailable": "BEE website results could not be loaded.",
+        "unreported": "No published result"
+      },
       "noData": "{country} data: Not available",
       "noDataWithheld": "No job postings are loaded for {country}. Workforce, hiring and review figures are withheld under the disclosure policy.",
       "noDataDetail": "No LinkedIn, Glassdoor or job-seeker survey figures are loaded for {country}.",
@@ -39169,6 +39184,8 @@
         "tension": "skill tension"
       },
       "verdict": {
+        "postings": "{country} snapshot · {count, plural, one {# job posting} other {# job postings}}",
+        "sources": "Job posting sources in {country}",
         "grew": "The company’s LinkedIn headcount in {country} grew by {count} over 12 months",
         "fell": "The company’s LinkedIn headcount in {country} fell by {count} over 12 months",
         "flat": "The company’s LinkedIn headcount in {country} was flat over 12 months",

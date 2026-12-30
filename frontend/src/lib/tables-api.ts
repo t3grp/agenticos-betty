@@ -81,6 +81,21 @@ export type BettyMarketSnapshotRow = {
 
 export type BettyMarketSnapshotRead = { rows: BettyMarketSnapshotRow[] };
 
+export type JobSourceReport = {
+  state: "off" | "ready" | "unavailable" | "stale";
+  exported_at: string | null;
+  expires_at: string | null;
+  websites: { site: string; month: string | null; count: number | null }[];
+};
+
+export function readJobSources(market: string, org: string, signal: AbortSignal) {
+  return apiClient.get<JobSourceReport>("/betty-market/job-sources", {
+    params: { market },
+    headers: { "X-Organization-Id": org },
+    signal,
+  });
+}
+
 /** DDSS dashboard data already selected and projected by the authenticated server. */
 export function readBettyDdssMarket(): Promise<BettyMarketSnapshotRead> {
   return apiClient.get<BettyMarketSnapshotRead>("/betty-market/ddss-sea");

@@ -2,12 +2,37 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchBettyMarket, type MarketModule } from "@/lib/betty/market";
 import type { BettyScope } from "@/lib/betty/scope";
+import { readJobSources } from "@/lib/tables-api";
+import { useAuthStore, useOrgStore } from "@/stores";
 import { qk } from "@/lib/query-keys";
 
 export function useBettyMarket(moduleId: MarketModule, scope: BettyScope) {
-  return useQuery({
+  const org = useOrgStore((state) => state.activeOrgId);
+  const user = useAuthStore((state) => state.user?.id ?? null);
+  const snapshot = useQuery({
     queryKey: qk.betty.market(moduleId, scope.country, scope.sector),
     queryFn: () => fetchBettyMarket(moduleId, scope),
     staleTime: 60_000,
   });
+  const enabled =
+    moduleId === "market" &&
+    scope.sector === "all" &&
+    ["SG", "TH"].includes(scope.country) &&
+    Boolean(org && user && snapshot.isSuccess);
+  const feed = useQuery({
+    queryKey: qk.betty.jobSources(org, user, scope.country),
+    queryFn: ({ signal }) => readJobSources(scope.country, org!, signal),
+    enabled,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+  });
+  if (!enabled || !snapshot.isSuccess) return snapshot;
+  const jobSources = feed.isError
+    ? ("unavailable" as const)
+    : feed.isFetching || !feed.data
+      ? ("loading" as const)
+      : feed.data;
+  return { ...snapshot, data: { ...snapshot.data, jobSources } };
 }

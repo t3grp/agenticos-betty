@@ -53,7 +53,7 @@ export function MarketPage({
   tour?: string;
 }) {
   const { t, number, locale, country: name, withheld } = useMarketText();
-  if (!hasCountryEvidence(data))
+  if (!hasCountryEvidence(data) && !data.jobSources)
     return (
       <div data-tour={tour}>
         <MarketEmpty title={t("noData", { country: name(country) })}>

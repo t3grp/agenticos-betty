@@ -3,12 +3,16 @@ import { latestLandscapeSnapshot } from "./landscape";
 import { isRemainder } from "./market-labels";
 import { releasedSlices } from "./people-disclosure";
 import type { BettyScope } from "./scope";
-import { readBettyDdssMarket } from "@/lib/tables-api";
+import { readBettyDdssMarket, type JobSourceReport } from "@/lib/tables-api";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 
 export type MarketModule = "market" | "pipeline" | "clients" | "ddss-sea";
 export type MarketRow = { key: string; values: Record<string, unknown>; withheld: boolean };
-export type MarketData = { slices: Record<string, MarketRow[]>; snapshot: string | null };
+export type MarketData = {
+  slices: Record<string, MarketRow[]>;
+  snapshot: string | null;
+  jobSources?: JobSourceReport | "loading" | "unavailable";
+};
 /** Countries with a live employer-review import. */
 export const REVIEW_COUNTRIES = ["SG", "TH", "ID"] as const;
 const payloadSchema = z.record(z.string(), z.unknown());

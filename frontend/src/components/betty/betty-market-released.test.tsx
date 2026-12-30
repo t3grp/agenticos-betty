@@ -44,7 +44,7 @@ describe("Market with the released slices only", () => {
       "true",
     );
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Workforce, hiring and review figures are withheld",
+      "Singapore snapshot · 360 job postings",
     );
     expect(screen.getByText("Snapshot: Nov 16, 2026")).toBeInTheDocument();
   });
@@ -54,6 +54,58 @@ describe("Market with the released slices only", () => {
     expect(container).not.toHaveTextContent(
       /No (LinkedIn|Glassdoor|talent moves|market figures|employee|skill tension|job-seeker)/,
     );
+  });
+
+  it("shows one source even when it is the only posting evidence", () => {
+    const source = marketFixtureRows("market").find((row) => row.slice_key === "sourceConfidence")!;
+    load([source]);
+    open("market");
+    const table = within(screen.getByRole("table", { name: "Job postings by source" }));
+    expect(table.getByText("Synthetic job board")).toBeInTheDocument();
+    expect(table.getByText("240")).toBeInTheDocument();
+    expect(table.getByText("Not available")).toBeInTheDocument();
+  });
+
+  it("keeps a true zero distinct from a suppressed count and hides the sensitive date", () => {
+    const source = marketFixtureRows("market").find((row) => row.slice_key === "sourceConfidence")!;
+    load([0, 3].map((count) => ({
+      ...source,
+      row_key: String(count),
+      payload: JSON.stringify({
+        source_name: count ? "Small site" : "Empty site",
+        posting_count: count,
+        last_posted: "2026-11-15",
+      }),
+    })));
+    open("market");
+    const table = screen.getByRole("table", { name: "Job postings by source" });
+    expect(table).toHaveTextContent("Empty site");
+    expect(within(table).getByText("0")).toBeInTheDocument();
+    expect(table).not.toHaveTextContent(/Small site|Nov 15/);
+  });
+
+  it("shows BEE alone without mixing it into snapshot totals", () => {
+    const exported = Date.now() - 60_000;
+    hook.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        slices: {},
+        snapshot: null,
+        jobSources: {
+          state: "ready",
+          exported_at: new Date(exported).toISOString(),
+          expires_at: new Date(exported + 86_400_000).toISOString(),
+          websites: [{ site: "Synthetic board", month: "2026-10", count: 17 }],
+        },
+      },
+    });
+    open("market");
+    const table = screen.getByRole("table", { name: "Monthly website results" });
+    expect(table).toHaveTextContent("Synthetic board");
+    expect(table).toHaveTextContent("Oct 2026");
+    expect(table).toHaveTextContent("17");
+    expect(screen.queryByText("360")).not.toBeInTheDocument();
   });
 
   it("says each people panel is withheld", () => {
