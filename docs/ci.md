@@ -4,7 +4,9 @@
 
 ## Pull requests { #pull-requests }
 
-Pull requests do not start `ci.yml`. This avoids automatic CI runs from public-repository PR events; maintainers dispatch checks when they explicitly want them.
+Pull requests start `pr-ci.yml`: the backend and frontend lint/type-check jobs and the security scan from `ci.yml`, in parallel, calling the same Makefile targets. A superseded head's run is cancelled. It uses no secrets and a read-only token, so fork pull requests run with nothing of ours to reach.
+
+Pull requests do not start `ci.yml`. The full suite - backend/frontend tests, e2e, docs build - still runs only when a maintainer dispatches it, and a green `pr-ci.yml` run is not merge, release or deploy evidence on its own.
 
 ## After a merge { #after-a-merge }
 

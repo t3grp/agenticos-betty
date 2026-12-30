@@ -1,0 +1,148 @@
+name: PR CI
+
+# Fast pull-request gate: the lint, type-check and security jobs from
+# `ci.yml`, run in parallel on every pull request. The commands are the same
+# Makefile targets `ci.yml` calls - no check is reduced, skipped by path, or
+# allowed to fail quietly - so a red job here is a red job there.
+#
+# This does not replace the full suite. Backend/frontend tests, e2e and the
+# docs build still run only through an authorized manual dispatch of
+# `ci.yml` (see docs/ci.md), and a green PR CI run is not merge, release or
+# deploy evidence on its own.
+#
+# No `branches:` filter: it matches on the base, so a pull request stacked on
+# a feature branch would match no trigger and report no checks at all (#359).
+# No `pull_request_target`, no secrets, read-only token: fork pull requests
+# run their own code with nothing of ours to reach.
+on:
+  pull_request:
+
+# A new push supersedes the run for the previous head; cancel it instead of
+# letting both burn runner minutes.
+concurrency:
+  group: pr-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # CI deployments and browser sessions must not enter production analytics.
+  DIAGNOSTICS_ENABLED: "false"
+
+jobs:
+  lint-backend:
+    name: PR lint (backend)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Same reason as the `lint` job in ci.yml: surface `ty` diagnostics as
+    # inline annotations without changing what gates.
+    env:
+      TY_OUTPUT_FORMAT: github
+    steps:
+      # Shallow checkout (the default depth of 1), not blobless:
+      # `make lint-spelling` and `make lint-precommit` read every tracked
+      # file, so a blobless clone would lazy-fetch the whole tree anyway.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.15
+
+      - name: Install dependencies
+        run: uv sync --directory backend --dev
+
+      - name: Lint, format-check and type-check the backend
+        run: make lint-backend
+
+      - name: Spell-check the whole tree
+        run: make lint-spelling
+
+      - name: Run the tree-scoped pre-commit hooks over the whole tree
+        run: make lint-precommit
+
+  lint-frontend:
+    name: PR lint (frontend)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Cache the bun install cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        working-directory: frontend
+
+      - name: Lint, format-check and type-check the frontend
+        run: make lint-frontend
+
+  security:
+    name: PR Security Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.15
+
+      - name: Install dependencies
+        run: uv sync --directory backend --dev
+
+      - name: Audit the locked dependency set for known vulnerabilities
+        run: make audit
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Cache the bun install cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+        working-directory: frontend
+
+      - name: Check the third-party notices against the lockfiles
+        run: make licenses-check
+
+      - name: Audit the frontend lockfile for known vulnerabilities
+        run: make audit-frontend
