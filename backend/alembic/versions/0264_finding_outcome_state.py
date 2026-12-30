@@ -64,6 +64,12 @@ def upgrade() -> None:
             CASE WHEN s.status = 'open' THEN NULL ELSE COALESCE(s.decided_at, now()) END,
             CASE WHEN s.status = 'open' THEN NULL ELSE 'inbox' END
         FROM suggestions s
+        -- A finding whose organization or user row is gone (only possible
+        -- where foreign keys were bypassed, e.g. a replica-role seed) cannot
+        -- own an outcome; skip it rather than block the whole upgrade on
+        -- the outcomes foreign keys. The suggestion row itself is kept.
+        JOIN organizations org ON org.id = s.organization_id
+        JOIN users u ON u.id = s.user_id
         LEFT JOIN watches w ON w.id = s.watch_id
             AND w.organization_id = s.organization_id AND w.user_id = s.user_id
         LEFT JOIN conversations c ON c.id = w.source_conversation_id
