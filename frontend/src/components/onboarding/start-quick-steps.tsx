@@ -13,7 +13,13 @@ import {
 import { useChooseLocale } from "@/hooks/use-choose-locale";
 import { useConsoleExperience } from "@/hooks/use-console-experience";
 import { getErrorMessage } from "@/lib/api-error";
-import { getLocaleFlag, getLocaleLabel, locales, type Locale } from "@/lib/locales";
+import {
+  getLocaleChoice,
+  getLocaleFlag,
+  getLocaleLabel,
+  locales,
+  type Locale,
+} from "@/lib/locales";
 import { roleNavigation, type QuickRole } from "@/lib/onboarding/quick-start";
 import { cn } from "@/lib/utils";
 import {
@@ -259,7 +265,7 @@ export function LanguageStep({
       onDone();
       return;
     }
-    onLeave(`${getLocaleFlag(target)} ${getLocaleLabel(target)}`);
+    onLeave(getLocaleChoice(target));
     chooseLocale(target);
   };
   useNumberKeys(KEYED_LOCALES, pick);

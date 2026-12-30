@@ -86,6 +86,8 @@ vi.mock("@/lib/locales", () => ({
   getLocaleLabel: (locale: string) =>
     ({ en: "English", de: "Deutsch" })[locale as "en" | "de"] ?? locale,
   getLocaleFlag: (locale: string) => ({ en: "🇬🇧", de: "🇩🇪" })[locale as "en" | "de"] ?? "",
+  getLocaleChoice: (locale: string) =>
+    ({ en: "🇬🇧 English", de: "🇩🇪 Deutsch" })[locale as "en" | "de"] ?? locale,
 }));
 vi.mock("@/i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/i18n")>();
