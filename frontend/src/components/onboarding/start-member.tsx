@@ -9,7 +9,7 @@ import { useConsoleExperience } from "@/hooks/use-console-experience";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useReportStartStep } from "@/hooks/use-report-start-step";
 import { useStart } from "@/hooks/use-start";
-import { getLocaleChoice, getLocaleFlag, getLocaleLabel } from "@/lib/locales";
+import { getLocaleChoice } from "@/lib/locales";
 import { getErrorMessage } from "@/lib/api-error";
 import { useRouter } from "@/lib/locale-navigation";
 import { locales } from "@/lib/locales";

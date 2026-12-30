@@ -13,7 +13,13 @@ import {
 import { useChooseLocale } from "@/hooks/use-choose-locale";
 import { useConsoleExperience } from "@/hooks/use-console-experience";
 import { getErrorMessage } from "@/lib/api-error";
-import { getLocaleChoice, getLocaleFlag, getLocaleLabel, locales, type Locale } from "@/lib/locales";
+import {
+  getLocaleChoice,
+  getLocaleFlag,
+  getLocaleLabel,
+  locales,
+  type Locale,
+} from "@/lib/locales";
 import { roleNavigation, type QuickRole } from "@/lib/onboarding/quick-start";
 import { cn } from "@/lib/utils";
 import {

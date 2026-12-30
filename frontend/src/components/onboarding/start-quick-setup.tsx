@@ -25,7 +25,7 @@ import { useOrgMcpConnections } from "@/hooks/use-org-mcp-connections";
 import { useOrganizations } from "@/hooks/use-organizations";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useStart } from "@/hooks/use-start";
-import { getLocaleChoice, getLocaleFlag, getLocaleLabel } from "@/lib/locales";
+import { getLocaleChoice } from "@/lib/locales";
 import { apiClient } from "@/lib/api-client";
 import { getErrorMessage } from "@/lib/api-error";
 import { useRouter } from "@/lib/locale-navigation";
