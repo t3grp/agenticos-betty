@@ -30,7 +30,7 @@ export function BettyFutureAction({
   /** Dedicated views render gate notes / lens selectors under the header. */
   headerExtra?: ReactNode;
   /** Dedicated views render their own pipeline-status sections under the panels. */
-  children?: ReactNode;
+  children?: ReactNode | ((activeTab: string) => ReactNode);
 }) {
   const t = useTranslations("betty.futureAction");
   const shared = useTranslations("betty.planning");
@@ -96,7 +96,7 @@ export function BettyFutureAction({
             ))}
         </div>
       </div>
-      {children}
+      {typeof children === "function" ? children(active) : children}
     </section>
   );
 }
