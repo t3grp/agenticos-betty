@@ -1215,6 +1215,7 @@ class RecordOperations(Operations):
                     created += 1
                 else:
                     updated += 1
+            await quotas.enforce_storage(self.db, ctx, table.id)
             result_by_name[name] = BettyDdssSnapshotTableResult(
                 name=snapshot.name,
                 created=created,
