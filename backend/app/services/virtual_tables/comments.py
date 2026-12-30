@@ -81,6 +81,7 @@ class CommentOperations(Operations):
         self, ctx: AuthContext, table_id: UUID, record_id: UUID
     ) -> tuple[VirtualTable, VirtualTableRecord]:
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        self._deny_planning_history(table)
         record = await virtual_table_repo.get_record(
             self.db, record_id, table_id=table.id, organization_id=ctx.organization_id
         )

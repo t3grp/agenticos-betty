@@ -22,6 +22,8 @@ Run outside the app. Needs `psycopg2` and `pyyaml`.
   updates changed rows in place and creates no duplicates. A table with `mode: replace` (no primary key)
   is keyed by a row hash: after loading, records whose source row is gone are deleted. Keyed tables do
   not delete rows removed at the source.
+- The five DDSS outputs and the two paired SG views are staged together and reconciled in one API
+  transaction. A query, schema, or row validation failure aborts the whole seven-table snapshot.
 - Quota or auth stops a table: every row not sent is counted "not written", the summary adds up
   (source = written + unchanged + failed + too_large + skipped + not written) and the exit code is 1.
 - A table over the limits (rows, columns, or the estimated JSON total against --max-storage-bytes) is
@@ -53,6 +55,18 @@ import yaml
 
 SCHEMA = "betty_workforce"
 BATCH = 200  # MAX_BATCH in app/schemas/virtual_table.py
+BETTY_DDSS_SNAPSHOT_TABLES = frozenset(
+    {
+        "agg_ddss_demand_country",
+        "agg_ddss_demand_status",
+        "agg_ddss_supply_stage",
+        "agg_ddss_cluster_gap",
+        "agg_ddss_skill_heatmap",
+        "agg_sg_planning",
+        "agg_sg_account_vision_native",
+    }
+)
+BETTY_DDSS_SNAPSHOT_ENDPOINT = "/tables/imports/betty-ddss-joint-snapshot"
 MAX_COLUMNS = 100  # MAX_COLUMNS, same file
 MAX_TEXT = 1_000  # MAX_TEXT in app/services/virtual_tables/types.py
 MAX_LABEL = 64
@@ -362,6 +376,7 @@ def snapshot_scheduled_table(
     max_rows: int,
     max_snapshot_bytes: int,
     snapshot_bytes_used: int,
+    include_nulls: bool = False,
 ) -> tuple[SnapshotRange, int]:
     """Validate key identities and spool bounded, normalized rows for the scheduled writer."""
     names = [column for column, _ in table.columns]
@@ -389,15 +404,15 @@ def snapshot_scheduled_table(
                 raise SnapshotValidationError("duplicate final record identity")
             seen_ids.add(ident)
             try:
-                cells = [
-                    [index, converted]
-                    for index, name in enumerate(names)
-                    if (converted := cell(row[name], table.types[name])) is not None
-                ]
+                cells = []
+                for index, name in enumerate(names):
+                    converted = cell(row[name], table.types[name])
+                    if include_nulls or converted is not None:
+                        cells.append([index, converted])
                 encoded = (
                     json.dumps([ident, cells], separators=(",", ":"), ensure_ascii=False) + "\n"
                 ).encode()
-            except TypeError, ValueError:
+            except (TypeError, ValueError):
                 raise SnapshotValidationError("source row cannot be snapshotted") from None
             if snapshot_bytes_used + written + len(encoded) > max_snapshot_bytes:
                 raise SnapshotValidationError(
@@ -410,6 +425,38 @@ def snapshot_scheduled_table(
         cur.close()
     table.rows = row_count
     return SnapshotRange(start, written), written
+
+
+def read_staged_snapshot(
+    table: SourceTable,
+    ids: dict[str, str],
+    snapshot: BinaryIO,
+    snapshot_range: SnapshotRange,
+    max_record_bytes: int,
+) -> list[dict[str, Any]]:
+    """Decode one fully staged table, retaining explicit nulls for full-row replacement."""
+    names = [column for column, _ in table.columns]
+    rows: list[dict[str, Any]] = []
+    remaining = snapshot_range.size
+    snapshot.seek(snapshot_range.offset)
+    while remaining:
+        line = snapshot.readline()
+        if not line or len(line) > remaining:
+            raise SnapshotValidationError("validated joint snapshot is incomplete")
+        remaining -= len(line)
+        try:
+            ident, indexed_cells = json.loads(line)
+            cells = {ids[names[index]]: value for index, value in indexed_cells}
+        except (IndexError, KeyError, TypeError, ValueError):
+            raise SnapshotValidationError("validated joint snapshot is invalid") from None
+        if len(cells) != len(names):
+            raise SnapshotValidationError("validated joint snapshot row is incomplete")
+        if record_size(cells) > max_record_bytes:
+            raise SnapshotValidationError("joint snapshot row exceeds the record byte limit")
+        rows.append({"external_id": ident, "values": cells})
+    if remaining:
+        raise SnapshotValidationError("validated joint snapshot has trailing bytes")
+    return rows
 
 
 def load_scheduled_snapshot(
@@ -493,11 +540,15 @@ def record_size(values: dict[str, Any]) -> int:
     return len(json.dumps(values, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
 
 
-def ensure_table(api: Api, label: str, table: SourceTable) -> tuple[str, dict[str, str]]:
+def ensure_table(
+    api: Api, label: str, table: SourceTable, *, create: bool = True
+) -> tuple[str, dict[str, str]]:
     """Find the virtual table by name or create it; return (table id, {source column: column id})."""
     found = api.call("GET", "/tables?" + urllib.parse.urlencode({"q": label, "limit": 100}))
     match = next((t for t in found["items"] if t["name"] == label), None)
     if match is None:
+        if not create:
+            raise ApiError(0, "TABLE_MISSING", f"existing snapshot table {label!r} was not found")
         created = api.call(
             "POST",
             "/tables",
@@ -719,6 +770,9 @@ def main() -> int:
         entries = [e for e in entries if e["name"] == args.only]
         if args.keyed_only and not entries:
             sys.exit(f"scheduled import refused: no keyed table selected for --only {args.only!r}")
+    selected_joint_names = {entry["name"] for entry in entries} & BETTY_DDSS_SNAPSHOT_TABLES
+    if selected_joint_names and selected_joint_names != BETTY_DDSS_SNAPSHOT_TABLES:
+        sys.exit("joint DDSS import refused: all seven related tables must be selected together")
     if args.keyed_only:
         invalid_keys = [
             entry["name"]
@@ -743,10 +797,13 @@ def main() -> int:
     scheduled_snapshots: dict[str, SnapshotRange] = {}
     scheduled_snapshot_file = (
         tempfile.TemporaryFile(mode="w+b")  # noqa: SIM115 - conditional lifetime, closed explicitly
-        if args.keyed_only
+        if args.keyed_only or selected_joint_names
         else None
     )
     snapshot_bytes_used = 0
+    joint_tables: dict[str, SourceTable] = {}
+    joint_snapshots: dict[str, SnapshotRange] = {}
+    joint_est_bytes = 0
     if args.keyed_only:
         preflight_bytes = 0
         preflight_error = ""
@@ -798,6 +855,7 @@ def main() -> int:
                     max_rows=(min(max_rows, args.max_agg_rows) if table.query else max_rows),
                     max_snapshot_bytes=budget,
                     snapshot_bytes_used=snapshot_bytes_used,
+                    include_nulls=name in BETTY_DDSS_SNAPSHOT_TABLES,
                 )
                 conn.commit()
             except SnapshotValidationError as exc:
@@ -812,11 +870,12 @@ def main() -> int:
             snapshot_bytes_used += snapshot_size
             preflight_bytes += table.est_bytes
             scheduled_tables[name] = table
+
         if not preflight_error:
             try:
                 if scheduled_snapshot_file is not None:
                     scheduled_snapshot_file.flush()
-            except OSError, ValueError:
+            except (OSError, ValueError):
                 preflight_error = "scheduled snapshot could not be finalized"
         if preflight_error:
             conn.close()
@@ -829,11 +888,187 @@ def main() -> int:
             )
             return 1
 
+    if selected_joint_names and not args.keyed_only:
+        preflight_error = ""
+        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+            entry = next(e for e in entries if e["name"] == name)
+            label = prefix + name
+            if len(label) > MAX_LABEL:
+                preflight_error = f"{name}: name over {MAX_LABEL} characters"
+                break
+            try:
+                with conn.cursor() as cur:
+                    table = describe_query(cur, name, entry["query"], entry["key"])
+                    if table is not None:
+                        classify(cur, table)
+            except (psycopg2.Error, ValueError):
+                conn.rollback()
+                preflight_error = f"{name}: joint source preflight failed"
+                break
+            conn.commit()
+            if table is None:
+                preflight_error = f"{name}: source query has no columns"
+                break
+            missing_key = [key for key in table.key if key not in dict(table.columns)]
+            if missing_key:
+                preflight_error = f"{name}: key columns not found: {missing_key}"
+            elif table.rows > args.max_agg_rows or table.rows > max_rows:
+                preflight_error = f"{name}: source exceeds the configured aggregate row limit"
+            elif len(table.columns) > MAX_COLUMNS:
+                preflight_error = f"{name}: source exceeds the column limit"
+            elif joint_est_bytes + table.est_bytes > budget:
+                preflight_error = "joint source snapshot exceeds the configured storage budget"
+            if preflight_error:
+                break
+            if scheduled_snapshot_file is None:
+                preflight_error = "joint snapshot staging file is unavailable"
+                break
+            try:
+                snapshot_range, snapshot_size = snapshot_scheduled_table(
+                    conn,
+                    table,
+                    scheduled_snapshot_file,
+                    max_rows=min(max_rows, args.max_agg_rows),
+                    max_snapshot_bytes=budget,
+                    snapshot_bytes_used=snapshot_bytes_used,
+                    include_nulls=True,
+                )
+                conn.commit()
+            except SnapshotValidationError as exc:
+                conn.rollback()
+                preflight_error = f"{name}: {exc}"
+                break
+            except (OSError, OverflowError, psycopg2.Error, TypeError, ValueError):
+                conn.rollback()
+                preflight_error = f"{name}: joint source validation failed"
+                break
+            joint_tables[name] = table
+            joint_snapshots[name] = snapshot_range
+            snapshot_bytes_used += snapshot_size
+            joint_est_bytes += table.est_bytes
+        if not preflight_error:
+            try:
+                scheduled_snapshot_file.flush()
+            except (OSError, ValueError):
+                preflight_error = "joint snapshot could not be finalized"
+        if preflight_error:
+            conn.close()
+            if scheduled_snapshot_file is not None:
+                scheduled_snapshot_file.close()
+            print(
+                f"joint DDSS import refused before destination writes: {preflight_error}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 1
+
+    if selected_joint_names and args.keyed_only:
+        joint_tables = {name: scheduled_tables[name] for name in BETTY_DDSS_SNAPSHOT_TABLES}
+        joint_snapshots = {name: scheduled_snapshots[name] for name in BETTY_DDSS_SNAPSHOT_TABLES}
+        joint_est_bytes = sum(table.est_bytes for table in joint_tables.values())
+
     results: list[Result] = []
+    joint_processed = False
     for entry in entries:
         name = entry["name"]
         label = prefix + name
         replace = entry.get("mode") == "replace"
+        if name in BETTY_DDSS_SNAPSHOT_TABLES:
+            if joint_processed:
+                continue
+            joint_processed = True
+            if planned + joint_est_bytes > budget:
+                for joint_name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+                    table = joint_tables[joint_name]
+                    res = Result(joint_name, source_rows=table.rows, est_bytes=table.est_bytes)
+                    res.skip = "joint snapshot exceeds the configured storage budget"
+                    results.append(res)
+                    print(res.line(), flush=True)
+                continue
+            planned += joint_est_bytes
+            if api is None:
+                for joint_name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+                    table = joint_tables[joint_name]
+                    print(
+                        f"{joint_name}: query source={table.rows} columns={len(table.columns)} "
+                        f"joint-snapshot est_json={mb(table.est_bytes)} "
+                        f"(running {mb(planned)}) would reconcile",
+                        flush=True,
+                    )
+                    results.append(
+                        Result(joint_name, source_rows=table.rows, est_bytes=table.est_bytes)
+                    )
+                continue
+            try:
+                snapshots_for_api = []
+                for joint_name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+                    table = joint_tables[joint_name]
+                    table_id, ids = ensure_table(
+                        api, prefix + joint_name, table, create=False
+                    )
+                    if scheduled_snapshot_file is None:
+                        raise SnapshotValidationError("joint snapshot staging file is unavailable")
+                    records = read_staged_snapshot(
+                        table,
+                        ids,
+                        scheduled_snapshot_file,
+                        joint_snapshots[joint_name],
+                        args.max_record_bytes,
+                    )
+                    snapshots_for_api.append(
+                        {
+                            "name": joint_name,
+                            "table_id": table_id,
+                            "columns": [ids[column] for column, _ in table.columns],
+                            "records": records,
+                        }
+                    )
+                outcome = api.call(
+                    "POST",
+                    BETTY_DDSS_SNAPSHOT_ENDPOINT,
+                    {"tables": snapshots_for_api},
+                )
+                table_results = {item["name"]: item for item in outcome["tables"]}
+                if set(table_results) != BETTY_DDSS_SNAPSHOT_TABLES:
+                    raise SnapshotValidationError("joint snapshot response is incomplete")
+                expected_counts = {"created", "updated", "unchanged", "deleted"}
+                if any(not expected_counts <= set(result) for result in table_results.values()):
+                    raise SnapshotValidationError("joint snapshot response counts are incomplete")
+            except (
+                ApiError,
+                OSError,
+                SnapshotValidationError,
+                KeyError,
+                TypeError,
+                ValueError,
+            ) as exc:
+                error = (
+                    "joint reconciliation outcome is uncertain; check the destination before retrying"
+                    if not isinstance(exc, ApiError) or exc.status >= 500
+                    else f"joint snapshot rejected ({exc.code})"
+                )
+                print(f"joint DDSS import failed: {error}", file=sys.stderr, flush=True)
+                for joint_name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+                    table = joint_tables[joint_name]
+                    res = Result(joint_name, source_rows=table.rows, est_bytes=table.est_bytes)
+                    res.errored = True
+                    res.stop = error
+                    res.not_written = table.rows
+                    results.append(res)
+                    print(res.line(), file=sys.stderr, flush=True)
+                continue
+            for joint_name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+                table = joint_tables[joint_name]
+                imported = table_results[joint_name]
+                res = Result(joint_name, source_rows=table.rows, est_bytes=table.est_bytes)
+                res.created = imported["created"]
+                res.updated = imported["updated"]
+                res.unchanged = imported["unchanged"]
+                res.pruned = imported["deleted"]
+                results.append(res)
+                print(res.line(), flush=True)
+            continue
+
         res = Result(name)
         results.append(res)
         if args.keyed_only:

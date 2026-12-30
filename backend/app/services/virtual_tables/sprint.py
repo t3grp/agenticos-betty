@@ -322,6 +322,7 @@ class SprintOperations(TimelineOperations):
         self, ctx: AuthContext, table_id: UUID, view_id: UUID, permission: Perm
     ) -> _Board:
         table = await self._load_table(ctx, table_id, permission)
+        self._deny_planning_history(table)
         view = await self._visible_view(ctx, table_id, view_id)
         if view.kind != "kanban":
             raise InvalidQueryError("view_id", "This view is not a kanban board")

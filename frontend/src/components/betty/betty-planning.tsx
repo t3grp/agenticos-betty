@@ -82,8 +82,8 @@ export function BettyPlanning({
   const [mix, setMix] = useState<LeverMix | null>(null);
   const [joiners, setJoiners] = useState<number | null>(null);
   const [assumptions, setAssumptions] = useState<ScenarioAssumptions | null>(null);
-  const [lastScope, setLastScope] = useState(`${moduleId}/${scope.country}/${scope.sector}`);
-  const scopeKey = `${moduleId}/${scope.country}/${scope.sector}`;
+  const scopeKey = `${moduleId}/${scope.country}/${scope.sector}/${query.data?.snapshot ?? ""}`;
+  const [lastScope, setLastScope] = useState(scopeKey);
   if (lastScope !== scopeKey) {
     setLastScope(scopeKey);
     setMix(null);
@@ -112,8 +112,9 @@ export function BettyPlanning({
   if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
   const currentMix = mix ?? releasedMix(query.data);
   const targetJoiners = plan ? planningJoiners(query.data) : null;
-  const ceiling =
-    targetJoiners !== null && targetJoiners > 0 ? Math.round(targetJoiners * 1.25) : 1000;
+  const ceiling = plan
+    ? Math.min(Math.round(plan.joiners * 1.25), plan.ending - 5)
+    : 1;
   const currentJoiners = joiners ?? targetJoiners;
   const rate = query.data.slices.atpRates?.find((row) => row.values.period === "FY27");
   const rateValue = rate ? marketNumber(rate, "value") : null;

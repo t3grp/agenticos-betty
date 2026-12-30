@@ -188,7 +188,9 @@ describe("planning view states", () => {
   });
   it("never turns a withheld count or lever share into a number", () => {
     const withheld = planningFixtureRows().map((row) =>
-      row.slice_key === "levers" || row.slice_key === "themeMap" ? { ...row, withheld: true } : row,
+      row.slice_key === "leversV2" || row.slice_key === "themeMap"
+        ? { ...row, withheld: true }
+        : row,
     );
     hook.mockReturnValue({
       isPending: false,

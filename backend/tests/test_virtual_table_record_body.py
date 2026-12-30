@@ -27,7 +27,9 @@ class _Db:
 @pytest.fixture
 def setup(monkeypatch):
     org, user = uuid4(), uuid4()
-    table = SimpleNamespace(id=uuid4(), organization_id=org, archived_at=None, row_policy=None)
+    table = SimpleNamespace(
+        id=uuid4(), name="Notes", organization_id=org, archived_at=None, row_policy=None
+    )
     record = SimpleNamespace(
         id=uuid4(), values={}, body_markdown="old", body_revision=2, revision=7
     )

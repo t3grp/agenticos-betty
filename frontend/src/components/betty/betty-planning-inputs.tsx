@@ -1,7 +1,7 @@
 "use client";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import type { LeverMix } from "@/lib/betty/planning";
+import { LEVERS, type LeverMix } from "@/lib/betty/planning";
 import type { ScenarioAssumptions } from "@/lib/betty/planning-simulator";
 import { joinerPresets } from "@/lib/betty/planning-views";
 import { formatCount, PlanningNote } from "./betty-planning-charts";
@@ -47,20 +47,32 @@ export function BettyPlanningInputs({
         attritionFromAtp={attritionFromAtp}
       />
     );
-  const range = { min: 1, max: ceiling, step: 1 };
-  const presets = planned === null ? [] : joinerPresets(planned, range);
+  const smallest = mix ? Math.min(...LEVERS.map((lever) => mix[lever])) : 0;
+  const step = smallest > 0 ? Math.ceil(600 / smallest) : 0;
+  const floor = smallest > 0 ? Math.ceil(500 / smallest) : 0;
+  const min =
+    planned !== null && step > 0 ? planned - Math.floor((planned - floor) / step) * step : 0;
+  const max =
+    planned !== null && step > 0 ? planned + Math.floor((ceiling - planned) / step) * step : 0;
+  const range =
+    planned !== null && mix && smallest > 0 && min <= planned && max >= planned
+      ? { min, max, step }
+      : null;
+  const presets = planned === null || !range ? [] : joinerPresets(planned, range);
   return (
     <PlanningCard title={t("joinerInput")} description={t("descriptions.joinerInput")}>
       <div className="grid min-w-0 gap-4">
-        {joiners !== null && planned !== null ? (
+        {joiners !== null && planned !== null && range ? (
           <div className="grid gap-3">
-            <BettySlider
-              label={t("joiners")}
-              {...range}
-              value={joiners}
-              text={formatCount(joiners)}
-              onChange={onJoiners}
-            />
+            {range.min < range.max && (
+              <BettySlider
+                label={t("joiners")}
+                {...range}
+                value={joiners}
+                text={formatCount(joiners)}
+                onChange={onJoiners}
+              />
+            )}
             <div className="betty-presets">
               <BettySegments
                 chips

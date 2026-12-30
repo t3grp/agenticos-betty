@@ -29,6 +29,7 @@ from uuid import UUID
 
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
+from sqlalchemy import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.audience import for_no_person, run_impersonated
@@ -47,11 +48,15 @@ from app.core.field_errors import field_problems
 from app.core.permissions import AuthContext, Perm
 from app.db.locks import LockScope, try_hold_name
 from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
-from app.repositories import agent_run_repo, resource_grant_repo, virtual_table_repo
+from app.repositories import agent_run_repo, betty_planning, resource_grant_repo, virtual_table_repo
 from app.repositories import virtual_table_relation as relation_repo
 from app.repositories import virtual_table_trigger as trigger_repo
 from app.repositories.virtual_table import FilterClause, RecordCells, SearchClause, SortClause
 from app.schemas.virtual_table import (
+    BETTY_DDSS_SNAPSHOT_TABLES,
+    BettyDdssSnapshotCreate,
+    BettyDdssSnapshotResult,
+    BettyDdssSnapshotTableResult,
     MAX_COUNT,
     RECORD_METADATA_FIELDS,
     CellValue,
@@ -115,6 +120,7 @@ from app.services.virtual_tables.record_sources import (
     source_for,
 )
 from app.services.virtual_tables.row_policy import (
+    may_create_row,
     may_edit_row,
     may_view_row,
     parse_policy,
@@ -556,7 +562,9 @@ class _BoundWalk:
         targets: Mapping[UUID, frozenset[UUID]],
         reached: frozenset[UUID],
         deadline: ReadDeadline,
+        extra: ColumnElement[bool] | None = None,
     ) -> None:
+        self._extra = extra
         self._db = db
         self._ctx = ctx
         self._table_id = table_id
@@ -612,6 +620,7 @@ class _BoundWalk:
             table_id=self._table_id,
             organization_id=self._ctx.organization_id,
             keys=keys,
+            extra=self._extra,
         )
         by_id = {cell.id: cell for cell in cells}
         # A record deleted since the sizes were read is left out.
@@ -763,8 +772,12 @@ class RecordOperations(Operations):
                     self.db, target_id, organization_id=ctx.organization_id
                 )
                 await arm_if_set(self.db, deadline)
-                allowed = table is not None and await resolve_access(
-                    self.db, ctx, table, Perm.TABLES_VIEW, resource_type=TABLE
+                allowed = (
+                    table is not None
+                    and table.name != betty_planning.TABLE_NAME
+                    and await resolve_access(
+                        self.db, ctx, table, Perm.TABLES_VIEW, resource_type=TABLE
+                    )
                 )
                 policy = None
                 if allowed and table is not None:
@@ -944,6 +957,8 @@ class RecordOperations(Operations):
             },
             targets=reached.linked,
             reached=reached.columns,
+            # The snapshot can be withdrawn between sizing and loading.
+            extra=extra if table.name == betty_planning.TABLE_NAME else None,
             deadline=deadline,
         )
         records: list[dict[str, Any]] = []
@@ -1122,6 +1137,96 @@ class RecordOperations(Operations):
                     updated += 1
         return RecordBatchResult(created=created, updated=updated, failed=failed, as_of=as_of)
 
+    async def reconcile_betty_ddss_snapshot(
+        self, ctx: AuthContext, data: BettyDdssSnapshotCreate
+    ) -> BettyDdssSnapshotResult:
+        """Atomically publish the complete, validated seven-table Betty DDSS snapshot.
+
+        The allowlist keeps this destructive reconciliation limited to the seven
+        aggregate tables whose producer queries share one suppression contract.
+        Table locks serialize the snapshot against concurrent record and schema writes.
+        Any invalid row or failed delete raises through the request transaction, rolling
+        back every table in the group.
+        """
+        await quotas.lock_storage(self.db, ctx)
+        snapshots = {snapshot.name: snapshot for snapshot in data.tables}
+        if set(snapshots) != BETTY_DDSS_SNAPSHOT_TABLES:
+            raise BadRequestError(message="A complete Betty DDSS snapshot is required")
+
+        tables: dict[str, VirtualTable] = {}
+        existing_by_name: dict[str, list[VirtualTableRecord]] = {}
+        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+            snapshot = snapshots[name]
+            table = await self._load_table(ctx, snapshot.table_id, Perm.TABLES_EDIT, lock=True)
+            if table.name != f"Betty · {name}":
+                raise NotFoundError(message="Table not found", details={"table_id": table.id})
+            self._ensure_live(table)
+            parse_policy(table.row_policy)
+            columns = await self._columns(table)
+            expected_columns = {str(column.id) for column in columns}
+            if any(column.archived for column in columns) or {
+                str(column_id) for column_id in snapshot.columns
+            } != expected_columns:
+                raise BadRequestError(message="Betty DDSS table schema changed during import")
+            if any(set(record.values) != expected_columns for record in snapshot.records):
+                raise BadRequestError(message="Betty DDSS snapshot row is incomplete")
+            existing = await virtual_table_repo.get_all_records_for_table(
+                self.db, table_id=table.id, organization_id=ctx.organization_id
+            )
+            if len(existing) > 5_000:
+                raise BadRequestError(message="Betty DDSS table exceeds the snapshot row limit")
+            tables[name] = table
+            existing_by_name[name] = existing
+
+        now = await virtual_table_repo.database_time(self.db)
+        stale_by_name = {
+            name: [
+                record
+                for record in existing_by_name[name]
+                if record.external_id not in {row.external_id for row in snapshots[name].records}
+            ]
+            for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES)
+        }
+        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+            table = tables[name]
+            for record in stale_by_name[name]:
+                await self.delete_record(
+                    ctx, table.id, record.id, expected_revision=record.revision
+                )
+
+        result_by_name: dict[str, BettyDdssSnapshotTableResult] = {}
+        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+            table = tables[name]
+            snapshot = snapshots[name]
+            created = updated = unchanged = 0
+            for record in snapshot.records:
+                try:
+                    made = await self._create_one(
+                        ctx,
+                        table,
+                        RecordCreate(external_id=record.external_id, values=record.values),
+                        update=True,
+                        as_of=now,
+                    )
+                except _Unchanged:
+                    unchanged += 1
+                    continue
+                if made:
+                    created += 1
+                else:
+                    updated += 1
+            await quotas.enforce_storage(self.db, ctx, table.id)
+            result_by_name[name] = BettyDdssSnapshotTableResult(
+                name=snapshot.name,
+                created=created,
+                updated=updated,
+                unchanged=unchanged,
+                deleted=len(stale_by_name[name]),
+            )
+        return BettyDdssSnapshotResult(
+            tables=[result_by_name[name] for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES)]
+        )
+
     async def write_batch(
         self,
         ctx: AuthContext,
@@ -1157,6 +1262,8 @@ class RecordOperations(Operations):
             if not replayed:
                 await quotas.enforce_storage(self.db, ctx, table.id)
         if replayed:
+            if table.name == betty_planning.TABLE_NAME:
+                raise NotFoundError(message="Record not found", details={"table_id": table.id})
             await self._authorize_batch_replay(ctx, table, data, result)
         return result, replayed
 
@@ -1751,6 +1858,8 @@ class RecordOperations(Operations):
         # Worked out after the receipt, never stored in it: a replay shows what the
         # linked records say now, as any other read would.
         if replayed:
+            if table.name == betty_planning.TABLE_NAME:
+                raise NotFoundError(message="Record not found", details={"table_id": table.id})
             current = await virtual_table_repo.get_record(
                 self.db,
                 outcome.record.id,
@@ -1830,6 +1939,15 @@ class RecordOperations(Operations):
     ) -> RecordRead:
         """One record with its links named and its lookups and rollups worked out."""
         columns = await self._columns(table)
+        # A no-op or update can return a full stored record, unlike batch import.
+        if (
+            table.name == betty_planning.TABLE_NAME
+            and isinstance(record, RecordRead)
+            and not await may_view_row(
+                self.db, ctx, table, columns, record.values, record_id=record.id
+            )
+        ):
+            raise NotFoundError(message="Record not found", details={"record_id": record.id})
         records = await read_through(self.db, ctx, columns, [record])
         return (await with_record_access(self.db, ctx, table, columns, records))[0]
 
@@ -1900,8 +2018,12 @@ class RecordOperations(Operations):
             target = await virtual_table_repo.get_table(
                 self.db, column.link_table_id, organization_id=ctx.organization_id
             )
-            if target is None or not await resolve_access(
-                self.db, ctx, target, Perm.TABLES_VIEW, resource_type=TABLE
+            if (
+                target is None
+                or target.name == betty_planning.TABLE_NAME
+                or not await resolve_access(
+                    self.db, ctx, target, Perm.TABLES_VIEW, resource_type=TABLE
+                )
             ):
                 problems.append(
                     (f"{field_prefix}.{column.id}", "The linked table cannot be reached")
@@ -2078,7 +2200,7 @@ class RecordOperations(Operations):
         # someone else is refused here, not created and then hidden. Checked
         # before a number is taken, so a refused create consumes none.
         policy = parse_policy(table.row_policy)
-        if not await may_view_row(self.db, ctx, table, columns, merged):
+        if not await may_create_row(self.db, ctx, table, columns, merged):
             if policy is not None and policy.rule == "grants":
                 raise AuthorizationError(message=_ROW_WRITE_DENIED, details={"table_id": table.id})
             raise NotFoundError(message="Record not found", details={"table_id": table.id})
@@ -2186,6 +2308,12 @@ class RecordOperations(Operations):
         )
         if not await can_write_record(self.db, ctx, table, record.id, columns, baseline):
             raise NotFoundError(message="Record not found", details={"table_id": table.id})
+        # Never republish retained payloads by patching only a timestamp
+        # or slice. The keyed importer supplies a complete row on each refresh.
+        if table.name == betty_planning.TABLE_NAME and set(values) != {
+            str(column.id) for column in columns
+        }:
+            raise NotFoundError(message="Record not found", details={"record_id": record.id})
         self._check_revision(record, expected_revision)
         before = dict(record.values)
         values = await place_pictures(self.db, ctx, table, columns, values, self._picture_copies)

@@ -196,6 +196,7 @@ class MediaOperations(Operations):
         callers cannot read image bytes, including unreferenced uploads.
         """
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        self._deny_planning_history(table)
         if (
             parse_policy(table.row_policy) is not None
             and await view_expression(self.db, ctx, table, await self._columns(table)) is not None

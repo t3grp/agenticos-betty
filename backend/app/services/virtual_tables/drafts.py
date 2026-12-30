@@ -199,6 +199,7 @@ class DraftOperations(RecordOperations, CommentOperations):
         from app.services.api_runs import ApiRunService
 
         table = await self._load_table(ctx, table_id, Perm.TABLES_EDIT)
+        self._deny_planning_history(table)
         record = await self.get_record(ctx, table_id, record_id)
         prompt = draft_prompt(data.instruction, record, await self._columns(table))
         # The record's cells and document are anybody's who may edit the table:
@@ -265,6 +266,7 @@ class DraftOperations(RecordOperations, CommentOperations):
         from app.services.api_runs import ApiRunService
 
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        self._deny_planning_history(table)
         record = await self.get_record(ctx, table_id, record_id)
         if ctx.user_id is None:
             return RecordCommentAnswerList(items=[])
@@ -373,6 +375,7 @@ class DraftOperations(RecordOperations, CommentOperations):
         Own means the same member through the same credential that asked.
         """
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        self._deny_planning_history(table)
         record = await self.get_record(ctx, table_id, record_id)
         job = await comment_repo.lock_ask(self.db, request_id)
         payload = (

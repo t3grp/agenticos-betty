@@ -22,22 +22,41 @@ export const emptyPlanning = (): PlanningData => ({
 });
 export const PLANNING_SLICES = [
   "currentPyramid",
-  "atpKpis",
+  "atpKpisV2",
   "atpRates",
   "partnerFte",
   "partnerAttrition",
-  "levers",
+  "leversV2",
   "themeMap",
   "pipelineThemes",
 ] as const;
+const SOURCE_SLICES: string[] = [...PLANNING_SLICES, "__scope__"];
 
 export function buildPlanningData(rows: BettyRow[], country: string): PlanningData {
-  const data = buildMarketData(rows, country);
-  data.slices = Object.fromEntries(
-    Object.entries(data.slices).filter(([key]) =>
-      (PLANNING_SLICES as readonly string[]).includes(key),
-    ),
+  const scoped = rows.filter(
+    (row) =>
+      row.country_code === country &&
+      row.sector_scope === "all" &&
+      SOURCE_SLICES.includes(String(row.slice_key)),
   );
+  const markers = scoped.filter(
+    (row) => row.slice_key === "__scope__" && row.scope_marker === true,
+  );
+  const snapshot = markers.length === 1 ? markers[0]?.snapshot_at : null;
+  if (typeof snapshot !== "string" || !snapshot) return emptyPlanning();
+  const current = scoped.filter(
+    (row) => row.snapshot_at === snapshot && row.slice_key !== "__scope__",
+  );
+  const data = buildMarketData(current, country);
+  const { atpKpisV2, leversV2, ...otherSlices } = data.slices;
+  data.slices = otherSlices;
+  if (atpKpisV2) data.slices.atpKpis = atpKpisV2;
+  if (leversV2) data.slices.levers = leversV2;
+  if (!planningAllocation(data)) {
+    delete data.slices.levers;
+    if (atpKpisV2)
+      data.slices.atpKpis = atpKpisV2.filter((row) => row.values.metric !== JOINERS);
+  }
   return { ...data, skills: emptyReadiness(), demand: emptyMarket() };
 }
 
@@ -60,6 +79,17 @@ export async function fetchBettyPlanning(
 ): Promise<PlanningData> {
   if (scope.sector !== "all" || !isReleasedBettyTable("agg_planning_native"))
     return emptyPlanning();
+  const scopeFilters = [
+    { column: "country_code", op: "eq" as const, value: scope.country },
+    { column: "sector_scope", op: "eq" as const, value: "all" },
+  ];
+  const markers = await readBettyRows("agg_planning_native", {
+    columns: ["snapshot_at"],
+    filters: [...scopeFilters, { column: "slice_key", op: "eq", value: "__scope__" }],
+    limit: 2,
+  });
+  const snapshot = markers[0]?.snapshot_at;
+  if (markers.length !== 1 || typeof snapshot !== "string" || !snapshot) return emptyPlanning();
   const rows: BettyRow[] = [];
   let complete = false;
   for (let skip = 0; skip < 2000; skip += 100) {
@@ -75,13 +105,14 @@ export async function fetchBettyPlanning(
         "scope_marker",
       ],
       filters: [
-        { column: "country_code", op: "eq", value: scope.country },
-        { column: "sector_scope", op: "eq", value: "all" },
+        ...scopeFilters,
+        { column: "snapshot_at", op: "eq", value: snapshot },
+        { column: "slice_key", op: "in", value: SOURCE_SLICES },
       ],
       limit: 100,
       skip,
     });
-    rows.push(...page);
+    rows.push(...page.filter((row) => row.snapshot_at === snapshot));
     if (page.length < 100) {
       complete = true;
       break;
@@ -89,6 +120,8 @@ export async function fetchBettyPlanning(
   }
   // i18n-exempt: internal diagnostic, rendered through the translated query error.
   if (!complete) throw new BettyTableError("Planning aggregate exceeds Tables paging bound");
+  if (!rows.some((row) => row.scope_marker === true && row.slice_key === "__scope__"))
+    return emptyPlanning();
   const data = buildPlanningData(rows, scope.country);
   if (moduleId === "scenario") {
     [data.skills, data.demand] = await Promise.all([
@@ -181,16 +214,66 @@ export function rebalanceScenarioLevers(mix: LeverMix, changed: Lever, raw: numb
   return next;
 }
 
-/** No invented starting mix: every lever must have an imported share. */
-export function planningMix(data: MarketData): LeverMix | null {
+// i18n-exempt: Imported ATP metric key.
+const JOINERS = "Total Joiners";
+const MAX_COUNT = Math.floor(Number.MAX_SAFE_INTEGER / 100);
+
+function releasedNumber(row: MarketRow, field: string): number | null {
+  const fields = row.values._withheld_fields;
+  const value = row.values[field];
+  if (row.withheld || row.values._pooled === true) return null;
+  if (fields !== undefined && (!Array.isArray(fields) || fields.length > 0)) return null;
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
+}
+
+export function planningCount(data: MarketData, metric: string): number | null {
+  const rows = (data.slices.atpKpis ?? []).filter(
+    (row) => row.values.metric === metric && row.values.period === "FY27",
+  );
+  if (rows.length !== 1 || rows[0]!.values.unit !== "count") return null;
+  const count = releasedNumber(rows[0]!, "count");
+  return count !== null && count >= 5 && count <= MAX_COUNT ? count : null;
+}
+
+export type JoinerRange = { min: number; max: number; step: number };
+
+/** One release decision for the imported split, controls and all allocation views. */
+export function planningAllocation(data: MarketData, requested: number | null = null) {
+  const target = planningCount(data, JOINERS);
+  // i18n-exempt: Imported ATP metric key.
+  const ending = planningCount(data, "Ending FTE");
+  const rows = data.slices.levers ?? [];
+  if (target === null || ending === null || ending - target < 5 || rows.length !== LEVERS.length)
+    return null;
+
   const mix = {} as LeverMix;
   for (const lever of LEVERS) {
-    const row = data.slices.levers?.find((row) => String(row.values.label).toLowerCase() === lever);
-    const value = row ? marketNumber(row, "value") : null;
-    if (value === null || value < 0 || value > 100) return null;
-    mix[lever] = value;
+    const matches = rows.filter((item) => String(item.values.label).toLowerCase() === lever);
+    if (matches.length !== 1 || matches[0]!.values.unit !== "percent") return null;
+    const share = releasedNumber(matches[0]!, "value");
+    if (share === null || share < 1 || share > 100) return null;
+    mix[lever] = share;
   }
-  return LEVERS.reduce((sum, key) => sum + mix[key], 0) > 0 ? mix : null;
+  if (Object.values(mix).reduce((sum, share) => sum + share, 0) !== 100) return null;
+
+  const smallest = Math.min(...Object.values(mix));
+  const floor = Math.ceil(500 / smallest);
+  const ceiling = Math.min(Math.round(target * 1.25), ending - 5);
+  if (target < floor || ceiling < target) return null;
+  const step = Math.ceil(600 / smallest);
+  const min = target - Math.floor((target - floor) / step) * step;
+  const max = target + Math.floor((ceiling - target) / step) * step;
+  const joiners = requested ?? target;
+  if (!Number.isSafeInteger(joiners) || joiners < min || joiners > max || (joiners - min) % step)
+    return null;
+  const allocations = allocateJoiners(mix, joiners);
+  if (allocations.length !== LEVERS.length) return null;
+  return { mix, joiners, target, ending, allocations, range: { min, max, step } };
+}
+
+/** No invented starting mix: every lever and its linked count must be releasable together. */
+export function planningMix(data: MarketData): LeverMix | null {
+  return planningAllocation(data)?.mix ?? null;
 }
 
 /** How far rounded shares may add up from 100 and still be the whole mix. */
@@ -202,26 +285,23 @@ export function isWholeMix(mix: LeverMix): boolean {
 
 /** Source M5 allocation uses largest remainders, with source order resolving ties. */
 export function allocateJoiners(mix: LeverMix, joiners: number): MarketRow[] {
-  const whole = isWholeMix(mix) ? LEVERS.reduce((sum, key) => sum + mix[key], 0) : 100;
-  const exact = LEVERS.map((key) => (mix[key] * joiners) / whole);
-  const values = exact.map((value) => Math.floor(value + 1e-9));
-  const remainder =
-    Math.round(exact.reduce((sum, value) => sum + value, 0)) -
-    values.reduce((sum, value) => sum + value, 0);
-  const order = exact
-    .map((value, index) => ({ index, remainder: value - values[index]! }))
+  if (!Number.isSafeInteger(joiners) || joiners < 25 || joiners > MAX_COUNT) return [];
+  if (LEVERS.some((key) => !Number.isInteger(mix[key]) || mix[key] < 1 || mix[key] > 100))
+    return [];
+  if (LEVERS.reduce((sum, key) => sum + mix[key], 0) !== 100) return [];
+  const products = LEVERS.map((key) => mix[key] * joiners);
+  const values = products.map((product) => Math.floor(product / 100));
+  if (values.some((value) => value < 5)) return [];
+  const remainder = joiners - values.reduce((sum, value) => sum + value, 0);
+  const order = products
+    .map((product, index) => ({ index, remainder: product % 100 }))
     .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-  for (let i = 0; i < remainder; i++) {
-    const index = order[i % order.length]!.index;
-    values[index] = values[index]! + 1;
-  }
-  return privateEstimates(
-    LEVERS.map((label, index) => ({
-      key: label,
-      withheld: false,
-      values: { label, count: values[index]!, unit: "count" },
-    })),
-  );
+  for (const { index } of order.slice(0, remainder)) values[index] = values[index]! + 1;
+  return LEVERS.map((label, index) => ({
+    key: label,
+    withheld: false,
+    values: { label, count: values[index]!, unit: "count" },
+  }));
 }
 
 /** Model estimates use the same small-cell policy as imported counts. */
@@ -294,7 +374,7 @@ export type LeverOwnerState = {
 
 /** Lever-owner workflow state: every lever is owner-pending until a planning API supplies owners. */
 export function leverOwnerWorkflow(data: MarketData): LeverOwnerState[] {
-  const mixKnown = (data.slices.levers ?? []).length > 0;
+  const mixKnown = planningAllocation(data) !== null;
   return LEVERS.map((lever) => ({ lever, owner: null, status: "pending" as const, mixKnown }));
 }
 

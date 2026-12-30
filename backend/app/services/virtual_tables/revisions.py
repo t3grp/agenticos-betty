@@ -111,6 +111,7 @@ class RevisionOperations(RecordOperations):
     ) -> RecordRevisionList:
         """The record's changes, newest first, each with who or what made it."""
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        self._deny_planning_history(table)
         record = await self._record(ctx, table, record_id)
         if not await may_view_row(
             self.db, ctx, table, await self._columns(table), record.values, record_id=record.id
@@ -229,6 +230,7 @@ class RevisionOperations(RecordOperations):
         table = await self._load_table(
             ctx, table_id, Perm.TABLES_EDIT, share=True, alternative_perm=Perm.TABLES_VIEW
         )
+        self._deny_planning_history(table)
         record = await self._lock_record(ctx, table, record_id)
         columns = await self._columns(table)
         baseline = await relation_repo.write_values(

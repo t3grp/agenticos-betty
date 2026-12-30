@@ -457,6 +457,7 @@ class RecordFileOperations(Operations):
         expired file is gone even before the sweep removes it.
         """
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        self._deny_planning_history(table)
         record = await self._file_record(ctx, table, record_id)
         columns = await self._columns(table)
         if not await may_view_row(self.db, ctx, table, columns, record.values, record_id=record.id):

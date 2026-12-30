@@ -950,6 +950,81 @@ class RecordCreate(_Request):
     )
 
 
+BETTY_DDSS_SNAPSHOT_TABLES = frozenset(
+    {
+        "agg_ddss_demand_country",
+        "agg_ddss_demand_status",
+        "agg_ddss_supply_stage",
+        "agg_ddss_cluster_gap",
+        "agg_ddss_skill_heatmap",
+        "agg_sg_planning",
+        "agg_sg_account_vision_native",
+    }
+)
+BettyDdssSnapshotName = Literal[
+    "agg_ddss_demand_country",
+    "agg_ddss_demand_status",
+    "agg_ddss_supply_stage",
+    "agg_ddss_cluster_gap",
+    "agg_ddss_skill_heatmap",
+    "agg_sg_planning",
+    "agg_sg_account_vision_native",
+]
+
+
+class BettyDdssSnapshotRecord(_Request):
+    """One complete source row for the Betty DDSS snapshot."""
+
+    external_id: ExternalId
+    values: dict[CellKey, CellValue] = Field(max_length=MAX_COLUMNS)
+
+
+class BettyDdssSnapshotTable(_Request):
+    """One named table in the all-seven-table publication unit."""
+
+    name: BettyDdssSnapshotName
+    table_id: UUID
+    columns: list[UUID] = Field(min_length=1, max_length=MAX_COLUMNS)
+    records: list[BettyDdssSnapshotRecord] = Field(max_length=5_000)
+
+    @model_validator(mode="after")
+    def distinct_source_keys(self) -> BettyDdssSnapshotTable:
+        external_ids = [record.external_id for record in self.records]
+        if len(external_ids) != len(set(external_ids)):
+            raise ValueError("snapshot table contains duplicate external ids")
+        if len(self.columns) != len(set(self.columns)):
+            raise ValueError("snapshot table contains duplicate column ids")
+        return self
+
+
+class BettyDdssSnapshotCreate(_Request):
+    """The complete seven-table snapshot; the service reconciles it in one transaction."""
+
+    tables: list[BettyDdssSnapshotTable] = Field(min_length=7, max_length=7)
+
+    @model_validator(mode="after")
+    def complete_group(self) -> BettyDdssSnapshotCreate:
+        names = [table.name for table in self.tables]
+        table_ids = [table.table_id for table in self.tables]
+        if set(names) != BETTY_DDSS_SNAPSHOT_TABLES:
+            raise ValueError("snapshot must contain exactly the seven Betty DDSS tables")
+        if len(table_ids) != len(set(table_ids)):
+            raise ValueError("snapshot tables must have distinct ids")
+        return self
+
+
+class BettyDdssSnapshotTableResult(_Schema):
+    name: BettyDdssSnapshotName
+    created: int
+    updated: int
+    unchanged: int
+    deleted: int
+
+
+class BettyDdssSnapshotResult(_Schema):
+    tables: list[BettyDdssSnapshotTableResult]
+
+
 MAX_BATCH = 200
 """Records one batch create writes: a CSV import sends its rows this many at a time."""
 

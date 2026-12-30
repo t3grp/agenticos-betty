@@ -13,7 +13,7 @@ const VOLUNTARY = "Voluntary attrition";
 
 // i18n-exempt: synthetic data labels, never production copy.
 export const PLANNING_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]> = {
-  atpKpis: [
+  atpKpisV2: [
     { label: ENDING_FTE, metric: ENDING_FTE, period: "FY27", count: 1200, unit: "count" },
     { label: ENDING_FTE, metric: ENDING_FTE, period: "FY26", count: 1100, unit: "count" },
     { label: "Total Joiners", metric: "Total Joiners", period: "FY27", count: 240, unit: "count" },
@@ -61,7 +61,7 @@ export const PLANNING_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]>
       unit: "ratio",
     },
   ],
-  levers: [
+  leversV2: [
     { label: "Build", value: 40, unit: "percent" },
     { label: "Buy", value: 30, unit: "percent" },
     { label: "Borrow", value: 15, unit: "percent" },
@@ -143,6 +143,28 @@ export function planningFixtureRows(country = "SG"): BettyRow[] {
     ),
   ];
 }
+
+/** Synthetic withdrawn plan plus a retained legacy share that must be ignored before parsing. */
+export function withheldPlanningFixtureRows(country = "SG"): BettyRow[] {
+  const rows = planningFixtureRows(country);
+  return [
+    ...rows.map((row) => {
+      if (row.slice_key !== "atpKpisV2") return row;
+      const payload = JSON.parse(String(row.payload));
+      // i18n-exempt: Synthetic ATP metric key.
+      return payload.metric === "Total Joiners"
+        ? { ...row, payload: JSON.stringify({ ...payload, count: 37 }) }
+        : row;
+    }),
+    {
+      ...rows.find((row) => row.slice_key === "leversV2")!,
+      slice_key: "levers",
+      row_key: "legacy-share",
+      payload: "not-json",
+    },
+  ];
+}
+
 export function planningFixtureData(country = "SG"): PlanningData {
   return {
     ...buildPlanningData(planningFixtureRows(country), country),

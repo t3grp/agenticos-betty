@@ -299,7 +299,12 @@ async def test_an_unresolvable_project_half_degrades_to_assignee_only(monkeypatc
 
 async def test_a_projects_table_without_a_members_column_degrades_to_assignee_only(monkeypatch):
     projects = SimpleNamespace(
-        id=PROJECTS_TABLE, archived_at=None, schema_version=1, row_policy=None, owner_user_id=None
+        id=PROJECTS_TABLE,
+        name="Projects",
+        archived_at=None,
+        schema_version=1,
+        row_policy=None,
+        owner_user_id=None,
     )
     monkeypatch.setattr(virtual_table_repo, "get_table", AsyncMock(return_value=projects))
     monkeypatch.setattr(
@@ -312,7 +317,12 @@ async def test_a_projects_table_without_a_members_column_degrades_to_assignee_on
 
 async def test_the_project_lookup_reads_the_members_column_and_nothing_else(monkeypatch):
     projects = SimpleNamespace(
-        id=PROJECTS_TABLE, archived_at=None, schema_version=1, row_policy=None, owner_user_id=None
+        id=PROJECTS_TABLE,
+        name="Projects",
+        archived_at=None,
+        schema_version=1,
+        row_policy=None,
+        owner_user_id=None,
     )
     monkeypatch.setattr(virtual_table_repo, "get_table", AsyncMock(return_value=projects))
     monkeypatch.setattr(
@@ -353,6 +363,7 @@ async def test_a_bounded_project_lookup_refreshes_the_timeout_and_stops_on_expir
         events.append(("table", None))
         return SimpleNamespace(
             id=PROJECTS_TABLE,
+            name="Projects",
             archived_at=None,
             schema_version=1,
             row_policy=None,
@@ -409,6 +420,7 @@ async def test_the_project_lookup_honours_the_projects_table_own_policy(monkeypa
     )
     projects = SimpleNamespace(
         id=PROJECTS_TABLE,
+        name="Projects",
         archived_at=None,
         schema_version=1,
         row_policy=own_policy.model_dump(mode="json"),
@@ -1079,6 +1091,7 @@ async def test_a_delete_of_a_visible_row_deletes_it(ops, monkeypatch):
 async def test_a_link_to_an_invisible_row_fails_like_a_missing_one(ops, monkeypatch):
     service, ctx, table = ops
     target = SimpleNamespace(
+        name="Linked",
         id=LINK_TARGET,
         organization_id=ORG,
         owner_user_id=OTHER,
@@ -1371,7 +1384,12 @@ def test_archiving_or_retyping_a_driving_column_is_refused():
 
 async def test_visible_project_ids_with_no_subject_sees_no_projects(monkeypatch):
     projects = SimpleNamespace(
-        id=PROJECTS_TABLE, archived_at=None, schema_version=1, row_policy=None, owner_user_id=None
+        id=PROJECTS_TABLE,
+        name="Projects",
+        archived_at=None,
+        schema_version=1,
+        row_policy=None,
+        owner_user_id=None,
     )
     monkeypatch.setattr(virtual_table_repo, "get_table", AsyncMock(return_value=projects))
     monkeypatch.setattr(
@@ -1386,6 +1404,7 @@ async def test_a_projects_table_whose_own_policy_is_broken_degrades_to_assignee_
     broken_own = RowPolicy(rule="assignee", view_column_id=TEXT_COL.id, edit_column_id=TEXT_COL.id)
     projects = SimpleNamespace(
         id=PROJECTS_TABLE,
+        name="Projects",
         archived_at=None,
         schema_version=1,
         row_policy=broken_own.model_dump(mode="json"),

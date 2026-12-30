@@ -944,6 +944,7 @@ tables:
   # DDSS is country-scoped only in the source (normalizeCountryFilter never returns empty), so these rows have no 'ALL'
   # scope. Source: betty-next/lib/betty/queries/ddss-demand.ts, ddss-cluster-supply-gap.ts, dashboard-queries.ts (fetchQuality),
   # lib/betty/repositories/governance.ts (fetchWorldRequirements). Panel mapping: scripts/betty_apps/batch2_contract_README.md.
+  # Fail closed across all five siblings until a joint cross-output suppression rule is proven safe.
   - name: agg_ddss_demand_country
     key: [country_code]
     query: |
@@ -977,7 +978,7 @@ tables:
         left join overall o using (country_code)
         left join mu m using (country_code)
         left join proactive p using (country_code)
-       where c.country_code is not null
+       where c.country_code is not null and false
   - name: agg_ddss_demand_status
     key: [country_code, role_status, fulfillment_channel, priority, demand_type, cluster]
     query: |
@@ -992,7 +993,7 @@ tables:
              count(*) filter (where dr.is_priority_account)::int as priority_account_count,
              coalesce(sum(coalesce(dr.aging_days, 0)), 0)::float as aging_days_sum
         from betty_workforce.demand_roles dr
-       where dr.country_code is not null
+       where dr.country_code is not null and false
        group by 1, 2, 3, 4, 5, 6
   - name: agg_ddss_supply_stage
     key: [country_code, stage]
@@ -1002,7 +1003,7 @@ tables:
              coalesce(sum(sp.candidate_count), 0)::int as candidate_count
         from betty_workforce.supply_pipeline sp
         join betty_workforce.demand_roles dr using (role_id)
-       where dr.country_code is not null
+       where dr.country_code is not null and false
        group by 1, 2
   - name: agg_ddss_cluster_gap
     key: [country_code, skill_cluster]
@@ -1016,7 +1017,7 @@ tables:
                   where sp.role_id = dr.role_id and sp.candidate_count > 0
                ))::int as with_pipeline
         from betty_workforce.demand_roles dr
-       where dr.country_code is not null and dr.role_status in ('GAP', 'Proposed', 'Confirming')
+       where dr.country_code is not null and dr.role_status in ('GAP', 'Proposed', 'Confirming') and false
        group by 1, 2
   - name: agg_ddss_skill_heatmap
     key: [country_code, skill_category_group]
@@ -1034,6 +1035,7 @@ tables:
              round((open_roles::numeric / greatest(max(open_roles) over (partition by country_code), 1)) * 100)::int as demand_index,
              greatest(0, round((1 - gap_roles::numeric / greatest(open_roles, 1)) * 100))::int as supply_readiness
         from base
+       where false
   - name: agg_world_tomorrow_requirements
     key: [country_scope, skill_requirement_id]
     query: |
@@ -2225,6 +2227,7 @@ tables:
          and case when octet_length(row_to_json(p)::text) > 1000000
                   then cast('record exceeds 1 MB: ' || octet_length(row_to_json(p)::text)::text as int)
                   else 1 end = 1
+  # Planning priorities and AVN family counts can expose an unmapped-family complement; withhold both SG outputs together.
   - name: agg_sg_planning
     key: [view_id, slice_key]
     query: |
@@ -2305,6 +2308,7 @@ tables:
                                 when max(record_bytes) > 1000000
                                  then cast('over 1000000 record bytes: ' || max(record_bytes)::text as int)
                                 else 1 end from sized) = 1
+               and false
              order by view_id, slice_key
   - name: agg_sg_market
     key: [view_id, slice_key]
@@ -4012,16 +4016,19 @@ tables:
        from latest_atp l join betty_workforce.atp_hc_fact f using(source_file_id)
        join countries c on c.country_code=l.country_code and f.country in(c.country_code,c.country_name)
       ), refs as (
-       select distinct on(r.country_code,r.dataset_key) r.country_code,r.dataset_key,r.payload
+       select distinct on(r.country_code,r.dataset_key) r.country_code,r.dataset_key,r.payload,
+       count(*) over(partition by r.country_code,r.dataset_key,r.version) as version_rows
        from betty_workforce.reference_datasets r
        where r.country_code in(select country_code from countries) and r.is_active and r.sector='all' and r.dataset_key in('m5.levers','m7.themes')
        order by r.country_code,r.dataset_key,r.version desc
       ), atp_cells as (
        select f.country_code,case when f.org_unit_3='Total' then 'atpKpis' else 'partnerFte' end as slice_key,
        case when f.org_unit_3='Total' then f.metric_name else f.org_unit_3 end as label,
-       f.metric_name as metric,p.period,sum(p.n)::numeric as n
+       f.metric_name as metric,p.period,
+       case when bool_or(f.org_unit_3='Total') and count(*)<>1 then null else sum(p.n)::numeric end as n
        from facts f cross join lateral(values('FY25',f.fy25),('FY26',f.fy26),('FY27',f.fy27)) p(period,n)
-       where (f.org_unit_3='Total' and f.management_level is null and f.metric_name in('Beginning FTE','Ending FTE','Total Joiners','Total Attrition','Voluntary Attrition'))
+       -- Omit unused beginning FTE: paired with ending and exits it can reveal joiners.
+       where (f.org_unit_3='Total' and f.management_level is null and f.metric_name in('Ending FTE','Total Joiners','Total Attrition','Voluntary Attrition'))
        or (f.org_unit_3 is not null and f.org_unit_3<>'Total' and f.metric_name='Ending FTE' and f.management_level='Total')
        group by 1,2,3,4,5
       ), attr_scoped as (
@@ -4104,13 +4111,8 @@ tables:
        from bounded
       ), redacted as (
        select *, n is null or coalesce((n>=0 and n<5) or (small_pool and n=secondary),false) as hidden from privacy
-      ), payloads as (
-       select country_code,slice_key,jsonb_build_object('label',label,'metric',metric,'period',period,'group_key',group_key,
-       'section',case when slice_key='pipelineThemes' then group_key::jsonb->>0 end,
-       'section_order',case when slice_key='themeMap' then (select min(t.section_order) from themes t where t.country_code=d.country_code and t.category=d.label) end,
-       'title',case when slice_key='themeMap' then (select min(t.title) from themes t where t.country_code=d.country_code and t.category=d.label) end,
-       'count',case when not hidden then n end,'value',case when not hidden then value end,'unit',unit,'_pooled',pooled,
-       '_withheld_fields',case when hidden then jsonb_build_array('count','value') else '[]'::jsonb end) as payload,hidden as withheld
+      ), releasable as (
+       select d.*
        from redacted d
        where (slice_key<>'pipelineThemes' or exists(select 1 from redacted sections where sections.country_code=d.country_code and sections.slice_key='themeMap' and sections.label=d.group_key::jsonb->>0 and not sections.hidden and sections.n>=5))
        and not (slice_key='atpKpis' and exists(
@@ -4120,15 +4122,47 @@ tables:
        and not ((slice_key='atpKpis' and metric in('Total Attrition','Voluntary Attrition') or slice_key='atpRates') and exists(
         select 1 from atp_cells a join atp_cells b using(country_code,period)
         where a.country_code=d.country_code and a.period=d.period and a.slice_key='atpKpis' and b.slice_key='atpKpis'
-        and a.metric='Total Attrition' and b.metric='Voluntary Attrition' and abs(a.n-b.n)>0 and abs(a.n-b.n)<5))
+        and a.metric='Total Attrition' and b.metric='Voluntary Attrition' and (a.n-b.n<5 or b.n<5 or a.n is null or b.n is null)))
+      ), lever_shares as (
+       select r.country_code,l.key,
+       case when jsonb_typeof(l.value->'share')='number' then (l.value->>'share')::numeric end as share
+       from refs r cross join lateral jsonb_each(
+        case when jsonb_typeof(r.payload->'levers')='object' then r.payload->'levers' else '{}'::jsonb end
+       ) l where r.dataset_key='m5.levers' and r.version_rows=1
+      ), safe_plans as (
+       -- Release the whole FY27 set or none. Even rounding down must leave five
+       -- per lever, so every complement is safe. The slider starts at this plan.
+       select j.country_code
+       from releasable j join releasable e using(country_code,period,slice_key)
+       join lever_shares l on l.country_code=j.country_code
+       where j.slice_key='atpKpis' and j.period='FY27' and j.metric='Total Joiners' and e.metric='Ending FTE'
+       and not j.hidden and not e.hidden and j.n=trunc(j.n) and e.n=trunc(e.n)
+       -- Keep products with percentage shares within JS safe integer precision.
+       and j.n>=25 and e.n-j.n>=5 and e.n<=90071992547409
+       group by j.country_code,j.n
+       having count(*)=5 and count(l.share)=5 and sum(l.share)=100
+       and bool_and(l.key in('build','buy','borrow','rent','bot') and l.share=trunc(l.share) and l.share*j.n>=500)
+      ), payloads as (
+       select country_code,case when slice_key='atpKpis' then 'atpKpisV2' else slice_key end as slice_key,jsonb_build_object('label',label,'metric',metric,'period',period,'group_key',group_key,
+       'section',case when slice_key='pipelineThemes' then group_key::jsonb->>0 end,
+       'section_order',case when slice_key='themeMap' then (select min(t.section_order) from themes t where t.country_code=d.country_code and t.category=d.label) end,
+       'title',case when slice_key='themeMap' then (select min(t.title) from themes t where t.country_code=d.country_code and t.category=d.label) end,
+       'count',case when not hidden then n end,'value',case when not hidden then value end,'unit',unit,'_pooled',pooled,
+       '_withheld_fields',case when hidden then jsonb_build_array('count','value') else '[]'::jsonb end) as payload,hidden as withheld
+       from releasable d
+       where (metric<>'Total Joiners' or (period='FY27' and country_code in(select country_code from safe_plans)))
+       and not (slice_key in('atpKpis','partnerFte') and metric='Ending FTE' and period in('FY25','FY26')
+        and country_code not in(select country_code from safe_plans))
+       and not (slice_key='atpRates' and country_code not in(select country_code from safe_plans))
        union all
-       select r.country_code,'levers',jsonb_build_object('label',initcap(l.key),'metric','Lever share','count',null,'value',(l.value->>'share')::numeric,'unit','percent','_withheld_fields','[]'::jsonb),false
-       from refs r cross join lateral jsonb_each(r.payload->'levers') l
-       where r.dataset_key='m5.levers' and l.key in('build','buy','borrow','rent','bot')
+       -- Keyed imports retain old records. Never reuse the legacy levers slice.
+       select country_code,'leversV2',jsonb_build_object('label',initcap(key),'metric','Lever share','count',null,
+       'value',share,'unit','percent','_withheld_fields','[]'::jsonb),false
+       from lever_shares join safe_plans using(country_code)
       ), packed as materialized (
        select country_code,'all'::text as sector_scope,slice_key,md5(payload::text) as row_key,payload,withheld,transaction_timestamp()::text as snapshot_at,false as scope_marker from payloads
        union all
-       select country_code,'all','__scope__','__scope__','{}'::jsonb,false,transaction_timestamp()::text,true from countries
+       select country_code,'all','__scope__','__scope__',jsonb_build_object('planning',2),false,transaction_timestamp()::text,true from countries
       ), sized as materialized (
        select *,octet_length(jsonb_build_object('country_code',country_code,'sector_scope',sector_scope,'slice_key',slice_key,'row_key',row_key,'payload',payload::text,'withheld',withheld,'snapshot_at',snapshot_at,'scope_marker',scope_marker)::text)+1000 as record_bytes from packed
       )
@@ -4561,6 +4595,7 @@ tables:
        where (select case when max(record_bytes) >= 90000 then cast('agg_sg_account_vision_native record exceeds safe size: ' || max(record_bytes)::text as int)
                           when count(*) > 1000 then cast('agg_sg_account_vision_native exceeds paging bound: ' || count(*)::text as int)
                           else 1 end from sized) = 1
+         and false
        order by slice_key, row_key
 
 excluded:

@@ -496,6 +496,7 @@ class FillOperations(Operations):
         self, ctx: AuthContext, table_id: UUID, column_id: UUID, perm: Perm
     ) -> tuple[VirtualTable, ColumnDef, ColumnFill]:
         table = await self._load_table(ctx, table_id, perm)
+        self._deny_planning_history(table)
         column = next((item for item in await self._columns(table) if item.id == column_id), None)
         if column is None or column.archived or column.fill is None:
             raise NotFoundError(
@@ -602,6 +603,7 @@ class FillOperations(Operations):
             NotFoundError: No such table for this caller, or no fill of the column runs.
         """
         table = await self._load_table(ctx, table_id, Perm.TABLES_EDIT)
+        self._deny_planning_history(table)
         latest = await fill_repo.latest(
             self.db, organization_id=ctx.organization_id, table_id=table.id, column_id=column_id
         )
@@ -717,6 +719,7 @@ class FillOperations(Operations):
     async def fill_status(self, ctx: AuthContext, table_id: UUID, column_id: UUID) -> FillStatus:
         """The column's latest fill, running or finished, for anyone who may read the table."""
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        self._deny_planning_history(table)
         fill = await fill_repo.latest(
             self.db, organization_id=ctx.organization_id, table_id=table.id, column_id=column_id
         )

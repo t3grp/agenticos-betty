@@ -27,12 +27,12 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, false, or_
+from sqlalchemy import ColumnElement, and_, false, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import AuthContext, OrgRoleName
 from app.db.models.virtual_table import VirtualTable
-from app.repositories import resource_grant_repo, virtual_table_repo
+from app.repositories import betty_planning, resource_grant_repo, virtual_table_repo
 from app.repositories.virtual_table import FilterClause, SqlKind, policy_expression
 from app.schemas.virtual_table import ColumnDef, RowPolicy, RowPolicyUpdate
 from app.services.virtual_tables.deadline import ReadDeadline, arm_if_set
@@ -155,7 +155,11 @@ async def visible_project_ids(
     projects = await virtual_table_repo.get_table(
         db, policy.view_projects_table_id, organization_id=ctx.organization_id
     )
-    if projects is None or projects.archived_at is not None:
+    if (
+        projects is None
+        or projects.archived_at is not None
+        or projects.name == betty_planning.TABLE_NAME
+    ):
         logger.warning(
             "Row policy on table %s names a projects table that cannot be read; "
             "viewing degrades to assignee-only",
@@ -306,10 +310,28 @@ async def may_view_row(
     project_ids: list[UUID] | None = None,
     record_id: UUID | None = None,
 ) -> bool:
-    """Whether `ctx` may see one row's values: the view predicate, in Python."""
+    """Stored planning cells must still be published, even for a table owner."""
+    if table.name == betty_planning.TABLE_NAME and (
+        record_id is None
+        or not await betty_planning.is_current(
+            db, table=table, columns=columns, record_id=record_id, values=values
+        )
+    ):
+        return False
     return await _may(
         db, ctx, table, columns, values, kind="view", project_ids=project_ids, record_id=record_id
     )
+
+
+async def may_create_row(
+    db: AsyncSession,
+    ctx: AuthContext,
+    table: VirtualTable,
+    columns: list[ColumnDef],
+    values: Mapping[str, object],
+) -> bool:
+    """Check proposed values before they have an id. This never returns stored cells."""
+    return await _may(db, ctx, table, columns, values, kind="view")
 
 
 async def may_edit_row(
@@ -324,6 +346,22 @@ async def may_edit_row(
 
 
 async def view_expression(
+    db: AsyncSession,
+    ctx: AuthContext,
+    table: VirtualTable,
+    columns: list[ColumnDef],
+    *,
+    deadline: ReadDeadline | None = None,
+) -> ColumnElement[bool] | None:
+    """Intersect caller visibility with publication, including on policy bypass."""
+    access = await _access_expression(db, ctx, table, columns, deadline=deadline)
+    if table.name != betty_planning.TABLE_NAME:
+        return access
+    current = betty_planning.current_rows(table, columns)
+    return current if access is None else and_(access, current)
+
+
+async def _access_expression(
     db: AsyncSession,
     ctx: AuthContext,
     table: VirtualTable,

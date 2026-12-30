@@ -70,6 +70,8 @@ from app.schemas.agent import RunRequestRead
 from app.schemas.presence import TableViewerList
 from app.schemas.table_record_access import RecordAccessRead, RecordGrantUpdate
 from app.schemas.virtual_table import (
+    BettyDdssSnapshotCreate,
+    BettyDdssSnapshotResult,
     MAX_PAGE_SEARCH,
     CellAccept,
     ErrorEnvelope,
@@ -747,6 +749,21 @@ async def create_records(
     if replayed:
         response.headers["Idempotent-Replayed"] = "true"
     return result
+
+
+@router.post(
+    "/imports/betty-ddss-joint-snapshot",
+    response_model=BettyDdssSnapshotResult,
+    responses=_STORING_REFUSALS,
+    dependencies=[Depends(limit_table_write)],
+)
+async def reconcile_betty_ddss_snapshot(
+    data: BettyDdssSnapshotCreate,
+    service: VirtualTableSvc,
+    ctx: Auth,
+) -> Any:
+    """Atomically reconcile the seven approved Betty DDSS aggregate tables."""
+    return await service.reconcile_betty_ddss_snapshot(ctx, data)
 
 
 @router.post(
