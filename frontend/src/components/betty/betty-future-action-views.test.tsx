@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyAction } from "@/lib/betty/future-action";
 import { BettyIntoTheFuture } from "./betty-into-the-future";
@@ -9,6 +10,11 @@ const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-future-action", () => ({ useBettyFutureAction: hook }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("@/lib/locale-navigation", () => ({
+  Link: ({ href, children }: { href: string; children: ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
 beforeEach(() => {
   state.scope = "country=SG&sector=all";
   hook.mockReturnValue({ isPending: false, isError: false, data: emptyAction() });
@@ -18,6 +24,10 @@ describe("dedicated future and action views", () => {
     const user = userEvent.setup();
     render(<BettyIntoTheFuture />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("titles.into-the-future");
+    expect(screen.getByRole("link", { name: "open" })).toHaveAttribute(
+      "href",
+      "/betty/foresight-demo",
+    );
     expect(screen.getByRole("tablist", { name: "tabsLabel.into-the-future" })).toBeInTheDocument();
     for (const [tab, panel] of [
       ["country", "marketMatrix"],

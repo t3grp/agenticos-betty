@@ -3,6 +3,7 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
+import { Link } from "@/lib/locale-navigation";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -129,6 +130,7 @@ export function BettyIntoTheFuture() {
     );
   return (
     <section className="grid min-w-0 gap-4">
+      <ForesightDemoEntry />
       <header>
         <h1 className="text-2xl font-semibold">{t(`titles.${MODULE}`)}</h1>
         <p className="mt-2 max-w-2xl text-sm text-[var(--betty-text-muted)]">
@@ -145,6 +147,33 @@ export function BettyIntoTheFuture() {
         {FUTURE_ACTION_PANELS[MODULE].filter((panel) => panel.tab === active).map((panel) => (
           <SkillsPanel key={panel.id} panel={panel} lens={lens} onLensChange={setLens} />
         ))}
+      </div>
+    </section>
+  );
+}
+
+function ForesightDemoEntry() {
+  const t = useTranslations("betty.foresightDemo");
+  return (
+    <section
+      aria-labelledby="foresight-demo-entry-title"
+      className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h3 id="foresight-demo-entry-title" className="font-semibold">
+            {t("title")}
+          </h3>
+          <p className="mt-1 max-w-3xl text-sm text-[var(--betty-text-muted)]">
+            {t("description")}
+          </p>
+        </div>
+        <Link
+          href="/betty/foresight-demo"
+          className="inline-flex min-h-9 items-center rounded-lg border border-[var(--betty-border)] px-4 text-sm font-medium"
+        >
+          {t("open")}
+        </Link>
       </div>
     </section>
   );
