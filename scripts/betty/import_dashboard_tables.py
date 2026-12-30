@@ -412,7 +412,7 @@ def snapshot_scheduled_table(
                 encoded = (
                     json.dumps([ident, cells], separators=(",", ":"), ensure_ascii=False) + "\n"
                 ).encode()
-            except TypeError, ValueError:
+            except (TypeError, ValueError):
                 raise SnapshotValidationError("source row cannot be snapshotted") from None
             if snapshot_bytes_used + written + len(encoded) > max_snapshot_bytes:
                 raise SnapshotValidationError(
