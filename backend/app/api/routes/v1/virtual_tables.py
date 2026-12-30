@@ -761,7 +761,7 @@ async def reconcile_betty_ddss_snapshot(
     data: BettyDdssSnapshotCreate,
     service: VirtualTableSvc,
     ctx: Auth,
-) -> BettyDdssSnapshotResult:
+) -> Any:
     """Atomically reconcile the seven approved Betty DDSS aggregate tables."""
     return await service.reconcile_betty_ddss_snapshot(ctx, data)
 
