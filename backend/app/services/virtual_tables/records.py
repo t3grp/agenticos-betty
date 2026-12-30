@@ -54,11 +54,11 @@ from app.repositories import virtual_table_trigger as trigger_repo
 from app.repositories.virtual_table import FilterClause, RecordCells, SearchClause, SortClause
 from app.schemas.virtual_table import (
     BETTY_DDSS_SNAPSHOT_TABLES,
+    MAX_COUNT,
+    RECORD_METADATA_FIELDS,
     BettyDdssSnapshotCreate,
     BettyDdssSnapshotResult,
     BettyDdssSnapshotTableResult,
-    MAX_COUNT,
-    RECORD_METADATA_FIELDS,
     CellValue,
     ColumnDef,
     ExternalId,
@@ -1164,9 +1164,10 @@ class RecordOperations(Operations):
             parse_policy(table.row_policy)
             columns = await self._columns(table)
             expected_columns = {str(column.id) for column in columns}
-            if any(column.archived for column in columns) or {
-                str(column_id) for column_id in snapshot.columns
-            } != expected_columns:
+            if (
+                any(column.archived for column in columns)
+                or {str(column_id) for column_id in snapshot.columns} != expected_columns
+            ):
                 raise BadRequestError(message="Betty DDSS table schema changed during import")
             if any(set(record.values) != expected_columns for record in snapshot.records):
                 raise BadRequestError(message="Betty DDSS snapshot row is incomplete")

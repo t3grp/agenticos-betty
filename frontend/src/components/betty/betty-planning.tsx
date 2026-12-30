@@ -112,9 +112,7 @@ export function BettyPlanning({
   if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
   const currentMix = mix ?? releasedMix(query.data);
   const targetJoiners = plan ? planningJoiners(query.data) : null;
-  const ceiling = plan
-    ? Math.min(Math.round(plan.joiners * 1.25), plan.ending - 5)
-    : 1;
+  const ceiling = plan ? Math.min(Math.round(plan.joiners * 1.25), plan.ending - 5) : 1;
   const currentJoiners = joiners ?? targetJoiners;
   const rate = query.data.slices.atpRates?.find((row) => row.values.period === "FY27");
   const rateValue = rate ? marketNumber(rate, "value") : null;

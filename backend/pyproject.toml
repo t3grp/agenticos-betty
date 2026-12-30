@@ -441,7 +441,8 @@ line-length = 100
 # installed - CI's first job, and the dependency-graph submission - so they keep
 # to syntax that interpreter parses.
 # The native account probe likewise runs in the workbench's Python 3.12.
-per-file-target-version = { "../deploy/updater/*.py" = "py312", "../scripts/ci_changed_scope.py" = "py312", "../scripts/dependency_snapshot.py" = "py312", "app/services/coding_account_usage/_native_probe.py" = "py312", "../scripts/app_store_submit.py" = "py312" }
+# The dashboard importer follows the systemd wrapper's /usr/bin/python3.
+per-file-target-version = { "../deploy/updater/*.py" = "py312", "../scripts/ci_changed_scope.py" = "py312", "../scripts/dependency_snapshot.py" = "py312", "app/services/coding_account_usage/_native_probe.py" = "py312", "../scripts/app_store_submit.py" = "py312", "../scripts/betty/import_dashboard_tables.py" = "py312" }
 
 [tool.ruff.lint]
 # Dotless i is a distinct Turkish letter used in localized messages.

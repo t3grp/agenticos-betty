@@ -54,8 +54,7 @@ export function buildPlanningData(rows: BettyRow[], country: string): PlanningDa
   if (leversV2) data.slices.levers = leversV2;
   if (!planningAllocation(data)) {
     delete data.slices.levers;
-    if (atpKpisV2)
-      data.slices.atpKpis = atpKpisV2.filter((row) => row.values.metric !== JOINERS);
+    if (atpKpisV2) data.slices.atpKpis = atpKpisV2.filter((row) => row.values.metric !== JOINERS);
   }
   return { ...data, skills: emptyReadiness(), demand: emptyMarket() };
 }

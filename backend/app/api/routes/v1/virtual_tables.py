@@ -70,9 +70,9 @@ from app.schemas.agent import RunRequestRead
 from app.schemas.presence import TableViewerList
 from app.schemas.table_record_access import RecordAccessRead, RecordGrantUpdate
 from app.schemas.virtual_table import (
+    MAX_PAGE_SEARCH,
     BettyDdssSnapshotCreate,
     BettyDdssSnapshotResult,
-    MAX_PAGE_SEARCH,
     CellAccept,
     ErrorEnvelope,
     FillOutcome,
