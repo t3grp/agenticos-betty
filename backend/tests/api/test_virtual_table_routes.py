@@ -28,6 +28,9 @@ from app.schemas.agent import RunRequestRead
 from app.schemas.presence import TableViewer, TableViewerList
 from app.schemas.table_record_access import RecordAccessRead
 from app.schemas.virtual_table import (
+    BETTY_DDSS_SNAPSHOT_TABLES,
+    BettyDdssSnapshotResult,
+    BettyDdssSnapshotTableResult,
     ImportRead,
     PageSearch,
     RecordBatchResult,
@@ -1696,3 +1699,48 @@ async def test_a_record_file_whose_bytes_are_gone_is_not_found(client, service, 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "NOT_FOUND"
     assert row.storage_path not in response.text
+
+
+async def test_the_betty_ddss_joint_snapshot_is_delegated_as_one_unit(client, service):
+    names = sorted(BETTY_DDSS_SNAPSHOT_TABLES)
+    service.reconcile_betty_ddss_snapshot = AsyncMock(
+        return_value=BettyDdssSnapshotResult(
+            tables=[
+                BettyDdssSnapshotTableResult(
+                    name=name, created=1, updated=2, unchanged=3, deleted=4
+                )
+                for name in names
+            ]
+        )
+    )
+    payload = {
+        "tables": [
+            {
+                "name": name,
+                "table_id": str(uuid.uuid4()),
+                "columns": [str(uuid.uuid4())],
+                "records": [],
+            }
+            for name in names
+        ]
+    }
+    async with client() as http:
+        response = await http.post(_url("/imports/betty-ddss-joint-snapshot"), json=payload)
+        partial = await http.post(
+            _url("/imports/betty-ddss-joint-snapshot"),
+            json={"tables": payload["tables"][:-1]},
+        )
+
+    assert response.status_code == 200
+    assert [table["name"] for table in response.json()["tables"]] == names
+    assert response.json()["tables"][0] == {
+        "name": names[0],
+        "created": 1,
+        "updated": 2,
+        "unchanged": 3,
+        "deleted": 4,
+    }
+    assert partial.status_code == 422
+    service.reconcile_betty_ddss_snapshot.assert_awaited_once()
+    data = service.reconcile_betty_ddss_snapshot.await_args.args[1]
+    assert [table.name for table in data.tables] == names

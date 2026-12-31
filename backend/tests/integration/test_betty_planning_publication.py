@@ -253,3 +253,90 @@ async def test_unfiltered_reads_exclude_legacy_and_withdrawn_plans(db: AsyncSess
         ),
     )
     assert preview.columns[0].unconvertible == 1
+
+
+async def test_planning_schema_batch_replay_and_unchanged_withdrawn_row_are_refused(
+    db: AsyncSession,
+) -> None:
+    owner = await make_user(db)
+    org = await make_org(db, owner=owner)
+    ctx = ctx_for(owner, org)
+    service = VirtualTableService(db)
+    table = await service.create_table(
+        ctx,
+        TableCreate(
+            name=_NAME,
+            visibility="org",
+            columns=[
+                column("country_code", "text"),
+                column("sector_scope", "text"),
+                column("slice_key", "text"),
+                column("row_key", "text"),
+                column("payload", "long_text"),
+                column("withheld", "boolean"),
+                column("snapshot_at", "text"),
+                column("scope_marker", "boolean"),
+            ],
+        ),
+    )
+
+    async def refresh(*rows: RecordCreate) -> None:
+        result = await service.create_records(
+            ctx, table.id, RecordBatchCreate(records=list(rows), update_existing=True)
+        )
+        assert not result.failed
+
+    await refresh(
+        _row(table, "published", _SCOPE, _SCOPE, {"planning": 2}),
+        _row(table, "published", "leversV2", "build", {"value": 40}),
+    )
+    lever = await service.get_record_by_external_id(ctx, table.id, "SG|all|leversV2|build")
+
+    # The import schema is fixed: a real schema change, not just a preview,
+    # is refused rather than rewriting every retained cell.
+    with pytest.raises(BadRequestError, match="planning import schema is fixed"):
+        await service.update_schema(
+            ctx,
+            table.id,
+            SchemaUpdate(
+                expected_version=table.schema_version,
+                columns=[
+                    column(
+                        item.label, "integer" if item.label == "payload" else item.type, id=item.id
+                    )
+                    for item in table.columns
+                ],
+            ),
+        )
+
+    # A keyed batch lands once; its replay must not answer with counts that
+    # describe retained planning rows.
+    batch = RecordBatchCreate(
+        records=[_row(table, "published", "themeMap", "theme", {"label": "safe"})],
+        update_existing=True,
+    )
+    result, replayed = await service.write_batch(
+        ctx, table.id, batch, operation_key="planning-batch"
+    )
+    assert result.created == 1 and not replayed
+    with pytest.raises(NotFoundError, match="Record not found"):
+        await service.write_batch(ctx, table.id, batch, operation_key="planning-batch")
+
+    # An update that changes nothing answers with the current row while it
+    # is published, and with not-found once the snapshot is withdrawn: the
+    # no-op path must not become a way to read a retained row back.
+    unchanged = await service.update_record(
+        ctx,
+        table.id,
+        lever.id,
+        RecordUpdate(expected_revision=lever.revision, values=dict(lever.values)),
+    )
+    assert unchanged.record.id == lever.id and unchanged.record.revision == lever.revision
+    await refresh(_row(table, "withdrawn", _SCOPE, _SCOPE, {}))
+    with pytest.raises(NotFoundError, match="Record not found"):
+        await service.update_record(
+            ctx,
+            table.id,
+            lever.id,
+            RecordUpdate(expected_revision=lever.revision, values=dict(lever.values)),
+        )
