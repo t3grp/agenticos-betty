@@ -73,15 +73,17 @@ describe("Market with the released slices only", () => {
 
   it("keeps a true zero distinct from a suppressed count and hides the sensitive date", () => {
     const source = marketFixtureRows("market").find((row) => row.slice_key === "sourceConfidence")!;
-    load([0, 3].map((count) => ({
-      ...source,
-      row_key: String(count),
-      payload: JSON.stringify({
-        source_name: count ? "Small site" : "Empty site",
-        posting_count: count,
-        last_posted: "2026-11-15",
-      }),
-    })));
+    load(
+      [0, 3].map((count) => ({
+        ...source,
+        row_key: String(count),
+        payload: JSON.stringify({
+          source_name: count ? "Small site" : "Empty site",
+          posting_count: count,
+          last_posted: "2026-11-15",
+        }),
+      })),
+    );
     open("market");
     const table = screen.getByRole("table", { name: "Job postings by source" });
     expect(table).toHaveTextContent("Empty site");
