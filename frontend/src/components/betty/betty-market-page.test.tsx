@@ -12,6 +12,9 @@ import { BettyPipeline } from "./betty-pipeline";
 const hook = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-market", () => ({ useBettyMarket: hook }));
+vi.mock("@/hooks/use-official-statistics", () => ({
+  useOfficialStatistics: () => ({ isPending: false, isError: false, data: { state: "empty" } }),
+}));
 vi.mock("@/lib/betty/people-disclosure", () => import("@/test-utils/people-disclosure-lifted"));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
 
@@ -35,7 +38,7 @@ describe("Market Signals page", () => {
     ["market", <BettyMarket key="market" moduleId="market" />],
     ["pipeline", <BettyPipeline key="pipeline" />],
     ["clients", <BettyClients key="clients" />],
-  ])("shows the same six tabs at /%s and opens on Overview", (moduleId, page) => {
+  ])("shows the same seven tabs at /%s and opens on Overview", (moduleId, page) => {
     open("", page);
     expect(hook).toHaveBeenCalledWith(moduleId, { country: "SG", sector: "all" });
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
@@ -43,6 +46,7 @@ describe("Market Signals page", () => {
       "Employer Reviews120",
       "Talent Flow & Sentiment",
       "Job Postings",
+      "Official Statistics",
       "Signal Quality",
       "All charts",
     ]);
@@ -213,7 +217,7 @@ describe("Market Signals page", () => {
   it("names the country without figures, even when other countries have reviews", () => {
     load(buildScopedMarketData(marketFixtureRows("market", "TH"), "SG", "market"));
     open("overview");
-    expect(screen.getByRole("status")).toHaveTextContent("Singapore data: Not available");
+    expect(screen.getAllByRole("status")[0]).toHaveTextContent("Singapore data: Not available");
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 

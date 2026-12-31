@@ -245,6 +245,18 @@ describe("native market aggregate adapter", () => {
       ["telecom", "hold"],
     ]);
   });
+  it("validates sources when a pooled source hides the overall confidence", () => {
+    const rows = [
+      sliceRow("sourceConfidence", "job-board", { posting_count: 100, source_confidence: 0.9 }),
+      sliceRow("sourceConfidence", "pooled", { posting_count: 6, _pooled: true }),
+      sliceRow("sectorPulse", "technology", { priority_sector: "Technology", posting_count: 240 }),
+    ];
+    const data = buildMarketData(rows, "SG");
+    expect(data.slices.signalConfidence).toBeUndefined();
+    expect(digestSummary(data.slices.intelligenceDigest!)).toEqual([
+      ["technology", "validateSources"],
+    ]);
+  });
   it("ranks sectors by count alone when no source confidence is imported", () => {
     const rows = [
       sliceRow("sectorPulse", "technology", { priority_sector: "Technology", posting_count: 240 }),

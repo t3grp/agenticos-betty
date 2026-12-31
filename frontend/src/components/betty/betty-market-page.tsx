@@ -11,9 +11,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { MarketData } from "@/lib/betty/market";
-import { marketNumber } from "@/lib/betty/market";
+import { hasWebsiteResults, marketNumber } from "@/lib/betty/market";
 import { MARKET_TABS, OVERVIEW_SLICES } from "@/lib/betty/market-panels";
 import { hasCountryEvidence } from "@/lib/betty/market-view";
+import { OFFICIAL_SOURCES } from "@/lib/betty/official-statistics";
 import { MarketEmpty } from "./betty-market-empty";
 import { MarketGallery } from "./betty-market-gallery";
 import { MarketOfficial } from "./betty-market-official";
@@ -56,14 +57,15 @@ export function MarketPage({
   tour?: string;
 }) {
   const { t, number, locale, country: name, withheld } = useMarketText();
-  if (!hasCountryEvidence(data) && !data.jobSources)
+  if (!hasCountryEvidence(data) && !hasWebsiteResults(data))
     return (
-      <div data-tour={tour}>
+      <div data-tour={tour} className="grid min-w-0 gap-4">
         <MarketEmpty title={t("noData", { country: name(country) })}>
           {t(withheld(...OVERVIEW_SLICES) ? "noDataWithheld" : "noDataDetail", {
             country: name(country),
           })}
         </MarketEmpty>
+        {Object.hasOwn(OFFICIAL_SOURCES, country) ? <MarketOfficial country={country} /> : null}
       </div>
     );
   const reviews = data.slices.glassdoorSegments?.find((row) => row.values.segment === "all");

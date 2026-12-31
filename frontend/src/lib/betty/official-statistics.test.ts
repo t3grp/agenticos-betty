@@ -74,6 +74,15 @@ describe("official figures", () => {
     expect(missing).toContain("residentUnemployment");
   });
 
+  it("keeps the latest figure when only an older period is not cleared", () => {
+    const { figures } = buildFigures(unemployment!, [
+      row(TOTAL, "20262Q", "2.1"),
+      row(TOTAL, "20261Q", "2.0", { evidence_eligible: false }),
+      row(TOTAL, "20254Q", "1.9"),
+    ]);
+    expect(figures).toMatchObject([{ value: 2.1, previous: null }]);
+  });
+
   it("drops a series with two values for one period", () => {
     const rows = [row(TOTAL, "20262Q", "2.1"), row(TOTAL, "20262Q", "3.1")];
     expect(buildFigures(unemployment!, rows).figures).toEqual([]);
@@ -93,6 +102,16 @@ describe("vacancies", () => {
     expect(result?.period).toBe("2025");
     expect(result?.industries).toHaveLength(12);
     expect(result?.industries[0]).toEqual({ name: "others", count: 711 });
+  });
+
+  it("ignores a bad sub-industry or older year but not a bad main industry", () => {
+    const bad = (industry: string, period: string) =>
+      row("job_vacancy", period, "-", { dimensions: JSON.stringify({ industry }) });
+    const year = industries("2025");
+    expect(
+      buildVacancies([...year, bad("retail trade", "2025"), bad("others", "2024")]),
+    ).not.toBeNull();
+    expect(buildVacancies([...year.slice(0, -1), bad("others", "2025")])).toBeNull();
   });
 
   it("shows nothing for an incomplete year", () => {
@@ -132,6 +151,10 @@ describe("the active import", () => {
     expect(await fetchOfficialStatistics("SG", exported + OFFICIAL_MAX_AGE)).toEqual({
       state: "stale",
     });
+    expect(await fetchOfficialStatistics("SG", exported - 60_000)).toMatchObject({
+      state: "ready",
+    });
+    expect(await fetchOfficialStatistics("SG", exported - 3_600_000)).toEqual({ state: "stale" });
     read.mockResolvedValue([pointer(), pointer()]);
     await expect(fetchOfficialStatistics("SG", NOW)).rejects.toThrow(BettyTableError);
     read.mockRejectedValue(new BettyTableError("missing"));

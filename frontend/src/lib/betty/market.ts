@@ -13,6 +13,10 @@ export type MarketData = {
   snapshot: string | null;
   jobSources?: JobSourceReport | "loading" | "unavailable";
 };
+/** Whether BEE supplied website results, as opposed to being off, loading or unavailable. */
+export function hasWebsiteResults({ jobSources }: MarketData): boolean {
+  return typeof jobSources === "object" && jobSources.state === "ready";
+}
 /** Countries with a live employer-review import. */
 export const REVIEW_COUNTRIES = ["SG", "TH", "ID"] as const;
 const payloadSchema = z.record(z.string(), z.unknown());
@@ -66,7 +70,11 @@ export function buildMarketData(rows: BettyRow[], country: string): MarketData {
       },
     ];
   if (data.slices.sectorPulse?.some((row) => Object.hasOwn(row.values, "posting_count")))
-    data.slices.intelligenceDigest = buildDigest(data.slices.sectorPulse, confidence);
+    // Sources whose confidence cannot be worked out are unproven, not trusted.
+    data.slices.intelligenceDigest = buildDigest(
+      data.slices.sectorPulse,
+      sources.length > 0 ? (confidence ?? 0) : null,
+    );
   return data;
 }
 

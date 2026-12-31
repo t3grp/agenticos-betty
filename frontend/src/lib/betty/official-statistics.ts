@@ -103,6 +103,8 @@ export const MAIN_INDUSTRIES: readonly string[] = [
 
 /** A complete import is served for up to 48 hours (Betty-BEE #40), then its figures are hidden. */
 export const OFFICIAL_MAX_AGE = 48 * 60 * 60 * 1000;
+/** A viewer's clock may run a little behind the exporter's. */
+const CLOCK_SKEW = 5 * 60 * 1000;
 const PAGE = 100;
 
 export type OfficialFigure = {
@@ -151,23 +153,25 @@ export function officialPeriod(value: unknown): { year: number; quarter: number 
   return match ? { year: Number(match[1]), quarter: match[2] ? Number(match[2]) : null } : null;
 }
 
-type Point = { period: string; order: number; value: number; industry: string | null };
+type Point = {
+  period: string;
+  order: number;
+  /** Null when the figure is not cleared for use or cannot be read. */
+  value: number | null;
+  industry: string | null;
+};
 
 function point(row: BettyRow): Point | null {
   const period = officialPeriod(row.period);
+  if (!period) return null;
   const raw = typeof row.value === "string" ? row.value.trim() : "";
-  const value = Number(raw);
-  if (
-    !period ||
-    !/^-?\d+(\.\d+)?$/.test(raw) ||
-    !Number.isFinite(value) ||
-    row.evidence_eligible !== true ||
-    row.lineage_complete !== true ||
-    row.withholding_reason ||
-    row.legal_status !== "approved" ||
-    row.source_permission !== "permitted"
-  )
-    return null;
+  const cleared =
+    /^-?\d+(\.\d+)?$/.test(raw) &&
+    row.evidence_eligible === true &&
+    row.lineage_complete === true &&
+    !row.withholding_reason &&
+    row.legal_status === "approved" &&
+    row.source_permission === "permitted";
   let industry: string | null = null;
   try {
     const parsed = dimensionSchema.safeParse(JSON.parse(String(row.dimensions ?? "null")));
@@ -178,18 +182,17 @@ function point(row: BettyRow): Point | null {
   return {
     period: String(row.period).trim(),
     order: period.year * 10 + (period.quarter ?? 0),
-    value,
+    value: cleared ? Number(raw) : null,
     industry,
   };
 }
 
-/** Newest first. Two different values for one period make the series unusable. */
-function ordered(points: Point[]): Point[] {
+/** One point per period, newest first. A period reported with two values has none to show. */
+function byPeriod(points: readonly Point[]): Point[] {
   const seen = new Map<number, Point>();
   for (const item of points) {
     const known = seen.get(item.order);
-    if (known && known.value !== item.value) return [];
-    seen.set(item.order, item);
+    seen.set(item.order, known && known.value !== item.value ? { ...item, value: null } : item);
   }
   return [...seen.values()].sort((a, b) => b.order - a.order);
 }
@@ -201,14 +204,13 @@ export function buildFigures(
   const figures: OfficialFigure[] = [];
   const missing: string[] = [];
   for (const series of source.series) {
-    const matching = rows.filter((row) => row.indicator === series.indicator);
-    const points = matching.map(point);
-    // The newest period may be the withheld one, so an older figure must not stand in for it.
-    const usable: Point[] = points.includes(null)
-      ? []
-      : ordered(points.filter((item) => item !== null));
-    const [latest, previous] = usable;
-    if (!latest) {
+    const points = rows.filter((row) => row.indicator === series.indicator).map(point);
+    // A period that cannot be read might be the newest, so nothing can be called the latest.
+    const [latest, previous] = points.includes(null)
+      ? byPeriod([])
+      : byPeriod(points.filter((item) => item !== null));
+    // An older figure never stands in for a newest one that is not cleared.
+    if (!latest || latest.value === null) {
       missing.push(series.key);
       continue;
     }
@@ -219,7 +221,10 @@ export function buildFigures(
       url: source.url,
       value: latest.value,
       period: latest.period,
-      previous: previous ? { value: previous.value, period: previous.period } : null,
+      previous:
+        previous && previous.value !== null
+          ? { value: previous.value, period: previous.period }
+          : null,
     });
   }
   return { figures, missing };
@@ -227,28 +232,24 @@ export function buildFigures(
 
 /** The latest year only, and only when all twelve main industries are there once each. */
 export function buildVacancies(rows: readonly BettyRow[]): OfficialVacancies | null {
-  const points: Point[] = [];
-  for (const row of rows) {
-    const item = point(row);
-    if (!item || item.industry === null || !Number.isSafeInteger(item.value) || item.value < 0)
-      return null;
-    points.push(item);
+  const points = rows.map(point).filter((item) => item !== null);
+  if (points.length !== rows.length || points.length === 0) return null;
+  const latest = Math.max(...points.map((item) => item.order));
+  const industries: OfficialVacancies["industries"] = [];
+  for (const { order, industry, value } of points) {
+    if (order !== latest || industry === null || !MAIN_INDUSTRIES.includes(industry)) continue;
+    if (value === null || !Number.isSafeInteger(value) || value < 0) return null;
+    industries.push({ name: industry, count: value });
   }
-  const latest = points.reduce((top, item) => Math.max(top, item.order), 0);
-  const current = points.filter(
-    (item) => item.order === latest && MAIN_INDUSTRIES.includes(item.industry!),
-  );
   if (
-    current.length !== MAIN_INDUSTRIES.length ||
-    new Set(current.map((item) => item.industry)).size !== current.length
+    industries.length !== MAIN_INDUSTRIES.length ||
+    new Set(industries.map((item) => item.name)).size !== industries.length
   )
     return null;
   return {
-    period: current[0]!.period,
+    period: points.find((item) => item.order === latest)!.period,
     url: VACANCIES.url,
-    industries: current
-      .map((item) => ({ name: item.industry!, count: item.value }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    industries: industries.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
   };
 }
 
@@ -291,7 +292,11 @@ export async function fetchOfficialStatistics(
   if (pointers.length > 1 || active!.status !== "active" || !revision || revision === "none")
     // i18n-exempt: a diagnostic thrown to the caller, never rendered.
     throw new BettyTableError("The BEE import has no single active revision");
-  if (!Number.isFinite(exported) || exported > now || now - exported >= OFFICIAL_MAX_AGE)
+  if (
+    !Number.isFinite(exported) ||
+    exported > now + CLOCK_SKEW ||
+    now - exported >= OFFICIAL_MAX_AGE
+  )
     return { state: "stale" };
   const [vacancyRows, ...results] = await Promise.all([
     country === "SG" ? readSeries(revision, VACANCIES.binding, [VACANCIES.indicator]) : [],

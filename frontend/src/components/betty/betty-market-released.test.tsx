@@ -130,10 +130,25 @@ describe("Market with the released slices only", () => {
   it("explains a country with neither postings nor released figures", () => {
     load([]);
     open("market");
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "No job postings are loaded for Singapore",
-    );
-    expect(screen.getByRole("status")).toHaveTextContent("withheld");
+    const [reason, official] = screen.getAllByRole("status");
+    expect(reason).toHaveTextContent("No job postings are loaded for Singapore");
+    expect(reason).toHaveTextContent("withheld");
+    expect(official).toHaveTextContent("No official statistics have been imported yet");
+  });
+
+  it("keeps that explanation when BEE website reporting is off", () => {
+    hook.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        slices: {},
+        snapshot: null,
+        jobSources: { state: "off", exported_at: null, expires_at: null, websites: [] },
+      },
+    });
+    open("market");
+    expect(screen.getAllByRole("status")[0]).toHaveTextContent("withheld");
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 
   it("marks sector totals partial when small role groups were pooled", () => {
