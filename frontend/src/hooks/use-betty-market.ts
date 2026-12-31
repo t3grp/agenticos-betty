@@ -27,11 +27,14 @@ export function useBettyMarket(moduleId: MarketModule, scope: BettyScope) {
     staleTime: 0,
     retry: false,
     refetchOnMount: "always",
+    // A result withdrawn at the source leaves an open page within five minutes.
+    refetchInterval: 300_000,
+    refetchOnWindowFocus: "always",
   });
   if (!enabled || !snapshot.isSuccess) return snapshot;
   const jobSources = feed.isError
     ? ("unavailable" as const)
-    : feed.isFetching || !feed.data
+    : feed.isPending
       ? ("loading" as const)
       : feed.data;
   return { ...snapshot, data: { ...snapshot.data, jobSources } };

@@ -1,12 +1,16 @@
 """Synthetic BEE v2 responses. No network, database or tenant fixtures."""
 
+import asyncio
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
-from app.services.betty_job_sources import project
+from app.services import betty_job_sources as job_sources
+from app.services.betty_job_sources import WebsiteReport, project
 
 NOW = datetime(2026, 12, 31, tzinfo=UTC)
 
@@ -98,3 +102,48 @@ def test_new_label_skips_entire_month_without_reusing_prior_total() -> None:
 def test_invalid_bucket_invalidates_entire_response(cells: list[dict[str, object]]) -> None:
     with pytest.raises(ValueError):
         project(_export(_cell("2026-10"), *cells), "SG", NOW)
+
+
+@pytest.mark.anyio
+async def test_simultaneous_viewers_share_a_request_only_within_one_tenant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    release = asyncio.Event()
+
+    async def fetch(market: str) -> WebsiteReport:
+        calls.append(market)
+        await release.wait()
+        return WebsiteReport(state="unavailable")
+
+    async def get_org(_db: object, _org: object) -> SimpleNamespace:
+        return SimpleNamespace(is_personal=False)
+
+    def viewer(org: object, *, allowed: bool = True) -> SimpleNamespace:
+        return SimpleNamespace(organization_id=org, key_scopes=None, has_at=lambda *_: allowed)
+
+    monkeypatch.setattr(job_sources, "_fetch", fetch)
+    monkeypatch.setattr(job_sources.organization_repo, "get_by_id", get_org)
+    monkeypatch.setenv("BETTY_BEE_JOB_COUNTS_ENABLED", "1")
+    first, second = uuid4(), uuid4()
+
+    def read(org: object, market: str, **who: bool) -> asyncio.Task[WebsiteReport]:
+        monkeypatch.setenv("BETTY_BEE_ORGANIZATION_ID", str(org))
+        return asyncio.create_task(job_sources.read_websites(None, viewer(org, **who), market))
+
+    leaver = read(first, "SG")
+    await asyncio.sleep(0.01)
+    stayer, other_market = read(first, "SG"), read(first, "TH")
+    refused = read(first, "SG", allowed=False)
+    await asyncio.sleep(0.01)
+    other_tenant = read(second, "SG")
+    await asyncio.sleep(0.01)
+    leaver.cancel()
+    await asyncio.sleep(0.01)
+    assert calls == ["SG", "TH", "SG"]
+    assert (await refused).state == "off"
+    release.set()
+    reports = await asyncio.gather(stayer, other_market, other_tenant)
+    assert [report.state for report in reports] == ["unavailable"] * 3
+    await asyncio.sleep(0)
+    assert job_sources._inflight == {}

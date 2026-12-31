@@ -130,19 +130,10 @@ def project(raw: bytes, market: Market, now: datetime) -> WebsiteReport:
     )
 
 
-async def read_websites(db: AsyncSession, ctx: AuthContext, market: Market) -> WebsiteReport:
-    """Console only, pinned tenant, no user-selected host, redirects, cache or raw data."""
-    if (
-        os.getenv("BETTY_BEE_JOB_COUNTS_ENABLED") != "1"
-        or os.getenv("BETTY_BEE_ORGANIZATION_ID") != str(ctx.organization_id)
-        or ctx.key_scopes is not None
-        or not ctx.has_at(Perm.BETTY_VIEW, Scope.ALL)
-        or not ctx.has_at(Perm.TABLES_VIEW, Scope.ALL)
-    ):
-        return WebsiteReport(state="off")
-    org = await organization_repo.get_by_id(db, ctx.organization_id)
-    if org is None or org.is_personal:
-        return WebsiteReport(state="off")
+_inflight: dict[tuple[UUID, Market], asyncio.Task[WebsiteReport]] = {}
+
+
+async def _fetch(market: Market) -> WebsiteReport:
     base = os.getenv("BEE_API_URL", "").rstrip("/")
     token = os.getenv("BEE_API_TOKEN")
     failed = WebsiteReport(state="unavailable")
@@ -172,3 +163,27 @@ async def read_websites(db: AsyncSession, ctx: AuthContext, market: Market) -> W
             return project(bytes(body), market, datetime.now(UTC))
     except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, RecursionError, OverflowError):
         return failed
+
+
+async def read_websites(db: AsyncSession, ctx: AuthContext, market: Market) -> WebsiteReport:
+    """Console only, pinned tenant, no user-selected host, redirects, cache or raw data."""
+    if (
+        os.getenv("BETTY_BEE_JOB_COUNTS_ENABLED") != "1"
+        or os.getenv("BETTY_BEE_ORGANIZATION_ID") != str(ctx.organization_id)
+        or ctx.key_scopes is not None
+        or not ctx.has_at(Perm.BETTY_VIEW, Scope.ALL)
+        or not ctx.has_at(Perm.TABLES_VIEW, Scope.ALL)
+    ):
+        return WebsiteReport(state="off")
+    org = await organization_repo.get_by_id(db, ctx.organization_id)
+    if org is None or org.is_personal:
+        return WebsiteReport(state="off")
+    # Simultaneous viewers of one organization and market share a request, and nothing is kept
+    # once it finishes. A viewer who leaves must not cancel it for the others.
+    key = (ctx.organization_id, market)
+    task = _inflight.get(key)
+    if task is None:
+        task = asyncio.create_task(_fetch(market))
+        _inflight[key] = task
+        task.add_done_callback(lambda _: _inflight.pop(key, None))
+    return await asyncio.shield(task)

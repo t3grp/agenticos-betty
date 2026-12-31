@@ -5,6 +5,7 @@ import {
   ChartNoAxesCombined,
   GalleryVerticalEnd,
   GitCompareArrows,
+  Landmark,
   MessageSquareText,
   ShieldCheck,
   type LucideIcon,
@@ -15,6 +16,7 @@ import { MARKET_TABS, OVERVIEW_SLICES } from "@/lib/betty/market-panels";
 import { hasCountryEvidence } from "@/lib/betty/market-view";
 import { MarketEmpty } from "./betty-market-empty";
 import { MarketGallery } from "./betty-market-gallery";
+import { MarketOfficial } from "./betty-market-official";
 import { MarketOverview } from "./betty-market-overview";
 import { useMarketText } from "./betty-market-parts";
 import { MarketPostings } from "./betty-market-postings";
@@ -33,6 +35,7 @@ const TABS: Record<
   reviews: { icon: MessageSquareText, Panel: MarketReviews },
   market: { icon: GitCompareArrows, Panel: MarketSignals },
   postings: { icon: Briefcase, Panel: MarketPostings },
+  official: { icon: Landmark, Panel: MarketOfficial },
   quality: { icon: ShieldCheck, Panel: MarketQuality },
   "data-gallery": { icon: GalleryVerticalEnd, Panel: MarketGallery },
 };

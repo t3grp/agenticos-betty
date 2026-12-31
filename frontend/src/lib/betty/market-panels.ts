@@ -35,6 +35,7 @@ export const MARKET_TABS = [
   "reviews",
   "market",
   "postings",
+  "official",
   "quality",
   "data-gallery",
 ] as const;

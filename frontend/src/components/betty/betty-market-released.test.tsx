@@ -10,8 +10,10 @@ import { BettyMarket } from "./betty-market";
 
 const POLICY = "Unavailable under disclosure policy";
 const hook = vi.hoisted(() => vi.fn());
+const official = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-market", () => ({ useBettyMarket: hook }));
+vi.mock("@/hooks/use-official-statistics", () => ({ useOfficialStatistics: official }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
 
 /** The rows the table reader returns: the released slices and nothing else. */
@@ -34,7 +36,10 @@ const load = (rows: ReturnType<typeof marketFixtureRows>) =>
     data: buildScopedMarketData(rows, "SG", "market"),
   });
 
-beforeEach(() => load(released("market", "agg_market_native")));
+beforeEach(() => {
+  load(released("market", "agg_market_native"));
+  official.mockReturnValue({ isPending: false, isError: false, data: { state: "empty" } });
+});
 
 describe("Market with the released slices only", () => {
   it.each(["market", "pipeline", "clients"] as const)("opens /%s on Job Postings", (moduleId) => {

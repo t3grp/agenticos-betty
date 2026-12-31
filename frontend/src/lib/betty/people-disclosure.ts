@@ -92,6 +92,9 @@ const RELEASED_TABLES: Readonly<Record<string, TableRelease>> = {
   // A source file's row count is a people count when the file holds one row per person.
   source_files: { withheldColumns: ["raw_row_count"] },
   dashboard_profiles: {},
+  // National statistics published by data.gov.sg and the World Bank, and the import's own log.
+  bee_observations: {},
+  bee_sync_runs: {},
 };
 
 export class PeopleDisclosureError extends Error {
