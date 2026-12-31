@@ -45,7 +45,9 @@ def _row(revision: int, operation: str = "update", **fields) -> SimpleNamespace:
 def service(monkeypatch: pytest.MonkeyPatch) -> VirtualTableService:
     service = VirtualTableService(MagicMock())
     monkeypatch.setattr(
-        service, "_load_table", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))
+        service,
+        "_load_table",
+        AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4(), name="Records")),
     )
     monkeypatch.setattr(
         service,

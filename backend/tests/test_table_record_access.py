@@ -32,6 +32,7 @@ def access(monkeypatch):
     org, owner, user, row_id = uuid4(), uuid4(), uuid4(), uuid4()
     table = SimpleNamespace(
         id=uuid4(),
+        name="Records",
         organization_id=org,
         owner_user_id=owner,
         archived_at=None,
