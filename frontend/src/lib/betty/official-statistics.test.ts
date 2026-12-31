@@ -57,7 +57,7 @@ describe("official figures", () => {
     expect(missing).toEqual(["residentUnemployment"]);
   });
 
-  it.each([
+  it.each<BettyRow>([
     { evidence_eligible: false },
     { lineage_complete: false },
     { withholding_reason: "stale" },
@@ -157,9 +157,9 @@ describe("the active import", () => {
     expect(await fetchOfficialStatistics("SG", exported - 3_600_000)).toEqual({ state: "stale" });
     read.mockResolvedValue([pointer(), pointer()]);
     await expect(fetchOfficialStatistics("SG", NOW)).rejects.toThrow(BettyTableError);
-    read.mockRejectedValue(new BettyTableError("missing"));
+    read.mockRejectedValueOnce(new BettyTableError("missing"));
     expect(await fetchOfficialStatistics("SG", NOW)).toEqual({ state: "empty" });
-    read.mockRejectedValue(new Error("network"));
+    read.mockRejectedValueOnce(new Error("network"));
     await expect(fetchOfficialStatistics("SG", NOW)).rejects.toThrow("network");
   });
 
