@@ -194,7 +194,7 @@ class Api:
                 try:
                     err = json.loads(raw).get("error", {})
                     code, message = err.get("code", code), err.get("message", message)
-                except ValueError, AttributeError:
+                except (ValueError, AttributeError):
                     pass
                 raise ApiError(exc.code, code, message) from None
             except (
@@ -269,6 +269,20 @@ class SnapshotRange:
 
 class SnapshotValidationError(ValueError):
     """A safe scheduled-import rejection that never includes source row values."""
+
+
+def require_joint_snapshot_file(snapshot: BinaryIO | None) -> BinaryIO:
+    if snapshot is None:
+        raise SnapshotValidationError("joint snapshot staging file is unavailable")
+    return snapshot
+
+
+def validate_joint_snapshot_response(table_results: dict[str, dict[str, Any]]) -> None:
+    if set(table_results) != BETTY_DDSS_SNAPSHOT_TABLES:
+        raise SnapshotValidationError("joint snapshot response is incomplete")
+    expected_counts = {"created", "updated", "unchanged", "deleted"}
+    if any(not expected_counts <= set(result) for result in table_results.values()):
+        raise SnapshotValidationError("joint snapshot response counts are incomplete")
 
 
 def check_query(name: str, query: str) -> str:
@@ -517,7 +531,7 @@ def load_scheduled_snapshot(
         try:
             ident, indexed_cells = json.loads(line)
             cells = {ids[names[index]]: value for index, value in indexed_cells}
-        except IndexError, KeyError, TypeError, ValueError:
+        except (IndexError, KeyError, TypeError, ValueError):
             raise ValueError("validated scheduled snapshot is invalid") from None
         current.add(ident)
         if record_size(cells) > max_record_bytes:
@@ -821,7 +835,7 @@ def main() -> int:
                         table = describe(cur, name, entry["key"])
                     if table is not None:
                         classify(cur, table)
-            except psycopg2.Error, ValueError:
+            except (psycopg2.Error, ValueError):
                 conn.rollback()
                 preflight_error = f"{name}: scheduled source preflight failed"
                 break
@@ -862,7 +876,7 @@ def main() -> int:
                 conn.rollback()
                 preflight_error = f"{name}: {exc}"
                 break
-            except OSError, OverflowError, psycopg2.Error, TypeError, ValueError:
+            except (OSError, OverflowError, psycopg2.Error, TypeError, ValueError):
                 conn.rollback()
                 preflight_error = f"{name}: scheduled source validation failed"
                 break
@@ -1003,15 +1017,11 @@ def main() -> int:
                 snapshots_for_api = []
                 for joint_name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
                     table = joint_tables[joint_name]
-                    table_id, ids = ensure_table(
-                        api, prefix + joint_name, table, create=False
-                    )
-                    if scheduled_snapshot_file is None:
-                        raise SnapshotValidationError("joint snapshot staging file is unavailable")
+                    table_id, ids = ensure_table(api, prefix + joint_name, table, create=False)
                     records = read_staged_snapshot(
                         table,
                         ids,
-                        scheduled_snapshot_file,
+                        require_joint_snapshot_file(scheduled_snapshot_file),
                         joint_snapshots[joint_name],
                         args.max_record_bytes,
                     )
@@ -1029,11 +1039,7 @@ def main() -> int:
                     {"tables": snapshots_for_api},
                 )
                 table_results = {item["name"]: item for item in outcome["tables"]}
-                if set(table_results) != BETTY_DDSS_SNAPSHOT_TABLES:
-                    raise SnapshotValidationError("joint snapshot response is incomplete")
-                expected_counts = {"created", "updated", "unchanged", "deleted"}
-                if any(not expected_counts <= set(result) for result in table_results.values()):
-                    raise SnapshotValidationError("joint snapshot response counts are incomplete")
+                validate_joint_snapshot_response(table_results)
             except (
                 ApiError,
                 OSError,
