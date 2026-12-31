@@ -619,13 +619,22 @@ export async function openConnectionSettings(page: Page): Promise<void> {
   const fold = page.getByRole("button", { name: /^Connection settings ·/ });
   const endpoint = page.locator('[id$="-add-model-endpoint"]:visible');
   await expect(fold.or(endpoint).first()).toBeVisible();
-  // While the stored keys load, the settings stand open by themselves, and they
-  // fold again once the keys arrive: opened before that, they would not stay open.
-  await expect(page.getByText("Reading the vault…")).toBeHidden();
-  if ((await fold.isVisible()) && (await fold.getAttribute("aria-expanded")) !== "true") {
-    await fold.click();
-  }
-  await expect(endpoint).toBeVisible();
+  // The fold's open state is derived, not only clicked: while the stored keys
+  // load it stands open by itself (no keys yet), and it folds again when they
+  // arrive. A single check-then-click can read "already open", skip the click,
+  // and then wait on a field the arriving keys just hid - or click in the same
+  // moment the state flips and toggle it shut. Waiting for "Reading the
+  // vault…" to hide does not settle it either: that text is absent before it
+  // first renders, so the wait can pass before the keys have even started
+  // loading. Keep unfolding until the endpoint is actually visible; once a
+  // click lands on a settled fold, the open state is the click's and stays.
+  await expect(async () => {
+    if (await endpoint.isVisible()) return;
+    if ((await fold.isVisible()) && (await fold.getAttribute("aria-expanded")) !== "true") {
+      await fold.click();
+    }
+    await expect(endpoint).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
 }
 
 export function savedModels(page: Page): Locator {
