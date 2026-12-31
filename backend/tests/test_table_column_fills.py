@@ -632,7 +632,9 @@ async def test_queueing_joins_the_running_fill_and_replaces_one_set_up_otherwise
 
 def _operations(monkeypatch, columns: list[ColumnDef]) -> module.FillOperations:
     service = module.FillOperations(MagicMock(flush=AsyncMock()))
-    table = SimpleNamespace(id=uuid.uuid4(), organization_id=ORG, archived_at=None, row_policy=None)
+    table = SimpleNamespace(
+        id=uuid.uuid4(), name="Records", organization_id=ORG, archived_at=None, row_policy=None
+    )
     monkeypatch.setattr(service, "_load_table", AsyncMock(return_value=table))
     monkeypatch.setattr(service, "_columns", AsyncMock(return_value=columns))
     return service

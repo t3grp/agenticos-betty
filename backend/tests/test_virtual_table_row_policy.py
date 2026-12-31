@@ -291,7 +291,11 @@ async def test_an_unresolvable_project_half_degrades_to_assignee_only(monkeypatc
     assert await visible_project_ids(SimpleNamespace(), _ctx(MEMBER), PROJECT_POLICY) == []
 
     archived = SimpleNamespace(
-        id=PROJECTS_TABLE, archived_at=datetime.now(UTC), schema_version=1, row_policy=None
+        id=PROJECTS_TABLE,
+        name="Projects",
+        archived_at=datetime.now(UTC),
+        schema_version=1,
+        row_policy=None,
     )
     monkeypatch.setattr(virtual_table_repo, "get_table", AsyncMock(return_value=archived))
     assert await visible_project_ids(SimpleNamespace(), _ctx(MEMBER), PROJECT_POLICY) == []

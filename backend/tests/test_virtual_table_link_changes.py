@@ -38,6 +38,7 @@ def linked(monkeypatch):
     owner = uuid4()
     source = SimpleNamespace(
         id=uuid4(),
+        name="Records",
         organization_id=ctx.organization_id,
         owner_user_id=owner,
         schema_version=1,
@@ -46,6 +47,7 @@ def linked(monkeypatch):
     )
     target = SimpleNamespace(
         id=uuid4(),
+        name="Items",
         organization_id=ctx.organization_id,
         owner_user_id=owner,
         schema_version=1,

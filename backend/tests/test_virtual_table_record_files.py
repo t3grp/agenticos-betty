@@ -427,7 +427,12 @@ def _operations(
     org, user = uuid.uuid4(), uuid.uuid4()
     column = ColumnDef(id=uuid.uuid4(), label="Source", type="file")
     table = SimpleNamespace(
-        id=uuid.uuid4(), organization_id=org, archived_at=None, row_policy=None, schema_version=1
+        id=uuid.uuid4(),
+        name="Records",
+        organization_id=org,
+        archived_at=None,
+        row_policy=None,
+        schema_version=1,
     )
     record = SimpleNamespace(id=uuid.uuid4(), table_id=table.id, values=values or {})
     ctx = AuthContext(user_id=user, organization_id=org, role="member")

@@ -39,6 +39,7 @@ def _setup(
     )
     table = SimpleNamespace(
         id=table_id,
+        name="Records",
         organization_id=org_id,
         owner_user_id=other_id,
         row_policy=policy,
