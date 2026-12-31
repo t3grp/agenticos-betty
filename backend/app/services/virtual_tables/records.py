@@ -54,11 +54,11 @@ from app.repositories import virtual_table_trigger as trigger_repo
 from app.repositories.virtual_table import FilterClause, RecordCells, SearchClause, SortClause
 from app.schemas.virtual_table import (
     BETTY_DDSS_SNAPSHOT_TABLES,
+    MAX_COUNT,
+    RECORD_METADATA_FIELDS,
     BettyDdssSnapshotCreate,
     BettyDdssSnapshotResult,
     BettyDdssSnapshotTableResult,
-    MAX_COUNT,
-    RECORD_METADATA_FIELDS,
     CellValue,
     ColumnDef,
     ExternalId,
@@ -1152,10 +1152,11 @@ class RecordOperations(Operations):
         snapshots = {snapshot.name: snapshot for snapshot in data.tables}
         if set(snapshots) != BETTY_DDSS_SNAPSHOT_TABLES:
             raise BadRequestError(message="A complete Betty DDSS snapshot is required")
+        names = sorted(snapshots)
 
         tables: dict[str, VirtualTable] = {}
         existing_by_name: dict[str, list[VirtualTableRecord]] = {}
-        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+        for name in names:
             snapshot = snapshots[name]
             table = await self._load_table(ctx, snapshot.table_id, Perm.TABLES_EDIT, lock=True)
             if table.name != f"Betty · {name}":
@@ -1164,9 +1165,10 @@ class RecordOperations(Operations):
             parse_policy(table.row_policy)
             columns = await self._columns(table)
             expected_columns = {str(column.id) for column in columns}
-            if any(column.archived for column in columns) or {
-                str(column_id) for column_id in snapshot.columns
-            } != expected_columns:
+            if (
+                any(column.archived for column in columns)
+                or {str(column_id) for column_id in snapshot.columns} != expected_columns
+            ):
                 raise BadRequestError(message="Betty DDSS table schema changed during import")
             if any(set(record.values) != expected_columns for record in snapshot.records):
                 raise BadRequestError(message="Betty DDSS snapshot row is incomplete")
@@ -1185,9 +1187,9 @@ class RecordOperations(Operations):
                 for record in existing_by_name[name]
                 if record.external_id not in {row.external_id for row in snapshots[name].records}
             ]
-            for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES)
+            for name in names
         }
-        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+        for name in names:
             table = tables[name]
             for record in stale_by_name[name]:
                 await self.delete_record(
@@ -1195,7 +1197,7 @@ class RecordOperations(Operations):
                 )
 
         result_by_name: dict[str, BettyDdssSnapshotTableResult] = {}
-        for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES):
+        for name in names:
             table = tables[name]
             snapshot = snapshots[name]
             created = updated = unchanged = 0
@@ -1223,9 +1225,7 @@ class RecordOperations(Operations):
                 unchanged=unchanged,
                 deleted=len(stale_by_name[name]),
             )
-        return BettyDdssSnapshotResult(
-            tables=[result_by_name[name] for name in sorted(BETTY_DDSS_SNAPSHOT_TABLES)]
-        )
+        return BettyDdssSnapshotResult(tables=[result_by_name[name] for name in names])
 
     async def write_batch(
         self,

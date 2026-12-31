@@ -127,9 +127,7 @@ describe("planning aggregate adapter and arithmetic", () => {
     expect(labels).toEqual(["MD", "Senior Manager", "Manager"]);
   });
   it("reads scoped aggregates through Tables and reuses existing scenario producers", async () => {
-    vi.mocked(readBettyRows)
-      .mockResolvedValueOnce(marker)
-      .mockResolvedValue(planningFixtureRows());
+    vi.mocked(readBettyRows).mockResolvedValueOnce(marker).mockResolvedValue(planningFixtureRows());
     const fixture = planningFixtureData();
     vi.mocked(fetchBettyReadiness).mockResolvedValue(fixture.skills);
     vi.mocked(fetchBettyMarket).mockResolvedValue(fixture.demand);
