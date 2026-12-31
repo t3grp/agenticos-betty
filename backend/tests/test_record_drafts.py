@@ -112,7 +112,7 @@ class TestTheDraftPrompt:
 class TestAskingForADraft:
     async def test_queues_a_run_as_the_caller_needing_edit_access(self) -> None:
         service = VirtualTableService(MagicMock())
-        table = SimpleNamespace(id=uuid.uuid4())
+        table = SimpleNamespace(id=uuid.uuid4(), name="Records")
         record = _record()
         queued = SimpleNamespace(id=uuid.uuid4())
         runs = MagicMock()
@@ -293,7 +293,7 @@ class TestThePromptFitsARun:
 class TestAskingInAComment:
     async def _ask(self, *, parent_id=None, ask=True, before=()):
         service = VirtualTableService(MagicMock())
-        table = SimpleNamespace(id=uuid.uuid4())
+        table = SimpleNamespace(id=uuid.uuid4(), name="Records")
         record = _record()
         written_comment = SimpleNamespace(id=uuid.uuid4(), parent_id=parent_id)
         written = MagicMock(spec=RecordCommentWrite)
@@ -368,7 +368,7 @@ class _Ask:
     def __init__(self, ctx: AuthContext, *, result: AgentRunResult | None = None, **job) -> None:
         self.ctx = ctx
         self.service = VirtualTableService(MagicMock())
-        self.table = SimpleNamespace(id=uuid.uuid4())
+        self.table = SimpleNamespace(id=uuid.uuid4(), name="Records")
         self.record = _record()
         self.reply = CommentReply(
             table_id=self.table.id, record_id=self.record.id, thread_id=uuid.uuid4()
