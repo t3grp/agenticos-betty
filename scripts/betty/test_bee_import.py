@@ -113,7 +113,9 @@ def site_record(binding: str) -> dict[str, Any]:
         "lineage_complete": False,
         "withholding_reason": "not_evidence",
         "content_availability": "metadata_only",
-        **{**provenance_of(), "source_permission": "unknown", "collection_state": "unknown"},
+        **provenance_of(),
+        "source_permission": "unknown",
+        "collection_state": "unknown",
     }
 
 
