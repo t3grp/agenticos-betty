@@ -102,23 +102,20 @@ describe("released plan", () => {
     expect(figures.prior).toEqual({ value: null, withheld: true });
   });
 
-  it("accepts fractional shares that add up to 100, give or take their rounding", () => {
+  it("withholds fractional shares, even ones that add up to 100", () => {
     const data = planningFixtureData();
     const set = (...shares: number[]) =>
       shares.forEach((share, index) => (data.slices.levers![index]!.values.value = share));
-    const total = () =>
-      Object.values(releasedPlan(data)!.levers).reduce((sum, count) => sum + count, 0);
     setKpi(data, "Total Joiners", "FY27", 1000);
     set(32.5, 27.5, 15, 10, 15);
-    expect(releasedPlan(data)?.levers).toEqual({
-      build: 325,
-      buy: 275,
-      borrow: 150,
-      rent: 100,
-      bot: 150,
-    });
+    expect(releasedMix(data)).toBeNull();
+    expect(releasedPlan(data)).toBeNull();
+    const figures = talentFigures(data);
+    expect(figures.joiners).toEqual({ value: null, withheld: true });
+    expect(figures.prior).toEqual({ value: null, withheld: true });
     set(33.3, 33.3, 11.1, 11.1, 11.1);
-    expect(total()).toBe(1000);
+    expect(releasedMix(data)).toBeNull();
+    expect(releasedPlan(data)).toBeNull();
   });
 
   it("adds the joiners of each lever up to the joiner total", () => {
@@ -134,15 +131,14 @@ describe("released plan", () => {
     });
   });
 
-  it("keeps the lever mix without ATP totals, and withholds it beside joiners when a lever is under five", () => {
+  it("withholds the lever mix without its ATP totals, and beside joiners when a lever is under five", () => {
     const data = planningFixtureData();
-    const mix = { build: 40, buy: 30, borrow: 15, rent: 10, bot: 5 };
     setKpi(data, "Total Joiners", "FY27", 90);
     expect(releasedMix(data)).toBeNull();
     data.slices.atpKpis = data.slices.atpKpis!.filter((row) => row.values.metric !== "Ending FTE");
     expect(releasedMix(data)).toBeNull();
     data.slices.atpKpis = [];
-    expect(releasedMix(data)).toEqual(mix);
+    expect(releasedMix(data)).toBeNull();
     expect(releasedPlan(data)).toBeNull();
   });
 

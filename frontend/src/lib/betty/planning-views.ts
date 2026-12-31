@@ -127,8 +127,8 @@ function atp(data: PlanningData, metric: string, period: string): PlanningFigure
 const plannedJoiners = (data: PlanningData) => atp(data, "Total Joiners", "FY27");
 
 /**
- * The imported lever shares, or null when the FY27 joiner total would turn one of them into
- * fewer than five people. With no joiner total there is nothing to multiply a share by.
+ * The imported lever shares, released only with the FY27 totals they are linked to:
+ * whole shares adding up to 100, and no lever turning into fewer than five people.
  */
 export function releasedMix(data: PlanningData): LeverMix | null {
   const mix = planningMix(data);
