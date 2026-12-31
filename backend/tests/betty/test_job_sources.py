@@ -111,6 +111,7 @@ def test_invalid_bucket_invalidates_entire_response(cells: list[dict[str, object
         project(_export(_cell("2026-10"), *cells), "SG", NOW)
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_simultaneous_viewers_share_a_request_only_within_one_tenant(
     monkeypatch: pytest.MonkeyPatch,
