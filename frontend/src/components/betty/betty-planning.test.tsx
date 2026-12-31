@@ -50,15 +50,15 @@ describe("native planning modules", () => {
     expect(screen.getByText("joinersUnavailable")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/87|1,100|40\.0%/);
   });
-  it("keeps the simulator for a country with a lever mix and no ATP totals", () => {
+  it("withholds the simulator for a country with a lever mix and no ATP totals", () => {
     state.scope = "country=TH&sector=all&tab=headcount-model";
     const data = planningFixtureData("TH");
     data.slices.atpKpis = [];
     hook.mockReturnValue({ isPending: false, isError: false, data });
     render(<BettyPlanning moduleId="scenario" />);
-    expect(screen.getByLabelText("labels.build")).toHaveValue("40");
-    expect(screen.getByRole("button", { name: "presets.speed" })).toBeInTheDocument();
-    expect(screen.queryByText("mixUnavailable")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("labels.build")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "presets.speed" })).not.toBeInTheDocument();
+    expect(screen.getByText("mixUnavailable")).toBeInTheDocument();
   });
   it("labels the switched view as the picked tab's panel", () => {
     render(<BettyPlanning moduleId="scenario" />);

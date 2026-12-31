@@ -23,10 +23,31 @@ vi.mock("./tables-source", async (original) => {
   const { PeopleDisclosureError, isReleasedBettyTable } = await import("./people-disclosure");
   return {
     ...(await original<typeof import("./tables-source")>()),
-    readBettyRows: vi.fn(async (table: string, { skip }: { skip?: number }) => {
-      if (!isReleasedBettyTable(table)) throw new PeopleDisclosureError(table);
-      return table === "agg_planning_native" && !skip ? planningFixtureRows() : [];
-    }),
+    readBettyRows: vi.fn(
+      async (
+        table: string,
+        {
+          skip = 0,
+          limit,
+          filters = [],
+        }: {
+          skip?: number;
+          limit: number;
+          filters?: { column: string; op: string; value?: unknown }[];
+        },
+      ) => {
+        if (!isReleasedBettyTable(table)) throw new PeopleDisclosureError(table);
+        if (table !== "agg_planning_native") return [];
+        const rows = planningFixtureRows().filter((row) =>
+          filters.every((filter) =>
+            filter.op === "in"
+              ? (filter.value as string[]).includes(String(row[filter.column]))
+              : row[filter.column] === filter.value,
+          ),
+        );
+        return rows.slice(skip, skip + limit);
+      },
+    ),
   };
 });
 
