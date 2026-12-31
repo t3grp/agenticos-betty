@@ -27,7 +27,7 @@ const row = (indicator: string, period: string, value: string, extra: BettyRow =
   lineage_complete: true,
   withholding_reason: null,
   legal_status: "approved",
-  source_permission: "permitted",
+  source_permission: "approved",
   ...extra,
 });
 const TOTAL = "Total Unemployment Rate, (SA)";

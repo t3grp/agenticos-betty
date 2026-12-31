@@ -57,6 +57,7 @@ BEE_DATASETS = frozenset(
 )
 IMPORTED_DATASETS = frozenset({"sources", "source_sites", "signals"})
 MARKETS = frozenset({"SG", "TH"})
+SITE_MARKET = "GLOBAL"  # BEE lists a site once, whichever countries use it
 # Pinned in code so a --yaml change cannot alter what a table imports.
 PINNED_FILTERS = {"signals": ("signal_type", "macro_observation")}  # keyed by BEE dataset
 # A type filter that drops more than this share of a table's records discards the candidate.
@@ -360,7 +361,7 @@ def _bee_error_code(exc: urllib.error.HTTPError) -> str:
 class TableRows:
     rows: list[dict[str, Any]] = field(default_factory=list)  # {"external_id", "values"}
     records: int = 0
-    filtered: int = 0  # out of scope (not an allowlisted binding)
+    filtered: int = 0  # out of scope (not an allowlisted binding) or replaced by a newer version
     type_filtered: int = 0  # dropped by the table's type filter
 
 
@@ -444,19 +445,22 @@ def check_catalog(catalog: Any, now: datetime) -> dict[tuple[str, str], dict[str
     for entry in datasets:
         if not isinstance(entry, dict):
             raise Discard("malformed_catalog", "manifest entry is not an object")
-        name, market = entry.get("name"), entry.get("market")
-        if not isinstance(name, str) or not isinstance(market, str):
-            raise Discard("malformed_catalog", "manifest entry name or market")
+        name, revisions = entry.get("name"), entry.get("market_revisions")
+        if not isinstance(name, str) or not isinstance(revisions, dict):
+            raise Discard("malformed_catalog", "manifest entry name or market_revisions")
         if name not in BEE_DATASETS:
             raise Discard("manifest_unknown_dataset", name)
-        if not isinstance(entry.get("revision"), str) or not entry["revision"]:
-            raise Discard("malformed_catalog", f"{name}/{market} revision")
-        total = entry.get("total_records")
-        if type(total) is not int or total < 0:
-            raise Discard("malformed_catalog", f"{name}/{market} total_records")
-        if (name, market) in manifest:
-            raise Discard("malformed_catalog", f"duplicate manifest entry {name}/{market}")
-        manifest[(name, market)] = entry
+        for market, part in revisions.items():
+            if not isinstance(part, dict):
+                raise Discard("malformed_catalog", f"{name}/{market} is not an object")
+            if not isinstance(part.get("revision"), str) or not part["revision"]:
+                raise Discard("malformed_catalog", f"{name}/{market} revision")
+            total = part.get("total_records")
+            if type(total) is not int or total < 0:
+                raise Discard("malformed_catalog", f"{name}/{market} total_records")
+            if (name, market) in manifest:
+                raise Discard("malformed_catalog", f"duplicate manifest entry {name}/{market}")
+            manifest[(name, market)] = part
     return manifest
 
 
@@ -556,6 +560,53 @@ def _value(name: str, value: Any, ftype: str) -> Any:
     raise Discard("field_type", name)
 
 
+def _object(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def read_record(
+    dataset: str, rec: dict[str, Any], site_bindings: dict[str, list[str]]
+) -> dict[str, Any]:
+    """One BEE v2 record with the nested values the spec names lifted to the top level.
+
+    A value BEE does not carry is lifted as None, so the checks in _build_row refuse the record.
+    """
+    if dataset == "sources":
+        # BEE publishes the reviewed file and the running database. Only what both say counts.
+        config, stored = _object(rec.get("configuration")), _object(rec.get("database"))
+        return {
+            **rec,
+            **{
+                name: config.get(name) if config.get(name) == stored.get(name) else None
+                for name in ("mode", "enabled", "legal_status")
+            },
+        }
+    if dataset == "source_sites":
+        # A site names no binding itself. Its bindings are the Wave 1 sources that collect from it.
+        return {**rec, "source_keys": site_bindings.get(str(rec.get("site_key")), [])}
+    labels, dimensions = _object(rec.get("labels")), _object(rec.get("dimensions"))
+    return {
+        **rec,
+        "indicator": labels.get("indicator"),
+        "period": labels.get("period"),
+        "unit": labels.get("unit") or None,
+        "value": dimensions.get("value"),
+        "dimensions": {k: v for k, v in dimensions.items() if k != "value"} or None,
+    }
+
+
+def latest_versions(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """BEE keeps every published version of a figure. Only the newest one is current."""
+
+    def versioned(rec: dict[str, Any]) -> bool:
+        return isinstance(rec.get("natural_key"), str) and type(rec.get("version")) is int
+
+    newest: dict[str, int] = {}
+    for rec in filter(versioned, records):
+        newest[rec["natural_key"]] = max(rec["version"], newest.get(rec["natural_key"], 0))
+    return [r for r in records if not versioned(r) or r["version"] == newest[r["natural_key"]]]
+
+
 @dataclass(frozen=True)
 class Built:
     row: dict[str, Any] | None  # None: dropped by the table's type filter
@@ -573,6 +624,7 @@ def stage(source: BeeSource, cfg: Config, now: datetime) -> Candidate:
     )
     observed = catalog["permission_observed_at"]
     legal: dict[str, str] = {}
+    site_bindings: dict[str, list[str]] = {}
     tables: dict[str, TableRows] = {}
     for spec in cfg.tables:
         if spec.dataset is None:
@@ -580,9 +632,13 @@ def stage(source: BeeSource, cfg: Config, now: datetime) -> Candidate:
         out = TableRows()
         seen: set[str] = set()
         kept: set[str] = set()
-        for market in cfg.markets:
-            for rec in traverse(source, catalog, manifest, spec.dataset, market):
-                out.records += 1
+        for market in (SITE_MARKET,) if spec.dataset == "source_sites" else cfg.markets:
+            records = traverse(source, catalog, manifest, spec.dataset, market)
+            current = latest_versions(records)
+            out.records += len(records)
+            out.filtered += len(records) - len(current)
+            for raw in current:
+                rec = read_record(spec.dataset, raw, site_bindings)
                 built = _build_row(spec, cfg, rec, market, catalog, observed, legal)
                 if not built.keys:
                     out.filtered += 1
@@ -596,6 +652,7 @@ def stage(source: BeeSource, cfg: Config, now: datetime) -> Candidate:
                 if spec.dataset == "sources":
                     for key in built.keys:
                         legal[key] = built.row["values"]["legal_status"]
+                        site_bindings.setdefault(str(rec.get("source_name")), []).append(key)
         silent = sorted(seen - kept)
         if silent:
             raise Discard("filter_empty", f"{spec.name}: records but no rows for {silent}")
@@ -622,6 +679,11 @@ def _build_row(
     legal: dict[str, str],
 ) -> Built:
     keys = rec.get("source_keys")
+    if keys == [] and (
+        spec.dataset == "source_sites"
+        or (spec.dataset == "signals" and rec.get("signal_type") == "job_posting")
+    ):
+        return Built(None, [])  # a site no Wave 1 source uses, or a job ad: never imported
     if not isinstance(keys, list) or not keys or not all(isinstance(k, str) for k in keys):
         raise Discard("unbound_record", str(rec.get("record_key")))
     inside = [k for k in keys if k in WAVE1_BINDINGS]
@@ -630,7 +692,8 @@ def _build_row(
     if len(inside) != len(keys):
         raise Discard("mixed_bindings", str(rec.get("record_key")))
     for key in keys:
-        if key.split(":", 1)[0] != market or rec.get("market") != market:
+        own = market if spec.dataset == "source_sites" else key.split(":", 1)[0]
+        if own != market or rec.get("market") != market:
             raise Discard("market_mismatch", key)
     # The policy gate is code, not YAML: a Wave 1 source must be persist and approved.
     if spec.dataset == "sources" and not (

@@ -10,10 +10,15 @@
 # are not listed here: they are never requested, by code.
 #
 # Field rules: each field is the BEE record field of the same name (required unless
-# `optional: true`). `legal_status_from: sources` takes the binding's legal_status from the
-# sources dataset. `fetched_at_from: permission_observed_at` puts BEE's server time of the
-# permission observation in fetched_at, because source_sites and sources carry no fetch time.
+# `optional: true`). BEE nests some of them; read_record in bee_import.py lifts those: a source's
+# mode, enabled and legal_status (configuration and database must agree), and a signal's
+# indicator, period and unit (labels) and value (dimensions). BEE keeps every version of a revised
+# figure; only the newest is imported.
+# `legal_status_from: sources` takes the binding's legal_status from the sources dataset.
+# `fetched_at_from: permission_observed_at` puts BEE's server time of the
+# permission observation in fetched_at, because these records carry no fetch time.
 # `filter` drops records outside the table's scope (counted as filtered, never imported).
+# source_sites is read once for market GLOBAL; a site takes the bindings of its Wave 1 sources.
 # review_state, collection_state, source_permission and record_key are assumed to be on every
 # BEE record (docs/data-api.md); a record without them discards the candidate.
 version: 1
@@ -78,6 +83,7 @@ tables:
     key: [record_key]
     filter: {field: signal_type, equals: macro_observation}
     legal_status_from: sources
+    fetched_at_from: permission_observed_at # BEE observation time, not a fetch time
     fields:
       - {name: indicator, type: text}
       - {name: period, type: text}

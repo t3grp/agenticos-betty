@@ -171,7 +171,7 @@ function point(row: BettyRow): Point | null {
     row.lineage_complete === true &&
     !row.withholding_reason &&
     row.legal_status === "approved" &&
-    row.source_permission === "permitted";
+    row.source_permission === "approved";
   let industry: string | null = null;
   try {
     const parsed = dimensionSchema.safeParse(JSON.parse(String(row.dimensions ?? "null")));

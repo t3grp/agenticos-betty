@@ -65,12 +65,19 @@ NO_NETWORK = {
 }
 
 
-def provenance_of() -> dict[str, Any]:
+# The record layouts below follow BEE's own export (Betty-BEE src/bee/inventory.py and the signals
+# written by src/bee/storage/repository.py), nesting included. Change them only with BEE.
+def provenance_of(review_state: str = "not_applicable") -> dict[str, Any]:
     return {
-        "source_permission": "permitted",
-        "collection_state": "collected",
-        "review_state": "approved",
+        "source_permission": "approved",
+        "collection_state": "persist",
+        "review_state": review_state,
     }
+
+
+def site_key(binding: str) -> str:
+    market, name = binding.split(":", 1)
+    return f"{name}_{market.lower()}"
 
 
 def source_record(binding: str) -> dict[str, Any]:
@@ -78,45 +85,68 @@ def source_record(binding: str) -> dict[str, Any]:
         "record_key": f"src:{binding}",
         "market": binding.split(":", 1)[0],
         "source_keys": [binding],
-        "mode": "persist",
-        "enabled": True,
-        "legal_status": "approved",
+        "binding_key": binding,
+        "source_name": site_key(binding),
+        "configuration": {"mode": "persist", "enabled": True, "legal_status": "approved"},
+        "database": {"mode": "persist", "enabled": True, "legal_status": "approved"},
+        "discrepancies": [],
         "content_permitted": True,
         "evidence_permitted": True,
-        "evidence_eligible": True,
+        "evidence_eligible": False,
+        "lineage_complete": True,
+        "withholding_reason": "not_evidence",
+        "content_availability": "metadata_only",
         **provenance_of(),
     }
 
 
 def site_record(binding: str) -> dict[str, Any]:
     return {
-        "record_key": f"site:{binding}",
+        "record_key": site_key(binding),
+        "site_key": site_key(binding),
+        "market": "GLOBAL",
+        "source_keys": [],
+        "configuration": {"site_key": site_key(binding), "adapter": "http_api"},
+        "database": {"site_key": site_key(binding), "adapter": "http_api", "active": True},
+        "discrepancies": [],
+        "evidence_eligible": False,
+        "lineage_complete": False,
+        "withholding_reason": "not_evidence",
+        "content_availability": "metadata_only",
+        **{**provenance_of(), "source_permission": "unknown", "collection_state": "unknown"},
+    }
+
+
+def signal_record(binding: str, period: str, version: int = 1) -> dict[str, Any]:
+    suffix = "" if version == 1 else f":v{version}"
+    return {
+        "record_key": f"sig:{binding}:{period}{suffix}",
+        "natural_key": f"key:{binding}:{period}",
+        "version": version,
         "market": binding.split(":", 1)[0],
         "source_keys": [binding],
+        "signal_type": "macro_observation",
+        "labels": {
+            "indicator": "synthetic-indicator",
+            "indicator_label": "synthetic indicator",
+            "period": period,
+            "unit": "percent",
+        },
+        "dimensions": {
+            "source_name": site_key(binding),
+            "source_url": "https://statistics.example/synthetic",
+            "country": binding.split(":", 1)[0],
+            "value": "1.5",
+            "sex": "all",
+        },
+        "as_of_date": "2026-01-01T00:00:00+00:00",
+        "confidence_score": "0.900",
+        "content_hash": "0" * 64,
         "evidence_eligible": True,
         "lineage_complete": True,
         "withholding_reason": None,
         "content_availability": "available",
-        **provenance_of(),
-    }
-
-
-def signal_record(binding: str, period: str) -> dict[str, Any]:
-    return {
-        "record_key": f"sig:{binding}:{period}",
-        "market": binding.split(":", 1)[0],
-        "source_keys": [binding],
-        "signal_type": "macro_observation",
-        "indicator": "synthetic-indicator",
-        "period": period,
-        "value": "1.5",
-        "unit": "percent",
-        "dimensions": {"sex": "all"},
-        "evidence_eligible": True,
-        "lineage_complete": True,
-        "withholding_reason": None,
-        "fetched_at": "2026-11-29T20:00:00+00:00",
-        **provenance_of(),
+        **provenance_of("pass"),
     }
 
 
@@ -147,9 +177,15 @@ class SyntheticBee:
             sources = [source_record(b) for b in mine]
             sources[0]["title"] = "leaked free text"
             if market == "SG":  # a legitimate BEE record for a binding outside Wave 1
-                sources.append({**source_record("SG:mycareersfuture"), "legal_status": "pending"})
+                pending = {"mode": "persist", "enabled": True, "legal_status": "pending"}
+                sources.append(
+                    {
+                        **source_record("SG:mycareersfuture"),
+                        "configuration": pending,
+                        "database": pending,
+                    }
+                )
             self._add("sources", market, sources)
-            self._add("source_sites", market, [site_record(b) for b in mine])
             periods = [str(year) for year in range(2000, 2050)]  # >100 rows: several pages
             signals = [signal_record(b, p) for b in mine for p in periods]
             signals.append({**signal_record(mine[0], "2090"), "signal_type": "job_posting"})
@@ -159,15 +195,8 @@ class SyntheticBee:
                 market,
                 [{"record_key": f"job:{market}:1", "title": "x"}],
             )
-        self.catalog["datasets"] = [
-            {
-                "name": ds,
-                "market": m,
-                "revision": f"rev-{ds}-{m}",
-                "total_records": self.manifest[(ds, m)],
-            }
-            for (ds, m) in sorted(self.manifest)
-        ]
+        self._add("source_sites", "GLOBAL", [site_record(b) for b in WAVE1])
+        sync_catalog(self)
 
     def _add(self, dataset: str, market: str, records: list[dict[str, Any]]) -> None:
         chunks = [records[i : i + bi.PAGE_LIMIT] for i in range(0, len(records), bi.PAGE_LIMIT)]
@@ -207,9 +236,12 @@ class SyntheticBee:
 
 
 def sync_catalog(bee: SyntheticBee) -> None:
+    revisions: dict[str, dict[str, Any]] = {}
+    for (ds, m), n in sorted(bee.manifest.items()):
+        revisions.setdefault(ds, {})[m] = {"revision": f"rev-{ds}-{m}", "total_records": n}
     bee.catalog["datasets"] = [
-        {"name": ds, "market": m, "revision": f"rev-{ds}-{m}", "total_records": n}
-        for (ds, m), n in sorted(bee.manifest.items())
+        {"name": ds, "markets": list(by_market), "market_revisions": by_market}
+        for ds, by_market in revisions.items()
     ]
 
 
@@ -830,10 +862,10 @@ class BeeImportTests(unittest.TestCase):
             },
             {
                 "binding_key": "SG:dos_population",
-                "source_permission": "permitted",
+                "source_permission": "approved",
                 "legal_status": "approved",
-                "review_state": "approved",
-                "collection_state": "collected",
+                "review_state": "not_applicable",
+                "collection_state": "persist",
                 "export_id": "export-1",
                 "exported_at": "2026-11-30T00:00:00+00:00",
                 "content_revision": "content-1",
@@ -846,9 +878,59 @@ class BeeImportTests(unittest.TestCase):
         )
         obs_key = "content-1|bee_observations|SG|sig:SG:dos_population:2000"
         obs = writer.store["bee_observations"][obs_key]
-        self.assertEqual(obs["fetched_at"], "2026-11-29T20:00:00+00:00")
+        self.assertEqual(obs["fetched_at"], "2026-11-30T03:00:00+00:00")
         self.assertEqual(obs["legal_status"], "approved")
-        self.assertEqual(obs["value"], "1.5")
+        self.assertEqual(
+            (obs["indicator"], obs["period"], obs["value"], obs["unit"]),
+            ("synthetic-indicator", "2000", "1.5", "percent"),
+        )
+        self.assertEqual(json.loads(obs["dimensions"])["sex"], "all")
+        self.assertNotIn("value", json.loads(obs["dimensions"]))
+        site = writer.store["bee_inventory"]["content-1|bee_inventory|GLOBAL|dos_population_sg"]
+        self.assertEqual(site["binding_key"], "SG:dos_population")
+
+    def test_only_the_newest_version_of_a_figure_is_imported(self) -> None:
+        bee = SyntheticBee()
+        records = [r for e in bee.pages[("signals", "SG")] for r in e["body"]["records"]]
+        revised = signal_record("SG:dos_population", "2000", version=2)
+        revised["dimensions"]["value"] = "1.7"
+        bee._add("signals", "SG", [revised, *records])
+        sync_catalog(bee)
+        writer = FakeWriter()
+        self.assertEqual(self.run_import(writer, bee=bee).status, "promoted")
+        found = [
+            row["value"]
+            for row in writer.rows("bee_observations")
+            if (row["binding_key"], row["period"]) == ("SG:dos_population", "2000")
+        ]
+        self.assertEqual(found, ["1.7"])
+
+    def test_a_record_without_a_source_is_skipped_only_when_it_is_a_job_ad(self) -> None:
+        def add(signal_type: str) -> Callable[[SyntheticBee], None]:
+            def mutate(bee: SyntheticBee) -> None:
+                records = [r for e in bee.pages[("signals", "SG")] for r in e["body"]["records"]]
+                lost = signal_record("SG:dos_population", "2091")
+                records.append({**lost, "signal_type": signal_type, "source_keys": []})
+                bee._add("signals", "SG", records)
+                sync_catalog(bee)
+
+            return mutate
+
+        bee = SyntheticBee()
+        add("job_posting")(bee)
+        writer = FakeWriter()
+        self.assertEqual(self.run_import(writer, bee=bee).status, "promoted")
+        self.assertEqual(len(writer.rows("bee_observations")), 17 * 50)
+        self.assert_discards("unbound_record", add("macro_observation"))
+
+    def test_a_site_no_wave1_source_uses_is_not_imported(self) -> None:
+        bee = SyntheticBee()
+        sites = [site_record(b) for b in (*WAVE1, "SG:jobstreet")]
+        bee._add("source_sites", "GLOBAL", sites)
+        sync_catalog(bee)
+        writer = FakeWriter()
+        self.assertEqual(self.run_import(writer, bee=bee).status, "promoted")
+        self.assertEqual(len(writer.rows("bee_inventory")), 17)
 
     def test_free_text_and_unlisted_bindings_are_not_imported(self) -> None:
         writer = FakeWriter()
@@ -873,12 +955,7 @@ class BeeImportTests(unittest.TestCase):
         body["records"].append({**source_record("SG:jobstreet"), "record_key": "src:jobstreet"})
         body["total_records"] = len(body["records"])
         bee.manifest[("sources", "SG")] = len(body["records"])
-        bee.catalog["datasets"] = [
-            {**d, "total_records": len(body["records"])}
-            if (d["name"], d["market"]) == ("sources", "SG")
-            else d
-            for d in bee.catalog["datasets"]
-        ]
+        sync_catalog(bee)
         writer = FakeWriter()
         self.assertEqual(self.run_import(writer, bee=bee).status, "promoted")
         self.assertEqual(len(writer.rows("bee_sources")), 17)
@@ -902,9 +979,15 @@ class BeeImportTests(unittest.TestCase):
 
     def test_policy_mismatch_on_an_allowlisted_source_discards(self) -> None:
         def mutate(bee: SyntheticBee) -> None:
-            bee.pages[("sources", "SG")][0]["body"]["records"][0]["mode"] = "review_only"
+            source = bee.pages[("sources", "SG")][0]["body"]["records"][0]
+            source["configuration"]["mode"] = source["database"]["mode"] = "review_only"
+
+        def database_differs(bee: SyntheticBee) -> None:
+            source = bee.pages[("sources", "SG")][0]["body"]["records"][0]
+            source["database"]["legal_status"] = "pending"
 
         self.assert_discards("policy_mismatch", mutate)
+        self.assert_discards("policy_mismatch", database_differs)
 
     def test_missing_allowlisted_binding_discards(self) -> None:
         def mutate(bee: SyntheticBee) -> None:
@@ -914,12 +997,7 @@ class BeeImportTests(unittest.TestCase):
             ]
             body["total_records"] = len(body["records"])
             bee.manifest[("sources", "TH")] = len(body["records"])
-            bee.catalog["datasets"] = [
-                {**d, "total_records": len(body["records"])}
-                if (d["name"], d["market"]) == ("sources", "TH")
-                else d
-                for d in bee.catalog["datasets"]
-            ]
+            sync_catalog(bee)
 
         self.assert_discards("allowlist_missing", mutate)
 
@@ -943,7 +1021,10 @@ class BeeImportTests(unittest.TestCase):
     def test_manifest_with_an_unknown_dataset_discards(self) -> None:
         def mutate(bee: SyntheticBee) -> None:
             bee.catalog["datasets"].append(
-                {"name": "mystery", "market": "SG", "revision": "r", "total_records": 0}
+                {
+                    "name": "mystery",
+                    "market_revisions": {"SG": {"revision": "r", "total_records": 0}},
+                }
             )
 
         self.assert_discards("manifest_unknown_dataset", mutate)
@@ -975,7 +1056,7 @@ class BeeImportTests(unittest.TestCase):
             bee.catalog["datasets"] = "not-a-list"
 
         def bad_total(bee: SyntheticBee) -> None:
-            bee.catalog["datasets"][0]["total_records"] = "12"
+            bee.catalog["datasets"][0]["market_revisions"]["SG"]["total_records"] = "12"
 
         def no_records(bee: SyntheticBee) -> None:
             del bee.pages[("sources", "SG")][0]["body"]["records"]
@@ -1078,18 +1159,14 @@ class BeeImportTests(unittest.TestCase):
         outcome = self.run_import(writer)
         self.assertEqual((outcome.status, outcome.code), ("discarded", "partial_page"))
 
-    def test_an_empty_dataset_is_one_page_and_imports_only_its_bindings(self) -> None:
+    def test_an_empty_dataset_is_one_page_and_imports_nothing(self) -> None:
         bee = SyntheticBee()
-        bee.pages[("source_sites", "TH")] = []
-        bee._add("source_sites", "TH", [])
-        bee.catalog["datasets"] = [
-            {**d, "total_records": 0} if (d["name"], d["market"]) == ("source_sites", "TH") else d
-            for d in bee.catalog["datasets"]
-        ]
+        bee._add("source_sites", "GLOBAL", [])
+        sync_catalog(bee)
         writer = FakeWriter()
         outcome = self.run_import(writer, bee=bee)
         self.assertEqual(outcome.status, "promoted")
-        self.assertEqual(outcome.counts["bee_inventory"]["created"], 11)  # SG only
+        self.assertEqual(outcome.counts["bee_inventory"]["created"], 0)
 
     # Promote, pointer and per-record refusals
 
