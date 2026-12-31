@@ -38,6 +38,7 @@ import {
   previewSchema,
   queryRecords,
   readBettyDdssMarket,
+  readJobSources,
   searchTablePages,
   startFill,
   stopFill,
@@ -94,6 +95,18 @@ it("readBettyDdssMarket reads the projected DDSS snapshot", async () => {
   vi.mocked(apiClient.get).mockResolvedValue({ rows: [] });
   await expect(readBettyDdssMarket()).resolves.toEqual({ rows: [] });
   expect(apiClient.get).toHaveBeenCalledWith("/betty-market/ddss-sea");
+});
+
+it("readJobSources reads the market's report for the named organization", async () => {
+  const report = { state: "off", exported_at: null, expires_at: null, websites: [] };
+  const signal = new AbortController().signal;
+  vi.mocked(apiClient.get).mockResolvedValue(report);
+  await expect(readJobSources("SG", "org-1", signal)).resolves.toEqual(report);
+  expect(apiClient.get).toHaveBeenCalledWith("/betty-market/job-sources", {
+    params: { market: "SG" },
+    headers: { "X-Organization-Id": "org-1" },
+    signal,
+  });
 });
 
 it("createTable posts to the collection route", async () => {
