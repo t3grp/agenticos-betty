@@ -1397,6 +1397,7 @@ def test_the_openapi_document_lists_429_on_every_write_and_402_only_where_someth
         (f"{prefix}/{{table_id}}/imports/{{import_id}}/parts/{{index}}", "put"),
     }
     storing = {
+        (f"{prefix}/imports/betty-ddss-joint-snapshot", "post"),
         (f"{prefix}/{{table_id}}/imports", "post"),
         (f"{prefix}/{{table_id}}/media", "post"),
         (prefix, "post"),

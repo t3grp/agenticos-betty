@@ -8,7 +8,9 @@ import { MarketCard, MarketNote, MarketTable, useMarketText } from "./betty-mark
 function MonthlyResults({ report }: { report: MarketData["jobSources"] }) {
   const { t, number, locale } = useMarketText();
   const expiry = typeof report === "object" ? Date.parse(report.expires_at ?? "") : NaN;
-  const [expired, setExpired] = useState<number | null>(() => (expiry <= Date.now() ? expiry : null));
+  const [expired, setExpired] = useState<number | null>(() =>
+    expiry <= Date.now() ? expiry : null,
+  );
   useEffect(() => {
     const remaining = expiry - Date.now();
     if (!Number.isFinite(remaining)) return;
@@ -24,9 +26,16 @@ function MonthlyResults({ report }: { report: MarketData["jobSources"] }) {
   if (!Number.isFinite(exported) || expiry - exported !== 86_400_000 || expired === expiry)
     return <MarketNote title={t("websites.live")}>{t("websites.stale")}</MarketNote>;
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
-  const month = new Intl.DateTimeFormat(locale, { month: "short", year: "numeric", timeZone: "UTC" });
+  const month = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
   return (
-    <MarketCard title={t("websites.live")} description={t("websites.detail", { date: date.format(exported) })}>
+    <MarketCard
+      title={t("websites.live")}
+      description={t("websites.detail", { date: date.format(exported) })}
+    >
       <MarketTable
         label={t("websites.live")}
         wrapFirst
@@ -36,9 +45,11 @@ function MonthlyResults({ report }: { report: MarketData["jobSources"] }) {
           cells: [
             site,
             period ? month.format(new Date(period + "-01T00:00:00Z")) : t("unavailable"),
-            !period ? t("websites.unreported") : count !== null && Number.isSafeInteger(count) && count >= 5
-              ? number(count)
-              : t("hidden"),
+            !period
+              ? t("websites.unreported")
+              : count !== null && Number.isSafeInteger(count) && count >= 5
+                ? number(count)
+                : t("hidden"),
           ],
         }))}
       />
@@ -57,7 +68,11 @@ export function MarketSources({ data }: { data: MarketData }) {
     return {
       key: row.key,
       cells: [
-        row.values._pooled === true ? t("pooled") : hidden ? t("hidden") : label || t("notSpecified"),
+        row.values._pooled === true
+          ? t("pooled")
+          : hidden
+            ? t("hidden")
+            : label || t("notSpecified"),
         count && Number.isFinite(posted) && !marketWithheld(row, "last_posted")
           ? date.format(posted)
           : t("unavailable"),

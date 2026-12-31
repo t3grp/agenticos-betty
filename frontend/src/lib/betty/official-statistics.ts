@@ -301,7 +301,11 @@ export async function fetchOfficialStatistics(
   const [vacancyRows, ...results] = await Promise.all([
     country === "SG" ? readSeries(revision, VACANCIES.binding, [VACANCIES.indicator]) : [],
     ...sources.map((source) =>
-      readSeries(revision, source.binding, source.series.map((series) => series.indicator)),
+      readSeries(
+        revision,
+        source.binding,
+        source.series.map((series) => series.indicator),
+      ),
     ),
   ]);
   const built = sources.map((source, index) => buildFigures(source, results[index]!));

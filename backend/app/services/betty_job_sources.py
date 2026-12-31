@@ -126,7 +126,10 @@ def project(raw: bytes, market: Market, now: datetime) -> WebsiteReport:
             continue
         latest[key] = Website(site=sites[key], month=month, count=count)
     return WebsiteReport(
-        state="ready", exported_at=data.exported_at, expires_at=expiry, websites=list(latest.values())
+        state="ready",
+        exported_at=data.exported_at,
+        expires_at=expiry,
+        websites=list(latest.values()),
     )
 
 
@@ -161,7 +164,7 @@ async def _fetch(market: Market) -> WebsiteReport:
                     return failed
                 body.extend(chunk)
             return project(bytes(body), market, datetime.now(UTC))
-    except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, RecursionError, OverflowError):
+    except httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, RecursionError, OverflowError:
         return failed
 
 

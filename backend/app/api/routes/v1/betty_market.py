@@ -28,9 +28,7 @@ async def read_ddss_sea_market(
     response_model=WebsiteReport,
     dependencies=[Depends(require(Perm.BETTY_VIEW, Perm.TABLES_VIEW))],
 )
-async def read_market_sources(
-    market: Market, db: DBSession, ctx: Auth, response: Response
-) -> Any:
+async def read_market_sources(market: Market, db: DBSession, ctx: Auth, response: Response) -> Any:
     """Return monthly posting counts separately from the historical workforce snapshot."""
     response.headers["Cache-Control"] = "private, no-store"
     return await read_websites(db, ctx, market)
