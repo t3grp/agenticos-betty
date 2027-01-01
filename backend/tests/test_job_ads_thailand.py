@@ -167,7 +167,7 @@ async def test_a_page_that_cannot_be_trusted_is_refused(site: Site, fault: str) 
 
 
 @pytest.mark.parametrize("site", SITES)
-@pytest.mark.parametrize("total", [-1, 4, 10**400, "300", True])
+@pytest.mark.parametrize("total", [-1, 99, 10**400, "300", True])
 async def test_a_total_that_makes_no_sense_is_refused(site: Site, total: Any) -> None:
     page = httpx2.Response(200, text=_page(site, None, total=total, ads=3))
     with pytest.raises(polite.CollectError, match="SOURCE_MALFORMED"):

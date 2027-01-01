@@ -22,11 +22,11 @@ import httpx2
 
 from app.core.pinned_http import PinnedAsyncClient
 from app.services import official_statistics as polite
-from app.services.job_ads import SAMPLE, SMALLEST, Group, JobAds, Pay, Site, hide_small, typical_pay
+from app.services.job_ads import SAMPLE, Group, JobAds, Pay, Site, hide_small, typical_pay
 from app.services.official_statistics import CollectError
 
 MIN_PAY, MAX_PAY = 5_000, 500_000  # baht; outside this it is a daily or yearly figure
-MAX_ADS = 10_000_000  # a site that states more is not read
+MIN_ADS, MAX_ADS = 100, 10_000_000  # a site that states fewer or more ads is not read
 TIME_LIMIT = 2 * 60 * 60  # seconds; a run takes under an hour
 _PAY = re.compile(
     r"([0-9,]{1,9})(?:(?: - |\u2013)([0-9,]{1,9}))? ?(?:THB|baht/month)(?: \+ Commission)?"
@@ -250,7 +250,7 @@ async def _collect(board: _Board, now: datetime, client: httpx2.AsyncClient | No
                 raise CollectError("SOURCE_BAD_STATUS", source)
             try:
                 page = board.read(body.decode())
-                least = 0 if role else SMALLEST
+                least = 0 if role else MIN_ADS
                 trusted = (
                     type(page.total) is int
                     and least <= page.total <= MAX_ADS
