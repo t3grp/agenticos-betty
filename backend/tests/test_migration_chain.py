@@ -278,7 +278,7 @@ def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> N
         "0516_merge_t3_v11330",
         "0517_mcp_identity",
     )
-    assert chain.get_heads() == ["0527_merge_betty_v11360"]
+    assert chain.get_heads() == ["0528_merge_betty_v11380"]
     assert chain.get_revision("0520_merge_betty_overview").down_revision == (
         "0519_merge_betty_v11340",
         "0519_merge_overview",
@@ -294,6 +294,10 @@ def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> N
     assert chain.get_revision("0527_merge_betty_v11360").down_revision == (
         "0523_merge_betty_v11350",
         "0524_own_account_approvals",
+    )
+    assert chain.get_revision("0528_merge_betty_v11380").down_revision == (
+        "0527_merge_betty_v11360",
+        "0526_watch_check_found_nothing",
     )
     assert chain.get_revision("0519_merge_overview").down_revision == (
         "0515_overview_page",
