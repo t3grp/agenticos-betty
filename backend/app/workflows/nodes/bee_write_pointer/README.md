@@ -4,5 +4,6 @@ Records the run log and moves the active-revision pointer in `bee_sync_runs`. It
 `bee.write_table` for the run, and writes the same two rows the importer writes (the run log, then the
 pointer), built by the importer's row builder.
 
-- Gated: `plan_status` must be `ready`.
+- Gated: `plan_status` must be `ready`, or `unchanged`, which keeps the revision and records the newer
+  export, so figures that did not change do not go stale.
 - Output: the pointer's revision and counts only.

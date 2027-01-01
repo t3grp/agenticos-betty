@@ -25,6 +25,7 @@ REGISTRY: dict[str, dict[int, NodeDefinition]] = {}
 
 _BEE_NODE_IDS = frozenset(
     {
+        "bee.collect",
         "bee.intake",
         "bee.promote",
         "bee.read_pointer",
@@ -159,6 +160,7 @@ def load_builtins() -> None:
         ai_prompt,
         ai_rewrite,
         asset_input,
+        bee_collect,
         bee_intake,
         bee_promote,
         bee_read_pointer,

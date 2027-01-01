@@ -54,6 +54,24 @@
       "quick_log": null
     },
     {
+      "id": "e18a87eb-0f40-5441-828d-f2aeaa156471",
+      "definition_id": "bee.collect",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "pin_digest": null,
+      "quick_log": null
+    },
+    {
       "id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
       "definition_id": "bee.intake",
       "definition_version": 1,
@@ -245,8 +263,15 @@
       "target_port": "in"
     },
     {
-      "id": "4edd5fcf-189d-5684-b232-8e932ac018bb",
+      "id": "452656d7-7daf-527a-9a46-b50262d5c3ce",
       "source_node_id": "502ed3a9-ad0c-5a78-8214-5e0f5fbec84d",
+      "source_port": "out",
+      "target_node_id": "e18a87eb-0f40-5441-828d-f2aeaa156471",
+      "target_port": "in"
+    },
+    {
+      "id": "627493ae-e9ba-5401-b8a6-afc4590a9b78",
+      "source_node_id": "e18a87eb-0f40-5441-828d-f2aeaa156471",
       "source_port": "out",
       "target_node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
       "target_port": "in"
@@ -314,8 +339,12 @@
       "target_node_id": "8545b98a-9a4c-5ac0-8ea2-d89820541c91",
       "target_field": "payload_ref",
       "source": {
-        "kind": "literal",
-        "value": "latest"
+        "kind": "node_output",
+        "node_id": "e18a87eb-0f40-5441-828d-f2aeaa156471",
+        "port": "out",
+        "field_path": [
+          "payload_ref"
+        ]
       }
     },
     {

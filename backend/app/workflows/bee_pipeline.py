@@ -2,17 +2,17 @@
 
 The graph starts from `trigger.schedule`, twice a day at 06:30 and 18:30 in the workflow's
 timezone (the installer and the rollout set `Asia/Singapore`; a workflow with no timezone
-setting reads its cron in UTC, so provisioning must set it before publishing). A tick carries
-no payload: the intake claims the newest unexpired payload staged through the org-authorized
-ingress (`POST /bee/payloads`, one-hour TTL) and fails closed when none is staged, so the
-source producer stages a fresh payload before each tick and a missed staging is a failed run,
-never a silent re-ingest. Chain: trigger.schedule, bee.read_pointer (snapshot), bee.intake,
-bee.read_pointer (current), bee.promote, one bee.write_table per data table, bee.write_pointer
-(the pointer and run log, last), core.output. Every write step is gated on the promote status,
-so a refused plan fails the run before any write, and the pointer moves only in the last step,
-after every table write. Table pins are org-specific, so the export carries nil ids and the
-installer supplies the real ones. Node and edge ids are deterministic, so reinstalling the
-same graph is a no-op rather than a new version.
+setting reads its cron in UTC, so provisioning must set it before publishing). Each tick collects
+the approved official statistics itself (`bee.collect`, #511) and the intake reads exactly that
+payload; a collection that fails is a failed run that writes nothing. Chain: trigger.schedule,
+bee.read_pointer (snapshot), bee.collect, bee.intake, bee.read_pointer (current), bee.promote, one
+bee.write_table per data table, bee.write_pointer (the pointer and run log, last), core.output.
+With `collect=False` there is no collect step and the intake claims the newest payload staged
+through `POST /bee/payloads`: the route for a synthetic acceptance run, which must not touch the
+network. Every write step is gated on the promote status, so a refused plan fails the run before any
+write, and the pointer moves only in the last step, after every table write. Table pins are
+org-specific, so the export carries nil ids and the installer supplies the real ones. Node and edge
+ids are deterministic, so reinstalling the same graph is a no-op rather than a new version.
 """
 
 import uuid
@@ -61,7 +61,9 @@ def _pin(table_id: uuid.UUID, schema_version: int) -> dict[str, Any]:
     }
 
 
-def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
+def build_graph(
+    tables: Mapping[str, tuple[uuid.UUID, int]], *, collect: bool = True
+) -> WorkflowGraph:
     """The graph for the given tables: name to (table id, schema version), for each spec table."""
     entry = _node(
         "entry",
@@ -74,6 +76,7 @@ def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
         },
     )
     snapshot = _node("snapshot", "bee.read_pointer", _pin(*tables[SYNC_TABLE]))
+    collected = _node("collect", "bee.collect")
     intake = _node("intake", "bee.intake", {})
     current = _node("current", "bee.read_pointer", _pin(*tables[SYNC_TABLE]))
     promote = _node("promote", "bee.promote", {})
@@ -87,7 +90,18 @@ def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
     }
     pointer = _node("pointer", "bee.write_pointer", _pin(*tables[SYNC_TABLE]))
     out = _node("output", "core.output")
-    chain = (entry, snapshot, intake, current, promote, *writers.values(), pointer, out)
+    collecting = (collected,) if collect else ()
+    chain = (
+        entry,
+        snapshot,
+        *collecting,
+        intake,
+        current,
+        promote,
+        *writers.values(),
+        pointer,
+        out,
+    )
     edges = tuple(
         Edge(
             id=_id(f"edge:{a.id}->{b.id}"),
@@ -107,8 +121,11 @@ def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
 
     bindings: list[Binding] = [
         bind(snapshot, "after", LiteralValue(value="schedule")),
-        # A tick names no payload: the intake claims the newest staged one, or fails closed.
-        bind(intake, "payload_ref", LiteralValue(value=LATEST_PAYLOAD_REF)),
+        bind(
+            intake,
+            "payload_ref",
+            ref(collected, "payload_ref") if collect else LiteralValue(value=LATEST_PAYLOAD_REF),
+        ),
         bind(intake, "checked_at", ref(entry, "fired_at")),
         bind(current, "after", ref(intake, "revision")),
         bind(promote, "intake", ref(intake)),

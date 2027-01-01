@@ -57,7 +57,8 @@ class BeeWrite(BaseModel):
 class BeePromoteOutput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    status: Literal["ready", "refused"]
+    # "unchanged": the figures are the active ones, so only the pointer's time of check moves.
+    status: Literal["ready", "unchanged", "refused"]
     code: str = ""
     revision: str = ""
     writes: list[BeeWrite] = Field(default_factory=list)
@@ -103,9 +104,10 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
     if node_input.planned_against != node_input.active_revision:
         return _refused("active_revision_changed")
     if intake.revision == node_input.planned_against:
-        # The staged payload is the revision already active: a stale or repeated
-        # staging is refused, never silently re-ingested over the same tables.
-        return _refused("already_active")
+        # The same figures, collected again. The rows are there already, so none is rewritten.
+        return Completed[BeePromoteOutput](
+            output=BeePromoteOutput(status="unchanged", revision=intake.revision)
+        )
     now = _clock(node_input.now)
     if now is None:
         return Failed(

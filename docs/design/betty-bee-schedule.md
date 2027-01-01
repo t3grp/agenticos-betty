@@ -2,8 +2,8 @@
 
 Decided 2026-12-14: the `bee-intake-promote` workflow is published and scheduled
 twice a day; dashboard-table ingestion is scheduled twice daily aligned with it.
-Marley owns the source pointer. Live provisioning waits for the 1.120.0 deploy to
-verify; this page is the prepared contract, not evidence it is applied live.
+Since 1 Jan 2027 (owner decision, #511) each tick collects the official statistics
+itself. This page is the contract, not evidence that it is applied live.
 
 ## Schedule
 
@@ -36,17 +36,18 @@ verify; this page is the prepared contract, not evidence it is applied live.
 - Who advances it: only `bee.write_pointer`, the last step, in one transaction
   under the table row lock, after every `bee.write_table` for the run has
   succeeded and only when the pointer still holds the revision the run was
-  planned against (the snapshot read before intake). Marley owns the producer
-  side: stage a fresh payload through `POST /bee/payloads` before each tick.
-- How a tick gets its payload: the schedule input names no ref, so
-  `bee.intake` claims the newest unexpired staged payload in the pinned org
-  (one-hour TTL). The batch is not consumed, so a run that fails before the
-  pointer moves can be retried against the same payload while it is fresh.
+  planned against (the snapshot read before intake).
+- How a tick gets its payload: `bee.collect` fetches the 17 sources pinned in
+  `app/services/official_statistics.py`, stages them and hands the intake that
+  ref. Figures from the last 10 years are kept. `POST /bee/payloads` and the
+  graph built with `collect=False` remain for synthetic acceptance runs.
+- Unchanged figures: the revision names the content, so a tick that collects the
+  same figures promotes as `unchanged`. No row is written; the pointer records
+  the newer check, which keeps the figures inside the 48-hour limit.
 - Fail-closed, no silent re-ingest:
-  - Nothing fresh staged: intake fails `BEE_SOURCE_NOT_STAGED`; no writes,
-    pointer unchanged.
-  - Staged revision already active: promote refuses `already_active`; the
-    writers never run, pointer unchanged.
+  - Collection failed (refused, unreachable, malformed or cut-off source): the
+    run fails with the code and the source; no writes, pointer unchanged. A
+    dataset its publisher removed is reported and does not stop the others.
   - Pointer moved during the run: promote refuses
     `active_revision_changed`, or the pointer write refuses
     `POINTER_REVISION_CHANGED`; the winner's revision stands.
@@ -61,7 +62,7 @@ verify; this page is the prepared contract, not evidence it is applied live.
 
 1. Apply rollout with a member session token; confirm `live_trigger` is
    `trigger.schedule`, `trigger_active` true, timezone `Asia/Singapore`.
-2. Stage a synthetic payload, run once manually, confirm pointer advance;
-   confirm the next tick with nothing staged fails closed.
+2. Run once manually (`--run-once`), confirm the pointer advanced and the tab
+   shows figures; confirm the next tick reports `unchanged` or a new revision.
 3. Install the dashboard timer on the ingestion host; confirm one run's
    journal lines and table counts.

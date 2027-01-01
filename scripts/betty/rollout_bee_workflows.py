@@ -5,8 +5,9 @@ Uses only stdlib and checked-in pipeline/spec files. Tokens are read from a priv
 file at runtime. No payload, server error body, token, or workflow output is logged.
 Applying sets the workflow timezone to Asia/Singapore and publishes the graph, which
 switches on its twice-daily schedule (06:30 and 18:30 SGT); publishing an unattended
-trigger needs a member session token, not an API key. A payload file still runs one
-manual verification run against the published graph. Research stays disabled.
+trigger needs a member session token, not an API key. --run-once also starts one
+run of the published graph, which collects the official statistics itself. Research
+stays disabled.
 """
 
 import argparse
@@ -19,6 +20,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 from uuid import UUID
@@ -147,6 +149,7 @@ def graph_for(tables: dict[str, Json]) -> Json:
         if definition not in {
             "trigger.schedule",
             "core.output",
+            "bee.collect",
             "bee.intake",
             "bee.promote",
             "bee.read_pointer",
@@ -225,14 +228,14 @@ def rollout(
     org_slug: str,
     *,
     apply: bool = False,
-    payload_file: Path | None = None,
+    run_once: bool = False,
     run_id: str | None = None,
 ) -> Json:
     """Do not retry mutations or compensate pointer writes; preserve server state on failure.
 
     A pending run is returned once. Resume readback using --run-id, without
     staging or starting another run. Publishing switches on the schedule trigger;
-    the optional payload run is a manual verification of the same published graph.
+    the optional single run is a manual verification of the same published graph.
     """
     verify_org(client, org_id, org_slug)
     specs = columns_from_spec()
@@ -321,20 +324,12 @@ def rollout(
                     "note": "BEE governed aggregate intake",
                 },
             )
-        if payload_file is None:
+        if not run_once:
             summary.update(workflow_id=workflow_id, stage="published")
             return summary
         before, _ = pointer(client, tables["bee_sync_runs"])
-        payload = json.loads(payload_file.read_text())
-        if not isinstance(payload, dict):
-            raise Refused("payload_shape_invalid")
-        staged = client.request("POST", "/bee/payloads", {"payload": payload})
-        # The published graph starts from its schedule trigger; a manual
-        # verification run hands it the same tick shape, and the intake claims
-        # the payload staged just above as the newest one.
-        uid(staged["payload_ref"])
-        uid(staged["run_id"])
-        run_input = {"fired_at": staged["checked_at"], "input": {}}
+        # The same tick the schedule hands the graph, which collects the figures itself.
+        run_input = {"fired_at": datetime.now(UTC).isoformat(), "input": {}}
         run = client.request(
             "POST",
             "/workflow-runs",
@@ -395,7 +390,7 @@ def main() -> int:
     parser.add_argument("--organization-slug", required=True)
     parser.add_argument("--apply", action="store_true")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--payload-file", type=Path)
+    group.add_argument("--run-once", action="store_true")
     group.add_argument("--run-id", type=UUID)
     args = parser.parse_args()
     try:
@@ -405,7 +400,7 @@ def main() -> int:
             str(args.organization_id),
             args.organization_slug,
             apply=args.apply,
-            payload_file=args.payload_file,
+            run_once=args.run_once,
             run_id=str(args.run_id) if args.run_id else None,
         )
         print(json.dumps(result, sort_keys=True))
