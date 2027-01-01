@@ -162,7 +162,7 @@ async def test_a_page_that_cannot_be_trusted_is_refused(site: Site, fault: str) 
         "moved": lambda: "",
     }[fault]()
     response = httpx2.Response(301 if fault == "moved" else 200, text=answer)
-    with pytest.raises(polite.CollectError, match="SOURCE_(MALFORMED|BAD_STATUS)"):
+    with pytest.raises(polite.CollectError, match=r"SOURCE_(MALFORMED|BAD_STATUS)"):
         await thailand.collect(site, NOW, _client(site, {"Marketing": response}))
 
 

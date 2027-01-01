@@ -1,8 +1,8 @@
 """The job ad counter, against synthetic responses. No network and no real ad."""
 
 import json
-from itertools import count as counter
 from datetime import UTC, datetime, timedelta
+from itertools import count as counter
 from types import SimpleNamespace
 from uuid import uuid4
 
