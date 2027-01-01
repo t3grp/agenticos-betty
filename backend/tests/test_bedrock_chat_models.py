@@ -141,6 +141,7 @@ class TestCreatingAProfile:
         profile.api = None
         profile.region = None
         profile.custom_pricing = None
+        profile.member_assertion = None
 
         credential = await ModelProfileService(_db()).resolve_credential(uuid.uuid4(), profile)
 
@@ -203,6 +204,7 @@ class TestWhatTheModelIsSent:
         profile.runs_without_key = False
         profile.base_url = None
         profile.custom_pricing = None
+        profile.member_assertion = None
 
         with pytest.raises(BadRequestError, match="no key configured"):
             await ModelProfileService(_db()).resolve_credential(uuid.uuid4(), profile)
@@ -223,6 +225,7 @@ class TestEditingABedrockProfile:
         profile.api = None
         profile.region = None
         profile.label = "old"
+        profile.member_assertion = None
         service = ModelProfileService(_db())
 
         with (
