@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchBettyMarket, type MarketModule } from "@/lib/betty/market";
 import type { BettyScope } from "@/lib/betty/scope";
-import { readJobSources } from "@/lib/tables-api";
+import { readJobAds, readJobSources } from "@/lib/tables-api";
 import { useAuthStore, useOrgStore } from "@/stores";
 import { qk } from "@/lib/query-keys";
 
@@ -31,11 +31,22 @@ export function useBettyMarket(moduleId: MarketModule, scope: BettyScope) {
     refetchInterval: 300_000,
     refetchOnWindowFocus: "always",
   });
+  const adsEnabled = enabled && scope.country === "SG";
+  const ads = useQuery({
+    queryKey: qk.betty.jobAds(org, user),
+    queryFn: ({ signal }) => readJobAds(org!, signal),
+    enabled: adsEnabled,
+    gcTime: 0,
+    retry: false,
+    // An open page drops figures once they expire or the count is switched off.
+    refetchInterval: 300_000,
+  });
   if (!enabled || !snapshot.isSuccess) return snapshot;
   const jobSources = feed.isError
     ? ("unavailable" as const)
     : feed.isPending
       ? ("loading" as const)
       : feed.data;
-  return { ...snapshot, data: { ...snapshot.data, jobSources } };
+  const jobAds = !adsEnabled ? undefined : ads.isError ? ("unavailable" as const) : ads.data;
+  return { ...snapshot, data: { ...snapshot.data, jobSources, jobAds } };
 }

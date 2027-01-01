@@ -3,7 +3,7 @@
 Owner decision, 1 Jan 2027 (#511): BettyOS collects these itself instead of waiting for the separate
 BEE app. Only the endpoints pinned below are ever requested: data.gov.sg (Singapore Open Data
 Licence) and the World Bank (CC BY 4.0), both public and keyless, approved for automated collection
-on 12 Sep 2026. Job sites are not collected here.
+on 12 Sep 2026. Job ads are counted in `job_ads.py`, which reuses the polite fetching below.
 
 Each publisher is asked for one thing at a time, six seconds apart, and only for what its robots.txt
 allows. A 403 or 429 ends the collection: it is never retried or worked around. The result is all or
@@ -40,7 +40,7 @@ MAX_REMOVED = 3  # more missing datasets than this is a publisher fault, not ret
 MAX_DELAY = 60.0  # a publisher asking for longer waits than this is not collected
 MAX_DIGITS = 30  # before or after the point; "1E999999999" would print as a gigabyte of zeros
 YEARS_KEPT = 10  # each changed collection is stored whole, so the tables hold recent years only
-HEADERS = {"User-Agent": "BettyOS official statistics collector", "Accept": "application/json"}
+HEADERS = {"User-Agent": "BettyOS statistics collector", "Accept": "application/json"}
 
 
 @dataclass(frozen=True)
@@ -293,7 +293,7 @@ def read_robots(text: str) -> Robots:
     return Robots(tuple(rules), delay)
 
 
-async def _get(client: httpx2.AsyncClient, url: str, source: str) -> tuple[int, bytes]:
+async def fetch(client: httpx2.AsyncClient, url: str, source: str) -> tuple[int, bytes]:
     """The status and body. A network or server fault gets two more tries, a refusal none."""
     for attempt in range(ATTEMPTS):
         if attempt:
@@ -315,16 +315,22 @@ async def _get(client: httpx2.AsyncClient, url: str, source: str) -> tuple[int, 
     raise CollectError("SOURCE_UNREACHABLE", source)
 
 
-async def _collect_host(
-    client: httpx2.AsyncClient, host: str
-) -> dict[str, list[Figure] | None]:
-    """One publisher's sources, one at a time. None marks a dataset the publisher has removed."""
-    status, body = await _get(client, f"https://{host}/robots.txt", host)
+async def fetch_robots(client: httpx2.AsyncClient, host: str) -> Robots:
+    """What a host allows. No robots.txt allows everything; an unreadable one stops the run."""
+    status, body = await fetch(client, f"https://{host}/robots.txt", host)
     if status not in (200, 404):
         raise CollectError("ROBOTS_UNREADABLE", host)
     robots = read_robots(body.decode("utf-8", "replace")) if status == 200 else Robots()
     if robots.delay > MAX_DELAY:
         raise CollectError("SOURCE_DISALLOWED", host)
+    return robots
+
+
+async def _collect_host(
+    client: httpx2.AsyncClient, host: str
+) -> dict[str, list[Figure] | None]:
+    """One publisher's sources, one at a time. None marks a dataset the publisher has removed."""
+    robots = await fetch_robots(client, host)
     found: dict[str, list[Figure] | None] = {}
     for source in SOURCES:
         if source.host != host:
@@ -332,7 +338,7 @@ async def _collect_host(
         if not robots.allows(source.url):
             raise CollectError("SOURCE_DISALLOWED", source.binding)
         await asyncio.sleep(max(PAUSE_SECONDS, robots.delay))
-        status, body = await _get(client, source.url, source.binding)
+        status, body = await fetch(client, source.url, source.binding)
         if status in (404, 410):
             found[source.binding] = None
         elif status == 200:

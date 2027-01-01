@@ -1,0 +1,13 @@
+# bee.collect_job_ads
+
+Counts the job ads open on MyCareersFuture by role and by level, with the pay range advertised in
+the newest 100 of each, and keeps the summary for the Job Postings tab. It takes no settings or
+input. Owner decision, 1 Jan 2027 (#515). The rules are in `app/services/job_ads.py`.
+
+- Workflow: `trigger.schedule` (cron `0 7 * * 1`, timezone `Asia/Singapore`), this step,
+  `core.output`. One run makes 52 requests, six seconds apart, in about six minutes.
+- Kept: counts of five or more and pay ranges rounded to S$100. Never an ad, an employer or a link.
+- All or nothing: a refusal (403 or 429), a cut-off answer or an ignored filter fails the run. The
+  last summary stays until it is ten days old.
+- Output: the number of ads open and of groups counted.
+- Off switch: `BETTY_JOB_ADS_ENABLED=0` stops the step and hides the figures.

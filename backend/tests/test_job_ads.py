@@ -1,0 +1,176 @@
+"""The job ad counter, against synthetic responses. No network and no real ad."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx2
+import pytest
+
+from app.core.exceptions import AuthorizationError
+from app.services import job_ads
+from app.services import official_statistics as polite
+from app.services.job_ads import Group
+
+pytestmark = pytest.mark.anyio
+
+NOW = datetime(2026, 6, 1, tzinfo=UTC)
+OPEN_ADS = 72_000
+
+
+def _ad(name: str, low: object = 4_000, high: object = 6_000, **changes: object) -> dict:
+    return {
+        "title": "Synthetic title",
+        "description": "Synthetic text",
+        "postedCompany": {"name": "Synthetic employer"},
+        "positionLevels": [{"position": name}],
+        "categories": [{"category": name}],
+        "metadata": {"isHideSalary": False, "jobDetailsUrl": "https://synthetic.test/ad"},
+        "salary": {"minimum": low, "maximum": high, "type": {"salaryType": "Monthly"}},
+    } | changes
+
+
+def _body(name: str, count: int = 1_000, **changes: object) -> dict:
+    ads = [_ad(name)] * min(count, job_ads.SAMPLE)
+    return {"results": ads, "total": count, "countWithoutFilters": OPEN_ADS} | changes
+
+
+def _client(answers: dict[str, httpx2.Response] | None = None) -> httpx2.AsyncClient:
+    asked: list[str] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        query = request.url.params
+        name = query.get("positionLevels") or query.get("categories") or request.url.path
+        asked.append(name)
+        if answers and name in answers:
+            return answers[name]
+        return httpx2.Response(404 if name == "/robots.txt" else 200, json=_body(name))
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
+    client.asked = asked  # type: ignore[attr-defined]
+    return client
+
+
+@pytest.fixture(autouse=True)
+def _no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(polite, "PAUSE_SECONDS", 0.0)
+
+
+async def test_a_collection_keeps_counts_and_pay_ranges_only() -> None:
+    client = _client()
+    ads = await job_ads.collect(NOW, client)
+    assert client.asked == ["/robots.txt", *job_ads.LEVELS, *job_ads.ROLES]
+    assert ads.open_ads == OPEN_ADS
+    first = Group(name="Senior Management", count=1_000, pay_from=4_000, pay_to=6_000)
+    assert ads.levels[0] == first
+    assert [group.name for group in ads.roles] == list(job_ads.ROLES)
+    kept = ads.model_dump_json()
+    assert not any(word in kept for word in ("Synthetic", "synthetic", "http"))
+
+
+@pytest.mark.parametrize("status", [403, 429])
+async def test_a_refusal_ends_the_collection_at_once(status: int) -> None:
+    client = _client({"Manager": httpx2.Response(status)})
+    with pytest.raises(polite.CollectError, match="SOURCE_REFUSED"):
+        await job_ads.collect(NOW, client)
+    assert client.asked[-1] == "Manager"
+    assert client.asked.count("Manager") == 1
+
+
+async def test_robots_is_followed() -> None:
+    robots = httpx2.Response(200, text="User-agent: *\nDisallow: /v2/")
+    client = _client({"/robots.txt": robots})
+    with pytest.raises(polite.CollectError, match="SOURCE_DISALLOWED"):
+        await job_ads.collect(NOW, client)
+    assert client.asked == ["/robots.txt"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _body("Manager", results=[_ad("Executive")] * 100),  # the filter was ignored
+        _body("Manager", count=OPEN_ADS),  # the filter was ignored
+        _body("Manager", results=[_ad("Manager")]),  # cut off
+        _body("Manager", total="1000"),
+        _body("Manager", total=True),
+        {"error": "synthetic"},
+        [],
+    ],
+)
+def test_a_response_that_cannot_be_trusted_is_refused(body: object) -> None:
+    with pytest.raises(polite.CollectError, match="SOURCE_MALFORMED"):
+        job_ads.read_group(job_ads._LEVEL, "Manager", json.dumps(body).encode())
+
+
+def test_pay_needs_five_usable_monthly_ranges() -> None:
+    yearly = {"minimum": 50_000, "maximum": 60_000, "type": {"salaryType": "Annual"}}
+    unusable = [
+        _ad("Manager", salary=None),
+        _ad("Manager", salary=yearly),
+        _ad("Manager", metadata={"isHideSalary": True}),
+        _ad("Manager", low=0),
+        _ad("Manager", low=9_000, high=8_000),
+        _ad("Manager", high=job_ads.MAX_PAY + 1),
+        _ad("Manager", low="4000"),
+    ]
+
+    def read(ads: list[dict]) -> Group:
+        body = _body("Manager", count=len(ads), results=ads)
+        return job_ads.read_group(job_ads._LEVEL, "Manager", json.dumps(body).encode())[0]
+
+    usable = [_ad("Manager", low=low, high=low * 2) for low in (1_000, 2_000, 3_333, 4_000, 90_000)]
+    assert read(unusable + usable[:4]).pay_from is None
+    shown = read(unusable + usable[:4] + [_ad("Manager", low=5_000, high=10_000)])
+    assert (shown.count, shown.pay_from, shown.pay_to) == (12, 3_300, 6_700)
+
+
+def test_a_small_group_is_hidden_and_cannot_be_worked_out() -> None:
+    small = job_ads.read_group(job_ads._LEVEL, "Manager", json.dumps(_body("Manager", 4)).encode())
+    assert small[0] == Group(name="Manager", count=None)
+    groups = [small[0], Group(name="a", count=9, pay_from=1, pay_to=2), Group(name="b", count=8)]
+    assert [group.count for group in job_ads.hide_derivable(groups)] == [None, 9, None]
+    hidden = [small[0], Group(name="c", count=None), Group(name="d", count=7)]
+    assert job_ads.hide_derivable(hidden) == hidden
+
+
+async def test_reading_is_scoped_expires_and_can_be_switched_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ads = await job_ads.collect(NOW, _client())
+    kept: list[dict] = []
+    asked: list[dict] = []
+
+    async def create(_db: object, **batch: object) -> None:
+        kept.append(batch)
+
+    async def latest(_db: object, **query: object) -> SimpleNamespace | None:
+        asked.append(query)
+        return SimpleNamespace(rows=kept[-1]["rows"]) if kept else None
+
+    allowed = {"view": True}
+
+    async def may_view(_db: object, _ctx: object) -> bool:
+        return allowed["view"]
+
+    monkeypatch.setattr(job_ads.bee_stage_repo, "create", create)
+    monkeypatch.setattr(job_ads.bee_stage_repo, "latest", latest)
+    monkeypatch.setattr(job_ads, "may_view", may_view)
+    monkeypatch.delenv("BETTY_JOB_ADS_ENABLED", raising=False)
+    member = SimpleNamespace(organization_id=uuid4(), role="owner")
+
+    assert (await job_ads.read_job_ads(None, member)).state == "empty"
+    with pytest.raises(AuthorizationError):
+        await job_ads.save(None, SimpleNamespace(organization_id=uuid4(), role="viewer"), ads)
+    await job_ads.save(None, member, ads)
+    assert kept[0]["organization_id"] == member.organization_id
+    assert kept[0]["expires_at"] == NOW + timedelta(days=10)
+    report = await job_ads.read_job_ads(None, member)
+    assert (report.state, report.ads) == ("ready", ads)
+    assert asked[-1]["organization_id"] == member.organization_id
+
+    allowed["view"] = False
+    assert (await job_ads.read_job_ads(None, member)).state == "off"
+    allowed["view"] = True
+    monkeypatch.setenv("BETTY_JOB_ADS_ENABLED", "0")
+    assert (await job_ads.read_job_ads(None, member)).state == "off"

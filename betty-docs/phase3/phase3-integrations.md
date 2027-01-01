@@ -52,6 +52,9 @@ key values - and no live claim is made from configuration alone.
 - State: **not running by default** (`BETTY_BEE_WORKFLOWS_ENABLED` +
   `BETTY_BEE_ORGANIZATION_ID` pin required); running in deployed
   BettyOS is unverified from configuration alone.
+- MyCareersFuture is counted weekly by `bee.collect_job_ads` (owner
+  decision, 1 Jan 2027, #515: terms risk accepted). Counts and pay ranges
+  only, never an ad; `BETTY_JOB_ADS_ENABLED=0` switches it off.
 - Six job sources (LinkedIn, Indeed, Glassdoor, JobStreet, SEEK,
   Glints) are `refused_terms_robots`: official feed or licence only,
   no scraping bypass and no Firecrawl route-around.

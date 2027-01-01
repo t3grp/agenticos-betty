@@ -54,6 +54,35 @@ describe("Market Signals page", () => {
     expect(screen.getByText("Snapshot: Nov 16, 2026")).toBeInTheDocument();
   });
 
+  it("shows the weekly job ad counts by role and level", () => {
+    const group = (name: string, count: number | null) => ({
+      name,
+      count,
+      pay_from: count && 4000,
+      pay_to: count && 6500,
+    });
+    load({
+      ...buildScopedMarketData(marketFixtureRows("market"), "SG", "market"),
+      jobAds: {
+        state: "ready",
+        ads: {
+          collected_at: "2026-12-31T23:00:00Z",
+          open_ads: 72000,
+          levels: [group("Manager", 7000), group("Executive", null)],
+          roles: [group("Design", 300), group("Engineering", 9000)],
+        },
+      },
+    });
+    open("postings");
+    const roles = card("Open job ads by role");
+    expect(roles.getByText(/72,000 ads were open on MyCareersFuture on Jan 1, 2027/)).toBeVisible();
+    const top = within(roles.getByRole("table", { name: "Open job ads by role" }));
+    expect(top.getAllByRole("row")[1]).toHaveTextContent("Engineering9,000S$4,000 to S$6,500");
+    expect(card("Open job ads by level").getAllByRole("row")[2]).toHaveTextContent(
+      "ExecutiveWithheld (<5)Not available",
+    );
+  });
+
   it("keeps the country in the address when the tab changes", () => {
     open("overview");
     fireEvent.click(screen.getByRole("tab", { name: "Job Postings" }));

@@ -9,6 +9,7 @@ import pytest
 
 BEE_NODES = {
     "bee.collect",
+    "bee.collect_job_ads",
     "bee.intake",
     "bee.promote",
     "bee.read_pointer",

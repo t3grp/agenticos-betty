@@ -3,7 +3,7 @@ import { latestLandscapeSnapshot } from "./landscape";
 import { isRemainder } from "./market-labels";
 import { releasedSlices } from "./people-disclosure";
 import type { BettyScope } from "./scope";
-import { readBettyDdssMarket, type JobSourceReport } from "@/lib/tables-api";
+import { readBettyDdssMarket, type JobAdsReport, type JobSourceReport } from "@/lib/tables-api";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 
 export type MarketModule = "market" | "pipeline" | "clients" | "ddss-sea";
@@ -12,10 +12,14 @@ export type MarketData = {
   slices: Record<string, MarketRow[]>;
   snapshot: string | null;
   jobSources?: JobSourceReport | "loading" | "unavailable";
+  /** Absent outside Singapore and while loading. */
+  jobAds?: JobAdsReport | "unavailable";
 };
-/** Whether BEE supplied website results, as opposed to being off, loading or unavailable. */
-export function hasWebsiteResults({ jobSources }: MarketData): boolean {
-  return typeof jobSources === "object" && jobSources.state === "ready";
+/** Whether any job site results arrived, as opposed to being off, loading or unavailable. */
+export function hasWebsiteResults({ jobSources, jobAds }: MarketData): boolean {
+  return [jobSources, jobAds].some(
+    (report) => typeof report === "object" && report.state === "ready",
+  );
 }
 /** Countries with a live employer-review import. */
 export const REVIEW_COUNTRIES = ["SG", "TH", "ID"] as const;
