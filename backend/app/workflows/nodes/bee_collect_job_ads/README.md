@@ -13,8 +13,8 @@ the Job Postings tab. Owner decisions, 1 Jan 2027 (#515, #516). The rules are in
   | Site | Cron | Requests | Takes about |
   | --- | --- | --- | --- |
   | `mycareersfuture` | `0 7 * * 1` | 52 | 8 minutes |
-  | `jobthai` | `0 8 * * 1` | REQ_JT | TIME_JT |
-  | `jobtopgun` | `0 10 * * 1` | REQ_TG | TIME_TG |
+  | `jobthai` | `0 8 * * 1` | about 200 | 45 minutes |
+  | `jobtopgun` | `0 10 * * 1` | about 80 | 20 minutes |
 
 - Kept: counts of five or more and pay ranges from five or more employers, rounded to 100. Never an
   ad, an employer or a link.
