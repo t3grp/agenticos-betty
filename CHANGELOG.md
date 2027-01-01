@@ -235,7 +235,7 @@ Two things are versioned separately from this file and worth knowing about:
 ### Upstream 1.112–1.120 sync
 ## [1.136.0-t3.1] - 2027-01-01
 
-Upstream 1.136.0 (below) plus Shared Memory Phase 0 and Phase 1, with
+T3OS release notes, carried for history: Betty excludes Shared Memory Phase 0 and Phase 1 (see Unreleased). Upstream 1.136.0 (below) plus Shared Memory Phase 0 and Phase 1, with
 fork policy preserved: operator-only trust unchanged, the tool-call
 judge stays off unless an agent spec adds it and can only refuse a
 call, never approve one; MCP signed member identity stays off; decide
