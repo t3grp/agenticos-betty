@@ -155,7 +155,7 @@ def _read_jobthai(html: str) -> _Page:
     role = json.loads(call.removeprefix("searchJobs(").removesuffix(")"))["filter"].get("jobtype")
     found = answer["data"]
     marks = {role, *(ad["jobType"]["name"] for ad in found["data"])} if role else ()
-    ads = [(str(ad["companyID"]), ad["salary"]) for ad in found["data"]]
+    ads: list[tuple[str | None, str | None]] = [(str(ad["companyID"]), ad["salary"]) for ad in found["data"]]
     return _Page(found["total"], frozenset(marks), ads)
 
 
@@ -168,7 +168,7 @@ def _read_jobtopgun(html: str) -> _Page:
     listing = _JSON.raw_decode(stream, start.start())[0]
     page, asked = listing["state"]["data"]["pages"][0], listing["queryKey"][4]
     marks = frozenset(role["fieldCode"] for role in asked.get("jobFieldSelections", ()))
-    ads = [(str(ad["companyId"]), ad["salary"]) for ad in page["jobs"]]
+    ads: list[tuple[str | None, str | None]] = [(str(ad["companyId"]), ad["salary"]) for ad in page["jobs"]]
     return _Page(page["totalCount"], marks, ads)
 
 
