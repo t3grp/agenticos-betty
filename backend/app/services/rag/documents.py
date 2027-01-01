@@ -340,6 +340,8 @@ class SpreadsheetDocumentParser(BaseDocumentParser):
 def _markdown_cell(text: str) -> str:
     """One table cell's text, safe inside a markdown row."""
     return " ".join(text.split()).replace("|", "\\|")
+
+
 _MAX_PADDED_CELLS = 1_000_000
 """How many cells a Word table may have once all its rows are as wide as the widest."""
 
