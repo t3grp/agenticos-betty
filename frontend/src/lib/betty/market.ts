@@ -12,13 +12,14 @@ export type MarketData = {
   slices: Record<string, MarketRow[]>;
   snapshot: string | null;
   jobSources?: JobSourceReport | "loading" | "unavailable";
-  /** Absent outside Singapore and while loading. */
+  /** Absent outside Singapore and Thailand and while loading. */
   jobAds?: JobAdsReport | "unavailable";
 };
 /** Whether any job site results arrived, as opposed to being off, loading or unavailable. */
 export function hasWebsiteResults({ jobSources, jobAds }: MarketData): boolean {
-  return [jobSources, jobAds].some(
-    (report) => typeof report === "object" && report.state === "ready",
+  return (
+    (typeof jobSources === "object" && jobSources.state === "ready") ||
+    (typeof jobAds === "object" && jobAds.sites.some(({ ads }) => ads))
   );
 }
 /** Countries with a live employer-review import. */

@@ -30,7 +30,10 @@ itself. This page is the contract, not evidence that it is applied live.
 - Job ads (owner decision, 1 Jan 2027, #515): a separate workflow, `bee-job-ads`,
   cron `0 7 * * 1`, `Asia/Singapore`, runs `bee.collect_job_ads` alone. It writes
   no table and moves no pointer: its weekly summary is one `bee_stage_batches`
-  row that expires after five weeks. See the step's README.
+  row that expires after five weeks. Thailand (#516) has one workflow per site,
+  `bee-job-ads-jobthai` (cron `0 8 * * 1`) and `bee-job-ads-jobtopgun`
+  (`0 10 * * 1`), so one site's failure leaves the other's figures. See the
+  step's README.
 
 ## Source pointer
 
