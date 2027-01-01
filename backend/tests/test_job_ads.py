@@ -1,6 +1,7 @@
 """The job ad counter, against synthetic responses. No network and no real ad."""
 
 import json
+from itertools import count as counter
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
@@ -17,13 +18,14 @@ pytestmark = pytest.mark.anyio
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
 OPEN_ADS = 72_000
+_employers = counter()
 
 
 def _ad(name: str, low: object = 4_000, high: object = 6_000, **changes: object) -> dict:
     return {
         "title": "Synthetic title",
         "description": "Synthetic text",
-        "postedCompany": {"name": "Synthetic employer"},
+        "postedCompany": {"name": "Synthetic employer", "uen": f"synthetic-{next(_employers)}"},
         "positionLevels": [{"position": name}],
         "categories": [{"category": name}],
         "metadata": {"isHideSalary": False, "jobDetailsUrl": "https://synthetic.test/ad"},
@@ -32,7 +34,7 @@ def _ad(name: str, low: object = 4_000, high: object = 6_000, **changes: object)
 
 
 def _body(name: str, count: int = 1_000, **changes: object) -> dict:
-    ads = [_ad(name)] * min(count, job_ads.SAMPLE)
+    ads = [_ad(name) for _ in range(min(count, job_ads.SAMPLE))]
     return {"results": ads, "total": count, "countWithoutFilters": OPEN_ADS} | changes
 
 
@@ -104,7 +106,7 @@ def test_a_response_that_cannot_be_trusted_is_refused(body: object) -> None:
         job_ads.read_group(job_ads._LEVEL, "Manager", json.dumps(body).encode())
 
 
-def test_pay_needs_five_usable_monthly_ranges() -> None:
+def test_pay_needs_five_employers_with_a_usable_monthly_range() -> None:
     yearly = {"minimum": 50_000, "maximum": 60_000, "type": {"salaryType": "Annual"}}
     unusable = [
         _ad("Manager", salary=None),
@@ -124,6 +126,11 @@ def test_pay_needs_five_usable_monthly_ranges() -> None:
     assert read(unusable + usable[:4]).pay_from is None
     shown = read(unusable + usable[:4] + [_ad("Manager", low=5_000, high=10_000)])
     assert (shown.count, shown.pay_from, shown.pay_to) == (12, 3_300, 6_700)
+    busy = {"postedCompany": {"uen": "synthetic-busy"}}
+    flood = [_ad("Manager", low=1_000, high=1_500, **busy) for _ in range(20)]
+    assert read(flood + usable[:3]).pay_from is None
+    mixed = read(flood + usable[1:4] + [_ad("Manager", low=5_000, high=10_000)])
+    assert (mixed.pay_from, mixed.pay_to) == (3_300, 6_700)
 
 
 @pytest.mark.parametrize(

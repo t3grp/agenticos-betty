@@ -39237,7 +39237,7 @@
         "pay": "Typical monthly pay",
         "range": "S${from} to S${to}",
         "all": "Show all {count} roles",
-        "note": "Typical pay runs from the middle of the lowest pay advertised to the middle of the highest, in the newest 100 ads of each group. Source: MyCareersFuture, counted once a week."
+        "note": "Typical pay runs from the middle of the lowest pay advertised to the middle of the highest, in the newest 100 ads of each group, with each employer counted once. Source: MyCareersFuture, counted once a week."
       },
       "noData": "{country} data: Not available",
       "noDataWithheld": "No job postings are loaded for {country}. Workforce, hiring and review figures are withheld under the disclosure policy.",

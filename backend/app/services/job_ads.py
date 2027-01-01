@@ -6,7 +6,8 @@ with the response and dropped with it, and no other job site is asked.
 
 The portal states how many open ads match a role or a level, so one request per group gives the
 full count without reading every ad. The pay range comes from the newest 100 ads in the group: the
-middle of the lowest and of the highest monthly pay they advertise.
+middle of the lowest and of the highest monthly pay they advertise. Each employer counts once, or
+one that posts twenty ads in a day would set the range by itself.
 
 The collection is all or nothing. It goes through `official_statistics.fetch`: one request at a
 time, six seconds apart, within robots.txt, and a 403 or 429 ends it. The summary is held as one
@@ -170,6 +171,19 @@ def _pay(ad: dict[str, Any]) -> tuple[Decimal, Decimal] | None:
     return (low, high) if 0 < low <= high <= MAX_PAY else None
 
 
+def _pay_by_employer(ads: list[dict[str, Any]]) -> list[tuple[Decimal, Decimal]]:
+    """One range per employer, the middle of its own ads. Who the employer is goes no further."""
+    offers: dict[str, list[tuple[Decimal, Decimal]]] = {}
+    for ad in ads:
+        employer, pay = (ad.get("postedCompany") or {}).get("uen"), _pay(ad)
+        if employer and pay is not None:
+            offers.setdefault(employer, []).append(pay)
+    return [
+        (median(low for low, _ in pays), median(high for _, high in pays))
+        for pays in offers.values()
+    ]
+
+
 def _hundreds(values: list[Decimal]) -> int:
     return int(round(median(values), -2))
 
@@ -191,7 +205,7 @@ def read_group(by: _Filter, name: str, body: bytes) -> tuple[Group, int]:
             and len(ads) == min(count, SAMPLE)
             and all(name in [value[by.value_field] for value in ad[by.ad_field]] for ad in ads)
         )
-        pays = [pay for ad in ads if (pay := _pay(ad)) is not None] if trusted else []
+        pays = _pay_by_employer(ads) if trusted else []
     except KeyError, TypeError, ValueError, AttributeError, ArithmeticError, RecursionError:
         trusted = False
     if not trusted:
@@ -220,7 +234,7 @@ def hide_small(groups: list[Group]) -> list[Group]:
 
 
 async def collect(now: datetime, client: httpx2.AsyncClient | None = None) -> JobAds:
-    """Ask for every level and role in turn, about six minutes in all. Raises CollectError."""
+    """Ask for every level and role in turn, about eight minutes in all. Raises CollectError."""
     found: dict[_Filter, list[Group]] = {_LEVEL: [], _ROLE: []}
     everything = 0
     async with client or PinnedAsyncClient(timeout=httpx2.Timeout(30.0)) as http:
