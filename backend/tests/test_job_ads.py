@@ -1,8 +1,8 @@
 """The job ad counter, against synthetic responses. No network and no real ad."""
 
 import json
-from itertools import count as counter
 from datetime import UTC, datetime, timedelta
+from itertools import count as counter
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -181,21 +181,30 @@ async def test_reading_is_scoped_expires_and_can_be_switched_off(
     monkeypatch.setattr(job_ads.bee_stage_repo, "latest", latest)
     monkeypatch.setattr(job_ads, "may_view", may_view)
     monkeypatch.delenv("BETTY_JOB_ADS_ENABLED", raising=False)
+    monkeypatch.delenv("BETTY_JOB_ADS_OFF", raising=False)
     may_edit = (Perm.TABLES_EDIT, Scope.ALL)
     member = SimpleNamespace(organization_id=uuid4(), has_at=lambda *asked: asked == may_edit)
 
-    assert (await job_ads.read_job_ads(None, member)).state == "empty"
+    async def read(market: str = "SG") -> list[job_ads.SiteAds]:
+        return (await job_ads.read_job_ads(None, member, market)).sites
+
+    missing = job_ads.SiteAds(site="mycareersfuture", ads=None)
+    assert await read() == [missing]
     assert job_ads.may_save(member)
     assert not job_ads.may_save(SimpleNamespace(has_at=lambda *_: False))
-    await job_ads.save(None, member, ads)
+    await job_ads.save(None, member, "mycareersfuture", ads)
     assert kept[0]["organization_id"] == member.organization_id
     assert kept[0]["expires_at"] == NOW + timedelta(days=35)
-    report = await job_ads.read_job_ads(None, member)
-    assert (report.state, report.ads) == ("ready", ads)
+    assert await read() == [job_ads.SiteAds(site="mycareersfuture", ads=ads)]
     assert asked[-1]["organization_id"] == member.organization_id
+    assert asked[-1]["table_name"] == kept[0]["table_name"] == "job_ads"
+    assert [found.site for found in await read("TH")] == ["jobthai", "jobtopgun"]
+    assert asked[-1]["table_name"] == "job_ads_jobtopgun"
+    monkeypatch.setenv("BETTY_JOB_ADS_OFF", "jobthai, other")
+    assert [found.site for found in await read("TH")] == ["jobtopgun"]
 
     allowed["view"] = False
-    assert (await job_ads.read_job_ads(None, member)).state == "off"
+    assert await read() == []
     allowed["view"] = True
     monkeypatch.setenv("BETTY_JOB_ADS_ENABLED", "0")
-    assert (await job_ads.read_job_ads(None, member)).state == "off"
+    assert await read() == []

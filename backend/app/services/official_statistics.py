@@ -130,7 +130,7 @@ class Collection:
     removed: tuple[str, ...]
 
 
-# --- Reading the publishers' three table shapes ---------------------------------------------------
+# Reading the publishers' three table shapes
 
 _PERIOD = re.compile(r"(\d{4})(?:\s*[1-4][Qq]|\s*([A-Za-z]{3,9}))?")
 _MONTHS = {name.lower() for name in (*calendar.month_abbr, *calendar.month_name) if name}
@@ -231,7 +231,7 @@ def read_figures(source: Source, body: bytes) -> list[Figure]:
     return [figure for figure in figures if names[figure.key] == 1]
 
 
-# --- Asking the publishers ------------------------------------------------------------------------
+# Asking the publishers
 
 
 @dataclass(frozen=True)
@@ -364,7 +364,7 @@ async def collect(now: datetime, client: httpx2.AsyncClient | None = None) -> Co
     return build_payload(found, removed, now)
 
 
-# --- The layout the importer reads ----------------------------------------------------------------
+# The layout the importer reads
 
 _APPROVED = {"mode": "persist", "enabled": True, "legal_status": "approved"}
 _CLEARED = {"source_permission": "approved", "collection_state": "persist"}

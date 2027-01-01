@@ -2,9 +2,13 @@
 
 from app.workflows._registry import register
 from app.workflows.contracts.definition import NodeDefinition, Port
-from app.workflows.nodes.bee_collect_job_ads._handler import BeeCollectJobAdsOutput, handle
+from app.workflows.nodes.bee_collect_job_ads._handler import (
+    BeeCollectJobAdsConfig,
+    BeeCollectJobAdsOutput,
+    handle,
+)
 
-__all__ = ["BeeCollectJobAdsOutput"]
+__all__ = ["BeeCollectJobAdsConfig", "BeeCollectJobAdsOutput"]
 
 register(
     NodeDefinition(
@@ -12,9 +16,9 @@ register(
         version=1,
         name="BEE collect job ads",
         category="bee",
-        description="Count the job ads open on MyCareersFuture by role and level.",
+        description="Count the job ads open on one job site by role.",
         kind="action",
-        config_schema=None,
+        config_schema=BeeCollectJobAdsConfig,
         input_schema=None,
         output_schema=BeeCollectJobAdsOutput,
         ports=(

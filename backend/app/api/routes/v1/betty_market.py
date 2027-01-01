@@ -40,7 +40,7 @@ async def read_market_sources(market: Market, db: DBSession, ctx: Auth, response
     response_model=JobAdsReport,
     dependencies=[Depends(require(Perm.BETTY_VIEW, Perm.TABLES_VIEW))],
 )
-async def read_market_job_ads(db: DBSession, ctx: Auth, response: Response) -> Any:
-    """Return the latest weekly count of open Singapore job ads by role and level."""
+async def read_market_job_ads(market: Market, db: DBSession, ctx: Auth, response: Response) -> Any:
+    """Return each job site's latest weekly count of open ads by role and level."""
     response.headers["Cache-Control"] = "private, no-store"
-    return await read_job_ads(db, ctx)
+    return await read_job_ads(db, ctx, market)

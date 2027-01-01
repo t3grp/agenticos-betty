@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/en.json";
-import { buildScopedMarketData, type MarketData } from "@/lib/betty/market";
+import { buildScopedMarketData, emptyMarket, type MarketData } from "@/lib/betty/market";
 import { marketFixtureRows } from "@/lib/betty/market-fixtures";
 import type { BettyRow } from "@/lib/betty/tables-source";
 import { BettyClients } from "./betty-clients";
@@ -19,8 +19,8 @@ vi.mock("@/lib/betty/people-disclosure", () => import("@/test-utils/people-discl
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
 
 const load = (data: MarketData) => hook.mockReturnValue({ isPending: false, isError: false, data });
-const open = (tab: string, page = <BettyMarket moduleId="market" />) => {
-  state.scope = `country=SG&sector=all&tab=${tab}`;
+const open = (tab: string, page = <BettyMarket moduleId="market" />, country = "SG") => {
+  state.scope = `country=${country}&sector=all&tab=${tab}`;
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
       {page}
@@ -64,23 +64,51 @@ describe("Market Signals page", () => {
     load({
       ...buildScopedMarketData(marketFixtureRows("market"), "SG", "market"),
       jobAds: {
-        state: "ready",
-        ads: {
-          collected_at: "2026-12-31T23:00:00Z",
-          open_ads: 72000,
-          levels: [group("Manager", 7000), group("Executive", null)],
-          roles: [group("Design", 300), group("Engineering", 9000)],
-        },
+        sites: [
+          {
+            site: "mycareersfuture",
+            ads: {
+              collected_at: "2026-12-31T23:00:00Z",
+              open_ads: 72000,
+              levels: [group("Manager", 7000), group("Executive", null)],
+              roles: [group("Design", 300), group("Engineering", 9000)],
+            },
+          },
+        ],
       },
     });
     open("postings");
-    const roles = card("Open job ads by role");
-    expect(roles.getByText(/72,000 ads were open on MyCareersFuture on Jan 1, 2027/)).toBeVisible();
-    const top = within(roles.getByRole("table", { name: "Open job ads by role" }));
+    const roles = card("MyCareersFuture: open job ads by role");
+    expect(roles.getByText(/About 72,000 ads were open on Jan 1, 2027/)).toBeVisible();
+    const top = within(roles.getByRole("table", { name: /by role/ }));
     expect(top.getAllByRole("row")[1]).toHaveTextContent("Engineering9,000S$4,000 to S$6,500");
-    expect(card("Open job ads by level").getAllByRole("row")[2]).toHaveTextContent(
-      "ExecutiveWithheld (<5)Not available",
-    );
+    const levels = card("MyCareersFuture: open job ads by level");
+    expect(levels.getAllByRole("row")[2]).toHaveTextContent("ExecutiveWithheld (<5)Not available");
+  });
+
+  it("shows each Thai job site apart, in baht, and says which has no recent count", () => {
+    load({
+      ...emptyMarket(),
+      jobAds: {
+        sites: [
+          {
+            site: "jobthai",
+            ads: {
+              collected_at: "2026-12-31T23:00:00Z",
+              open_ads: 46000,
+              levels: [],
+              roles: [{ name: "Sales", count: 7000, pay_from: 18000, pay_to: 30000 }],
+            },
+          },
+          { site: "jobtopgun", ads: null },
+        ],
+      },
+    });
+    open("postings", undefined, "TH");
+    const rows = card("JobThai: open job ads by role").getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("Sales7,000฿18,000 to ฿30,000");
+    expect(screen.queryByText(/open job ads by level/)).toBeNull();
+    expect(screen.getByText(/No recent count from JobTopGun/)).toBeVisible();
   });
 
   it("keeps the country in the address when the tab changes", () => {

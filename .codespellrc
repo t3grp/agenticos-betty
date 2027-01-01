@@ -69,7 +69,7 @@
 #   nd, bu, caf, retuned
 #              Fragments in generated dashboard HTML / research guard tests, and
 #              a real verb codespell reads as a typo.
-ignore-words-list = nd,bu,caf,retuned,te,dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,tekst,tabel,fulfilment,trough,mape,connexion,browseable,alle,fo,coo,complet,acn,ot,readby,voight
+ignore-words-list = nd,bu,caf,retuned,te,dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,tekst,tabel,fulfilment,trough,mape,connexion,browseable,alle,fo,coo,complet,acn,ot,readby,voight,tha
 
 # Lockfiles, generated code, uploaded media, the third-party licence texts and
 # the translated message catalogs and documentation pages are not English prose.

@@ -103,19 +103,22 @@ export type JobAdGroup = {
   pay_from: number | null;
   pay_to: number | null;
 };
+export type JobAds = {
+  collected_at: string;
+  open_ads: number;
+  /** Empty where the site's ads name no level. */
+  levels: JobAdGroup[];
+  roles: JobAdGroup[];
+};
+/** No sites when job ads are off. A site without a recent count has null ads. */
 export type JobAdsReport = {
-  state: "off" | "empty" | "ready";
-  ads: {
-    collected_at: string;
-    open_ads: number;
-    levels: JobAdGroup[];
-    roles: JobAdGroup[];
-  } | null;
+  sites: { site: "mycareersfuture" | "jobthai" | "jobtopgun"; ads: JobAds | null }[];
 };
 
-/** The weekly count of job ads open in Singapore. */
-export function readJobAds(org: string, signal: AbortSignal) {
+/** Each job site's weekly count of the ads open in one market. */
+export function readJobAds(market: string, org: string, signal: AbortSignal) {
   return apiClient.get<JobAdsReport>("/betty-market/job-ads", {
+    params: { market },
     headers: { "X-Organization-Id": org },
     signal,
   });

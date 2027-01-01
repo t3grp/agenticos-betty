@@ -31,11 +31,10 @@ export function useBettyMarket(moduleId: MarketModule, scope: BettyScope) {
     refetchInterval: 300_000,
     refetchOnWindowFocus: "always",
   });
-  const adsEnabled = enabled && scope.country === "SG";
   const ads = useQuery({
-    queryKey: qk.betty.jobAds(org, user),
-    queryFn: ({ signal }) => readJobAds(org!, signal),
-    enabled: adsEnabled,
+    queryKey: qk.betty.jobAds(org, user, scope.country),
+    queryFn: ({ signal }) => readJobAds(scope.country, org!, signal),
+    enabled,
     gcTime: 0,
     retry: false,
     // An open page drops figures once they expire or the count is switched off.
@@ -47,6 +46,6 @@ export function useBettyMarket(moduleId: MarketModule, scope: BettyScope) {
     : feed.isPending
       ? ("loading" as const)
       : feed.data;
-  const jobAds = !adsEnabled ? undefined : ads.isError ? ("unavailable" as const) : ads.data;
+  const jobAds = ads.isError ? ("unavailable" as const) : ads.data;
   return { ...snapshot, data: { ...snapshot.data, jobSources, jobAds } };
 }
