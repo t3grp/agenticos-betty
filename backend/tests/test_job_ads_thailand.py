@@ -166,6 +166,21 @@ async def test_a_page_that_cannot_be_trusted_is_refused(site: Site, fault: str) 
 
 
 @pytest.mark.parametrize("site", SITES)
+@pytest.mark.parametrize("total", [-1, 4, 10**400, "300", True])
+async def test_a_total_that_makes_no_sense_is_refused(site: Site, total: object) -> None:
+    page = httpx2.Response(200, text=_page(site, None, total=total, ads=3))  # type: ignore[arg-type]
+    with pytest.raises(polite.CollectError, match="SOURCE_MALFORMED"):
+        await thailand.collect(site, NOW, _client(site, {"": page}))
+
+
+async def test_a_collection_that_takes_too_long_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(thailand, "TIME_LIMIT", 0.05)
+    monkeypatch.setattr(polite, "PAUSE_SECONDS", 1.0)
+    with pytest.raises(polite.CollectError, match="SOURCE_TOO_SLOW"):
+        await thailand.collect("jobthai", NOW, _client("jobthai"))
+
+
+@pytest.mark.parametrize("site", SITES)
 async def test_a_later_page_or_an_empty_one_must_keep_the_filter(site: Site) -> None:
     board = thailand.BOARDS[site]
     marketing = next(role for role in board.roles if role.name == "Marketing")

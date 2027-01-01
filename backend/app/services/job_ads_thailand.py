@@ -22,10 +22,12 @@ import httpx2
 
 from app.core.pinned_http import PinnedAsyncClient
 from app.services import official_statistics as polite
-from app.services.job_ads import SAMPLE, Group, JobAds, Pay, Site, hide_small, typical_pay
+from app.services.job_ads import SAMPLE, SMALLEST, Group, JobAds, Pay, Site, hide_small, typical_pay
 from app.services.official_statistics import CollectError
 
 MIN_PAY, MAX_PAY = 5_000, 500_000  # baht; outside this it is a daily or yearly figure
+MAX_ADS = 10_000_000  # a site that states more is not read
+TIME_LIMIT = 2 * 60 * 60  # seconds; a run takes under an hour
 _PAY = re.compile(
     r"([0-9,]{1,9})(?:(?: - |\u2013)([0-9,]{1,9}))? ?(?:THB|baht/month)(?: \+ Commission)?"
 )
@@ -225,8 +227,15 @@ def _is_for(role: _Role | None, page: _Page) -> bool:
 
 
 async def collect(site: Site, now: datetime, client: httpx2.AsyncClient | None = None) -> JobAds:
-    """Ask one site for every role in turn, within an hour. Raises CollectError."""
-    board = BOARDS[site]
+    """Ask one site for every role in turn, within TIME_LIMIT. Raises CollectError."""
+    try:
+        async with asyncio.timeout(TIME_LIMIT):
+            return await _collect(BOARDS[site], now, client)
+    except TimeoutError:
+        raise CollectError("SOURCE_TOO_SLOW", site) from None
+
+
+async def _collect(board: _Board, now: datetime, client: httpx2.AsyncClient | None) -> JobAds:
     host = httpx2.URL(board.all_jobs).host
     async with client or PinnedAsyncClient(timeout=httpx2.Timeout(30.0)) as http:
         robots = await polite.fetch_robots(http, host)
@@ -241,7 +250,12 @@ async def collect(site: Site, now: datetime, client: httpx2.AsyncClient | None =
                 raise CollectError("SOURCE_BAD_STATUS", source)
             try:
                 page = board.read(body.decode())
-                trusted = type(page.total) is int and _is_for(role, page)
+                least = 0 if role else SMALLEST
+                trusted = (
+                    type(page.total) is int
+                    and least <= page.total <= MAX_ADS
+                    and _is_for(role, page)
+                )
             except KeyError, TypeError, ValueError, AttributeError, IndexError, RecursionError:
                 trusted = False
             if not trusted:
@@ -253,7 +267,7 @@ async def collect(site: Site, now: datetime, client: httpx2.AsyncClient | None =
         for role in board.roles:
             first = await ask(role)
             ads = first.ads
-            if not 0 <= first.total < everything or len(ads) != min(first.total, board.page_size):
+            if first.total >= everything or len(ads) != min(first.total, board.page_size):
                 raise CollectError("SOURCE_MALFORMED", f"{host}: {role.name}")
             pages = min(SAMPLE // board.page_size, math.ceil(first.total / board.page_size))
             for number in range(2, pages + 1):
