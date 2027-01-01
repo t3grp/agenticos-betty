@@ -63,7 +63,6 @@ from app.db.models.rag_document import RAGDocument
 from app.db.models.rag_document_picture import RAGDocumentPicture
 from app.db.models.sandbox_operation import SandboxOperation
 from app.db.models.service_connection import ServiceConnection, ServiceConnectionKind
-from app.db.models.shared_memory import MemoryFile
 from app.db.models.sync_source import SyncSource
 from app.db.models.user import User
 from app.db.models.virtual_table import VirtualTableRecordFile
@@ -95,7 +94,6 @@ MEDIA_PATH_COLUMNS: tuple[InstrumentedAttribute[str | None] | InstrumentedAttrib
     Visual.thumbnail_path,
     GeneratedMedia.storage_path,
     VirtualTableRecordFile.storage_path,
-    MemoryFile.storage_path,
 )
 
 # Directories under `MEDIA_DIR` that hold files no row points at, by design: the
