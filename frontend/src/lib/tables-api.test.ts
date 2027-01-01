@@ -38,6 +38,7 @@ import {
   previewSchema,
   queryRecords,
   readBettyDdssMarket,
+  readJobAds,
   readJobSources,
   searchTablePages,
   startFill,
@@ -104,6 +105,18 @@ it("readJobSources reads the market's report for the named organization", async 
   await expect(readJobSources("SG", "org-1", signal)).resolves.toEqual(report);
   expect(apiClient.get).toHaveBeenCalledWith("/betty-market/job-sources", {
     params: { market: "SG" },
+    headers: { "X-Organization-Id": "org-1" },
+    signal,
+  });
+});
+
+it("readJobAds reads one market's job sites for the named organization", async () => {
+  const report = { sites: [{ site: "jobthai", ads: null }] };
+  const signal = new AbortController().signal;
+  vi.mocked(apiClient.get).mockResolvedValue(report);
+  await expect(readJobAds("TH", "org-1", signal)).resolves.toEqual(report);
+  expect(apiClient.get).toHaveBeenCalledWith("/betty-market/job-ads", {
+    params: { market: "TH" },
     headers: { "X-Organization-Id": "org-1" },
     signal,
   });
