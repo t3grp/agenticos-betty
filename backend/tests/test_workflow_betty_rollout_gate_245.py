@@ -81,14 +81,14 @@ def test_missing_or_inexact_opt_in_exposes_no_betty_nodes(flag: str | None) -> N
     )
 
 
-def test_exact_opt_in_registers_all_twelve_nodes_and_preserves_normal_builtins() -> None:
+def test_exact_opt_in_registers_all_thirteen_nodes_and_preserves_normal_builtins() -> None:
     _in_fresh_process(
         "1",
         """
         from app.workflows import _registry as registry
 
         catalog = {definition.id for definition in registry.all_node_definitions()}
-        assert len(betty_nodes) == 12
+        assert len(betty_nodes) == 13
         assert betty_nodes <= catalog
         assert {'debug.echo', 'core.input', 'core.output', 'table.record.upsert'} <= catalog
         definitions = {node_id: registry.get(node_id, 1) for node_id in catalog}
