@@ -29,7 +29,7 @@ def _asked(site: Site, url: str) -> tuple[thailand._Role | None, int]:
     return next(
         (role, number)
         for role in (None, *board.roles)
-        for number in range(1, 6)
+        for number in range(1, 16)
         if board.url(role, number) == url
     )
 
@@ -107,13 +107,21 @@ async def test_a_collection_keeps_counts_and_pay_ranges_only(site: Site) -> None
     client = _client(site)
     ads = await thailand.collect(site, NOW, client)
     names = [role.name for role in thailand.BOARDS[site].roles]
-    pages = {"jobthai": range(1, 6), "jobtopgun": range(1, 4)}[site]
+    pages = {"jobthai": (1, 4, 7, 10, 13), "jobtopgun": (1, 4, 7)}[site]
     assert client.asked == [("", 1), *((name, page) for name in names for page in pages)]
     assert ads.open_ads == 5_000
     assert ads.levels == []
     assert ads.roles == [Group(name=n, count=300, pay_from=20_000, pay_to=30_000) for n in names]
     kept = ads.model_dump_json()
     assert not any(word in kept for word in ("Synthetic", "http"))
+
+
+@pytest.mark.parametrize(
+    ("total", "pages"),
+    [(0, []), (20, []), (21, [2]), (100, [2, 3, 4, 5]), (7_053, [71, 142, 212, 283])],
+)
+def test_the_sample_is_spread_over_the_whole_list(total: int, pages: list[int]) -> None:
+    assert thailand._later_pages(total, 20) == pages
 
 
 @pytest.mark.parametrize("site", SITES)

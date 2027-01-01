@@ -3,7 +3,8 @@
 Owner decision, 1 Jan 2027 (#516). What is kept and how a collection fails are in `job_ads.py`; this
 module only knows how the two sites lay out a page. Both state the number of matching ads in the
 data their own page is drawn from, so no browser is needed. JobThai gives 20 ads a page and
-JobTopGun 30, so up to 100 ads of each role are read for the pay range.
+JobTopGun 30, so up to 100 ads of each role are read for the pay range. They come from pages spread
+over the role's list, because a few employers that post in bulk can fill the first ones.
 
 Most Thai ads name no figure ("Negotiable"). Only a plain monthly amount or range is used.
 """
@@ -219,6 +220,13 @@ def _pay(text: Any) -> Pay | None:
     return (low, high) if MIN_PAY <= low <= high <= MAX_PAY else None
 
 
+def _later_pages(total: int, page_size: int) -> list[int]:
+    """The pages to read after the first, evenly spread over all pages of a role."""
+    pages = math.ceil(total / page_size)
+    wanted = min(SAMPLE // page_size, pages)
+    return [1 + step * pages // wanted for step in range(1, wanted)]
+
+
 def _is_for(role: _Role | None, page: _Page) -> bool:
     """Whether a page is filtered on this role and no other. An empty page names no ad's role."""
     if role is None:
@@ -269,8 +277,7 @@ async def _collect(board: _Board, now: datetime, client: httpx2.AsyncClient | No
             ads = first.ads
             if first.total >= everything or len(ads) != min(first.total, board.page_size):
                 raise CollectError("SOURCE_MALFORMED", f"{host}: {role.name}")
-            pages = min(SAMPLE // board.page_size, math.ceil(first.total / board.page_size))
-            for number in range(2, pages + 1):
+            for number in _later_pages(first.total, board.page_size):
                 ads = ads + (await ask(role, number)).ads
             pay_from, pay_to = typical_pay((employer, _pay(text)) for employer, text in ads)
             groups.append(
