@@ -10,8 +10,8 @@ middle of the lowest and of the highest monthly pay they advertise.
 
 The collection is all or nothing. It goes through `official_statistics.fetch`: one request at a
 time, six seconds apart, within robots.txt, and a 403 or 429 ends it. The summary is held as one
-staged batch that expires by itself, so a failed week leaves the last summary in place for a few
-more days. BETTY_JOB_ADS_ENABLED=0 stops both the collection and the display.
+staged batch that expires by itself after five weeks, so a failed week leaves the last summary,
+with its date, in place. BETTY_JOB_ADS_ENABLED=0 stops both the collection and the display.
 """
 
 import asyncio
@@ -28,8 +28,7 @@ import httpx2
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AuthorizationError
-from app.core.permissions import AuthContext, Perm, role_has
+from app.core.permissions import AuthContext, Perm
 from app.core.pinned_http import PinnedAsyncClient
 from app.repositories import bee_stage as bee_stage_repo
 from app.services import official_statistics as polite
@@ -38,9 +37,9 @@ from app.services.official_statistics import CollectError
 
 HOST = "api.mycareersfuture.gov.sg"
 SAMPLE = 100  # ads in one response, the most the portal gives
-SMALLEST = 5  # a smaller group is never stored or shown
+SMALLEST = 5  # a smaller group is never stored
 MAX_PAY = 100_000  # a higher monthly figure is a yearly one or a typing error
-SHOWN_FOR = timedelta(days=10)  # one week, and three days to repair a failed run
+SHOWN_FOR = timedelta(days=35)  # a few failed weeks leave the last summary in place
 STAGE_NAME = "job_ads"
 
 LEVELS = (
@@ -106,7 +105,7 @@ class Group(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    count: int | None = Field(ge=SMALLEST)
+    count: int | None
     pay_from: int | None = None
     pay_to: int | None = None
 
@@ -142,6 +141,11 @@ _LEVEL = _Filter("positionLevels", "positionLevels", "position")
 _ROLE = _Filter("categories", "categories", "category")
 
 
+def may_save(auth: AuthContext) -> bool:
+    """Asked before collecting, so a run that may not store its result asks the portal nothing."""
+    return auth.has(Perm.TABLES_EDIT)
+
+
 def enabled() -> bool:
     return os.getenv("BETTY_JOB_ADS_ENABLED") != "0"
 
@@ -166,7 +170,7 @@ def _hundreds(values: list[Decimal]) -> int:
 
 def read_group(by: _Filter, name: str, body: bytes) -> tuple[Group, int]:
     """One group and the number of ads open in all groups. A response that cannot be trusted stops
-    the collection, including one that ignored the filter and answered for every ad."""
+    the collection: one that ignored the filter, or one that no longer knows the group's name."""
     try:
         document = json.loads(body)
         ads, count, everything = (
@@ -177,7 +181,7 @@ def read_group(by: _Filter, name: str, body: bytes) -> tuple[Group, int]:
         trusted = (
             type(count) is int
             and type(everything) is int
-            and 0 <= count < everything
+            and 0 < count < everything
             and len(ads) == min(count, SAMPLE)
             and all(name in [value[by.value_field] for value in ad[by.ad_field]] for ad in ads)
         )
@@ -186,8 +190,6 @@ def read_group(by: _Filter, name: str, body: bytes) -> tuple[Group, int]:
         trusted = False
     if not trusted:
         raise CollectError("SOURCE_MALFORMED", f"{HOST}: {name}")
-    if count < SMALLEST:
-        return Group(name=name, count=None), everything
     group = Group(name=name, count=count)
     if len(pays) >= SMALLEST:
         group.pay_from = _hundreds([low for low, _ in pays])
@@ -195,12 +197,20 @@ def read_group(by: _Filter, name: str, body: bytes) -> tuple[Group, int]:
     return group, everything
 
 
-def hide_derivable(groups: list[Group]) -> list[Group]:
-    """One hidden group could be worked out from the total, so the next smallest is hidden too."""
-    if sum(group.count is None for group in groups) != 1:
+def hide_small(groups: list[Group]) -> list[Group]:
+    """Hide every group under five. The total less the groups shown gives what the hidden ones add
+    up to, so the next smallest are hidden too until that covers two groups and five ads."""
+    counts = sorted(group.count or 0 for group in groups)
+    hidden = sum(count < SMALLEST for count in counts)
+    while 0 < hidden < len(counts) and (hidden < 2 or sum(counts[:hidden]) < SMALLEST):
+        hidden += 1
+    if not hidden:
         return groups
-    smallest = min((g for g in groups if g.count is not None), key=lambda g: g.count or 0)
-    return [Group(name=g.name, count=None) if g is smallest else g for g in groups]
+    largest = counts[hidden - 1]
+    return [
+        Group(name=group.name, count=None) if (group.count or 0) <= largest else group
+        for group in groups
+    ]
 
 
 async def collect(now: datetime, client: httpx2.AsyncClient | None = None) -> JobAds:
@@ -223,15 +233,13 @@ async def collect(now: datetime, client: httpx2.AsyncClient | None = None) -> Jo
     return JobAds(
         collected_at=now,
         open_ads=everything,
-        levels=hide_derivable(found[_LEVEL]),
-        roles=hide_derivable(found[_ROLE]),
+        levels=hide_small(found[_LEVEL]),
+        roles=hide_small(found[_ROLE]),
     )
 
 
 async def save(db: AsyncSession, auth: AuthContext, ads: JobAds) -> None:
     """Keep the summary until it expires. The newest one is the one shown."""
-    if not role_has(auth.role, Perm.TABLES_EDIT):
-        raise AuthorizationError(message="You cannot store job ad figures in this organization")
     await bee_stage_repo.create(
         db,
         organization_id=auth.organization_id,

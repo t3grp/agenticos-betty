@@ -30,7 +30,7 @@ itself. This page is the contract, not evidence that it is applied live.
 - Job ads (owner decision, 1 Jan 2027, #515): a separate workflow, `bee-job-ads`,
   cron `0 7 * * 1`, `Asia/Singapore`, runs `bee.collect_job_ads` alone. It writes
   no table and moves no pointer: its weekly summary is one `bee_stage_batches`
-  row that expires after ten days. See the step's README.
+  row that expires after five weeks. See the step's README.
 
 ## Source pointer
 

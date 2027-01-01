@@ -8,7 +8,7 @@ from uuid import uuid4
 import httpx2
 import pytest
 
-from app.core.exceptions import AuthorizationError
+from app.core.permissions import Perm
 from app.services import job_ads
 from app.services import official_statistics as polite
 from app.services.job_ads import Group
@@ -92,6 +92,7 @@ async def test_robots_is_followed() -> None:
         _body("Manager", results=[_ad("Executive")] * 100),  # the filter was ignored
         _body("Manager", count=OPEN_ADS),  # the filter was ignored
         _body("Manager", results=[_ad("Manager")]),  # cut off
+        _body("Manager", count=0),  # the name is no longer known
         _body("Manager", total="1000"),
         _body("Manager", total=True),
         {"error": "synthetic"},
@@ -125,13 +126,23 @@ def test_pay_needs_five_usable_monthly_ranges() -> None:
     assert (shown.count, shown.pay_from, shown.pay_to) == (12, 3_300, 6_700)
 
 
-def test_a_small_group_is_hidden_and_cannot_be_worked_out() -> None:
-    small = job_ads.read_group(job_ads._LEVEL, "Manager", json.dumps(_body("Manager", 4)).encode())
-    assert small[0] == Group(name="Manager", count=None)
-    groups = [small[0], Group(name="a", count=9, pay_from=1, pay_to=2), Group(name="b", count=8)]
-    assert [group.count for group in job_ads.hide_derivable(groups)] == [None, 9, None]
-    hidden = [small[0], Group(name="c", count=None), Group(name="d", count=7)]
-    assert job_ads.hide_derivable(hidden) == hidden
+@pytest.mark.parametrize(
+    ("counts", "shown"),
+    [
+        ([9, 5, 8], [9, 5, 8]),
+        ([4, 9, 8], [None, 9, None]),  # one hidden group is the total less the others
+        ([1, 2, 9, 8], [None, None, 9, None]),  # two that add up to three still say so
+        ([4, 3, 9], [None, None, 9]),
+        ([4, 8, 8], [None, None, None]),
+    ],
+)
+def test_a_small_group_is_hidden_and_cannot_be_worked_out(
+    counts: list[int], shown: list[int | None]
+) -> None:
+    groups = [Group(name=str(i), count=n, pay_from=1, pay_to=2) for i, n in enumerate(counts)]
+    kept = job_ads.hide_small(groups)
+    assert [group.count for group in kept] == shown
+    assert all(group.pay_from is None for group in kept if group.count is None)
 
 
 async def test_reading_is_scoped_expires_and_can_be_switched_off(
@@ -157,14 +168,14 @@ async def test_reading_is_scoped_expires_and_can_be_switched_off(
     monkeypatch.setattr(job_ads.bee_stage_repo, "latest", latest)
     monkeypatch.setattr(job_ads, "may_view", may_view)
     monkeypatch.delenv("BETTY_JOB_ADS_ENABLED", raising=False)
-    member = SimpleNamespace(organization_id=uuid4(), role="owner")
+    member = SimpleNamespace(organization_id=uuid4(), has=lambda perm: perm is Perm.TABLES_EDIT)
 
     assert (await job_ads.read_job_ads(None, member)).state == "empty"
-    with pytest.raises(AuthorizationError):
-        await job_ads.save(None, SimpleNamespace(organization_id=uuid4(), role="viewer"), ads)
+    assert job_ads.may_save(member)
+    assert not job_ads.may_save(SimpleNamespace(has=lambda _perm: False))
     await job_ads.save(None, member, ads)
     assert kept[0]["organization_id"] == member.organization_id
-    assert kept[0]["expires_at"] == NOW + timedelta(days=10)
+    assert kept[0]["expires_at"] == NOW + timedelta(days=35)
     report = await job_ads.read_job_ads(None, member)
     assert (report.state, report.ads) == ("ready", ads)
     assert asked[-1]["organization_id"] == member.organization_id

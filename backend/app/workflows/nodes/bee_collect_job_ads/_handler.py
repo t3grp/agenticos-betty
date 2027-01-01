@@ -1,12 +1,14 @@
 """`bee.collect_job_ads`: count the open ads on MyCareersFuture and keep the summary.
 
 Only `app.services.job_ads` decides what is asked and kept. Two totals leave this node. A
-collection that cannot be used fails the run and stores nothing, so the figures shown stay.
+collection that cannot be used or stored fails the run without a retry, which would ask the portal
+for everything again, so the figures shown stay.
 """
 
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.session import get_worker_db_context
 from app.services import job_ads
@@ -22,24 +24,26 @@ class BeeCollectJobAdsOutput(BaseModel):
     groups: int
 
 
+def _failed(code: str, message: str, **details: str) -> Failed:
+    return Failed(error=WorkflowError(code=code, message=message, details=details))
+
+
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
     """Collect and store the summary, or report the code and the group that stopped it."""
+    auth = context.current().auth
     if not job_ads.enabled():
-        return Failed(
-            error=WorkflowError(code="JOB_ADS_OFF", message="Collecting job ads is switched off")
-        )
+        return _failed("JOB_ADS_OFF", "Collecting job ads is switched off")
+    if not job_ads.may_save(auth):
+        return _failed("JOB_ADS_NOT_PERMITTED", "This run may not store figures here")
     try:
         ads = await job_ads.collect(datetime.now(UTC))
     except CollectError as exc:
-        return Failed(
-            error=WorkflowError(
-                code=exc.code,
-                message="The job ads could not be counted",
-                details={"source": exc.source},
-            )
-        )
-    async with get_worker_db_context() as db:
-        await job_ads.save(db, context.current().auth, ads)
+        return _failed(exc.code, "The job ads could not be counted", source=exc.source)
+    try:
+        async with get_worker_db_context() as db:
+            await job_ads.save(db, auth, ads)
+    except SQLAlchemyError:
+        return _failed("JOB_ADS_NOT_SAVED", "The job ad counts could not be stored")
     return Completed[BeeCollectJobAdsOutput](
         output=BeeCollectJobAdsOutput(
             open_ads=ads.open_ads, groups=len(ads.levels) + len(ads.roles)

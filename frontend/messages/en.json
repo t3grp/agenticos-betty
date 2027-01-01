@@ -39226,7 +39226,7 @@
       "jobAds": {
         "unavailable": "The weekly job ad counts could not be loaded.",
         "title": "Job ads open in Singapore",
-        "empty": "No count from the last ten days. The next weekly count will appear here.",
+        "empty": "No recent count. The next weekly count will appear here.",
         "roles": "Open job ads by role",
         "rolesDetail": "{total} ads were open on MyCareersFuture on {date}. An ad can name several roles, so the rows add up to more than that.",
         "levels": "Open job ads by level",
