@@ -97,7 +97,7 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
     )
     run_row = core._log_row(
         bee_pointer.run_log_external_id(context.current().workflow_run_id),
-        "promoted",
+        "promoted" if node_input.plan_status == "ready" else "unchanged",
         "",
         intake.counts,
         now,

@@ -118,6 +118,7 @@ async def test_a_server_error_is_tried_three_times() -> None:
         (httpx2.Response(503), "SOURCE_UNREACHABLE"),
         (httpx2.Response(401), "ROBOTS_UNREADABLE"),
         (httpx2.Response(200, text="User-agent: *\nDisallow: /api/"), "SOURCE_DISALLOWED"),
+        (httpx2.Response(200, text="User-agent: *\nCrawl-delay: 86400"), "SOURCE_DISALLOWED"),
     ],
 )
 async def test_robots_is_authoritative_and_fails_closed(robots, code: str) -> None:
@@ -125,6 +126,27 @@ async def test_robots_is_authoritative_and_fails_closed(robots, code: str) -> No
     with pytest.raises(official.CollectError, match=code):
         await official.collect(NOW, client)
     assert "SG:dos_population" not in client.asked
+
+
+@pytest.mark.parametrize(
+    ("rule", "target", "expected"),
+    [
+        ("/a*b$", "/axxb", True),
+        ("/a*b$", "/axxbc", False),
+        ("/ab*b$", "/ab", False),
+        ("/a*c*e", "/abcdef", True),
+        ("/a*e*c", "/abcdef", False),
+        ("/*$", "/anything", True),
+        ("/" + "*a" * 5000 + "$", "/" + "a" * 4000, False),
+    ],
+)
+def test_robots_wildcards(rule: str, target: str, expected: bool) -> None:
+    assert official._matches(rule, target) is expected
+
+
+@pytest.mark.parametrize("raw", ["1E999999999", "-1e-999999999", "NaN", "Infinity", "na", "", None])
+def test_a_value_that_is_not_a_plain_number_is_no_figure(raw: str | None) -> None:
+    assert official._number(raw) is None
 
 
 def test_robots_reads_only_the_rules_for_every_crawler() -> None:

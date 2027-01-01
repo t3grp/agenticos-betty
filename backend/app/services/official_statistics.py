@@ -37,6 +37,8 @@ PAUSE_SECONDS = 6.0
 ATTEMPTS = 3
 MAX_BYTES = 4 * 1024 * 1024
 MAX_REMOVED = 3  # more missing datasets than this is a publisher fault, not retirements
+MAX_DELAY = 60.0  # a publisher asking for longer waits than this is not collected
+MAX_DIGITS = 30  # before or after the point; "1E999999999" would print as a gigabyte of zeros
 YEARS_KEPT = 10  # each changed collection is stored whole, so the tables hold recent years only
 HEADERS = {"User-Agent": "BettyOS official statistics collector", "Accept": "application/json"}
 
@@ -151,7 +153,9 @@ def _number(raw: Any) -> str | None:
         value = Decimal(str(raw).strip().replace(",", ""))
     except InvalidOperation:
         return None
-    return format(value, "f") if value.is_finite() else None
+    if not value.is_finite() or abs(value.adjusted()) > MAX_DIGITS:
+        return None
+    return format(value, "f")
 
 
 def _unit(label: str) -> str:
@@ -246,9 +250,24 @@ class Robots:
 
 
 def _matches(rule: str, target: str) -> bool:
+    """Each part between wildcards is looked for once, in order, so no rule can be slow to match."""
     body = rule.removesuffix("$")
-    pattern = ".*".join(re.escape(part) for part in body.split("*"))
-    return re.match(pattern + ("$" if body != rule else ""), target) is not None
+    head, *parts = body.split("*")
+    if not target.startswith(head):
+        return False
+    at = len(head)
+    if body == rule:
+        tail = ""
+    elif parts:
+        tail = parts.pop()
+    else:
+        return target == head
+    for part in parts:
+        found = target.find(part, at)
+        if found < 0:
+            return False
+        at = found + len(part)
+    return len(target) - len(tail) >= at and target.endswith(tail)
 
 
 def read_robots(text: str) -> Robots:
@@ -304,6 +323,8 @@ async def _collect_host(
     if status not in (200, 404):
         raise CollectError("ROBOTS_UNREADABLE", host)
     robots = read_robots(body.decode("utf-8", "replace")) if status == 200 else Robots()
+    if robots.delay > MAX_DELAY:
+        raise CollectError("SOURCE_DISALLOWED", host)
     found: dict[str, list[Figure] | None] = {}
     for source in SOURCES:
         if source.host != host:
