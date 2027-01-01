@@ -79,7 +79,7 @@ describe("Market Signals page", () => {
     });
     open("postings");
     const roles = card("MyCareersFuture: open job ads by role");
-    expect(roles.getByText(/72,000 ads were open on Jan 1, 2027/)).toBeVisible();
+    expect(roles.getByText(/About 72,000 ads were open on Jan 1, 2027/)).toBeVisible();
     const top = within(roles.getByRole("table", { name: /by role/ }));
     expect(top.getAllByRole("row")[1]).toHaveTextContent("Engineering9,000S$4,000 to S$6,500");
     const levels = card("MyCareersFuture: open job ads by level");

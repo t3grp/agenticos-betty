@@ -14,7 +14,7 @@ pytestmark = pytest.mark.anyio
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
 SITES: list[Site] = ["jobthai", "jobtopgun"]
-OPEN_ADS = 6_000
+OPEN_ADS = 5_040  # shown as 5,000
 
 
 @pytest.fixture(autouse=True)
@@ -108,7 +108,7 @@ async def test_a_collection_keeps_counts_and_pay_ranges_only(site: Site) -> None
     names = [role.name for role in thailand.BOARDS[site].roles]
     pages = {"jobthai": range(1, 6), "jobtopgun": range(1, 4)}[site]
     assert client.asked == [("", 1), *((name, page) for name in names for page in pages)]
-    assert ads.open_ads == OPEN_ADS
+    assert ads.open_ads == 5_000
     assert ads.levels == []
     assert ads.roles == [Group(name=n, count=300, pay_from=20_000, pay_to=30_000) for n in names]
     kept = ads.model_dump_json()
@@ -166,6 +166,16 @@ async def test_a_page_that_cannot_be_trusted_is_refused(site: Site, fault: str) 
 
 
 @pytest.mark.parametrize("site", SITES)
+async def test_a_later_page_or_an_empty_one_must_keep_the_filter(site: Site) -> None:
+    board = thailand.BOARDS[site]
+    marketing = next(role for role in board.roles if role.name == "Marketing")
+    for ads in (0, 5):
+        unfiltered = board.read(_page(site, None, ads=ads))
+        assert not thailand._is_for(marketing, unfiltered)
+        assert thailand._is_for(marketing, board.read(_page(site, marketing, ads=ads)))
+
+
+@pytest.mark.parametrize("site", SITES)
 async def test_roles_that_no_longer_cover_the_ads_are_refused(site: Site) -> None:
     everything = httpx2.Response(200, text=_page(site, None, total=90_000))
     with pytest.raises(polite.CollectError, match="SOURCE_MALFORMED"):
@@ -177,6 +187,7 @@ async def test_roles_that_no_longer_cover_the_ads_are_refused(site: Site) -> Non
     [
         ("20,000 - 50,000 THB", (20_000, 50_000)),
         ("25,000 THB", (25_000, 25_000)),
+        ("65,000\u2013110,000THB", (65_000, 110_000)),
         ("12,000 - 15,000 baht/month + Commission", (12_000, 15_000)),
         ("12,000 - 15,000 THB (Daily)", None),
         ("800 - 1,000 baht/day", None),

@@ -39228,7 +39228,7 @@
         "title": "Weekly job ad counts",
         "empty": "No recent count from {site}. The next weekly count will appear here.",
         "roles": "{site}: open job ads by role",
-        "rolesDetail": "{total} ads were open on {date}. An ad that names several roles counts under each of them.",
+        "rolesDetail": "About {total} ads were open on {date}.",
         "levels": "{site}: open job ads by level",
         "levelsDetail": "The same ads, grouped by the job level the employer chose.",
         "role": "Role",
@@ -39237,7 +39237,7 @@
         "pay": "Typical monthly pay",
         "range": "{from} to {to}",
         "all": "Show all {count} roles",
-        "note": "Typical pay runs from the middle of the lowest pay advertised to the middle of the highest, in up to 100 ads of each group that state monthly pay, with each employer counted once. Each site is counted once a week."
+        "note": "Typical pay runs from the middle of the lowest pay advertised to the middle of the highest, in up to 100 ads of each group that state monthly pay, with each employer counted once. On some sites an ad can name several roles, so the rows can add up to more than the total. Groups under five are withheld, sometimes with the next smallest. Each site is counted once a week."
       },
       "noData": "{country} data: Not available",
       "noDataWithheld": "No job postings are loaded for {country}. Workforce, hiring and review figures are withheld under the disclosure policy.",

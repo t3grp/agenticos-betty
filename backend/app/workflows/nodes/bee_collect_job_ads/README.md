@@ -20,7 +20,8 @@ the Job Postings tab. Owner decisions, 1 Jan 2027 (#515, #516). The rules are in
   ad, an employer or a link.
 - All or nothing: a refusal (403 or 429), a cut-off answer, an ignored filter or a name the site no
   longer knows fails the run, without a retry. The last summary stays, with its date, until it is
-  five weeks old.
+  five weeks old. A worker
+  restart during a run has the same effect; start the workflow again by hand.
 - Output: the number of ads open and of groups counted.
 - Off switch: `BETTY_JOB_ADS_ENABLED=0` stops the step and hides the figures.
   `BETTY_JOB_ADS_OFF=jobthai,jobtopgun` does so for the sites it names.

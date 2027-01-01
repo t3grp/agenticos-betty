@@ -25,10 +25,9 @@ from app.services import official_statistics as polite
 from app.services.job_ads import SAMPLE, Group, JobAds, Pay, Site, hide_small, typical_pay
 from app.services.official_statistics import CollectError
 
-MIN_PAY, MAX_PAY = 5_000, 1_000_000  # baht; outside this it is a daily or yearly figure
-COVERED = 0.9  # of all open ads, at least, must fall under the roles counted
+MIN_PAY, MAX_PAY = 5_000, 500_000  # baht; outside this it is a daily or yearly figure
 _PAY = re.compile(
-    r"([0-9,]{1,9})(?: - ([0-9,]{1,9}))? (?:THB|baht/month)(?: \+ Commission)?", re.ASCII
+    r"([0-9,]{1,9})(?:(?: - |\u2013)([0-9,]{1,9}))? ?(?:THB|baht/month)(?: \+ Commission)?"
 )
 _NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>')
 _LISTING = re.compile(r'\{"dehydratedAt":\d+,"state":\{"data":\{"pages":\[', re.ASCII)
@@ -135,6 +134,7 @@ class _Board:
     all_jobs: str
     later_page: str  # added to an address for the second page and on
     page_size: int
+    covered: float  # the least the roles' counts add up to, as a share of all open ads
     roles: tuple[_Role, ...]
     read: Callable[[str], _Page]
 
@@ -179,6 +179,7 @@ BOARDS: dict[Site, _Board] = {
         all_jobs="https://www.jobthai.com/jobsearch/all",
         later_page="/{}",
         page_size=20,
+        covered=0.98,  # an ad has one role, and the roles added up to the total on 1 Jan 2027
         roles=tuple(
             _Role(
                 name,
@@ -193,6 +194,7 @@ BOARDS: dict[Site, _Board] = {
         all_jobs="https://www.jobtopgun.com/en/jobs",
         later_page="?page={}",
         page_size=30,
+        covered=1.5,  # an ad can have several roles; they added up to 1.69 times the total
         roles=tuple(
             _Role(
                 name,
@@ -215,6 +217,13 @@ def _pay(text: Any) -> Pay | None:
     return (low, high) if MIN_PAY <= low <= high <= MAX_PAY else None
 
 
+def _is_for(role: _Role | None, page: _Page) -> bool:
+    """Whether a page is filtered on this role and no other. An empty page names no ad's role."""
+    if role is None:
+        return not page.marks
+    return page.marks == role.marks if page.ads else bool(page.marks) and page.marks <= role.marks
+
+
 async def collect(site: Site, now: datetime, client: httpx2.AsyncClient | None = None) -> JobAds:
     """Ask one site for every role in turn, within an hour. Raises CollectError."""
     board = BOARDS[site]
@@ -232,9 +241,7 @@ async def collect(site: Site, now: datetime, client: httpx2.AsyncClient | None =
                 raise CollectError("SOURCE_BAD_STATUS", source)
             try:
                 page = board.read(body.decode())
-                trusted = type(page.total) is int and (
-                    page.marks <= role.marks if role else not page.marks
-                )
+                trusted = type(page.total) is int and _is_for(role, page)
             except KeyError, TypeError, ValueError, AttributeError, IndexError, RecursionError:
                 trusted = False
             if not trusted:
@@ -246,12 +253,7 @@ async def collect(site: Site, now: datetime, client: httpx2.AsyncClient | None =
         for role in board.roles:
             first = await ask(role)
             ads = first.ads
-            # A filter that was ignored, a role the site renamed, or a page cut short.
-            if (
-                (first.total and first.marks != role.marks)
-                or not 0 <= first.total < everything
-                or len(ads) != min(first.total, board.page_size)
-            ):
+            if not 0 <= first.total < everything or len(ads) != min(first.total, board.page_size):
                 raise CollectError("SOURCE_MALFORMED", f"{host}: {role.name}")
             pages = min(SAMPLE // board.page_size, math.ceil(first.total / board.page_size))
             for number in range(2, pages + 1):
@@ -261,6 +263,9 @@ async def collect(site: Site, now: datetime, client: httpx2.AsyncClient | None =
                 Group(name=role.name, count=first.total, pay_from=pay_from, pay_to=pay_to)
             )
     # A role can be empty for a week. Roles that no longer cover the site's ads are out of date.
-    if sum(group.count or 0 for group in groups) < everything * COVERED:
+    if sum(group.count or 0 for group in groups) < everything * board.covered:
         raise CollectError("SOURCE_MALFORMED", f"{host}: roles")
-    return JobAds(collected_at=now, open_ads=everything, levels=[], roles=hide_small(groups))
+    # Rounded, because every JobThai ad has one role: the exact total would give a hidden count.
+    return JobAds(
+        collected_at=now, open_ads=round(everything, -2), levels=[], roles=hide_small(groups)
+    )

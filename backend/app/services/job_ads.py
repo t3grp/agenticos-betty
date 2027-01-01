@@ -275,7 +275,7 @@ async def collect(now: datetime, client: httpx2.AsyncClient | None = None) -> Jo
 
 
 def _table_name(site: Site) -> str:
-    return f"{STAGE_NAME}_{site}"
+    return STAGE_NAME if site == "mycareersfuture" else f"{STAGE_NAME}_{site}"
 
 
 async def save(db: AsyncSession, auth: AuthContext, site: Site, ads: JobAds) -> None:

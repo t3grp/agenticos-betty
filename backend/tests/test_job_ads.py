@@ -197,7 +197,7 @@ async def test_reading_is_scoped_expires_and_can_be_switched_off(
     assert kept[0]["expires_at"] == NOW + timedelta(days=35)
     assert await read() == [job_ads.SiteAds(site="mycareersfuture", ads=ads)]
     assert asked[-1]["organization_id"] == member.organization_id
-    assert asked[-1]["table_name"] == kept[0]["table_name"] == "job_ads_mycareersfuture"
+    assert asked[-1]["table_name"] == kept[0]["table_name"] == "job_ads"
     assert [found.site for found in await read("TH")] == ["jobthai", "jobtopgun"]
     assert asked[-1]["table_name"] == "job_ads_jobtopgun"
     monkeypatch.setenv("BETTY_JOB_ADS_OFF", "jobthai, other")
