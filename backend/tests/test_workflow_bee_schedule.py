@@ -60,11 +60,17 @@ def test_graph_ids_are_deterministic_so_reinstall_is_a_noop() -> None:
     assert first.model_dump(mode="json") == second.model_dump(mode="json")
 
 
-def test_intake_claims_latest_staged_payload_and_tick_clock() -> None:
-    graph = bee_pipeline.build_graph(TABLES)
+@pytest.mark.parametrize("collect", [True, False])
+def test_intake_reads_this_ticks_collection_or_the_latest_payload(collect: bool) -> None:
+    graph = bee_pipeline.build_graph(TABLES, collect=collect)
     intake = next(n for n in graph.nodes if n.definition_id == "bee.intake")
     bound = {b.target_field: b.source for b in graph.bindings if b.target_node_id == intake.id}
-    assert bound["payload_ref"].value == bee_pipeline.LATEST_PAYLOAD_REF
+    if collect:
+        collector = next(n for n in graph.nodes if n.definition_id == "bee.collect")
+        assert bound["payload_ref"].node_id == collector.id
+        assert bound["payload_ref"].field_path == ("payload_ref",)
+    else:
+        assert bound["payload_ref"].value == bee_pipeline.LATEST_PAYLOAD_REF
     assert bound["checked_at"].field_path == ("fired_at",)
 
 
@@ -87,12 +93,11 @@ def _promote_input(*, planned_against: str, active_revision: str) -> BeePromoteI
     )
 
 
-async def test_already_active_revision_is_refused_not_reingested() -> None:
+async def test_already_active_revision_is_unchanged_not_reingested() -> None:
     result = await promote_handle(
         None, _promote_input(planned_against="content-1", active_revision="content-1")
     )
-    assert result.output.status == "refused"
-    assert result.output.code == "already_active"
+    assert result.output.status == "unchanged"
 
 
 async def test_pointer_moved_during_run_is_refused() -> None:
