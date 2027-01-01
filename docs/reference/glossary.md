@@ -175,7 +175,6 @@ in [Capabilities](capabilities.md).
 | Knowledge search | `knowledge` |
 | Media offload | `media` |
 | Memory | `memory_files` |
-| Shared Memory | `shared_memory` |
 | Mirage (virtual terminal) | `mirage` |
 | Planning | `planning` |
 | Work while tools run | `background_tools` |

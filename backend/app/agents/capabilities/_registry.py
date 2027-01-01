@@ -945,7 +945,6 @@ def _load_builtin_modules() -> None:
         run_limits,
         sandbox,
         secret_request,
-        shared_memory,
         skills,
         slack,
         sol_loop,

@@ -1,5 +1,5 @@
 ---
-source_sha: "b8759d3fb72d"
+source_sha: "863d537d5153"
 ---
 
 # Słownik { #glossary }
@@ -177,7 +177,6 @@ w [Capabilities](capabilities.md).
 | Wyszukiwanie wiedzy | `knowledge` |
 | Odciążenie z obrazów | `media` |
 | Pamięć | `memory_files` |
-| Pamięć współdzielona | `shared_memory` |
 | Mirage (wirtualny terminal) | `mirage` |
 | Planowanie | `planning` |
 | Praca w trakcie narzędzi | `background_tools` |
