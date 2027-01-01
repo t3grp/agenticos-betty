@@ -4,9 +4,8 @@ import contextlib
 import copy
 import io
 import json
-import tempfile
 import unittest
-from pathlib import Path
+from datetime import datetime
 from unittest.mock import patch
 from uuid import UUID
 
@@ -71,12 +70,6 @@ class FakeClient:
             return {"count": 2, "capped": False}
         if path.startswith("/tables/") and method == "GET":
             return next(t for t in self.tables.values() if path == "/tables/" + t["id"])
-        if path == "/bee/payloads":
-            return {
-                "payload_ref": str(UUID(int=500)),
-                "checked_at": "2026-12-05T00:00:00+00:00",
-                "run_id": str(UUID(int=501)),
-            }
         if path == "/workflow-runs":
             if self.reject_start:
                 raise driver.Refused("http_409")
@@ -172,21 +165,19 @@ class RolloutTests(unittest.TestCase):
         self.assertNotIn("SECRET SERVER ROW", encoded)
         self.assertNotIn(client.revision, encoded)
 
-    def test_real_start_ref_only_and_failure_does_not_write_pointer(self) -> None:
+    def test_run_once_starts_one_real_tick_and_failure_does_not_write_pointer(self) -> None:
         client = FakeClient()
-        with tempfile.TemporaryDirectory() as temporary:
-            payload = Path(temporary) / "payload.json"
-            payload.write_text(json.dumps({"catalog": {}, "pages": [{"private": "SECRET ROW"}]}))
-            result = driver.rollout(client, ORG, "betty", apply=True, payload_file=payload)
-            start = next(body for _, path, body in client.calls if path == "/workflow-runs")
-            self.assertEqual(start["input"], {"fired_at": "2026-12-05T00:00:00+00:00", "input": {}})
-            self.assertEqual(start["mode"], "real")
-            self.assertNotIn("SECRET ROW", json.dumps(result))
-            self.assertFalse(result["verified_promoted"])
-            client.reject_start = True
-            with self.assertRaisesRegex(driver.Refused, "http_409"):
-                driver.rollout(client, ORG, "betty", apply=True, payload_file=payload)
-            self.assertEqual(client.revision, "old-private-revision")
+        result = driver.rollout(client, ORG, "betty", apply=True, run_once=True)
+        start = next(body for _, path, body in client.calls if path == "/workflow-runs")
+        self.assertEqual(set(start["input"]), {"fired_at", "input"})
+        self.assertIsNotNone(datetime.fromisoformat(start["input"]["fired_at"]).tzinfo)
+        self.assertEqual(start["mode"], "real")
+        self.assertFalse(result["verified_promoted"])
+        self.assertNotIn("/bee/payloads", [path for _, path, _ in client.calls])
+        client.reject_start = True
+        with self.assertRaisesRegex(driver.Refused, "http_409"):
+            driver.rollout(client, ORG, "betty", apply=True, run_once=True)
+        self.assertEqual(client.revision, "old-private-revision")
 
     def test_cli_sanitizes_local_and_http_errors(self) -> None:
         for error in (ValueError("SECRET ROW"), driver.Refused("http_403")):

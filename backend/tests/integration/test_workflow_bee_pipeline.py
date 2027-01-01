@@ -4,8 +4,8 @@ Each graph is published through the validator and driven by the dispatcher as a 
 tick: the run input carries only the tick, and the intake claims the newest staged payload.
 Staged rows live in `bee_stage_batches`, are written through `VirtualTableService`, and are
 hard-deleted by the retention sweep once expired. Proved here: a planned export lands in its
-tables with the pointer last; a rerun of the active revision is refused; a refused plan writes
-nothing; a payload for another organization or an expired batch fails the run; no persisted run input,
+tables with the pointer last; a rerun of the active revision writes no row; a refused
+plan writes nothing; a payload for another organization or an expired batch fails the run; no persisted run input,
 output, error or node row holds a staged row; and the retention sweep deletes an expired batch.
 """
 
@@ -116,13 +116,14 @@ async def _seed_bee_run(
     )
 
 
-def _graph(tables: dict[str, Any]):
+def _graph(tables: dict[str, Any], *, collect: bool = False):
     return bee_pipeline.build_graph(
         {
             name: (t.id, t.schema_version)
             for name, t in tables.items()
             if name in DATA_TABLES or name == "bee_sync_runs"
-        }
+        },
+        collect=collect,
     )
 
 
@@ -199,7 +200,7 @@ async def test_nothing_persisted_for_the_run_holds_a_staged_row(
     assert '"catalog"' not in persisted and '"pages"' not in persisted
 
 
-async def test_a_rerun_of_the_same_export_is_refused_and_writes_nothing(
+async def test_a_rerun_of_the_same_export_succeeds_and_writes_no_row(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     member, tables = await _world(engine, monkeypatch)
@@ -217,9 +218,35 @@ async def test_a_rerun_of_the_same_export_is_refused_and_writes_nothing(
         )
     )
 
-    # The staged revision is already active: refused, never silently re-ingested.
-    assert second.status != WorkflowRunStatus.SUCCEEDED.value
+    # The staged revision is already active: the check is recorded, the rows are left alone.
+    assert second.status == WorkflowRunStatus.SUCCEEDED.value, second.error
     assert {name: await _count(engine, tables[name].id) for name in DATA_TABLES} == before
+    assert await _pointer(engine, member, tables) == "content-1"
+
+
+async def test_a_tick_collects_its_own_payload_and_a_failed_collection_writes_nothing(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import official_statistics
+
+    member, tables = await _world(engine, monkeypatch)
+    graph = _graph(tables, collect=True)
+
+    async def refused(now: datetime) -> official_statistics.Collection:
+        raise official_statistics.CollectError("SOURCE_REFUSED", "SG:dos_population")
+
+    async def collected(now: datetime) -> official_statistics.Collection:
+        return official_statistics.Collection(_fixture(), 1, ())
+
+    tick = {"fired_at": CHECKED_AT, "input": {}}
+    monkeypatch.setattr(official_statistics, "collect", refused)
+    failed = await drive(await _seed_bee_run(engine, graph, run_input=tick, member=member))
+    assert failed.status != WorkflowRunStatus.SUCCEEDED.value
+    assert [await _count(engine, tables[name].id) for name in DATA_TABLES] == [0, 0, 0]
+
+    monkeypatch.setattr(official_statistics, "collect", collected)
+    run = await drive(await _seed_bee_run(engine, graph, run_input=tick, member=member))
+    assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
     assert await _pointer(engine, member, tables) == "content-1"
 
 

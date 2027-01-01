@@ -35,7 +35,8 @@ class BeeWriteTableInput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     # Bound to the promote step's status: a refused plan fails this step's input, so nothing is written.
-    plan_status: Literal["ready"]
+    # An unchanged plan has its rows in the table already, so the step writes none.
+    plan_status: Literal["ready", "unchanged"]
     stage_ref: str = Field(min_length=1, max_length=64)
     revision: str = Field(min_length=1, max_length=128)
     checked_at: datetime | str
@@ -75,6 +76,10 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
     if now is None:
         return Failed(
             error=WorkflowError(code="BEE_WRITE_BAD_CLOCK", message="checked_at needs a timezone")
+        )
+    if node_input.plan_status == "unchanged":
+        return Completed[BeeWriteTableOutput](
+            output=BeeWriteTableOutput(table=config.spec_table, created=0, existing=0)
         )
     run = context.current()
     try:

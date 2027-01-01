@@ -2843,9 +2843,9 @@ def bee_status() -> dict[str, Any]:
             "name": "BEE intake and promote",
             "schedule_cron": "30 6,18 * * *",
             "timezone": "Asia/Singapore",
-            "ingress": "POST /api/v1/bee/payloads (staged payload, one-hour TTL)",
+            "ingress": "bee.collect (17 pinned official statistics sources)",
             "tables": ["bee_sources", "bee_observations", "bee_inventory", "bee_sync_runs"],
-            "fail_closed": "a tick with nothing fresh staged fails; no silent re-ingest",
+            "fail_closed": "a collection that cannot be used fails; the figures shown stay",
         },
         "sources": [
             {

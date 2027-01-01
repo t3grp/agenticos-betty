@@ -64,6 +64,23 @@ async def test_a_moved_active_revision_is_refused_before_any_read() -> None:
     assert result.output.writes == []
 
 
+async def test_the_active_revision_collected_again_is_unchanged_and_writes_nothing() -> None:
+    result = await handle(
+        None,
+        BeePromoteInput(
+            intake=_planned(),
+            planned_against="content-1",
+            active_revision="content-1",
+            run_id="r",
+            now="2026-12-01T00:00:00+00:00",
+        ),
+    )
+    assert isinstance(result, Completed)
+    assert result.output.status == "unchanged"
+    assert result.output.revision == "content-1"
+    assert result.output.writes == []
+
+
 @pytest.fixture(autouse=True)
 def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
