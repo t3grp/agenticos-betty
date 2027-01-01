@@ -39223,6 +39223,22 @@
         "unavailable": "BEE website results could not be loaded.",
         "unreported": "No published result"
       },
+      "jobAds": {
+        "unavailable": "The weekly job ad counts could not be loaded.",
+        "title": "Job ads open in Singapore",
+        "empty": "No recent count. The next weekly count will appear here.",
+        "roles": "Open job ads by role",
+        "rolesDetail": "{total} ads were open on MyCareersFuture on {date}. An ad can name several roles, so the rows add up to more than that.",
+        "levels": "Open job ads by level",
+        "levelsDetail": "The same ads, grouped by the job level the employer chose.",
+        "role": "Role",
+        "level": "Level",
+        "count": "Open ads",
+        "pay": "Typical monthly pay",
+        "range": "S${from} to S${to}",
+        "all": "Show all {count} roles",
+        "note": "Typical pay runs from the middle of the lowest pay advertised to the middle of the highest, in the newest 100 ads of each group, with each employer counted once. Source: MyCareersFuture, counted once a week."
+      },
       "noData": "{country} data: Not available",
       "noDataWithheld": "No job postings are loaded for {country}. Workforce, hiring and review figures are withheld under the disclosure policy.",
       "noDataDetail": "No LinkedIn, Glassdoor or job-seeker survey figures are loaded for {country}.",

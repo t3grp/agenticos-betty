@@ -168,18 +168,22 @@ async def _fetch(market: Market) -> WebsiteReport:
         return failed
 
 
-async def read_websites(db: AsyncSession, ctx: AuthContext, market: Market) -> WebsiteReport:
-    """Console only, pinned tenant, no user-selected host, redirects, cache or raw data."""
+async def may_view(db: AsyncSession, ctx: AuthContext) -> bool:
+    """A signed-in member of the pinned, non-personal organization who may see all its tables."""
     if (
-        os.getenv("BETTY_BEE_JOB_COUNTS_ENABLED") != "1"
-        or os.getenv("BETTY_BEE_ORGANIZATION_ID") != str(ctx.organization_id)
+        os.getenv("BETTY_BEE_ORGANIZATION_ID") != str(ctx.organization_id)
         or ctx.key_scopes is not None
         or not ctx.has_at(Perm.BETTY_VIEW, Scope.ALL)
         or not ctx.has_at(Perm.TABLES_VIEW, Scope.ALL)
     ):
-        return WebsiteReport(state="off")
+        return False
     org = await organization_repo.get_by_id(db, ctx.organization_id)
-    if org is None or org.is_personal:
+    return org is not None and not org.is_personal
+
+
+async def read_websites(db: AsyncSession, ctx: AuthContext, market: Market) -> WebsiteReport:
+    """Console only, pinned tenant, no user-selected host, redirects, cache or raw data."""
+    if os.getenv("BETTY_BEE_JOB_COUNTS_ENABLED") != "1" or not await may_view(db, ctx):
         return WebsiteReport(state="off")
     # Simultaneous viewers of one organization and market share a request, and nothing is kept
     # once it finishes. A viewer who leaves must not cancel it for the others.

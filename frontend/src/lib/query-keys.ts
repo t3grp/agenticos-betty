@@ -203,6 +203,7 @@ export const qk = {
   betty: {
     jobSources: (org: string | null, user: string | null, country: string) =>
       ["betty", "job-sources", org, user, country] as const,
+    jobAds: (org: string | null, user: string | null) => ["betty", "job-ads", org, user] as const,
     officialStatistics: (org: string | null, user: string | null, country: string) =>
       ["betty", "official-statistics", org, user, country] as const,
     appAvailability: (activeOrgId: string | null) =>

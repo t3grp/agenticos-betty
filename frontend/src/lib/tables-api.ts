@@ -96,6 +96,31 @@ export function readJobSources(market: string, org: string, signal: AbortSignal)
   });
 }
 
+export type JobAdGroup = {
+  name: string;
+  /** Null when fewer than five ads, or when showing it would reveal a hidden group. */
+  count: number | null;
+  pay_from: number | null;
+  pay_to: number | null;
+};
+export type JobAdsReport = {
+  state: "off" | "empty" | "ready";
+  ads: {
+    collected_at: string;
+    open_ads: number;
+    levels: JobAdGroup[];
+    roles: JobAdGroup[];
+  } | null;
+};
+
+/** The weekly count of job ads open in Singapore. */
+export function readJobAds(org: string, signal: AbortSignal) {
+  return apiClient.get<JobAdsReport>("/betty-market/job-ads", {
+    headers: { "X-Organization-Id": org },
+    signal,
+  });
+}
+
 /** DDSS dashboard data already selected and projected by the authenticated server. */
 export function readBettyDdssMarket(): Promise<BettyMarketSnapshotRead> {
   return apiClient.get<BettyMarketSnapshotRead>("/betty-market/ddss-sea");

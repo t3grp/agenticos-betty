@@ -12,6 +12,7 @@ import {
   MarketTable,
   useMarketText,
 } from "./betty-market-parts";
+import { MarketJobAds } from "./betty-market-job-ads";
 import { MarketSources } from "./betty-market-sources";
 import { MarketEmpty } from "./betty-market-empty";
 
@@ -47,9 +48,14 @@ const POSTING_SLICES = [
 
 export function MarketPostings({ data, country }: Props) {
   const { t, country: name } = useMarketText();
-  const sources = <MarketSources data={data} />;
+  const sources = (
+    <>
+      <MarketJobAds report={data.jobAds} />
+      <MarketSources data={data} />
+    </>
+  );
   if (!POSTING_SLICES.some((slice) => data.slices[slice]?.length)) {
-    if (data.slices.sourceConfidence?.length || data.jobSources) return sources;
+    if (data.slices.sourceConfidence?.length || data.jobSources || data.jobAds) return sources;
     return (
       <MarketEmpty title={t("postings.empty")}>
         {t("postings.emptyDetail", { country: name(country) })}
