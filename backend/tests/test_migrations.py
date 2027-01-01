@@ -2744,7 +2744,7 @@ class TestRoomThreadMigration:
             "0365_merge_t3_v1930",
             "0358_room_thread_context",
         )
-        assert script.get_heads() == ["0523_merge_betty_v11350"]
+        assert script.get_heads() == ["0527_merge_betty_v11360"]
 
     def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
         reset = _alembic("downgrade", "base")
@@ -2772,7 +2772,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0523_merge_betty_v11350"]
+                ).all() == ["0527_merge_betty_v11360"]
                 rows = connection.execute(
                     text(
                         "SELECT id,reply_to_message_id,thread_root_message_id FROM messages "
@@ -2878,7 +2878,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0523_merge_betty_v11350"]
+                ).all() == ["0527_merge_betty_v11360"]
             check = _alembic("check")
             assert check.returncode == 0, check.stderr
         finally:
@@ -6104,7 +6104,7 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
         heads = ScriptDirectory.from_config(config).get_heads()
-        assert heads == ["0523_merge_betty_v11350"]
+        assert heads == ["0527_merge_betty_v11360"]
         with engine.connect() as db:
             assert sorted(
                 db.execute(text("SELECT version_num FROM alembic_version")).scalars().all()

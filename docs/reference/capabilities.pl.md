@@ -1,5 +1,5 @@
 ---
-source_sha: "5f275e3e8115"
+source_sha: "1b875d32b971"
 ---
 
 # Katalog capability { #the-capability-catalog }
@@ -131,6 +131,7 @@ zatrzymania po przejściu przez granicę sandboxa.
 | `skills` | Skille | wiedza | `read_skill_resource` | `knowledge:read` | — | dostosowana |
 | `context` | Kontekst | wiedza | `list_context`, `read_context` | — | — | bez zmian |
 | `memory_files` | Pamięć | wiedza | `list_memory`, `read_memory`, `write_memory`, `edit_memory`, `delete_memory`, `remember`, `recall`, `correct_memory`, `share_memory` | — | — | bez zmian |
+| `shared_memory` | Pamięć współdzielona | wiedza | `memory_catalog`, `memory_updates`, `memory_query`, `memory_record`, `memory_read_file`, `memory_write_file`, `memory_share` | `memory:read`, `memory:write` | — | bez zmian |
 | `conversation_search` | Poprzednie rozmowy | wiedza | `search_conversations`, `read_conversation` | `conversations:read` | — | bez zmian |
 | `workflows` | Workflowy | automatyzacja | `list_workflows`, `run_workflow`, `get_workflow_run` | `workflows:run` | — | bez zmian |
 | `network_targets` | Cele sieciowe | network | `network_request` | `networks:use` | — | bez zmian |
@@ -275,6 +276,7 @@ wstrzymuje i zapisuje:
 | `google_slides` | `google_slides_batch_update`, `google_slides_create` |
 | `image_generation` | `generate_image` |
 | `memory_files` | `write_memory`, `edit_memory`, `delete_memory`, `remember`, `correct_memory`, `share_memory` |
+| `shared_memory` | `memory_record`, `memory_write_file`, `memory_share` |
 | `microsoft_files` | `microsoft_files_upload_file` |
 | `mirage` | `mirage_ls`, `mirage_read_file`, `mirage_glob`, `mirage_grep`, `mirage_write_file`, `mirage_edit_file`, `mirage_execute` |
 | `monitor` | `start_monitor`, `list_monitors`, `stop_monitor` |
@@ -2932,10 +2934,12 @@ toczy się dalej.
 
 Budżet jest sprawdzany przed każdym wywołaniem. Wycena wywołania należy do zdalnego
 dostawcy i nikt jej nie publikuje, więc każde wywołanie jest księgowane bez ceny, a
-koszt runa mówi, że jest częściowy. Każde żądanie przechodzi przez kontrole adresów
-deploymentu, więc karta ani endpoint nie mogą skierować platformy do jej własnej
-sieci. Publikacja odrzuca odwołanie do nieistniejącej rejestracji, a run, którego
-rejestracja została w międzyczasie usunięta, kończy się błędem, który ją wskazuje.
+koszt runa mówi, że jest częściowy. Ten wpis bez ceny nie blokuje następnego
+wycenionego żądania agenta wywołującego przy limicie w dolarach. Każde żądanie przechodzi przez
+kontrole adresów deploymentu, więc karta ani endpoint nie mogą skierować platformy
+do jej własnej sieci. Publikacja odrzuca odwołanie do nieistniejącej rejestracji, a
+run, którego rejestracja została w międzyczasie usunięta, kończy się błędem, który
+ją wskazuje.
 
 [Eval](#what-an-eval-runs), i każdy inny run w izolacji, nie wysyła zdalnemu
 agentowi niczego. Zadanie dla niego jest wstrzymywane i zapisywane z powodem

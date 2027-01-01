@@ -21,6 +21,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Upgrading
 
+- Sync upstream to v1.136.0 (t3 `372f533`, v1.136.0-t3.1) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0527_merge_betty_v11360` (Betty head `0523_merge_betty_v11350` plus upstream `0524_own_account_approvals`; upstream `0522`–`0524` are not renumbered). Shared Memory Phase 0 and Phase 1 are T3OS fork features Betty never carried, so they are excluded from this sync by reverting their merges — no shared-memory tables, models, services or agent tools arrive, and the t3 merge revisions `0525_merge_t3_v11360` / `0526_merge_shared_memory_phase1` that joined them are dropped. Own-MCP-account approvals arrive opt-in per organization and default off (flipping the switch needs `approvals:decide` at `ALL`), so decide authority stays privileged-only with own-run decide until an organization opts in; the tool-call judge stays off unless an agent spec adds it and can only refuse a call, never approve one; MCP signed member identity stays off (`send_identity` defaults false, `PUBLIC_BASE_URL` unset on Betty); attack-pattern findings are warnings only and never block; the approval reviewer stays off by default; Rooms stay on for existing organizations; console stays English-only. Pillow stays at 13.0.0 under Sherman's approved expiring exception for CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 until 13.1.0 is released. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
 - Sync upstream to v1.135.0 (t3 `e073d925`, v1.135.0-t3.1) while preserving the T3 overlay and the Betty fork changes; migration histories join at `0523_merge_betty_v11350` (Betty head `0520_merge_betty_overview` plus t3 head `0522_merge_t3_v11350`, which joins `0519_merge_overview` with upstream `0521_zalo_channel`; upstream `0518`–`0521` are not renumbered). Rooms stay on for existing organizations (`0519_rooms_enabled` defaults on); the new Rooms-off switch hides Rooms only when an organization owner or admin switches them off, and Global room membership is unchanged by the upgrade. Zalo, the self-hosted Whisper speech connection, HTTP files, knowledge-base indexing progress and budget-cap holds arrive as upstream. The tool-call judge stays off unless an agent spec adds it and can only refuse a call, never approve one; MCP signed member identity stays off (`send_identity` defaults false, `PUBLIC_BASE_URL` unset on Betty); attack-pattern findings are warnings only and never block; decide authority stays privileged-only with own-run decide and the approval reviewer stays off by default. Paused reviewer runs from before the upgrade cannot resume. Pillow stays at 13.0.0 under Sherman's approved expiring exception for CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 until 13.1.0 is released. Betty CI remains manual-only, the dashboard rail lists every built module, and navigation pins still show by default. See the sync pull request for verification evidence and the deploy gates.
 - Sync the t3 Overview landing (#590, t3 `8982e18`) into Betty, which already shipped the Overview page with 1.132.0: the page, its API and its tables are unchanged. Migration histories join at `0520_merge_betty_overview` (Betty head `0519_merge_betty_v11340` plus t3 head `0519_merge_overview`); both merge revisions carry no operations and no table is created a second time. The rest of the delta is test-only: delete deadlines that guard against hangs, deterministic ordering and dataset cleanup in integration tests, and two e2e waits. Decide authority, the tool-call judge (off by default), MCP signed identity (`send_identity` defaults false, `PUBLIC_BASE_URL` unset on Betty), the approval reviewer (off by default) and warn-only attack findings are unchanged. Pillow stays at 13.0.0 under Sherman's approved expiring exception for CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 until 13.1.0 is released. Betty CI remains manual-only.
 - OpenAI switches off GPT-4o, GPT-4o mini, GPT-4.1 and GPT-4.1 mini on 14 January 2027, and `gpt-4o-mini-tts`, `tts-1` and `tts-1-hd` on 6 January 2027. Existing model profiles and agents keep the model they were given: before those dates, move profiles on the GPT-4 models to another model such as `gpt-6-luna`, and give agents and organization defaults that speak through OpenAI another speech provider and its key.
@@ -232,6 +233,219 @@ Two things are versioned separately from this file and worth knowing about:
 - The Failure learning tab on an agent page opens from its tab or a `?tab=failure-learning` link.
 
 ### Upstream 1.112–1.120 sync
+## [1.136.0-t3.1] - 2027-01-01
+
+Upstream 1.136.0 (below) plus Shared Memory Phase 0 and Phase 1, with
+fork policy preserved: operator-only trust unchanged, the tool-call
+judge stays off unless an agent spec adds it and can only refuse a
+call, never approve one; MCP signed member identity stays off; decide
+authority stays privileged-only with own-run decide, and the new
+own-MCP-account approvals ship opt-in per organization (default off;
+flipping the switch needs `approvals:decide` at `ALL`); the approval
+reviewer stays off by default; Rooms stay on; console stays
+English-only (upstream French desktop/console catalogs not carried).
+Fork merge revisions `0525_merge_t3_v11360` and
+`0526_merge_shared_memory_phase1` join the chains. The pillow 13.0.0
+advisory exception carries, expiring when the locked pillow version
+changes.
+
+### Added
+
+- **Shared Memory Phase 1** (internal agent tools): the `shared_memory`
+  capability binds an agent to the workspace memory (default read) and the
+  personal memory of the person it is alone with (default off), each at
+  `off | read | write | write+propose-share`. Tools: `memory_catalog`,
+  `memory_updates`, `memory_query`, `memory_record`,
+  `memory_read_file`/`memory_write_file`, and propose-only `memory_share`.
+  The binding is intersected with the run audience's rights, never the
+  publisher's; personal memory is never reached in a room or shared
+  conversation. Migration `0524_shared_memory_phase1` adds run/conversation
+  provenance to files and the change feed and a partial unique index for
+  one live-or-proposed grant per subject. See
+  `docs/design/shared-memory.md`.
+
+- **Shared Memory Phase 0** (schema + service, no user surface yet):
+  org-bound personal and workspace memory spaces with seeded
+  decision/preference/handoff/status/claim types, JSON-Schema-validated
+  records, files, dedicated grants (including agent, external and cross-org
+  subjects), propose/conflict/supersede writes, a per-space change feed,
+  credential-shaped values blocked on write, and mutation/share audit.
+  Migration `0523_shared_memory` is additive; knowledge bases, memory claims
+  and Virtual Tables are untouched. See `docs/design/shared-memory.md`.
+
+### Upgrading
+
+- Run the `0523_shared_memory` and `0524_shared_memory_phase1`
+  migrations. They only create the six `memory_*` tables, add provenance
+  columns and one index; no existing data moves.
+
+## [1.136.0] - 2026-12-31
+
+### Added
+
+- An `openai_compatible` model profile can tell your own gateway which member
+  each request is for, so it can count, limit and log usage per person
+  (`member_assertion` on the profile). Every request carries a fresh HS256 JWT
+  in a header you choose, signed with a vault key of the new kind
+  `member_assertion_key`, naming the run's person by platform id or by OIDC
+  subject; their verified email goes too only where the profile sets
+  `include_email`, off by default. A run for nobody sends no assertion, or
+  the agent's owner's if the profile says so; a run on a person's own model
+  key and the background runs of proactivity and memory maintenance carry it
+  too. An optional `audience` adds an `aud` claim naming the gateway, and a
+  profile whose own `extra_headers` already send the assertion's header is
+  refused. A profile copied with an exported agent keeps its assertion: its
+  signing key travels as a vault reference the importer maps, and skipping
+  that key refuses the copy. Off unless set. See
+  [Tell a gateway who each request is for](docs/models.md#member-assertions).
+- The desktop app's first-run setup and the macOS widget speak **French**.
+  French system preferences select it, and the choice carries over to the
+  console.
+- **SupaBird** in the MCP server catalog: write, schedule and cross-post to X,
+  LinkedIn, Threads, Bluesky, Instagram, TikTok and Facebook Pages, and read how
+  posts performed. It needs a paid SupaBird account, and posts are published for
+  real.
+- Choose **Nodecode Cyber v1** in **Add model**. Agent runs use a vault key. Set
+  custom prices on the profile to use dollar budgets.
+- **Stop agent** on a running workflow step stops that step's agent and leaves
+  the rest of the run going. Over the API it is `POST
+  /api/v1/workflow-runs/{id}/steps/{node_run_id}/stop`. The step fails with
+  `AGENT_STOPPED` and is not retried. See [Running a
+  workflow](docs/workflows.md#running-a-workflow). (#4519)
+
+### Changed
+
+- The API and the job worker no longer stop for most of a second when Python
+  collects garbage. A full collection skips what the process created at its
+  startup, about 3 million objects. (#4424)
+
+### Fixed
+
+- Read the tables of a Word document attached to a chat. Only its paragraphs were
+  extracted, and nothing said that a table was missing. Tables now appear in
+  document order as markdown tables. Text inside content controls, such as form
+  fields and an automatic table of contents, is read too.
+- The French console no longer falls back to English on recent screens: first
+  setup, public WhatsApp lines, connected accounts, subscription accounts,
+  external ACP agents, key coverage and invitations among them. French text
+  that still described earlier behaviour is brought up to date, and the chat's
+  cost counter no longer shows the currency symbol twice.
+- An agent with a budget in dollars finishes its run after it hands work to a
+  remote A2A agent, or to a coding agent on a person's own computer that uses
+  the person's own sign-in. Before, the next model request was refused, because
+  nobody knew what the other agent had cost. The run's cost is still marked as a
+  minimum. A local coding agent on a vault key still counts, so the next request
+  under a dollar budget is refused. (#4501)
+- Cancelling a workflow, or its running out of budget, now stops the agent a
+  step is running. The agent used to keep calling its model and tools, and to
+  hold a worker for up to three hours. Its worker now cancels it and its MCP
+  request in flight, waits up to 30 seconds, and records what it spent. If a
+  call that may have changed something was cut off, the step ends as uncertain
+  and the call is not repeated. (#4519)
+- The first and the last date under a chart are readable in full on the
+  dashboard, in background jobs and in the pass rate of evals. A label with an
+  hour lost its first digit, so `12/22` read as `2/22`. (#4417)
+- An entry for a run without a conversation opens that run in Activity in the
+  desktop app. It opened "Page not found". (#4405)
+- A screen reader hears the cost of a conversation with one currency sign in
+  French, Dutch, Portuguese, Ukrainian and Vietnamese. (#4404)
+- The message about a started knowledge gap check, and the docs, say where
+  Activity lists its runs: under the source **System agents**. They named a
+  choice that Activity does not have. (#4407)
+- The panel of a run in **Activity** names the person who asked each question,
+  as **Asked by** does in the list. It wrote "You" above every question. A reader
+  without `members:view` sees no other member's name there, also not beside a
+  reaction. `GET /runs/{run_id}/transcript` fills in `sender` and has two new
+  fields, `asked_in_chat` and `asked_by_visitor`. See
+  [Governance](docs/governance.md). (#4428, #4473)
+- The chat names the person who wrote each message that came from Slack, Telegram
+  or another channel. It wrote "You" above all of them.
+  `GET /conversations/{id}/messages` fills in `author` for these messages, and
+  `sender` where the member is known. `author.user_id` is null when the person who
+  linked the account is not an active member of the organization. (#4449)
+- A waiting run says "Someone else has to approve" to a reader who may not
+  decide, in **Agents** beside the chat and on table boards. It said "Needs your
+  approval". A run that the reader may not open names the missing permission and
+  no longer reports a failed connection. (#4427)
+- **Overview → Me** counts the approvals that the reader may decide, as **Inbox**
+  does. It counted the reader's own waiting runs, so an owner read "Nothing is
+  waiting on you". (#4426)
+- Links to a conversation in the notice of a finished routine, in tracked findings
+  and tasks, and in the evidence of Improve open that conversation. They opened
+  "Page not found". Links that are already stored work too. (#4418)
+- The first click on **Knowledge**, **Monitoring** or **Connections** in the
+  sidebar opens the group. It took two clicks. (#4431)
+- A group's page shows placeholders until the month's spend is known. It showed
+  "$0.00" and "0 runs". (#4422)
+- The last line of the **Outcomes** card is readable without a scroll. (#4430)
+- The Ukrainian texts of evals, datasets, suggestions and Improve say what the
+  English ones say. "Suites" read as "costumes" and a case as a letter case. No
+  native speaker has confirmed the new words. (#4419, #4450)
+- A channel job whose lease has ended no longer counts as running while a database
+  transaction from before that moment is open. (#4446)
+- A run that ends just as its heartbeat connects to the database no longer leaves
+  a connection error in the log. (#4438)
+- A remembered approval works. "Allow this tool in this chat" and "Always allow
+  this tool for this agent" were saved, but the agent asked again every time.
+  Choices that people saved earlier take effect with this update. To take one
+  back, open **Remembered tool approvals** and choose **Ask again**. (#4516)
+- An approval of a file upload over HTTP says which file goes to which address, in
+  the console, in chat apps and in the desktop notification. The address was
+  missing. (#4510)
+- What a person adds in a chat app while the agent works stays in the
+  conversation, where the agent read it. Before, only the agent saw it, and the
+  next turn in a shared thread no longer knew about it. What was added before this
+  update is not restored. (#4517)
+- The chat and the panel of a run in **Activity** name who added a message while
+  the agent worked. The chat wrote "You" for every reader, and the panel showed the
+  words as the agent's own. `GET /conversations/{id}/messages` and
+  `GET /runs/{run_id}/transcript` have a new field, `steered_by`. (#4466)
+- **Asked by**, the approvals queue and the notification of an approval name the
+  chat account that asked an agent which runs as itself. They named nobody.
+  (#4467)
+- In **Agents** beside the chat, the run that waits for the reader comes before the
+  runs that wait for somebody else. (#4458)
+- **See all** on the **Budget headroom** card and the setup step **Set the monthly
+  budget** open **Budget and approvals**. They opened a page that does not exist. A
+  reader who may not open that tab gets no **See all**. (#4525)
+- Texts about runs without a known price say that the real amount may be higher.
+  They said that a figure "is a floor". No native speaker has confirmed the new
+  words. (#4525)
+- An update of AgenticOS no longer changes the edit date of the AgenticOS agent.
+  Dates that an earlier update moved stay as they are. (#4471)
+- The AgenticOS plugin for Claude Code updates again. Its version number had not
+  changed since 0.3.0, so nobody received the later changes. See
+  [Operate with AI](docs/howto/operate-with-ai.md). (#4494)
+- More Ukrainian texts, and some Bulgarian, Italian and Romanian ones, say what the
+  English ones say: skills, watches, knowledge gaps, notifications and voice. No
+  native speaker has confirmed the new words. (#4468, #4472)
+- A member approves or rejects what a shared agent does through their own
+  personal MCP account, such as Jira or Confluence, without the permission to
+  decide approvals. Whoever holds that permission can still answer, and calls
+  through an organization's connection wait for them as before. See
+  [Approvals](docs/governance.md#approvals). (#4545)
+
+### Security
+
+- `orjson` is no longer installed. Every release of it has four known
+  vulnerabilities, one of them critical, and none has a fix. The **Virtual
+  terminal** capability wrote what it read from connected services with it. A
+  small module on Python's own `json` takes its place, and all mounts stay.
+- The console builds with `js-yaml` 4.3.3, which fixes GHSA-2xrw-5p2q-h55j.
+
+### Upgrading
+
+- Apply `0522_model_member_assertion.py`, which adds the nullable
+  `member_assertion` column to `model_profiles`. Existing profiles assert
+  nobody. Its downgrade drops every profile's assertion settings.
+- Apply `0523_workflow_agent_stop.py`, which adds the nullable
+  `stop_requested_at` to `node_attempts`. An agent step already running on an
+  old worker cannot be stopped until that worker is replaced.
+- Migration `0524_own_account_approvals` adds two columns. After it, members of
+  every organization may approve calls through their own MCP accounts. To keep
+  those calls for people who decide approvals, turn off **Members approve their
+  own account's actions** on the organization's members page. Calls already
+  waiting keep their approvers. (#4545)
 
 ## [1.135.0-t3.1] - 2026-12-30
 
@@ -26902,7 +27116,9 @@ installed hook did nothing.
   helps.
 
 [Unreleased]: https://github.com/t3grp/agenticos/compare/v1.135.0-betty.1...HEAD
+[1.136.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.135.0-t3.1...v1.136.0-t3.1
 [1.135.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.134.0-t3.2...v1.135.0-t3.1
+[1.136.0]: https://github.com/vstorm-co/agenticos/compare/v1.135.0...v1.136.0
 [1.135.0]: https://github.com/vstorm-co/agenticos/compare/v1.134.0...v1.135.0
 [1.134.0-t3.2]: https://github.com/t3grp/agenticos/compare/v1.134.0-t3.1...v1.134.0-t3.2
 [1.134.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.133.0-t3.1...v1.134.0-t3.1
