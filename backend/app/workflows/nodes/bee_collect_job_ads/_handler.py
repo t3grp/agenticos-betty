@@ -5,16 +5,18 @@ collection that cannot be used or stored fails the run without a retry, which wo
 for everything again, so the figures shown stay.
 """
 
+import logging
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.session import get_worker_db_context
 from app.services import job_ads
 from app.services.official_statistics import CollectError
 from app.services.workflow_execution import context
 from app.workflows.contracts.results import Completed, Failed, NodeResult, WorkflowError
+
+logger = logging.getLogger(__name__)
 
 
 class BeeCollectJobAdsOutput(BaseModel):
@@ -42,7 +44,8 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
     try:
         async with get_worker_db_context() as db:
             await job_ads.save(db, auth, ads)
-    except SQLAlchemyError:
+    except Exception:  # any error left to the engine could repeat the whole collection
+        logger.exception("Storing the job ad counts failed")
         return _failed("JOB_ADS_NOT_SAVED", "The job ad counts could not be stored")
     return Completed[BeeCollectJobAdsOutput](
         output=BeeCollectJobAdsOutput(

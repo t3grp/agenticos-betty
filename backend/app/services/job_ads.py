@@ -21,14 +21,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from statistics import median
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from urllib.parse import urlencode
 
 import httpx2
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext, Perm, Scope
 from app.core.pinned_http import PinnedAsyncClient
 from app.repositories import bee_stage as bee_stage_repo
 from app.services import official_statistics as polite
@@ -118,6 +118,12 @@ class JobAds(BaseModel):
     levels: list[Group]
     roles: list[Group]
 
+    @model_validator(mode="after")
+    def _no_small_group(self) -> Self:
+        if any(g.count is not None and g.count < SMALLEST for g in (*self.levels, *self.roles)):
+            raise ValueError("A group under five must be hidden")
+        return self
+
 
 class JobAdsReport(BaseModel):
     state: Literal["off", "empty", "ready"]
@@ -143,7 +149,7 @@ _ROLE = _Filter("categories", "categories", "category")
 
 def may_save(auth: AuthContext) -> bool:
     """Asked before collecting, so a run that may not store its result asks the portal nothing."""
-    return auth.has(Perm.TABLES_EDIT)
+    return auth.has_at(Perm.TABLES_EDIT, Scope.ALL)
 
 
 def enabled() -> bool:

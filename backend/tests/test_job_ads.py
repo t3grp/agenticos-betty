@@ -8,7 +8,7 @@ from uuid import uuid4
 import httpx2
 import pytest
 
-from app.core.permissions import Perm
+from app.core.permissions import Perm, Scope
 from app.services import job_ads
 from app.services import official_statistics as polite
 from app.services.job_ads import Group
@@ -145,6 +145,12 @@ def test_a_small_group_is_hidden_and_cannot_be_worked_out(
     assert all(group.pay_from is None for group in kept if group.count is None)
 
 
+def test_a_stored_summary_with_a_small_group_is_refused() -> None:
+    shown = [Group(name="a", count=4)]
+    with pytest.raises(ValueError, match="must be hidden"):
+        job_ads.JobAds(collected_at=NOW, open_ads=OPEN_ADS, levels=shown, roles=[])
+
+
 async def test_reading_is_scoped_expires_and_can_be_switched_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -168,11 +174,12 @@ async def test_reading_is_scoped_expires_and_can_be_switched_off(
     monkeypatch.setattr(job_ads.bee_stage_repo, "latest", latest)
     monkeypatch.setattr(job_ads, "may_view", may_view)
     monkeypatch.delenv("BETTY_JOB_ADS_ENABLED", raising=False)
-    member = SimpleNamespace(organization_id=uuid4(), has=lambda perm: perm is Perm.TABLES_EDIT)
+    may_edit = (Perm.TABLES_EDIT, Scope.ALL)
+    member = SimpleNamespace(organization_id=uuid4(), has_at=lambda *asked: asked == may_edit)
 
     assert (await job_ads.read_job_ads(None, member)).state == "empty"
     assert job_ads.may_save(member)
-    assert not job_ads.may_save(SimpleNamespace(has=lambda _perm: False))
+    assert not job_ads.may_save(SimpleNamespace(has_at=lambda *_: False))
     await job_ads.save(None, member, ads)
     assert kept[0]["organization_id"] == member.organization_id
     assert kept[0]["expires_at"] == NOW + timedelta(days=35)
