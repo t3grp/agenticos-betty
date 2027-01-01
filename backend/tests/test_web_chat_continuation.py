@@ -95,7 +95,7 @@ class _Patched:
                 new=AsyncMock(side_effect=lambda *a, **k: self.agent),
             ),
             patch(f"{_MODULE}.NotificationService", new=notifications),
-            patch(f"{_MODULE}.enqueue", new=self.enqueue),
+            patch(f"{_MODULE}.enqueue_idempotent", new=self.enqueue),
             patch(f"{_MODULE}.chat_room.present", new=self.present),
             patch(
                 f"{_MODULE}.agent_run_repo.claim_parked_run",
@@ -112,7 +112,7 @@ class _Patched:
                 new=AsyncMock(side_effect=lambda *a: self.own_call),
             ),
             patch(
-                f"{_MODULE}.past_own_platform_call",
+                f"{_MODULE}.past_own_call",
                 new=AsyncMock(side_effect=lambda *a: self.past_own_call),
             ),
             patch(f"{_MODULE}.AgentRunnerService", new=runner),

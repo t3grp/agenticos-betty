@@ -32,9 +32,9 @@ from app.repositories import agent_repo, agent_run_repo
 from app.services import chat_room
 from app.services.agent_runner import AgentRunnerService, RunSegment
 from app.services.approval_authority import may_decide_approval
-from app.services.approvals import holds_approved_own_call, past_own_platform_call
+from app.services.approvals import holds_approved_own_call, past_own_call
 from app.services.authz import PrincipalService
-from app.services.background_jobs import enqueue
+from app.services.background_jobs import enqueue_idempotent
 from app.services.notifications import NotificationService
 from app.worker.jobs import NOTIFY_WEB_CHAT_COMPLETION, NotifyWebChatCompletion
 
@@ -117,7 +117,7 @@ async def _attempt(
     # `OWN`. A bare hold would let a member who was demoted to `OWN` after
     # deciding - or who never could decide this run - resume somebody else's.
     if decider is None or (
-        not may_decide_approval(decider, run) and not await past_own_platform_call(db, decider, run)
+        not may_decide_approval(decider, run) and not await past_own_call(db, decider, run)
     ):
         logger.info("web_chat_continuation_refused run_id=%s", run_id)
         return
@@ -138,8 +138,9 @@ async def _attempt(
         if finished.user_id in await chat_room.present(str(finished.conversation_id)):
             return
         # The job commits with the terminal run. Retrying delivery never resumes
-        # the model or tools a second time.
-        await enqueue(
+        # the model or tools a second time, and a replayed queueing answers with
+        # the job already there instead of aborting this transaction (#609).
+        await enqueue_idempotent(
             db,
             NOTIFY_WEB_CHAT_COMPLETION,
             NotifyWebChatCompletion(organization_id=organization_id, run_id=run_id),
