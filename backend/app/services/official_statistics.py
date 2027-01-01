@@ -74,9 +74,7 @@ def _world_bank(market: str, binding: str, site: str, indicator: str) -> Source:
 
 
 SOURCES = (
-    _singapore(
-        "dos_population", "dos_population_indicators", "d_3d227e5d9fdec73f3bcadce671c333a6"
-    ),
+    _singapore("dos_population", "dos_population_indicators", "d_3d227e5d9fdec73f3bcadce671c333a6"),
     _singapore(
         "dos_employment_by_sector", "dos_employment_by_sector", "d_d2518fed6cc2014f0cd061b4570a9592"
     ),
@@ -326,9 +324,7 @@ async def fetch_robots(client: httpx2.AsyncClient, host: str) -> Robots:
     return robots
 
 
-async def _collect_host(
-    client: httpx2.AsyncClient, host: str
-) -> dict[str, list[Figure] | None]:
+async def _collect_host(client: httpx2.AsyncClient, host: str) -> dict[str, list[Figure] | None]:
     """One publisher's sources, one at a time. None marks a dataset the publisher has removed."""
     robots = await fetch_robots(client, host)
     found: dict[str, list[Figure] | None] = {}
