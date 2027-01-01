@@ -46,7 +46,7 @@ key values - and no live claim is made from configuration alone.
 ## BEE (workflow registry/status)
 
 - Code in this repo: `bee-intake-promote` graph (twice-daily schedule,
-  Asia/Singapore), payload ingress `POST /api/v1/bee/payloads`,
+  Asia/Singapore), each tick collecting through `bee.collect`,
   fail-closed ticks, pointer advance last. Status:
   `GET .../bee/status`.
 - State: **not running by default** (`BETTY_BEE_WORKFLOWS_ENABLED` +
