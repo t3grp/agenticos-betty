@@ -13,15 +13,13 @@ export function usePlanningWithheld(): string | null {
 /** One line for a panel that is not the page's subject: its name and why it is empty. */
 export function BettyStateRow({
   title,
-  planned = false,
   children,
 }: {
   title: string;
-  planned?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <div role="status" className="betty-state-row" data-planned={planned || undefined}>
+    <div role="status" className="betty-state-row">
       <strong>{title}</strong>
       {children ? <span>{children}</span> : null}
     </div>

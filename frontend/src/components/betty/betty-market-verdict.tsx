@@ -1,7 +1,7 @@
 "use client";
 
 import { hasWebsiteResults, marketNumber, type MarketData } from "@/lib/betty/market";
-import { marketVerdict } from "@/lib/betty/market-view";
+import { marketVerdict, postingTotals } from "@/lib/betty/market-view";
 import { OVERVIEW_SLICES } from "@/lib/betty/market-panels";
 import { useMarketText } from "./betty-market-parts";
 
@@ -29,7 +29,7 @@ export function MarketVerdict({ data, country }: { data: MarketData; country: st
         score: number(verdict.score),
       });
     case "none": {
-      const row = data.slices.postingKpis?.[0];
+      const row = postingTotals(data);
       const count = row && !row.withheld ? marketNumber(row, "posting_count", true) : null;
       if (count !== null) return t("verdict.postings", { country: place, count });
       if (data.slices.sourceConfidence?.length || hasWebsiteResults(data))

@@ -117,7 +117,7 @@ function PeerCards({ peers }: { peers: SynthesisData["peers"] }) {
             <p className="min-h-6 text-[13px] leading-[18px] font-medium text-[var(--betty-text-muted)]">
               {t("label", { country: tCountry(peer.code), code: peer.code })}
             </p>
-            <p className="text-2xl font-semibold tabular-nums">
+            <p className="betty-figure">
               <CellText cell={peer.share} />
             </p>
             <p className="flex flex-wrap justify-between gap-2 text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
@@ -141,7 +141,11 @@ function PeerCards({ peers }: { peers: SynthesisData["peers"] }) {
 
 function FundamentalValue({ value }: { value: SynthesisFundamental["value"] }) {
   const t = useTranslations("betty.sourceCopy.synthesis.values");
-  return value.kind === "sourceCopy" ? <>{t(value.key)}</> : <CellText cell={value} />;
+  return value.kind === "sourceCopy" ? (
+    <span data-words="">{t(value.key)}</span>
+  ) : (
+    <CellText cell={value} />
+  );
 }
 
 /** The three chapters the report has figures for. The others read "Not available". */

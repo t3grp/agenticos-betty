@@ -61,8 +61,8 @@ export function CellText({ cell }: { cell: AggregateCell }) {
   const t = useTranslations("betty.aggregate");
   if (cell.kind === "value") return <>{cell.text}</>;
   if (cell.kind === "date") return <DateText iso={cell.iso} />;
-  if (cell.kind === "key") return <>{t(`status.${cell.key}`)}</>;
-  return <>{t(cell.kind === "withheld" ? "withheld" : "notRecorded")}</>;
+  if (cell.kind === "key") return <span data-words="">{t(`status.${cell.key}`)}</span>;
+  return <span data-words="">{t(cell.kind === "withheld" ? "withheld" : "notRecorded")}</span>;
 }
 
 /** A table of source rows. Columns are catalog keys; the first column names each row. */

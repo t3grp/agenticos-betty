@@ -111,7 +111,7 @@ export function BettyInternal() {
   if (data === null) return missing(t("unavailable"));
   return (
     <section className="grid min-w-0 gap-4">
-      <h1 data-tour="betty-internal" className="text-2xl font-semibold">
+      <h1 data-tour="betty-internal" className="betty-page-heading">
         {t("title")}
       </h1>
       <ProvenanceStrip provenance={data.provenance} />

@@ -87,6 +87,7 @@ function Figures({ data, country }: { data: Ready; country: string }) {
         {data.figures.length > 0 ? (
           <MarketTable
             label={t("official.title", { country: name(country) })}
+            numeric={[1]}
             wrapFirst
             headers={[
               t("official.indicator"),

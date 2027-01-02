@@ -33,7 +33,7 @@ export function BettyPlanningPanel({
   if (panel.reason || rows.length === 0) {
     const planned = panel.reason === "planned";
     return (
-      <BettyStateRow planned={planned} title={t(planned ? "planned" : "notAvailable", { title })}>
+      <BettyStateRow title={t(planned ? "planned" : "notAvailable", { title })}>
         {panel.reason === "excluded"
           ? t("excludedPanel")
           : panel.reason

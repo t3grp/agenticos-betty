@@ -19,9 +19,6 @@ import {
 /** Betty-next's series order: purple, grey, then the purple ramp. */
 const BETTY_CHART_COLORS = [1, 2, 3, 4, 5, 6].map((n) => `var(--betty-chart-${n})`);
 const INK = "var(--betty-chart-ink)";
-const INK_TINT = "color-mix(in srgb, var(--betty-text) 14%, transparent)";
-const NEUTRAL_TINT = "color-mix(in srgb, var(--betty-chart-2) 14%, transparent)";
-const ACCENT_TINT = "color-mix(in srgb, var(--betty-chart-1) 14%, transparent)";
 /** Source: chart-parts.tsx. Motion is off because figures visible on arrival never animate. */
 const TOOLTIP = {
   border: "1px solid var(--betty-border-strong)",
@@ -39,13 +36,20 @@ export type BettyBarItem = {
   value: number;
   /** Shown instead of the formatted value; the bar still scales by `value`. */
   text?: ReactNode;
+  /** `true` marks the row that matters in purple, `false` is grey, and unset is soft purple. */
   accent?: boolean;
   /** An unknown or pooled remainder: drawn in quiet grey. */
   neutral?: boolean;
 };
 
+function barColor({ neutral, accent }: BettyBarItem): string {
+  if (neutral) return "color-mix(in srgb, var(--betty-chart-2) 45%, transparent)";
+  if (accent === undefined) return "var(--betty-chart-4)";
+  return accent ? "var(--betty-chart-lead)" : "var(--betty-chart-2)";
+}
+
 /**
- * Ranked bars with the label and value inside a soft tint (betty-next's BarListCard).
+ * Ranked bars: the label and value on one line, and a thin bar under them that no text crosses.
  * Rows keep the caller's order, and rows after `limit` wait behind "Show all".
  */
 export function BettyBarList({
@@ -76,9 +80,7 @@ export function BettyBarList({
   return (
     <div className="grid grid-cols-1">
       {title || metricLabel ? (
-        <div
-          className={`flex items-baseline justify-between gap-3 pt-3 ${title ? "pb-3" : "pb-5"}`}
-        >
+        <div className="flex items-baseline justify-between gap-3 pb-3">
           {title ? (
             <h3 className="text-sm font-medium text-[var(--betty-text-muted)]">{title}</h3>
           ) : (
@@ -87,7 +89,7 @@ export function BettyBarList({
           <span className="text-xs font-medium text-[var(--betty-text-faint)]">{metricLabel}</span>
         </div>
       ) : null}
-      <div className="relative -mx-2 -mb-1">
+      <div className="relative">
         {reference ? (
           <span
             aria-hidden="true"
@@ -96,30 +98,31 @@ export function BettyBarList({
             style={{ left: `${Math.min(100, (reference.value / top) * 100)}%` }}
           />
         ) : null}
-        <ul aria-label={label} className="grid grid-cols-1 gap-1">
+        <ul aria-label={label} className="grid grid-cols-1 gap-3">
           {shown.map((item) => (
             <li
               key={item.key}
-              className="relative flex min-h-9 items-center justify-between gap-3 rounded-[8px] px-2.5 text-sm"
+              className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-sm"
             >
-              <span
-                aria-hidden="true"
-                className="absolute inset-y-0 left-0 rounded-[8px]"
-                style={{
-                  width: `${Math.min(100, (Math.abs(item.value) / top) * 100)}%`,
-                  background: item.neutral
-                    ? NEUTRAL_TINT
-                    : item.accent === false
-                      ? INK_TINT
-                      : ACCENT_TINT,
-                }}
-              />
-              <span className="relative min-w-0 truncate" title={item.label}>
+              <span className="truncate" title={item.label}>
                 {item.label}
               </span>
-              <span className="relative shrink-0 font-medium tabular-nums">
-                {item.text ?? format(item.value)}
-              </span>
+              <span className="font-medium tabular-nums">{item.text ?? format(item.value)}</span>
+              {/* An empty track reads as zero, so a row with words for a value draws none. */}
+              {item.value === 0 && item.text !== undefined ? null : (
+                <span
+                  aria-hidden="true"
+                  className="col-span-2 h-1.5 overflow-hidden rounded-full bg-[var(--betty-chart-track)]"
+                >
+                  <span
+                    className="block h-full rounded-full"
+                    style={{
+                      width: `${Math.min(100, (Math.abs(item.value) / top) * 100)}%`,
+                      background: barColor(item),
+                    }}
+                  />
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -461,6 +464,10 @@ export function BettyDonut({
   );
 }
 
+/** Whether a value is words in a figure's place: "Not available" or "Withheld (<5)", not "<5". */
+export const isWords = (value: ReactNode) =>
+  typeof value === "string" && (!/\d/.test(value) || /\(<\d+\)$/.test(value));
+
 /** One framed strip of figures with hairline dividers (betty-next's WorkspaceMetrics). */
 export function BettyMetrics({
   items,
@@ -481,7 +488,7 @@ export function BettyMetrics({
             {item.label}
             {item.status}
           </dt>
-          <dd>{item.value}</dd>
+          <dd data-words={isWords(item.value) || undefined}>{item.value}</dd>
           {item.detail ? <dd>{item.detail}</dd> : null}
         </div>
       ))}

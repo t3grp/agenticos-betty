@@ -2,6 +2,8 @@ import { getTranslations } from "next-intl/server";
 
 import type { BettyJobsResearchData } from "@/lib/betty/jobs-research";
 
+import { BettyState } from "./betty-state";
+
 async function BettyJobsResearchFindings({
   findings,
 }: {
@@ -82,13 +84,19 @@ async function BettyJobsResearchFindings({
 
 export async function BettyJobsResearch({ data }: { data: BettyJobsResearchData | null }) {
   const t = await getTranslations("betty.jobsResearch");
-  if (!data) return <p role="alert">{t("loadError")}</p>;
+  if (!data)
+    return (
+      <div className="betty-panel">
+        <BettyState kind="error" title={t("loadError")} />
+      </div>
+    );
 
   return (
     <section className="space-y-6">
       <header data-tour="betty-jobs-research">
-        <h1 className="text-2xl font-semibold">{t("title")}</h1>
-        <p className="mt-2 text-[var(--betty-text-muted)]">{t("description")}</p>
+        {/* The toolbar shows the page's name, so its heading is for assistive tech only. */}
+        <h1 className="sr-only">{t("title")}</h1>
+        <p className="text-[var(--betty-text-muted)]">{t("description")}</p>
       </header>
 
       <section className="betty-panel">

@@ -153,7 +153,7 @@ export function BettyScenarioLayout({
           {cards.fulfillment}
         </div>
       </div>
-      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-2">
+      <div className="betty-state-pair grid min-w-0 items-start gap-4 xl:grid-cols-2">
         {cards.quadrant}
         {cards.futurePyramid}
       </div>

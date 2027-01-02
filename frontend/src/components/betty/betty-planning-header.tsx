@@ -32,23 +32,20 @@ export function BettyPlanningHeader({
   // The headcount intro invites the reader to a simulator that is not there while withheld.
   const withheld = usePlanningWithheld();
   return (
-    <>
-      <header data-tour={`betty-${moduleId}`}>
-        <h1 className="text-2xl font-semibold">{t(`titles.${moduleId}`)}</h1>
-        {moduleId === "scenario" &&
-          active !== "" &&
-          !(withheld && active === "headcount-model") && (
-            <p className="mt-2 max-w-2xl text-sm text-[var(--betty-text-muted)]">
-              {t(`scenarioIntro.${active}`)}
-            </p>
-          )}
-      </header>
+    <div data-tour={`betty-${moduleId}`} className="grid min-w-0 gap-4">
+      {/* The toolbar shows the page's name, so its heading is for assistive tech only. */}
+      <h1 className="sr-only">{t(`titles.${moduleId}`)}</h1>
+      {moduleId === "scenario" && active !== "" && !(withheld && active === "headcount-model") && (
+        <p className="max-w-2xl text-sm text-[var(--betty-text-muted)]">
+          {t(`scenarioIntro.${active}`)}
+        </p>
+      )}
       {moduleId === "automation" && <TalentFigures data={data} />}
       {moduleId === "jtbd" && tabs.length > 0 && <PipelineFigures data={data} />}
       {tabs.length > 1 && (
         <BettyTabs label={t("views")} tabs={tabs} value={active} onChange={onSelect} />
       )}
-    </>
+    </div>
   );
 }
 

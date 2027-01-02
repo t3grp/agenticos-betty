@@ -93,7 +93,7 @@ export function BettyMonthlyPerspective({
   );
   const gated = createElement(
     "p",
-    { key: "figures-gated" },
+    { key: "figures-gated", className: `${classes.wrap} ${classes.gated}` },
     t("betty.monthlyPerspective.figures.gated" as MessageKey),
   );
   return createElement("div", { className: classes.edition }, gated, ...kids);

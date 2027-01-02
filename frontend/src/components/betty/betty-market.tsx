@@ -72,7 +72,7 @@ export function BettyMarket({
   return (
     <section className="min-w-0 space-y-6">
       <header>
-        <h1 className="text-2xl font-semibold">{t("ddssTitle")}</h1>
+        <h1 className="betty-page-heading">{t("ddssTitle")}</h1>
         <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
           {query.data.snapshot
             ? t("ddssSnapshot", { date: query.data.snapshot })

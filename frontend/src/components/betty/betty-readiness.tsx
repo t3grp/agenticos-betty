@@ -154,7 +154,7 @@ function ReadinessHero({ data, country }: { data: ReadinessData; country: string
   return (
     <header className="grid min-w-0 gap-4">
       <div className="max-w-3xl">
-        <h1 className="text-2xl font-semibold text-balance">
+        <h1 className="betty-page-heading">
           {!skills
             ? t("learningVerdict", { country, count: learningCoverage(data).categories.length })
             : measured.length

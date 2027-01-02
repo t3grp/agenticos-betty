@@ -3,21 +3,21 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "372f53309e5efa5b52a7d93f9cce675ee7f2631a"
+    "commit": "607670d4fa895f1979bb3418c1ce056eff23a4e7"
   },
-  "upstream_release": "v1.136.0",
-  "upstream_commit": "cc2b27a860dd2e8e55a6771941793cf058614724",
+  "upstream_release": "v1.138.0",
+  "upstream_commit": "6315bad6e2acd596b35476b18b6aecad345163b9",
   "fork": {
     "repository": "https://github.com/t3grp/agenticos-betty",
     "mirror_branch": "t3",
     "integration_branch": "betty"
   },
-  "selected_on": "2027-01-01",
+  "selected_on": "2027-01-02",
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
-    "reason": "Pinned to t3grp/agenticos commit 372f533 (v1.136.0-t3.1 cut), which includes upstream v1.136.0 and the T3 overlay, with Shared Memory Phase 0 and Phase 1 excluded by reverting their merges (Betty never carried Phase 0). Backend and frontend packages declare 1.136.0. Migration histories join at 0527_merge_betty_v11360. This is a source sync; Betty compatibility, migration rehearsal and live acceptance remain untested.",
+    "reason": "Pinned to t3grp/agenticos commit 607670d (v1.138.0-t3.1 cut), which includes upstream v1.137.0 and v1.138.0 and the T3 overlay, with Shared Memory Phase 0 and Phase 1 still excluded (Betty never carried Phase 0; this delta does not touch them, and the t3 join 0527_merge_t3_v11380 is dropped). Backend and frontend packages declare 1.138.0. Migration histories join at 0528_merge_betty_v11380. This is a source sync; Betty compatibility, migration rehearsal and live acceptance remain untested.",
     "evidence": []
   },
-  "source_declared_version": "1.136.0"
+  "source_declared_version": "1.138.0"
 }
