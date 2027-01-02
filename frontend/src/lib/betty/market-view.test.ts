@@ -4,6 +4,7 @@ import {
   hasCountryEvidence,
   marketVerdict,
   notStatedShare,
+  postingTotals,
   quarterTrend,
   rankRows,
   ratePercent,
@@ -236,6 +237,14 @@ describe("page title", () => {
       score: 70,
     });
     expect(verdict({}).kind).toBe("none");
+  });
+
+  it("reads the posting totals past a pooled row that only marks a withheld count", () => {
+    const pooled = { _pooled: true, source_count: null, _withheld_fields: ["source_count"] };
+    const totals = { posting_count: 360, source_count: null, _withheld_fields: ["source_count"] };
+    expect(postingTotals(data({ postingKpis: [pooled, totals] }))?.values).toEqual(totals);
+    expect(postingTotals(data({ postingKpis: [pooled] }))).toBeUndefined();
+    expect(postingTotals(data({}))).toBeUndefined();
   });
 
   it("does not count other countries' reviews as evidence for this one", () => {

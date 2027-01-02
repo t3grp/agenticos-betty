@@ -34,6 +34,14 @@ export function hasCountryEvidence(data: MarketData): boolean {
   );
 }
 
+/**
+ * The country's job posting totals. The import can add a pooled row that only marks a withheld
+ * count, and it may come first, so the totals are the row that is not pooled.
+ */
+export function postingTotals(data: MarketData): MarketRow | undefined {
+  return data.slices.postingKpis?.find((row) => row.values._pooled !== true);
+}
+
 /** A count that is 1-4, or that the import withheld. */
 export function isHiddenCount(row: MarketRow, field: string): boolean {
   if (marketWithheld(row, field)) return true;

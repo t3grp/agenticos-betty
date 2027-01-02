@@ -217,6 +217,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- Market Signals shows the job posting, company and skill totals of a country again, and states the posting count in its title. It read a placeholder row that the import adds when a count is withheld, so the totals said "Not available". (#523)
 - Migration `0264_finding_outcome_state` no longer blocks the upgrade when a finding suggestion names an organization or user that no longer exists (only possible where foreign keys were bypassed): such a finding is kept but receives no outcome, instead of failing the outcomes foreign key and aborting every later migration.
 - The Betty dashboard is a built-in app under `/apps/betty` (app id `betty`), linked from the Apps list and the sidebar; the legacy `/betty` addresses keep serving the same pages. `betty` joins the backend navigation vocabulary, without which the console presentation hid the sidebar entry entirely, and sidebar pins now store only explicit unpins, so every section shows by default and entries added later appear without pinning.
 - The 1.120.0 sync imports again: the fork's routine `source_mode` creation choice is wired onto the approved-sources model (both `restricted` and `follow_agent` store a `reviewed` ceiling; neither becomes `trust_agent`), and the fork-caused lint, type, catalog and Betty test failures the sync left behind are cleared.

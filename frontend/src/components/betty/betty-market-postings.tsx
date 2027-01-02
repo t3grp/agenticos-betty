@@ -3,7 +3,13 @@
 import type { MarketData, MarketRow } from "@/lib/betty/market";
 import { marketNumber } from "@/lib/betty/market";
 import { isNotStated } from "@/lib/betty/market-labels";
-import { isHiddenCount, notStatedShare, rankRows, type RankedRow } from "@/lib/betty/market-view";
+import {
+  isHiddenCount,
+  notStatedShare,
+  postingTotals,
+  rankRows,
+  type RankedRow,
+} from "@/lib/betty/market-view";
 import { BettyMetrics } from "./betty-charts";
 import {
   MarketCard,
@@ -64,7 +70,7 @@ export function MarketPostings({ data, country }: Props) {
   }
   return (
     <>
-      <PostingFigures row={data.slices.postingKpis?.[0]} />
+      <PostingFigures row={postingTotals(data)} />
       {sources}
       <Demand data={data} />
       <AdvertisedPay data={data} />
