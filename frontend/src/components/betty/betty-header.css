@@ -37,7 +37,7 @@
   gap: 16px;
   min-width: 0;
   min-height: 56px;
-  padding: 20px 28px 4px;
+  padding: 20px 24px 4px;
   color: var(--betty-header-text);
   background: transparent;
 }
@@ -189,15 +189,15 @@
   color: var(--betty-header-secondary);
 }
 .betty-status-chip[data-status="snapshot"] {
-  background: var(--color-blue-200);
+  background: var(--color-blue-100);
   color: var(--color-blue-800);
 }
 .betty-status-chip[data-status="pending"] {
-  background: var(--color-yellow-200);
+  background: var(--color-yellow-100);
   color: var(--color-yellow-800);
 }
 .betty-status-chip[data-status="unavailable"] {
-  background: var(--color-rose-200);
+  background: var(--color-rose-100);
   color: var(--color-rose-800);
 }
 .dark .betty-status-chip {

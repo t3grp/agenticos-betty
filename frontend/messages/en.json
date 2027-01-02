@@ -37291,7 +37291,8 @@
   "betty": {
     "state": {
       "retry": "Try again",
-      "withheld": "Unavailable under disclosure policy"
+      "withheld": "Unavailable under disclosure policy",
+      "withheldDetail": "This page is kept off the dashboard for every viewer."
     },
     "chart": {
       "showAll": "Show all {count}",
@@ -39268,7 +39269,7 @@
         "live": "Monthly website results",
         "detail": "BEE export from {date} UTC. Each site shows its latest reported month. These figures may overlap with the dashboard snapshot.",
         "loading": "Loading website results…",
-        "off": "BEE website reporting is off for this view.",
+        "off": "Monthly website results are not switched on for this view.",
         "stale": "The BEE export has expired. Its counts are hidden until a fresh export arrives.",
         "unavailable": "BEE website results could not be loaded.",
         "unreported": "No published result"

@@ -12,7 +12,9 @@ export function BettyWithheld({ moduleId }: { moduleId: BettyModuleId }) {
     <div className="betty-panel">
       {/* The toolbar shows the page's name, so its heading is for assistive tech only. */}
       <h1 className="sr-only">{t(`modules.${moduleId}.title`)}</h1>
-      <BettyState kind="empty" title={t("state.withheld")} />
+      <BettyState kind="empty" title={t("state.withheld")}>
+        {t("state.withheldDetail")}
+      </BettyState>
     </div>
   );
 }

@@ -43,6 +43,11 @@
   margin: 0 auto;
   padding: 0 32px;
 }
+.edition .gated {
+  padding-block: 12px;
+  font-size: 13px;
+  line-height: 18px;
+}
 .edition h1,
 .edition h2,
 .edition h3,

@@ -69,7 +69,7 @@ export function BettyFutureAction({
   return (
     <section className="grid min-w-0 gap-4">
       <header>
-        <h1 className="text-2xl font-semibold">{t(`titles.${moduleId}`)}</h1>
+        <h1 className="betty-page-heading">{t(`titles.${moduleId}`)}</h1>
         <p className="mt-2 max-w-2xl text-sm text-[var(--betty-text-muted)]">
           {t(`descriptions.${moduleId}`)}
         </p>

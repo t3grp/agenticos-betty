@@ -52,11 +52,3 @@
 .betty-vision-table[data-coverage] tbody > tr > * {
   vertical-align: middle;
 }
-
-/* The small purple label above a heading; lighter in dark mode, where the ramp's 700 would sink. */
-.betty-section {
-  --betty-kicker: var(--betty-accent-700);
-}
-.dark .betty-section {
-  --betty-kicker: var(--betty-accent-300);
-}

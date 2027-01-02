@@ -110,6 +110,7 @@ export function MarketReviewTable({ rows }: { rows: readonly MarketRow[] }) {
                   <th
                     key={key}
                     scope="col"
+                    data-numeric={key !== "job_title" || undefined}
                     className="text-left"
                     aria-sort={
                       sort.key === key ? (sort.down ? "descending" : "ascending") : undefined
@@ -125,7 +126,7 @@ export function MarketReviewTable({ rows }: { rows: readonly MarketRow[] }) {
                     </button>
                   </th>
                 ))}
-                <th scope="col" className="text-left">
+                <th scope="col" data-numeric>
                   {t("segments.workLife")}
                 </th>
               </tr>
@@ -137,11 +138,13 @@ export function MarketReviewTable({ rows }: { rows: readonly MarketRow[] }) {
                     {title(row)}
                   </th>
                   {COLUMNS.slice(1).map(({ key }) => (
-                    <td key={key} className="whitespace-nowrap">
+                    <td key={key} data-numeric className="whitespace-nowrap">
                       {cell(row, key)}
                     </td>
                   ))}
-                  <td className="whitespace-nowrap">{workLife(row)}</td>
+                  <td data-numeric className="whitespace-nowrap">
+                    {workLife(row)}
+                  </td>
                 </tr>
               ))}
             </tbody>

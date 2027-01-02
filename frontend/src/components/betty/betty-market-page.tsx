@@ -74,7 +74,7 @@ export function MarketPage({
   return (
     <article className="grid min-w-0 gap-4">
       <header data-tour={tour}>
-        <h1 className="max-w-3xl text-2xl font-semibold">
+        <h1 className="betty-page-heading">
           <MarketVerdict data={data} country={country} />
         </h1>
       </header>

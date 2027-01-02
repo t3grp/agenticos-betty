@@ -7,7 +7,7 @@ import { isHiddenCount, type RankedRow, type Score } from "@/lib/betty/market-vi
 import { marketNumber, marketWithheld, type MarketRow } from "@/lib/betty/market";
 import { isReleasedBettySlice } from "@/lib/betty/people-disclosure";
 import { isNotStated, regionName, sectorKey, sentenceCase } from "@/lib/betty/market-labels";
-import { BettyBarList } from "./betty-charts";
+import { BettyBarList, isWords } from "./betty-charts";
 import { marketMetricText } from "./betty-market-panel";
 
 export type MarketUnit = "count" | "percent" | "score" | "signed";
@@ -123,7 +123,7 @@ export type RankedProps = {
   reference?: { value: number; label: string };
 };
 
-/** A ranked list in ink; remainders are grey, and a withheld figure says so instead of drawing a bar. */
+/** A ranked list with its leader in purple. A withheld figure says so instead of drawing a bar. */
 export function MarketRanked({
   label,
   heading,
@@ -136,6 +136,11 @@ export function MarketRanked({
   reference,
 }: RankedProps) {
   const { t } = useMarketText();
+  const named = rows.filter((item) => !item.remainder && item.value !== null);
+  const highest = Math.max(...named.map((item) => item.value!));
+  // Level leaders would each need the accent, so it marks a single row or none.
+  const leaders = named.filter((item) => item.value === highest);
+  const leader = named.length > 1 && leaders.length === 1 ? leaders[0] : undefined;
   return (
     <BettyBarList
       label={label}
@@ -150,34 +155,53 @@ export function MarketRanked({
         label: item.pooled ? t("pooled") : name(item),
         value: item.value ?? 0,
         text: item.value === null ? t("hidden") : undefined,
-        accent: false,
+        accent: item === leader,
         neutral: item.remainder,
       }))}
     />
   );
 }
 
+/** A plain figure, with its sign, currency or percent mark. */
+const NUMBER = /^[+\-−–<]?\s?[^\d\s]{0,3}\d[\d,.]*%?$/;
+
 export function MarketTable({
   label,
   headers,
   rows,
+  numeric: named,
   wrapFirst,
   wrapLast,
 }: {
   label: string;
   headers: readonly string[];
   rows: readonly { key: string; cells: readonly ReactNode[] }[];
+  /** Indexes of the figure columns, for a table whose cells are not all plain text. */
+  numeric?: readonly number[];
   /** Columns stay on one line and the table scrolls, unless one of these lets it wrap. */
   wrapFirst?: boolean;
   wrapLast?: boolean;
 }) {
+  // A column of figures lines up on the right, so its digits compare down the page.
+  const numeric = headers.map((_, index) =>
+    named
+      ? named.includes(index)
+      : index > 0 &&
+        rows.some(({ cells }) => NUMBER.test(String(cells[index]))) &&
+        rows.every(({ cells }) => NUMBER.test(String(cells[index])) || isWords(cells[index])),
+  );
   return (
     <div className="min-w-0 overflow-x-auto">
       <table className="betty-table" aria-label={label}>
         <thead>
           <tr>
-            {headers.map((header) => (
-              <th key={header} scope="col" className="text-left">
+            {headers.map((header, index) => (
+              <th
+                key={header}
+                scope="col"
+                className={numeric[index] ? undefined : "text-left"}
+                data-numeric={numeric[index] || undefined}
+              >
                 {header}
               </th>
             ))}
@@ -198,6 +222,7 @@ export function MarketTable({
                 ) : (
                   <td
                     key={headers[index]}
+                    data-numeric={numeric[index] || undefined}
                     className={
                       wrapLast && index === cells.length - 1 ? "min-w-48" : "whitespace-nowrap"
                     }

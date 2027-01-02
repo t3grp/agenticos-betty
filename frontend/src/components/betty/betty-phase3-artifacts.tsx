@@ -32,7 +32,7 @@ import {
  */
 
 const CARD =
-  "min-w-0 rounded-2xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-6";
+  "min-w-0 rounded-2xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5";
 const MUTED = "text-sm leading-relaxed text-[var(--betty-text-muted)]";
 const CHIP =
   "inline-flex items-center rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs font-medium";
