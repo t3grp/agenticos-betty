@@ -74,6 +74,7 @@ vi.mock("@/components/chat/chat-container", () => ({
       data-draft={incomingFiles?.text ?? ""}
     >
       {emptyState?.(() => undefined)}
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a href={CONSOLE_LINK}>console link</a>
       <a href="https://evil.example">outside link</a>
     </div>

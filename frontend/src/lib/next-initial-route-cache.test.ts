@@ -71,6 +71,7 @@ it.each([
     const state = createInitialRouterState({
       navigatedAt: Date.now(),
       initialRSCPayload: initialPayload(pathname, window.location.search),
+      initialRSCPayloadChunks: null,
       location: window.location,
     });
     const route = readRouteCacheEntry(Date.now(), createCacheKey(window.location.href, null));
@@ -89,6 +90,7 @@ it("preserves the server canonical URL without seeding a browser route cache", (
   const state = createInitialRouterState({
     navigatedAt: Date.now(),
     initialRSCPayload: initialPayload("initial-cache-server", "?cache_case=server"),
+    initialRSCPayloadChunks: null,
     location: null,
   });
 
