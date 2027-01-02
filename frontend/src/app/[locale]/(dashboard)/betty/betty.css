@@ -354,8 +354,7 @@
 }
 
 /* Words in a figure's place, such as "Not available", never outweigh the real figures beside them. */
-.betty-metrics dd:first-of-type:is([data-words], :has([data-words])),
-.betty-figure[data-words] {
+:is(.betty-metrics dd:first-of-type, .betty-figure):is([data-words], :has([data-words])) {
   font-size: 16px;
   line-height: 24px;
   font-weight: 500;
@@ -368,8 +367,7 @@
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 480px) {
-  .betty-metrics dd:first-of-type:not([data-words], :has([data-words])),
-  .betty-figure:not([data-words]) {
+  :is(.betty-metrics dd:first-of-type, .betty-figure):not([data-words], :has([data-words])) {
     font-size: 24px;
     line-height: 32px;
   }

@@ -102,7 +102,7 @@ export function BettyPlanning({
     params.set("tab", tab);
     window.history.replaceState(window.history.state, "", "?" + params.toString());
   }
-  if (query.isPending) return <BettyPageSkeleton label={t("loading")} />;
+  if (query.isPending) return <BettyPageSkeleton label={t("loading")} header={false} />;
   if (query.isError)
     return (
       <div className="betty-panel">
