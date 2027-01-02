@@ -110,6 +110,14 @@
   outline: 2px solid var(--betty-focus);
   outline-offset: 2px;
 }
+/* A page's own headline. The toolbar above it already names the page, so this one stays smaller. */
+.betty-page-heading {
+  max-width: 48rem;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  text-wrap: balance;
+}
 /*
  * Shared surfaces, from betty-next's workspace.module.css, surface.module.css,
  * boardui-base.css and tabs.tsx. A panel that sets its own padding does not use
@@ -133,7 +141,7 @@
 }
 .betty-panel > :is(h2, h3):first-child,
 .betty-panel > header {
-  margin-bottom: 28px;
+  margin-bottom: 20px;
 }
 .betty-panel > header {
   display: flex;
@@ -144,7 +152,7 @@
 }
 .betty-panel-description {
   max-width: 70ch;
-  margin-top: 8px;
+  margin-top: 4px;
   font-size: 13px;
   line-height: 18px;
   color: var(--betty-text-muted);
@@ -153,7 +161,7 @@
   margin-bottom: 0;
 }
 .betty-panel > .betty-panel-description {
-  margin-bottom: 28px;
+  margin-bottom: 20px;
 }
 
 .betty-table {
@@ -180,11 +188,19 @@
   white-space: nowrap;
   color: var(--betty-text-muted);
 }
+.betty-table :is(th, td)[data-numeric] {
+  text-align: right;
+}
 .betty-table tbody tr:last-child > * {
   border-bottom: 0;
 }
 .betty-table tbody tr:hover {
   background: var(--betty-header-hover);
+}
+@media (max-width: 896px) {
+  .betty-table :is(th, td) {
+    padding-inline: 8px;
+  }
 }
 
 /* Detail rows behind a chart, closed until asked for. */
@@ -325,11 +341,26 @@
   margin-top: auto;
 }
 .betty-metrics dd:first-of-type {
-  font-size: 24px;
-  line-height: 34px;
+  font-size: 28px;
+  line-height: 36px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--betty-text);
+}
+
+/* Words in a figure's place, such as "Not available", never outweigh the real figures beside them. */
+.betty-metrics dd[data-words]:first-of-type,
+.betty-figure[data-words] {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--betty-text-muted);
+}
+.betty-figure {
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .betty-chip {
@@ -351,19 +382,19 @@
 }
 .betty-chip[data-tone="good"] {
   color: #3c6300;
-  background: #d8f999;
+  background: #ecfcca;
 }
 .betty-chip[data-tone="watch"] {
   color: #894b00;
-  background: #fff085;
+  background: #fef9c2;
 }
 .betty-chip[data-tone="risk"] {
   color: #a50036;
-  background: #ffccd3;
+  background: #ffe4e6;
 }
 .betty-chip[data-tone="info"] {
   color: #193cb8;
-  background: #bedbff;
+  background: #dbeafe;
 }
 .betty-chip[data-tone="brand"] {
   color: #9810fa;
@@ -448,10 +479,7 @@
   border: 1px solid var(--betty-border);
   border-radius: 24px;
   background: var(--betty-surface);
-  box-shadow:
-    0 1px 0 rgb(0 0 0 / 1.96%),
-    0 1px 12px rgb(0 0 0 / 5.88%),
-    0 0 1px rgb(0 0 0 / 32.16%);
+  box-shadow: var(--betty-shadow-card);
   overflow: hidden;
 }
 .betty-brand-row {
@@ -583,12 +611,12 @@
 .betty-nav-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 .betty-nav-divider {
   flex-shrink: 0;
   height: 1px;
-  margin: 8px 12px 12px;
+  margin: 8px 12px;
   background: var(--betty-border);
 }
 .betty-nav-heading {
@@ -607,7 +635,7 @@
   justify-content: flex-start;
   flex-shrink: 0;
   gap: 12px;
-  min-height: 44px;
+  min-height: 36px;
   width: 100%;
   padding: 8px 12px;
   border: 0;
@@ -624,8 +652,7 @@
   flex-shrink: 0;
   width: 18px;
   height: 18px;
-  /* Keep the frozen source stroke; the platform globally thins Lucide icons. */
-  stroke-width: 2;
+  stroke-width: 1.5;
 }
 .betty-nav-entry span {
   flex: 1;
@@ -697,7 +724,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   scroll-padding-block: 24px;
-  padding: 16px clamp(16px, 2.5vw, 28px) 28px;
+  padding: 16px 24px 24px;
 }
 .betty-ask-launcher {
   position: fixed;
@@ -845,12 +872,6 @@
   --betty-shell-separator: oklch(26.9% 0 0);
   --betty-shell-hover: oklch(26.9% 0 0);
 }
-.dark .betty-navigation-inner {
-  box-shadow:
-    0 1px 0 rgb(0 0 0 / 10%),
-    0 1px 12px rgb(0 0 0 / 16%),
-    0 0 1px rgb(0 0 0 / 42%);
-}
 .dark .betty-nav-tabs {
   background: #121212;
 }
@@ -876,6 +897,7 @@
   --betty-shell-tertiary: oklch(43.9% 0 0);
 }
 @media (pointer: coarse) {
+  .betty-nav-entry,
   .betty-nav-tabs button {
     min-height: 44px;
   }

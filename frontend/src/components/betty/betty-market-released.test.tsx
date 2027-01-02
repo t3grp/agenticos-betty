@@ -117,7 +117,7 @@ describe("Market with the released slices only", () => {
 
   it("says each people panel is withheld", () => {
     const view = open("market", "overview");
-    expect(screen.getAllByText("Withheld")).toHaveLength(8);
+    expect(screen.getAllByText("Withheld")).toHaveLength(4);
     view.unmount();
     open("market", "reviews");
     expect(screen.getByRole("status")).toHaveTextContent(POLICY);

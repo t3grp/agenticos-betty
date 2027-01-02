@@ -106,11 +106,12 @@ function KeyFigures({ data, country }: Props) {
           const gap = t(withheld(from) ? "withheld" : "unavailable");
           return (
             <div key={key} className="betty-panel flex flex-col gap-1">
-              <dt className="flex min-h-6 items-start justify-between gap-3 text-[13px] leading-[18px] font-medium text-[var(--betty-text-muted)]">
+              <dt className="text-[13px] leading-[18px] font-medium text-[var(--betty-text-muted)]">
                 {t(`kpis.${key}`)}
-                {missing ? <span className="betty-chip">{gap}</span> : null}
               </dt>
-              <dd className="text-2xl font-semibold tabular-nums">{missing ? gap : value}</dd>
+              <dd className="betty-figure" data-words={missing || undefined}>
+                {missing ? gap : value}
+              </dd>
               {missing ? null : (
                 <dd className="text-[13px] leading-[18px] text-[var(--betty-text-muted)]">
                   {detail}

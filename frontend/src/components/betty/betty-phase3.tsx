@@ -56,7 +56,7 @@ const TABS = [...CORE_TABS, ...PHASE3_EXTENSION_TABS] as const;
 type Phase3Tab = Phase3CoreTab | Phase3ExtensionTab;
 
 const CARD =
-  "min-w-0 rounded-2xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-6";
+  "min-w-0 rounded-2xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5";
 const MUTED = "text-sm leading-relaxed text-[var(--betty-text-muted)]";
 const CHIP =
   "inline-flex items-center rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs font-medium";
@@ -68,15 +68,18 @@ function isTab(value: string | null): value is Phase3Tab {
 function Table({
   caption,
   head,
+  figures = "",
   children,
 }: {
   caption: string;
   head: string[];
+  /** Utilities that right-align the columns holding figures. */
+  figures?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[40rem] text-left text-sm">
+      <table className={`w-full min-w-[40rem] text-left text-sm tabular-nums ${figures}`}>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-[var(--betty-border)] text-[var(--betty-text-muted)]">
@@ -131,10 +134,11 @@ export function BettyPhase3() {
   const extensionFeature = phase3ExtensionByTab(active);
 
   return (
-    <section className="min-w-0 space-y-6">
+    <section className="min-w-0 space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold">{t("title")}</h1>
-        <p className={`mt-2 ${MUTED}`}>{t("intro")}</p>
+        {/* The toolbar shows the page's name, so its heading is for assistive tech only. */}
+        <h1 className="sr-only">{t("title")}</h1>
+        <p className={MUTED}>{t("intro")}</p>
       </header>
 
       {/* Synthetic labelling is part of the page, not a dismissible toast:
@@ -149,7 +153,7 @@ export function BettyPhase3() {
         </p>
       </div>
 
-      <div role="tablist" aria-label={t("tabsLabel")} className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label={t("tabsLabel")} className="flex flex-wrap gap-1">
         {TABS.map((tab) => (
           <button
             key={tab}
@@ -159,8 +163,8 @@ export function BettyPhase3() {
             onClick={() => select(tab)}
             className={
               active === tab
-                ? "min-h-9 rounded-lg bg-[var(--betty-accent-500)] px-4 text-sm font-medium text-white"
-                : "min-h-9 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] px-4 text-sm font-medium"
+                ? "min-h-8 rounded-lg bg-[color-mix(in_srgb,var(--betty-accent-500)_8%,var(--betty-surface))] px-3 text-sm font-medium text-[var(--betty-kicker)] pointer-coarse:min-h-11"
+                : "min-h-8 rounded-lg px-3 text-sm text-[var(--betty-text-muted)] hover:bg-[var(--betty-border)] hover:text-[var(--betty-text)] pointer-coarse:min-h-11"
             }
           >
             {t(`tabs.${tab}`)}
@@ -182,6 +186,7 @@ export function BettyPhase3() {
           </p>
           <Table
             caption={t("spine.title")}
+            figures="[&_:is(td,th):nth-child(n+5):nth-child(-n+8)]:text-right [&_td:nth-child(4)]:whitespace-nowrap"
             head={[
               t("columns.account"),
               t("columns.rp"),
@@ -266,6 +271,7 @@ export function BettyPhase3() {
           <p className={MUTED}>{t("affordability.body")}</p>
           <Table
             caption={t("affordability.title")}
+            figures="[&_:is(td,th):nth-child(n+3):nth-child(-n+7)]:text-right [&_td:nth-child(2)]:whitespace-nowrap"
             head={[
               t("columns.rp"),
               t("columns.month"),

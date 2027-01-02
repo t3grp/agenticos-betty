@@ -68,7 +68,7 @@ export async function BettyWhatsNew({
   return (
     <section aria-label={t("title")} className="mx-auto grid w-full max-w-3xl min-w-0 gap-8 p-6">
       <header className="grid gap-2">
-        <h1 className="text-2xl font-semibold" data-tour="betty-whats-new">
+        <h1 className="betty-page-heading" data-tour="betty-whats-new">
           {t("title")}
         </h1>
         <p className="text-sm text-[var(--betty-text-muted)]">{t("description")}</p>

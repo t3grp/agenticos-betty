@@ -34,11 +34,12 @@ export function BettyPlanningHeader({
   return (
     <>
       <header data-tour={`betty-${moduleId}`}>
-        <h1 className="text-2xl font-semibold">{t(`titles.${moduleId}`)}</h1>
+        {/* The toolbar shows the page's name, so its heading is for assistive tech only. */}
+        <h1 className="sr-only">{t(`titles.${moduleId}`)}</h1>
         {moduleId === "scenario" &&
           active !== "" &&
           !(withheld && active === "headcount-model") && (
-            <p className="mt-2 max-w-2xl text-sm text-[var(--betty-text-muted)]">
+            <p className="max-w-2xl text-sm text-[var(--betty-text-muted)]">
               {t(`scenarioIntro.${active}`)}
             </p>
           )}

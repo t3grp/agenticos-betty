@@ -2,7 +2,7 @@
 
 import type { ComponentProps, ReactNode } from "react";
 
-import { BettyMetrics } from "./betty-charts";
+import { BettyMetrics, isWords } from "./betty-charts";
 import "./betty-exec.css";
 
 /** The full row of a two-column page grid. */
@@ -35,7 +35,7 @@ export function BettyHero({
         className={`flex min-w-0 flex-wrap items-end justify-between gap-4 ${oneLine ? "xl:flex-nowrap" : ""}`}
       >
         <div className={`max-w-3xl min-w-0 ${oneLine ? "xl:max-w-none xl:flex-1" : ""}`}>
-          <h1 id={id} className={`text-2xl font-semibold ${oneLine ? "xl:truncate" : ""}`}>
+          <h1 id={id} className={`betty-page-heading ${oneLine ? "xl:truncate" : ""}`}>
             {title}
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-[var(--betty-text-muted)]">{copy}</p>
@@ -83,7 +83,8 @@ export function KpiCards({ cards, stack = false }: { cards: readonly Kpi[]; stac
             {card.status}
           </dt>
           <dd
-            className={`font-semibold ${!isFigure(card.value) && card.value.length > 12 ? "text-base" : "text-2xl tabular-nums"}`}
+            className="betty-figure"
+            data-words={isWords(card.value) || undefined}
           >
             {card.value}
           </dd>

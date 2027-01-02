@@ -19,7 +19,7 @@ export function BettyState({
   return (
     <div
       role={kind === "error" ? "alert" : "status"}
-      className={`grid min-h-36 place-content-center justify-items-center gap-3 p-5 text-center ${kind === "planned" ? "betty-state-planned" : ""}`}
+      className={`grid place-content-center justify-items-center gap-2 px-5 py-8 text-center ${kind === "planned" ? "betty-state-planned" : ""}`}
     >
       <p className="text-base font-semibold">{title}</p>
       {children ? (
@@ -58,7 +58,7 @@ export function BettyPageSkeleton({
       <div aria-hidden="true" className="grid gap-4 lg:grid-cols-2">
         {Array.from({ length: panels }, (_, index) => (
           <div key={index} className="betty-panel">
-            <div className="betty-skeleton mb-7 h-5 w-1/3" />
+            <div className="betty-skeleton mb-5 h-5 w-1/3" />
             <div className="betty-skeleton h-64 w-full" />
           </div>
         ))}
