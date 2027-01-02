@@ -129,7 +129,7 @@
     "postcss": "^8.5.28",
     "prettier": "3.9.6",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
@@ -170,6 +170,6 @@
     ]
   },
   "patchedDependencies": {
-    "next@16.4.6": "patches/next@16.4.6.patch"
+    "next@16.5.2": "patches/next@16.5.2.patch"
   }
 }

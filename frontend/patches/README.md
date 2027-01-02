@@ -1,6 +1,6 @@
-# Next.js 16.4.6 initial route cache
+# Next.js 16.5.2 initial route cache
 
-`next@16.4.6.patch` corrects the canonical URL used when the browser's initial route is learned. Next keeps the current fragment in its router state, but its shared route cache must omit that fragment: cached navigation appends the requested fragment. Seeding the cache with the initial full URL duplicates an anchor when returning to the initial page.
+`next@16.5.2.patch` corrects the canonical URL used when the browser's initial route is learned. Next keeps the current fragment in its router state, but its shared route cache must omit that fragment: cached navigation appends the requested fragment. Seeding the cache with the initial full URL duplicates an anchor when returning to the initial page.
 
 The patch changes only the initial `discoverKnownRoute` argument in the CommonJS and ESM builds to the existing `createHrefFromUrl(location, false)` helper. Initial router state, history, query strings and fragment contents are preserved. No package version changes.
 

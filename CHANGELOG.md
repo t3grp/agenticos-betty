@@ -82,6 +82,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Security
 
+- Update Next.js from 16.4.6 to 16.5.2, which fixes five high and three moderate advisories published on 15 December 2026. The local initial-route-cache patch is carried over to 16.5.2, which still needs it, and sharp moves to 0.35.6 so the image holds one copy.
 - Separate MCP connection use from administration on existing paths. Use grants continue to authorize agent/workflow binding, while editing, deleting, probing, reading call logs and changing sharing require management authority or an edit grant within the existing route gates. Existing role scopes and published-agent delegation remain in place; no grants are promoted and no new discovery endpoint is added.
 
 ### Added
