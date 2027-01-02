@@ -185,4 +185,30 @@ describe("Betty jobs research server fetcher", () => {
     });
     expect(result.findings[1]).not.toHaveProperty("n");
   });
+
+  it("returns the empty state when the research tables are not provisioned yet", async () => {
+    api.backendFetch.mockImplementation(async (endpoint: string) => {
+      if (endpoint === "/api/v1/tables") return { items: [], total: 0 };
+      throw new Error(`Unexpected backend request: ${endpoint}`);
+    });
+    await expect(fetchBettyJobsResearchData()).resolves.toEqual({ brief: null, findings: [] });
+  });
+
+  it("still throws when a provisioned research table has an incomplete schema", async () => {
+    const broken = makeTable("findings", "Betty · research_findings", { claim: [] });
+    api.backendFetch.mockImplementation(
+      async (endpoint: string, options?: { params?: { q?: string } }) => {
+        if (endpoint === "/api/v1/tables") {
+          const table = options?.params?.q?.endsWith("findings") ? broken : briefs;
+          return { items: [{ id: table.id, name: table.name, archived_at: null }], total: 1 };
+        }
+        if (endpoint === "/api/v1/tables/findings") return broken;
+        if (endpoint === "/api/v1/tables/briefs") return briefs;
+        throw new Error(`Unexpected backend request: ${endpoint}`);
+      },
+    );
+    await expect(fetchBettyJobsResearchData()).rejects.toThrow(
+      "Research table schema is incomplete",
+    );
+  });
 });
