@@ -36,14 +36,6 @@ evidence = "protobuf-py-ext 0.6.0 (pulled in by e2b, for E2B sandboxes) is the n
 holder = "Meta Platforms, Inc. and affiliates"
 evidence = "client-only 0.0.1 names no author; its package.json points at reactjs.org and facebook/react, and the React repository's LICENSE is MIT, Copyright (c) Meta Platforms, Inc. and affiliates"
 
-[notices.npm."@next/swc-linux-x64-gnu"]
-holder = "Vercel, Inc."
-evidence = "The platform build of Next.js's compiler names no author and ships no licence file; it is published from https://github.com/vercel/next.js, whose LICENSE is MIT, Copyright (c) 2025 Vercel, Inc."
-
-[notices.npm."@next/swc-linux-arm64-gnu"]
-holder = "Vercel, Inc."
-evidence = "As for @next/swc-linux-x64-gnu: the arm64 build from the same repository"
-
 [notices.python."obstore"]
 holder = "Development Seed"
 evidence = "obstore-0.11.1 ships no licence file and its metadata names no author or licence; it is the package from https://github.com/developmentseed/obstore, whose LICENSE is MIT, Copyright (c) 2024 Development Seed. Reached through the Daytona SDK (daytona -> obstore)"

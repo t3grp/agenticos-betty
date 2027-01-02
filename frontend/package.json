@@ -72,7 +72,7 @@
     "lucide-react": "^1.46.0",
     "markdown-it": "15.1.1",
     "motion": "^13.4.0",
-    "next": "16.4.6",
+    "next": "16.5.2",
     "next-intl": "^4.14.5",
     "parse5": "8.1.1",
     "prosemirror-commands": "1.7.2",
@@ -118,7 +118,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "@vitest/ui": "^4.1.12",
     "eslint": "^9.39.5",
-    "eslint-config-next": "16.4.6",
+    "eslint-config-next": "16.5.2",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "fake-indexeddb": "^6.2.6",
@@ -129,7 +129,7 @@
     "postcss": "^8.5.28",
     "prettier": "3.9.6",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
@@ -168,8 +168,5 @@
     "*.{css,json,md,yml,yaml}": [
       "prettier --write"
     ]
-  },
-  "patchedDependencies": {
-    "next@16.4.6": "patches/next@16.4.6.patch"
   }
 }

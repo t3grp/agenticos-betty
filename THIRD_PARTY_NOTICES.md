@@ -23,7 +23,7 @@ names no author is in the evidence column below.
 
 | Licence | Backend | Frontend |
 |---|---:|---:|
-| MIT | 106 | 289 |
+| MIT | 106 | 292 |
 | Apache-2.0 | 72 | 24 |
 | BSD-3-Clause | 22 | 4 |
 | ISC | 3 | 22 |
@@ -296,7 +296,7 @@ names no author is in the evidence column below.
 
 ## Frontend image (npm)
 
-350 distributions.
+353 distributions.
 
 | Component | Version | Licence | Source | Evidence |
 |---|---|---|---|---|
@@ -313,13 +313,16 @@ names no author is in the evidence column below.
 | @formatjs/icu-skeleton-parser | 2.1.11 | MIT | https://github.com/formatjs/formatjs | package.json license |
 | @formatjs/intl-localematcher | 0.8.13 | MIT | https://github.com/formatjs/formatjs | package.json license |
 | @img/colour | 1.1.0 | MIT | https://github.com/lovell/colour | package.json license |
-| @img/sharp-libvips-linux-arm64 | 1.3.4 | LGPL-3.0-or-later | https://github.com/lovell/sharp-libvips | package.json license; review accepted |
-| @img/sharp-libvips-linux-x64 | 1.3.4 | LGPL-3.0-or-later | https://github.com/lovell/sharp-libvips | package.json license; review accepted; no licence file, attributed to Lovell Fuller <npm@lovell.info> |
-| @img/sharp-linux-arm64 | 0.35.5 | Apache-2.0 | https://github.com/lovell/sharp | package.json license |
-| @img/sharp-linux-x64 | 0.35.5 | Apache-2.0 | https://github.com/lovell/sharp | package.json license |
-| @next/env | 16.4.6 | MIT | https://github.com/vercel/next.js | package.json license; no licence file, attributed to Next.js Team <support@vercel.com> |
-| @next/swc-linux-arm64-gnu | 16.4.6 | MIT | https://github.com/vercel/next.js | package.json license |
-| @next/swc-linux-x64-gnu | 16.4.6 | MIT | https://github.com/vercel/next.js | package.json license; no licence file, attributed to Vercel, Inc. |
+| @img/sharp-libvips-linux-arm64 | 1.3.5 | LGPL-3.0-or-later | https://github.com/lovell/sharp-libvips | package.json license; review accepted |
+| @img/sharp-libvips-linux-x64 | 1.3.5 | LGPL-3.0-or-later | https://github.com/lovell/sharp-libvips | package.json license; review accepted; no licence file, attributed to Lovell Fuller <npm@lovell.info> |
+| @img/sharp-linux-arm64 | 0.35.6 | Apache-2.0 | https://github.com/lovell/sharp | package.json license |
+| @img/sharp-linux-x64 | 0.35.6 | Apache-2.0 | https://github.com/lovell/sharp | package.json license |
+| @next/env | 16.5.2 | MIT | https://github.com/vercel/next.js | package.json license |
+| @next/safe-image-optimization | 0.0.5 | MIT | https://github.com/vercel-labs/next-safe-image-optimization | package.json license |
+| @next/safe-image-optimization-linux-arm64-gnu | 0.0.5 | MIT | https://github.com/vercel-labs/next-safe-image-optimization | package.json license |
+| @next/safe-image-optimization-linux-x64-gnu | 0.0.5 | MIT | https://github.com/vercel-labs/next-safe-image-optimization | package.json license |
+| @next/swc-linux-arm64-gnu | 16.5.2 | MIT | https://github.com/vercel/next.js | package.json license |
+| @next/swc-linux-x64-gnu | 16.5.2 | MIT | https://github.com/vercel/next.js | package.json license |
 | @opentelemetry/api | 1.9.1 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-js | package.json license |
 | @opentelemetry/api-logs | 0.221.0 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-js | package.json license |
 | @opentelemetry/core | 2.10.0 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-js | package.json license |
@@ -383,7 +386,7 @@ names no author is in the evidence column below.
 | @swc/core-linux-arm64-gnu | 1.16.2 | Apache-2.0 AND MIT | https://github.com/swc-project/swc | package.json license |
 | @swc/core-linux-x64-gnu | 1.16.2 | Apache-2.0 AND MIT | https://github.com/swc-project/swc | package.json license |
 | @swc/counter | 0.1.3 | Apache-2.0 | https://github.com/swc-project/pkgs | package.json license; no licence file, attributed to 강동윤 <kdy1997.dev@gmail.com> |
-| @swc/helpers | 0.5.23 | Apache-2.0 | https://github.com/swc-project/swc | package.json license |
+| @swc/helpers | 0.5.24 | Apache-2.0 | https://github.com/swc-project/swc | package.json license |
 | @swc/types | 0.1.28 | Apache-2.0 | https://github.com/swc-project/swc | package.json license |
 | @tanstack/query-core | 5.102.8 | MIT | https://github.com/TanStack/query | package.json license |
 | @tanstack/react-query | 5.102.8 | MIT | https://github.com/TanStack/query | package.json license |
@@ -561,7 +564,7 @@ names no author is in the evidence column below.
 | ms | 2.1.3 | MIT | https://github.com/vercel/ms | package.json license |
 | nanoid | 3.3.19 | MIT | https://github.com/ai/nanoid | package.json license |
 | negotiator | 1.0.0 | MIT | https://github.com/jshttp/negotiator | package.json license |
-| next | 16.4.6 | MIT | https://github.com/vercel/next.js | package.json license |
+| next | 16.5.2 | MIT | https://github.com/vercel/next.js | package.json license |
 | next-intl | 4.14.5 | MIT | https://github.com/amannn/next-intl | package.json license |
 | next-intl-swc-plugin-extractor | 4.14.5 | MIT | https://github.com/amannn/next-intl | package.json license |
 | node-addon-api | 7.1.1 | MIT | https://github.com/nodejs/node-addon-api | package.json license |
@@ -609,7 +612,7 @@ names no author is in the evidence column below.
 | rope-sequence | 1.3.4 | MIT | https://github.com/marijnh/rope-sequence | package.json license |
 | scheduler | 0.28.0 | MIT | https://github.com/react/react | package.json license |
 | semver | 7.8.6 | ISC | https://github.com/npm/node-semver | package.json license |
-| sharp | 0.35.5 | Apache-2.0 | https://github.com/lovell/sharp | package.json license |
+| sharp | 0.35.6 | Apache-2.0 | https://github.com/lovell/sharp | package.json license |
 | sonner | 2.0.8 | MIT | https://github.com/emilkowalski/sonner | package.json license |
 | source-map-js | 1.2.2 | BSD-3-Clause | https://github.com/7rulnik/source-map-js | package.json license |
 | space-separated-tokens | 2.0.2 | MIT | https://github.com/wooorm/space-separated-tokens | package.json license |
