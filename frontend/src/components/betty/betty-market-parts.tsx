@@ -169,22 +169,26 @@ export function MarketTable({
   label,
   headers,
   rows,
+  numeric: named,
   wrapFirst,
   wrapLast,
 }: {
   label: string;
   headers: readonly string[];
   rows: readonly { key: string; cells: readonly ReactNode[] }[];
+  /** Indexes of the figure columns, for a table whose cells are not all plain text. */
+  numeric?: readonly number[];
   /** Columns stay on one line and the table scrolls, unless one of these lets it wrap. */
   wrapFirst?: boolean;
   wrapLast?: boolean;
 }) {
   // A column of figures lines up on the right, so its digits compare down the page.
-  const numeric = headers.map(
-    (_, index) =>
-      index > 0 &&
-      rows.some(({ cells }) => NUMBER.test(String(cells[index]))) &&
-      rows.every(({ cells }) => NUMBER.test(String(cells[index])) || isWords(cells[index])),
+  const numeric = headers.map((_, index) =>
+    named
+      ? named.includes(index)
+      : index > 0 &&
+        rows.some(({ cells }) => NUMBER.test(String(cells[index]))) &&
+        rows.every(({ cells }) => NUMBER.test(String(cells[index])) || isWords(cells[index])),
   );
   return (
     <div className="min-w-0 overflow-x-auto">

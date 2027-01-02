@@ -4,7 +4,7 @@ import type { MarketData } from "@/lib/betty/market";
 import { marketNumber } from "@/lib/betty/market";
 import { directionKey } from "@/lib/betty/market-labels";
 import { rankRows, ratePercent, reviewScore, reviewSegment } from "@/lib/betty/market-view";
-import { BettyBars, BettyMetrics } from "./betty-charts";
+import { BettyBars, BettyMetrics, isWords } from "./betty-charts";
 import { MarketBenchmark, MarketReviewPulse } from "./betty-market-review-panels";
 import { MarketTalentFlow } from "./betty-market-flow";
 import {
@@ -109,7 +109,7 @@ function KeyFigures({ data, country }: Props) {
               <dt className="text-[13px] leading-[18px] font-medium text-[var(--betty-text-muted)]">
                 {t(`kpis.${key}`)}
               </dt>
-              <dd className="betty-figure" data-words={missing || undefined}>
+              <dd className="betty-figure" data-words={isWords(missing ? gap : value) || undefined}>
                 {missing ? gap : value}
               </dd>
               {missing ? null : (

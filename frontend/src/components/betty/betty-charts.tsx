@@ -45,7 +45,7 @@ export type BettyBarItem = {
 function barColor({ neutral, accent }: BettyBarItem): string {
   if (neutral) return "color-mix(in srgb, var(--betty-chart-2) 45%, transparent)";
   if (accent === undefined) return "var(--betty-chart-4)";
-  return accent ? "var(--betty-chart-1)" : "var(--betty-chart-2)";
+  return accent ? "var(--betty-chart-lead)" : "var(--betty-chart-2)";
 }
 
 /**

@@ -25,12 +25,12 @@
     var(--betty-surface) 6px 12px
   );
 }
-/* Notes in a row read as one list: the grid gap (16px) and the shared edge close up. */
-.betty-state-row:has(+ .betty-state-row) {
+/* Notes stacked in a column read as one list: the grid gap (16px) and the shared edge close up. */
+:not(.betty-state-pair) > .betty-state-row:has(+ .betty-state-row) {
   border-end-start-radius: 0;
   border-end-end-radius: 0;
 }
-.betty-state-row + .betty-state-row {
+:not(.betty-state-pair) > .betty-state-row + .betty-state-row {
   margin-top: -17px;
   border-start-start-radius: 0;
   border-start-end-radius: 0;

@@ -94,8 +94,9 @@ export async function BettyJobsResearch({ data }: { data: BettyJobsResearchData 
   return (
     <section className="space-y-6">
       <header data-tour="betty-jobs-research">
-        <h1 className="betty-page-heading">{t("title")}</h1>
-        <p className="mt-2 text-[var(--betty-text-muted)]">{t("description")}</p>
+        {/* The toolbar shows the page's name, so its heading is for assistive tech only. */}
+        <h1 className="sr-only">{t("title")}</h1>
+        <p className="text-[var(--betty-text-muted)]">{t("description")}</p>
       </header>
 
       <section className="betty-panel">

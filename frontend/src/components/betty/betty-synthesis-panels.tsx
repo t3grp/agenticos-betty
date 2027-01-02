@@ -141,7 +141,11 @@ function PeerCards({ peers }: { peers: SynthesisData["peers"] }) {
 
 function FundamentalValue({ value }: { value: SynthesisFundamental["value"] }) {
   const t = useTranslations("betty.sourceCopy.synthesis.values");
-  return value.kind === "sourceCopy" ? <>{t(value.key)}</> : <CellText cell={value} />;
+  return value.kind === "sourceCopy" ? (
+    <span data-words="">{t(value.key)}</span>
+  ) : (
+    <CellText cell={value} />
+  );
 }
 
 /** The three chapters the report has figures for. The others read "Not available". */

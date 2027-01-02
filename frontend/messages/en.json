@@ -37292,7 +37292,7 @@
     "state": {
       "retry": "Try again",
       "withheld": "Unavailable under disclosure policy",
-      "withheldDetail": "Figures about our own people are kept off this dashboard for every viewer."
+      "withheldDetail": "This page is kept off the dashboard for every viewer."
     },
     "chart": {
       "showAll": "Show all {count}",

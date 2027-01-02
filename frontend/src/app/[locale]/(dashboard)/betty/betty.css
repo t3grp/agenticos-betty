@@ -39,6 +39,8 @@
   --betty-text-muted: #525252;
   --betty-text-faint: #696969;
   --betty-focus: var(--betty-accent-500);
+  /* The small purple label above a heading; lighter in dark mode, where the ramp's 700 would sink. */
+  --betty-kicker: var(--betty-accent-700);
 
   /* Cards and controls. In dark mode a divider takes the card fill, so their edge needs its own. */
   --betty-border-strong: #ebebeb;
@@ -52,6 +54,7 @@
   --betty-chart-5: #e6dcff;
   --betty-chart-6: #d4c0ff;
   --betty-chart-ink: #525252;
+  --betty-chart-lead: var(--betty-chart-1);
   --betty-chart-track: #ebebeb;
 
   /* The section's type and radius scale. Tailwind reads these at run time, so its utilities follow. */
@@ -84,11 +87,13 @@
   --betty-chart-2: #a1a1a1;
   --betty-chart-3: #7500c0;
   --betty-chart-ink: #a3a3a3;
+  --betty-chart-lead: var(--betty-chart-4);
   --betty-chart-track: #404040;
   --betty-text: #fafafa;
   --betty-text-muted: #a3a3a3;
   --betty-text-faint: #8a8a8a;
   --betty-focus: var(--betty-accent-300);
+  --betty-kicker: var(--betty-accent-300);
 }
 
 /* Recharts draws axes and grid with its own classes; these follow the tokens. */
@@ -349,7 +354,7 @@
 }
 
 /* Words in a figure's place, such as "Not available", never outweigh the real figures beside them. */
-.betty-metrics dd[data-words]:first-of-type,
+.betty-metrics dd:first-of-type:is([data-words], :has([data-words])),
 .betty-figure[data-words] {
   font-size: 16px;
   line-height: 24px;
@@ -361,6 +366,13 @@
   line-height: 36px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+@media (max-width: 480px) {
+  .betty-metrics dd:first-of-type:not([data-words], :has([data-words])),
+  .betty-figure:not([data-words]) {
+    font-size: 24px;
+    line-height: 32px;
+  }
 }
 
 .betty-chip {
