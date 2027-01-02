@@ -414,6 +414,28 @@ services:
       - browser
     restart: unless-stopped
 
+  # CloakBrowser's CDP multiplexer for job market extraction (Glassdoor and
+  # LinkedIn). Opt-in: `docker compose --profile job-market up -d`. It needs a
+  # licence key (`CLOAKBROWSER_LICENSE_KEY`, free tier at cloakbrowser.dev/free)
+  # and, for reliable results on these boards, a residential proxy passed per
+  # connection via JOB_MARKET_PROXY_URL. On the `browser` network so the API and
+  # worker reach it as cloakbrowser:9222 while it cannot reach the database.
+  # The port is published on loopback for a backend run outside compose.
+  cloakbrowser:
+    image: cloakhq/cloakbrowser:${CLOAKBROWSER_VERSION:-latest}
+    profiles: [job-market]
+    # Reap the per-seed browser ten minutes after a run disconnects, so it does
+    # not hold memory (or a Pro session seat) between daily collections.
+    command: cloakserve --idle-timeout=600
+    environment:
+      - CLOAKBROWSER_LICENSE_KEY=${CLOAKBROWSER_LICENSE_KEY:-}
+    ports:
+      - "127.0.0.1:${JOB_MARKET_CLOAKBROWSER_PORT:-9222}:9222"
+    shm_size: 1gb
+    networks:
+      - browser
+    restart: unless-stopped
+
   # The browser's egress proxy (`docker/browser-egress`): the app and the worker
   # default BROWSER_EGRESS_PROXY to it, so every browse without an organization
   # proxy goes out through it. It resolves each host itself, refuses

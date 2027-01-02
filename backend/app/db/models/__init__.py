@@ -162,6 +162,12 @@ from app.db.models.virtual_table_trigger import (
 )
 from app.db.models.artifact_share_request import ArtifactShareRequest
 from app.db.models.artifact_favourite import ArtifactFavourite
+from app.db.models.job_market import (
+    JobMarketPosting,
+    JobMarketRun,
+    JobMarketRunStatus,
+    JobMarketSource,
+)
 
 __all__ = [
     "TaskBoard",
@@ -347,6 +353,10 @@ __all__ = [
     "GeneratedMedia",
     "GeneratedMediaReservation",
     "VoiceEndReason",
+    "JobMarketPosting",
+    "JobMarketRun",
+    "JobMarketRunStatus",
+    "JobMarketSource",
 ]
 
 from app.db.models.telephony import PhoneCall, PhoneContact, PhoneEndpoint

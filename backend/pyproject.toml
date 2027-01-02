@@ -1333,6 +1333,14 @@ include = [
     "app/services/watch_presets.py",
     "app/repositories/watch.py",
     "app/api/routes/v1/me_watches.py",
+    # Job market extraction (Glassdoor and LinkedIn, Singapore) through the
+    # CloakBrowser CDP sidecar.
+    "app/db/models/job_market.py",
+    "app/repositories/job_market.py",
+    "app/schemas/job_market.py",
+    "app/services/job_market/**",
+    "app/api/routes/v1/job_market.py",
+    "app/worker/tasks/job_market_tasks.py",
 ]
 # Mirrors `[tool.coverage.run] omit` - one definition of "ours", asserted equal
 # by tests/test_coverage_gate.py.
@@ -2126,6 +2134,14 @@ include = [
     "app/services/watch_presets.py",
     "app/repositories/watch.py",
     "app/api/routes/v1/me_watches.py",
+    # Job market extraction (Glassdoor and LinkedIn, Singapore) through the
+    # CloakBrowser CDP sidecar.
+    "app/db/models/job_market.py",
+    "app/repositories/job_market.py",
+    "app/schemas/job_market.py",
+    "app/services/job_market/**",
+    "app/api/routes/v1/job_market.py",
+    "app/worker/tasks/job_market_tasks.py",
 ]
 branch = true
 omit = [

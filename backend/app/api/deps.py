@@ -96,6 +96,7 @@ from app.services.device_pairing import DevicePairingService
 from app.services.oauth_exchange import OAuthExchangeService
 from app.services.conversation import ConversationService
 from app.services.coding_task_changes import CodingTaskChangeService
+from app.services.job_market import JobMarketService
 from app.services.conversation_tasks import ConversationTaskService
 from app.services.tasks import TaskService
 from app.services.visual import VisualService
@@ -2337,3 +2338,10 @@ def get_coding_account_service(db: DBSession) -> CodingAccountService:
 
 
 CodingAccountSvc = Annotated[CodingAccountService, Depends(get_coding_account_service)]
+
+
+def get_job_market_service(db: DBSession) -> JobMarketService:
+    return JobMarketService(db)
+
+
+JobMarketSvc = Annotated[JobMarketService, Depends(get_job_market_service)]

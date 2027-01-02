@@ -275,6 +275,26 @@ class Settings(BaseSettings):
     # browsing agents drive: every byte a render needs comes from this API.
     ARTIFACT_RENDER_CDP_URL: str | None = None
 
+    # Job market extraction (Glassdoor / LinkedIn) through the CloakBrowser
+    # CDP sidecar (`cloakhq/cloakbrowser cloakserve`). Off by default: the
+    # operator opts in after supplying a licence key and, for LinkedIn,
+    # reviewing the source's terms. `_CLOAKBROWSER_CDP_URL` has no default so a
+    # bare checkout never dials a host nobody configured.
+    JOB_MARKET_ENABLED: bool = False
+    JOB_MARKET_CLOAKBROWSER_CDP_URL: str | None = None
+    JOB_MARKET_GLASSDOOR_URL: str = (
+        "https://www.glassdoor.sg/Job/singapore-jobs-SRCH_IL.0,9_IC3235921.htm"
+    )
+    JOB_MARKET_LINKEDIN_URL: str = (
+        "https://www.linkedin.com/jobs/search?location=Singapore&geoId=102454443&f_TPR=r86400"
+    )
+    # Passed as the `proxy` query parameter to `cloakserve` when set; a
+    # residential proxy is what the vendor recommends for anti-bot sites.
+    JOB_MARKET_PROXY_URL: str | None = None
+    JOB_MARKET_FINGERPRINT_SEED: int = Field(default=12001, ge=1)
+    JOB_MARKET_MAX_POSTINGS: int = Field(default=100, ge=1, le=500)
+    JOB_MARKET_NAV_TIMEOUT_SECONDS: float = Field(default=45.0, ge=5.0, le=180.0)
+
     # What a *stranger* may upload to a hosted page, in megabytes. Its own
     # setting and much smaller, because the two callers are not comparable: a
     # member uploading a fifty-megabyte export is somebody the organization

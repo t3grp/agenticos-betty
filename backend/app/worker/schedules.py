@@ -141,6 +141,9 @@ SCHEDULES: tuple[Schedule, ...] = (
     # would be a week nobody is ever sent.
     Schedule("weekly-usage-report", jobs.WEEKLY_USAGE_REPORT, 7 * _DAY, overlap=Overlap.QUEUE),
     Schedule("monthly-usage-report", jobs.MONTHLY_USAGE_REPORT, 30 * _DAY, overlap=Overlap.QUEUE),
+    # Job market collection: one run per enabled board a day, only while an
+    # operator has turned the feature on. A skipped tick waits for tomorrow.
+    Schedule("collect-job-market", jobs.COLLECT_JOB_MARKET, _DAY),
 )
 
 

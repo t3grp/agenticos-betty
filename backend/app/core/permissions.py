@@ -124,6 +124,11 @@ class Perm(StrEnum):
     # The Betty section (Executive dashboard). Global and fail-closed: only roles
     # that list it hold it, and owner/admin get it through `_ALL_GLOBAL`.
     BETTY_VIEW = "betty:view"
+    # Job market postings collected from Glassdoor and LinkedIn. Viewing is
+    # shared reference data; running a collection drives the stealth browser
+    # and is therefore narrower (owner/admin/operator).
+    JOB_MARKET_VIEW = "job_market:view"
+    JOB_MARKET_RUN = "job_market:run"
     PERSONAL_CONSENT = "personal:consent"
     """Let an explicitly authorized key or client consent to the issuer's personal sources."""
 
@@ -337,6 +342,7 @@ ROLE_PERMS: dict[str, dict[Perm, Scope]] = {
         Perm.API_KEYS_CREATE: Scope.ALL,
         Perm.PERSONAL_CONSENT: Scope.ALL,
         Perm.MEMBERS_VIEW: Scope.ALL,
+        Perm.JOB_MARKET_VIEW: Scope.ALL,
     },
     # Operator keeps the running system healthy: approves, watches, reruns -
     # but does not build. `connections:view` without `connections:manage` is
@@ -364,6 +370,8 @@ ROLE_PERMS: dict[str, dict[Perm, Scope]] = {
         Perm.API_KEYS_CREATE: Scope.ALL,
         Perm.PERSONAL_CONSENT: Scope.ALL,
         Perm.MEMBERS_VIEW: Scope.ALL,
+        Perm.JOB_MARKET_VIEW: Scope.ALL,
+        Perm.JOB_MARKET_RUN: Scope.ALL,
     },
     # Member is the everyday user: builds their own agents, sees nobody else's
     # unless it was shared.
@@ -395,6 +403,7 @@ ROLE_PERMS: dict[str, dict[Perm, Scope]] = {
         Perm.API_KEYS_CREATE: Scope.ALL,
         Perm.PERSONAL_CONSENT: Scope.ALL,
         Perm.MEMBERS_VIEW: Scope.ALL,
+        Perm.JOB_MARKET_VIEW: Scope.ALL,
     },
     OrgRoleName.VIEWER: {
         Perm.AGENTS_VIEW: Scope.SHARED,
@@ -406,6 +415,7 @@ ROLE_PERMS: dict[str, dict[Perm, Scope]] = {
         Perm.ARTIFACTS_VIEW: Scope.SHARED,
         Perm.PROJECTS_VIEW: Scope.SHARED,
         Perm.MEMBERS_VIEW: Scope.ALL,
+        Perm.JOB_MARKET_VIEW: Scope.ALL,
     },
 }
 

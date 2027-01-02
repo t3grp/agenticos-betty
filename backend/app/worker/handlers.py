@@ -53,6 +53,7 @@ def production() -> Handlers:
         diagnostics_tasks,
         generated_media_tasks,
         invitation_tasks,
+        job_market_tasks,
         mcp_tasks,
         memory_tasks,
         notification_tasks,
@@ -141,6 +142,8 @@ def production() -> Handlers:
             Handler(jobs.WATCH_SWEEP, proactive_tasks.watch_sweep),
             Handler(jobs.WEEKLY_USAGE_REPORT, report_tasks.weekly_usage_report),
             Handler(jobs.MONTHLY_USAGE_REPORT, report_tasks.monthly_usage_report),
+            Handler(jobs.COLLECT_JOB_MARKET, job_market_tasks.collect_job_market),
+            Handler(jobs.RUN_JOB_MARKET, job_market_tasks.run_job_market),
         ]
     )
 

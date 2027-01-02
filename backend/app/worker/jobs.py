@@ -120,6 +120,12 @@ class Tick(Payload):
     scheduled_for: datetime
 
 
+class JobMarketRun(Payload):
+    """One collection attempt recorded in `job_market_runs`."""
+
+    run_id: UUID
+
+
 class IngestDocument(Payload):
     rag_document_id: UUID
     collection_name: str
@@ -604,6 +610,21 @@ WATCH_SWEEP = _sweep("watch-sweep")
 # is idempotent across attempts (Codex, #2248).
 WEEKLY_USAGE_REPORT = _sweep("weekly-usage-report", timeout=timedelta(hours=1), max_attempts=3)
 MONTHLY_USAGE_REPORT = _sweep("monthly-usage-report", timeout=timedelta(hours=1), max_attempts=3)
+# Glance at the current state: queue a collection for every configured job board
+# with nothing in flight. The service does nothing unless an operator has turned
+# job market extraction on.
+COLLECT_JOB_MARKET = _sweep("collect-job-market", timeout=timedelta(minutes=5))
+
+RUN_JOB_MARKET = Task(
+    kind="run-job-market",
+    payload_type=JobMarketRun,
+    pool=Pool.SYSTEM,
+    # Two, so a worker that dies mid-fetch gets one fresh attempt; a recorded
+    # failure is not retried (`execute_run` returns 0 after marking the run).
+    max_attempts=2,
+    timeout=timedelta(minutes=10),
+    priority=Priority.SCHEDULED,
+)
 
 MOVE_PROJECT_WORKSPACE = Task(
     kind="move-project-workspace",
@@ -699,6 +720,8 @@ TASKS: dict[str, TaskKind] = {
         WATCH_SWEEP,
         WEEKLY_USAGE_REPORT,
         MONTHLY_USAGE_REPORT,
+        COLLECT_JOB_MARKET,
+        RUN_JOB_MARKET,
     )
 }
 """Every kind, by name: what a worker looks a claimed job up in."""

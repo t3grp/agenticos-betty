@@ -123,6 +123,15 @@ PLATFORM_MODULES = (
     "app/schemas/workflow_log_alert.py",
     "app/services/workflow_log_alerts.py",
     "app/api/routes/v1/workflow_log_alerts.py",
+    "app/db/models/job_market.py",
+    "app/repositories/job_market.py",
+    "app/schemas/job_market.py",
+    "app/services/job_market/sources.py",
+    "app/services/job_market/parser.py",
+    "app/services/job_market/cloakbrowser.py",
+    "app/services/job_market/service.py",
+    "app/api/routes/v1/job_market.py",
+    "app/worker/tasks/job_market_tasks.py",
 )
 
 

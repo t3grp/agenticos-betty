@@ -99,6 +99,7 @@ from app.api.routes.v1 import admin_announcements
 from app.api.routes.v1 import voice
 from app.api.routes.v1 import admin_background_jobs
 from app.api.routes.v1 import run_requests
+from app.api.routes.v1 import job_market
 
 v1_router = APIRouter()
 v1_router.include_router(admin_updates.router, prefix="/admin/updates", tags=["admin:updates"])
@@ -340,3 +341,4 @@ v1_router.include_router(phone.router, prefix="/phone", tags=["voice"])
 v1_router.include_router(
     coding_accounts.router, prefix="/coding-accounts", tags=["coding-accounts"]
 )
+v1_router.include_router(job_market.router, prefix="/job-market", tags=["job-market"])
