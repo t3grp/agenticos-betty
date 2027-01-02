@@ -64,7 +64,10 @@ function filterValue(table: TableRead, label: string, value: string): string {
   return option.id;
 }
 
-async function resolveTable(name: string, headers: Record<string, string>): Promise<TableRead> {
+async function resolveTable(
+  name: string,
+  headers: Record<string, string>,
+): Promise<TableRead | null> {
   const listing = await backendFetch<TableList>("/api/v1/tables", {
     headers,
     cache: "no-store",
@@ -73,7 +76,11 @@ async function resolveTable(name: string, headers: Record<string, string>): Prom
   const item = (listing?.items as ServerTableSummary[] | undefined)?.find(
     (candidate) => candidate.name === name && !candidate.archived_at,
   );
-  if (!item?.id) throw new Error("Research table is unavailable"); // i18n-exempt: server-only table prefix/error, not UI copy
+  // Not provisioned yet is an empty page, not a load error: the research
+  // tables are created by scripts/betty/create_research_tables.py, and the
+  // flag can be on before that runs. A table that exists with the wrong
+  // schema still throws below, so misconfiguration stays visible.
+  if (!item?.id) return null;
   return backendFetch<TableRead>(`/api/v1/tables/${encodeURIComponent(item.id)}`, {
     headers,
     cache: "no-store",
@@ -250,6 +257,7 @@ export async function fetchBettyJobsResearchData(now = new Date()): Promise<Bett
 
   const findingsTable = await resolveTable(`${TABLE_PREFIX}findings`, headers);
   const briefsTable = await resolveTable(`${TABLE_PREFIX}briefs`, headers);
+  if (!findingsTable || !briefsTable) return { brief: null, findings: [] };
   const [findingRows, briefRows] = await Promise.all([
     queryRows(
       findingsTable,
